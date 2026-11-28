@@ -90,6 +90,17 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          extra_excludes=()
+          # On PRs, skip non-DB suites (CLI, remote CLI, inertia, scripts) that
+          # already run in `pr.yml`; nightly schedule and manual dispatch run all.
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            extra_excludes+=(
+              --exclude framework/cli/tests
+              --exclude framework/remote/tests
+              --exclude framework/inertia/tests
+              --exclude scripts/tests
+            )
+          fi
           uv run python scripts/pytest_shard.py \
             --shard "${{ matrix.shard }}" \
             --total 4 \
@@ -97,6 +108,7 @@ jobs:
             --exclude tests/perf \
             --exclude tests/benchmarks \
             --exclude framework/cli/tests/tooling/test_module_css_build.py \
+            "${extra_excludes[@]}" \
             -- -n 4 --dist loadgroup 2>&1 | tee pytest.log
       - name: Record suite time
         if: always()

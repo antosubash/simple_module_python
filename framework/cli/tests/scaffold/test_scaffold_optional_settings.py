@@ -16,19 +16,38 @@ from framework.cli.tests.scaffold.test_scaffold_lint_tooling import _ruff
 
 
 @pytest.mark.parametrize("with_settings", [False, True])
-@pytest.mark.parametrize("framework_repo", [False, True])
-def test_settings_are_optional(tmp_path, with_settings, framework_repo):
+def test_settings_are_optional(tmp_path, with_settings):
     dest = create_module(
-        tmp_path / "module",
+        tmp_path / "workspace",
         "settings_probe",
         with_settings=with_settings,
-        framework_repo=framework_repo,
+        framework_repo=False,
     )
-    package = dest / "settings_probe"
-    for name in ("settings.py", "services.py"):
-        assert (package / "core" / name).exists() is with_settings
+    fw_dest = create_module(
+        tmp_path / "framework_repo",
+        "settings_probe",
+        with_settings=with_settings,
+        framework_repo=True,
+    )
+    for root in (dest, fw_dest):
+        package = root / "settings_probe"
+        for name in ("settings.py", "services.py"):
+            assert (package / "core" / name).exists() is with_settings
+    # core/ and tests/core/ are identical between workspace and framework_repo,
+    # so run ruff on both roots and run the heavy diagnostics + nested pytest once.
+    for sub in ("settings_probe/core", "tests/core"):
+        ws_files = {
+            p.relative_to(dest / sub).as_posix(): p.read_text(encoding="utf-8")
+            for p in sorted((dest / sub).rglob("*.py"))
+        }
+        fw_files = {
+            p.relative_to(fw_dest / sub).as_posix(): p.read_text(encoding="utf-8")
+            for p in sorted((fw_dest / sub).rglob("*.py"))
+        }
+        assert fw_files == ws_files
+
     check = subprocess.run(
-        [_ruff(), "check", str(dest)],
+        [_ruff(), "check", str(dest), str(fw_dest)],
         capture_output=True,
         text=True,
         timeout=30,
