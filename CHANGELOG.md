@@ -33,6 +33,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Project CLI engine (#1241): a 403 that explains a refused action no longer suggests logging in again; the `schema sync` hint appears only for a route or method mismatch (404 with no detail or the router's exact `Not Found`, 405) or a 422 for a missing or unknown field; a generated command's `--help` lists up to 40 top-level JSON body fields (`*` = required); the schema fingerprint hashes content, so the bundled and live copies of one schema match; `login` to a configured environment makes it current when none is (a config that cannot be written only warns).
+- Audit log CSV export adds `auth_kind` and `token_id` columns after `tenant_id` (#1242).
 - Users: enforce `MAX_FULL_NAME_LENGTH = 255` on `full_name` across user input schemas (`SelfProfileUpdate`, `UserUpdate`, `UserCreate`, `UserInvite`, `UserAdminCreate`, `UserDetailsUpdate`, `AcceptInviteRequest`) so oversized names return 422 instead of a database truncation error, surface inline field errors on `ProfileDetailsCard`, and pluralize the Add people email chip counter (`1 address` vs `N addresses`) (#1282, #1283).
 - Branding: validate non-empty `app_name` client-side on `/admin/branding` with an inline alert and disabled Publish button (#1283).
 - Settings: extract pydantic numeric bounds (`ge`/`le`/`gt`/`lt`) into module settings metadata, wire HTML `min`/`max` and client-side range validation with Save disabled on invalid values, and add upper/lower bounds on host and background-tasks database pool settings (#1283).
@@ -108,7 +110,6 @@ All notable changes to this project are documented in this file. The format is b
 
 - Core: `resolve_project_root` inspects `cwd` even when `cwd == $HOME` before stopping upward traversal, and the scaffolded Dockerfiles (`host.Dockerfile`, `host-flat.Dockerfile`) pin `SM_PROJECT_ROOT=/app` in the runtime stage so framework root discovery and relative SQLite URLs resolve to `/app` when the runtime user's home is `/app` (#1281).
 - Database: raise `simple_module_db`'s `sqlmodel` floor to `>=0.0.45,<0.1` so `UTCDateTime` is guaranteed available on upgrades (#1280).
-
 - **Behaviour change:** single-tenant resource principals, permission grant sources, and request feature-flag helpers use the install's tenant ID (`default_tenant`, otherwise `DEFAULT_TENANT_ID`), so tenant flag overrides for `"default"` apply without extra configuration. Headless principals use the same ID; database stamping, unbound read scope, and multi-tenant resolution are unchanged (#1261).
 
 - Hosting and settings: error responses replace lone Unicode surrogates with U+FFFD while preserving validation payload fields, so malformed string input keeps its 422 status. Browser error pages, maintenance responses, standalone Inertia validation and form errors use the same sanitization (#1258).
