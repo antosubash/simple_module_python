@@ -607,8 +607,11 @@ import { AppShell } from '#host/layout/AppShell';
 ```
 
 - **Vite:** `@simple-module-py/vite-plugin` automatically registers `#host`
-  pointing at `host/client_app/`, so both workspace- and wheel-installed module
-  pages bundle and hot-reload without per-app Vite config.
+  pointing at `host/client_app/` (after any explicit `#host` alias in your
+  `vite.config.ts`), so both workspace- and wheel-installed module pages bundle
+  and hot-reload without per-app Vite config. If you customize `#host/*` in
+  `tsconfig.json` (for example to `./src/*`), add a matching `#host` alias in
+  `vite.config.ts` so TypeScript and Vite resolve to the same directory.
 - **TypeScript:** `smpy new` scaffolds `"paths": { "#host/*": ["./*"] }` in
   `host/client_app/tsconfig.json`. For existing apps that have not added it yet,
   `smpy gen` and `smpy host typecheck` inject `#host/*` into the generated

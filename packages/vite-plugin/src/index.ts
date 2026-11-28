@@ -18,27 +18,11 @@ export function simpleModule({ root }: { root: string }): Plugin[] {
     moduleBareImportResolver(assets.pagesPrefixes, path.join(fsRoot, 'package.json')),
     {
       name: 'simple-module:assets',
-      config(userConfig) {
-        const userAlias = userConfig.resolve?.alias;
-        const hasHostAlias = Array.isArray(userAlias)
-          ? userAlias.some(
-              (entry) =>
-                entry.find === '#host' ||
-                entry.find === '#host/' ||
-                (entry.find instanceof RegExp && entry.find.test('#host/')),
-            )
-          : Boolean(
-              userAlias &&
-                typeof userAlias === 'object' &&
-                ('#host' in userAlias || '#host/' in userAlias),
-            );
-        const aliases = hasHostAlias
-          ? assets.aliases.filter((entry) => entry.find !== '#host')
-          : assets.aliases;
+      config() {
         return {
           resolve: {
             tsconfigPaths: true,
-            alias: aliases,
+            alias: assets.aliases.filter((entry) => entry.find !== '#host'),
             dedupe: [
               'react',
               'react-dom',
@@ -58,6 +42,18 @@ export function simpleModule({ root }: { root: string }): Plugin[] {
           },
           server: { fs: { allow: [fsRoot, ...assets.fsAllow] } },
         };
+      },
+      configResolved(resolvedConfig) {
+        const hostAlias = assets.aliases.find((entry) => entry.find === '#host');
+        if (!hostAlias) return;
+        const alreadyExact = resolvedConfig.resolve.alias.some(
+          (entry) => entry.find === '#host' || entry.find === '#host/',
+        );
+        if (!alreadyExact) {
+          // Appended after user aliases so any explicit string or scoped regex
+          // `#host` rule in vite.config.ts takes precedence.
+          resolvedConfig.resolve.alias.push(hostAlias);
+        }
       },
     },
   ];

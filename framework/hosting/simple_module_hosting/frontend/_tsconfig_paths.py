@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -70,10 +71,22 @@ def _read_jsonc(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
     try:
-        data = json.loads(strip_jsonc(path.read_text(encoding="utf-8")))
+        data = json.loads(strip_jsonc(path.read_text(encoding="utf-8-sig")))
     except (OSError, json.JSONDecodeError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def _resolve_package_tsconfig(pkg_dir: Path) -> Path | None:
+    pkg_json = _read_jsonc(pkg_dir / "package.json")
+    if pkg_json is not None:
+        tsconfig_field = pkg_json.get("tsconfig")
+        if isinstance(tsconfig_field, str) and tsconfig_field:
+            target = (pkg_dir / tsconfig_field).resolve()
+            if target.is_file():
+                return target
+    default = pkg_dir / "tsconfig.json"
+    return default if default.is_file() else None
 
 
 def _resolve_extends_path(base_dir: Path, spec: str) -> Path | None:
@@ -92,8 +105,10 @@ def _resolve_extends_path(base_dir: Path, spec: str) -> Path | None:
             return candidate
         if not candidate.suffix and candidate.with_suffix(".json").is_file():
             return candidate.with_suffix(".json")
-        if candidate.is_dir() and (candidate / "tsconfig.json").is_file():
-            return candidate / "tsconfig.json"
+        if candidate.is_dir():
+            resolved = _resolve_package_tsconfig(candidate)
+            if resolved is not None:
+                return resolved
     return None
 
 
@@ -129,45 +144,63 @@ def host_tsconfig_chain(output_dir: Path) -> list[Path]:
     return chain
 
 
+_RawResult = tuple[dict[str, Any] | None, Path | None, Path | None]
+
+
 def _collect_raw_paths(
-    tsconfig_path: Path, seen: set[Path]
-) -> tuple[dict[str, Any] | None, Path | None, Path | None]:
+    tsconfig_path: Path, active: set[Path], memo: dict[Path, _RawResult]
+) -> _RawResult:
     """Return ``(raw_paths, declaring_dir, effective_base_url)`` with TS precedence."""
     resolved = tsconfig_path.resolve()
-    if resolved in seen:
+    if resolved in memo:
+        return memo[resolved]
+    if resolved in active:
         return None, None, None
-    seen.add(resolved)
-    data = _read_jsonc(resolved)
-    if data is None:
-        return None, None, None
+    active.add(resolved)
+    try:
+        data = _read_jsonc(resolved)
+        if data is None:
+            result: _RawResult = (None, None, None)
+            memo[resolved] = result
+            return result
 
-    raw_paths: dict[str, Any] | None = None
-    declaring_dir: Path | None = None
-    effective_base_url: Path | None = None
-    for spec in _extends_list(data):
-        parent = _resolve_extends_path(resolved.parent, spec)
-        if parent is None:
-            continue
-        p_paths, p_dir, p_base = _collect_raw_paths(parent, seen)
-        if p_base is not None:
-            effective_base_url = p_base
-        if p_paths is not None:
-            raw_paths, declaring_dir = p_paths, p_dir
+        raw_paths: dict[str, Any] | None = None
+        declaring_dir: Path | None = None
+        effective_base_url: Path | None = None
+        for spec in _extends_list(data):
+            parent = _resolve_extends_path(resolved.parent, spec)
+            if parent is None:
+                continue
+            p_paths, p_dir, p_base = _collect_raw_paths(parent, active, memo)
+            if p_base is not None:
+                effective_base_url = p_base
+            if p_paths is not None:
+                raw_paths, declaring_dir = p_paths, p_dir
 
-    compiler = data.get("compilerOptions")
-    if isinstance(compiler, dict):
-        base_url = compiler.get("baseUrl")
-        if isinstance(base_url, str) and base_url:
-            effective_base_url = (resolved.parent / base_url).resolve()
-        own_paths = compiler.get("paths")
-        if isinstance(own_paths, dict):
-            raw_paths, declaring_dir = own_paths, resolved.parent
-    return raw_paths, declaring_dir, effective_base_url
+        compiler = data.get("compilerOptions")
+        if isinstance(compiler, dict):
+            base_url = compiler.get("baseUrl")
+            if isinstance(base_url, str) and base_url:
+                effective_base_url = Path(os.path.normpath(resolved.parent / base_url))
+            own_paths = compiler.get("paths")
+            if isinstance(own_paths, dict):
+                raw_paths, declaring_dir = own_paths, resolved.parent
+        result = (raw_paths, declaring_dir, effective_base_url)
+        memo[resolved] = result
+        return result
+    finally:
+        active.discard(resolved)
+
+
+def _rebase_lexical(anchor: Path, target: str) -> str:
+    if Path(target).is_absolute():
+        return target
+    return os.path.normpath(anchor / target).replace("\\", "/")
 
 
 def effective_tsconfig_paths(tsconfig_path: Path) -> tuple[dict[str, list[str]], bool]:
     """Return rebased effective ``paths`` and whether ``#host/*`` is already configured."""
-    raw_paths, declaring_dir, effective_base_url = _collect_raw_paths(tsconfig_path, set())
+    raw_paths, declaring_dir, effective_base_url = _collect_raw_paths(tsconfig_path, set(), {})
     if raw_paths is None:
         return {}, False
     anchor = effective_base_url or declaring_dir or tsconfig_path.resolve().parent
@@ -175,10 +208,6 @@ def effective_tsconfig_paths(tsconfig_path: Path) -> tuple[dict[str, list[str]],
     for key, targets in raw_paths.items():
         if isinstance(key, str) and isinstance(targets, list):
             rebased[key] = [
-                (anchor / target).resolve().as_posix()
-                if isinstance(target, str) and not Path(target).is_absolute()
-                else target
-                for target in targets
-                if isinstance(target, str)
+                _rebase_lexical(anchor, target) for target in targets if isinstance(target, str)
             ]
     return rebased, "#host/*" in rebased
