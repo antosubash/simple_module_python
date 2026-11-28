@@ -50,6 +50,9 @@ async def test_wildcard_method_route_allowlist(demo_app, demo_client):
         return {"ok": True}
 
     allow_demo_write(demo_app, "*", r"/api/playground/state")
+    # Route regex and predicates compose as OR: a matching regex still allows
+    # the write even when a predicate returns False.
+    allow_demo_write_predicate(demo_app, lambda request, principal: False)
     await demo_client.post(f"/api/users/auth/demo/{USER_ROLE_NAME}")
 
     res = await demo_client.put("/api/playground/state")

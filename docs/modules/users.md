@@ -467,18 +467,23 @@ def customize(app):
 ```
 
 Allowlist rules use `Pattern.fullmatch` against the app-relative route path
-(with dot-segment traversal paths always rejected). Predicates receive a
-metadata-only `Request` (method, headers, query parameters, matched
-`request.path_params`, and `request.state.demo_route_path`, without an ASGI
-receive channel — do not call `await request.body()` or
-`await request.json()`). When `multi_tenant` or `default_tenant` is enabled,
-`TenantMiddleware` has also bound `current_tenant_id` and
-`request.state.tenant_id`; use `getattr(request.state, "tenant_id", None)` in
-predicates that must run on both single-tenant and multi-tenant hosts. Signed-in
-demo requests are unlimited by default, so configure `rate_limit_authenticated`
-or a route rule via `register_rate_limits` if your predicate queries the
-database. Allowing a write only lifts the demo read-only refusal — normal
-authentication, role, and permission checks still apply to the request.
+(with dot-segment traversal paths always rejected). Route regex rules and
+predicates compose as a union (OR): a matching route regex permits the write
+before predicates run, so do not register a broad regex on a path you want to
+narrow with a predicate. Predicates receive a metadata-only `Request` (method,
+headers, query parameters, matched `request.path_params`, and
+`request.state.demo_route_path`, without an ASGI receive channel — do not call
+`await request.body()` or `await request.json()`). When `multi_tenant` or
+`default_tenant` is enabled, `TenantMiddleware` has also bound
+`current_tenant_id` and `request.state.tenant_id`; use
+`getattr(request.state, "tenant_id", None)` in predicates that must run on both
+single-tenant and multi-tenant hosts (and if you mount a separate ASGI sub-app
+with its own tenant middleware, enforce tenant-scoped demo policy inside that
+sub-app). Signed-in demo requests are unlimited by default, so configure
+`rate_limit_authenticated` or a route rule via `register_rate_limits` if your
+predicate queries the database. Allowing a write only lifts the demo read-only
+refusal — normal authentication, role, and permission checks still apply to the
+request.
 
 ### `demo_read_only = false`
 

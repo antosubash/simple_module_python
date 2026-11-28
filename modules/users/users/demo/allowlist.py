@@ -119,25 +119,28 @@ def _isolated_probe_scope(scope: Scope, child_scope: Scope | None = None) -> Sco
     return probe
 
 
-def _descend_mount(route: Any, probe_scope: Scope) -> tuple[dict[str, Any], Any] | None:
-    mounted_app = getattr(route, "app", None)
+def _descend_mount(route: Any, probe_scope: Scope) -> tuple[dict[str, Any], Any, bool] | None:
+    base_app = getattr(route, "_base_app", None) or getattr(route, "app", None)
     mounted_routes = getattr(route, "routes", None)
     if not mounted_routes:
-        mounted_routes = getattr(getattr(mounted_app, "router", None), "routes", None)
+        mounted_routes = getattr(getattr(base_app, "router", None), "routes", None)
     if not mounted_routes:
         return None
     # FastAPI.__call__ replaces scope["root_path"] when a mounted child app sets root_path.
-    child_root_path = getattr(mounted_app, "root_path", "")
+    child_root_path = getattr(base_app, "root_path", "")
     child_scope = {**probe_scope, "root_path": child_root_path} if child_root_path else probe_scope
-    inner_params, inner_route = _match_routes(mounted_routes, child_scope)
+    inner_params, inner_route, _ = _match_routes(mounted_routes, child_scope)
     merged_params = {**probe_scope.get("path_params", {}), **inner_params}
-    return merged_params, inner_route if inner_route is not None else route
+    return merged_params, inner_route if inner_route is not None else route, True
 
 
-def _match_routes(routes: Any, scope: Scope) -> tuple[dict[str, Any], Any]:
+def _match_routes(routes: Any, scope: Scope) -> tuple[dict[str, Any], Any, bool]:
     for route in routes:
         probe = _isolated_probe_scope(scope)
         if _INCLUDED_ROUTER_TYPE and isinstance(route, _INCLUDED_ROUTER_TYPE):
+            dispatch_match, _ = route.matches(probe)
+            if dispatch_match != Match.FULL:
+                continue
             match, child_scope, matched_route, route_context = route._match(probe)
             if match != Match.FULL:
                 continue
@@ -148,7 +151,7 @@ def _match_routes(routes: Any, scope: Scope) -> tuple[dict[str, Any], Any]:
             if mounted is not None:
                 return mounted
             params = dict(next_probe.get("path_params") or {})
-            return params, route_context or matched_route
+            return params, route_context or matched_route, False
 
         match, child_scope = route.matches(probe)
         if match != Match.FULL:
@@ -157,23 +160,23 @@ def _match_routes(routes: Any, scope: Scope) -> tuple[dict[str, Any], Any]:
         mounted = _descend_mount(route, next_probe)
         if mounted is not None:
             return mounted
-        return dict(next_probe.get("path_params") or {}), route
-    return {}, None
+        return dict(next_probe.get("path_params") or {}), route, False
+    return {}, None, False
 
 
-def match_route(scope: Scope) -> tuple[dict[str, Any], Any]:
+def match_route(scope: Scope) -> tuple[dict[str, Any], Any, bool]:
     """Match FastAPI's router on an isolated copy of ``scope``."""
     app = scope.get("app")
     routes = getattr(getattr(app, "router", None), "routes", None)
     if not routes:
-        return {}, None
+        return {}, None, False
     return _match_routes(routes, scope)
 
 
 def build_predicate_request(scope: Scope, *, path_params: dict[str, Any] | None = None) -> Request:
     """Build a metadata-only Request carrying matched path params and route path."""
     if path_params is None:
-        path_params, _ = match_route(scope)
+        path_params, _, _ = match_route(scope)
     predicate_scope: Scope = dict(scope)
     predicate_scope["path_params"] = path_params
     predicate_scope["state"] = {

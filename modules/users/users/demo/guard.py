@@ -222,14 +222,15 @@ class DemoWritePredicateMiddleware:
         state = getattr(scope["app"].state, "users", None)
         allowlist = getattr(state, "demo_write_allowlist", None)
         if user is not None and allowlist is not None:
-            path_params, matched_route = match_route(scope)
-            # On a public route that does not admit API tokens, token_route_guard
-            # would demote a demo PAT to anonymous and re-resolve the tenant after
-            # this middleware runs; never approve a write whose principal/tenant
-            # will change before handler dispatch.
+            path_params, matched_route, via_mount = match_route(scope)
+            # On a host public route that does not admit API tokens,
+            # token_route_guard would demote a demo PAT to anonymous and
+            # re-resolve the tenant after this middleware runs; never approve
+            # a write whose principal/tenant will change before handler dispatch.
             if (
                 is_token_principal(user)
                 and state_dict.get("auth_public")
+                and not via_mount
                 and matched_route is not None
                 and not route_admits_tokens(matched_route)
             ):
