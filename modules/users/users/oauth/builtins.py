@@ -74,8 +74,11 @@ def _oidc(settings: UsersSettings) -> OAuthProvider | None:
             name="oidc",
         )
     except (OpenIDConfigurationError, ValueError, KeyError, TypeError, IndexError):
-        url = urlsplit(settings.oauth_oidc_discovery_url)
-        safe_url = urlunsplit((url.scheme, url.netloc.rsplit("@", 1)[-1], url.path, "", ""))
+        try:
+            url = urlsplit(settings.oauth_oidc_discovery_url)
+            safe_url = urlunsplit((url.scheme, url.netloc.rsplit("@", 1)[-1], url.path, "", ""))
+        except ValueError:
+            safe_url = "<invalid discovery URL>"
         logger.warning(
             "OIDC discovery failed for %s — sign-in temporarily unavailable; "
             "retrying on demand with backoff",

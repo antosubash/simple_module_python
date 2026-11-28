@@ -83,15 +83,22 @@ async def complete_oauth_link(
 
     if existing_link is not None and existing_user is not None:
         if issuer and not existing_link.issuer:
-            # Atomic adoption: only one issuer can ever claim an unscoped link.
-            result = await session.execute(
-                update(OAuthAccount)
-                .where(
-                    col(OAuthAccount.id) == existing_link.id,
-                    col(OAuthAccount.issuer) == "",
-                )
-                .values(issuer=issuer)
-            )
+            # Atomic adoption inside a savepoint so a concurrent scoped insert
+            # maps to OAuthAccountLinkedElsewhereError instead of HTTP 500.
+            try:
+                async with session.begin_nested():
+                    result = await session.execute(
+                        update(OAuthAccount)
+                        .where(
+                            col(OAuthAccount.id) == existing_link.id,
+                            col(OAuthAccount.issuer) == "",
+                        )
+                        .values(issuer=issuer)
+                    )
+            except IntegrityError as exc:
+                if _is_oauth_identity_conflict(exc):
+                    raise OAuthAccountLinkedElsewhereError from None
+                raise
             if (result.rowcount or 0) == 0:
                 current_issuer = await session.scalar(
                     select(OAuthAccount.issuer).where(col(OAuthAccount.id) == existing_link.id)

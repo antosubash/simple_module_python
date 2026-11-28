@@ -128,7 +128,7 @@ export function useEditUserForm(user: EditableUser) {
           api.PATCH('/api/users/admin/{user_id}', {
             params: { path: { user_id: user.id } },
             body: {
-              ...(form.email !== baseline.email && form.email ? { email: form.email } : {}),
+              ...(form.email !== baseline.email ? { email: form.email } : {}),
               ...(form.fullName !== baseline.fullName ? { full_name: form.fullName || null } : {}),
             },
           }),

@@ -148,7 +148,7 @@ function Edit({
           )}
 
           <Slot name={slots.usersEditPanels} props={{ userId: user.id }} />
-          <DangerZone userId={user.id} email={user.email} isSelf={isSelf} />
+          <DangerZone userId={user.id} email={user.email ?? user.id} isSelf={isSelf} />
         </div>
       </PageShell>
     </>
