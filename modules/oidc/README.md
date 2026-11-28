@@ -136,7 +136,7 @@ SM_OIDC_CLIENT_SECRET=<client-secret>
 | `SM_OIDC_TENANT_ID` | — | Used by templated presets (Entra) to derive the discovery URL. |
 | `SM_OIDC_CLIENT_ID` | — | OAuth client id. |
 | `SM_OIDC_CLIENT_SECRET` | — | OAuth client secret. |
-| `SM_OIDC_ROLES_CLAIM_PATH` | preset | Seeds `roles_claim_path`, so the first admin can sign in before the Settings UI is reachable. |
+| `SM_OIDC_ROLES_CLAIM_PATH` | preset | Seeds `roles_claim_path`; combine with seeding `oidc.role_mapping` via `smpy settings import-from-env` before the first admin signs in. |
 
 Only the six environment variables above bootstrap process wiring, secrets and the first admin's roles path.
 These variables seed defaults; explicit DB values can override them.

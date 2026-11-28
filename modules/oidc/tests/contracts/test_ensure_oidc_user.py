@@ -150,6 +150,12 @@ async def test_ensure_oidc_user_concurrent_backfill_preserves_committed_profile(
             await s0.commit()
 
         async with state.session_factory() as s1, state.session_factory() as s2:
+            # Load the empty row into s2's identity map BEFORE s1 commits its backfill.
+            stale = (
+                await s2.execute(select(OidcUserCache).where(OidcUserCache.id == uid))
+            ).scalar_one()
+            assert stale.email == "" and stale.full_name is None
+
             await ensure_oidc_user(
                 s1,
                 "https://idp.example.com",

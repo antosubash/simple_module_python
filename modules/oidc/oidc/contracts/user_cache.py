@@ -57,8 +57,8 @@ async def ensure_oidc_user(
     inserted = (result.rowcount or 0) > 0
 
     stmt = select(OidcUserCache).where(
-        OidcUserCache.issuer == issuer,
-        OidcUserCache.subject == subject,
+        col(OidcUserCache.issuer) == issuer,
+        col(OidcUserCache.subject) == subject,
     )
     row = (await session.execute(stmt)).scalar_one()
     row_id = row.id
