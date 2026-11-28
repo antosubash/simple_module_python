@@ -26,6 +26,8 @@ All notable changes to this project are documented in this file. The format is b
 - OIDC: `oidc.contracts.ensure_oidc_user(session, issuer, subject, *, email=None, full_name=None, user_id=None) -> UUID` idempotently reserves a stable framework UUID for an `(issuer, subject)` pair before the user's first OIDC sign-in (#1218).
 - Users: `users.contracts.allow_demo_write(app, method, pattern)` and `users.contracts.allow_demo_write_predicate(app, predicate)` let hosts and modules allow demo accounts to write to specific routes or resources while keeping the rest of the instance read-only; `auth` `principal_guards` now accept async callables as well as sync ones (#1216).
 - Hosting / Core: `CspSourceRegistry.exempt_prefix(prefix, *, exempt_frame_options=False)` lets a module take ownership of the `Content-Security-Policy` (and optionally `X-Frame-Options`) for a route prefix such as `/p/`, while `SecurityHeadersMiddleware` keeps `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and HSTS enforced (#1284).
+- File storage: `runResumable`, `findSession`, and `discardSession` in `resumable-upload.ts` now accept an optional `base` URL (defaulting to `/api/file-storage/uploads` with trailing slashes stripped) so modules wrapping resumable uploads behind their own routes can reuse the client (#1292).
+- Sharing: `ShareDialog` now supports controlled `open` / `onOpenChange` props and a `trigger` prop (`null` to omit the trigger, a custom `ReactNode`, or `undefined` for the default button) so host pages can open it programmatically (#1293).
 
 ### Changed
 
@@ -42,6 +44,7 @@ All notable changes to this project are documented in this file. The format is b
 - Users: enforce `MAX_FULL_NAME_LENGTH = 255` on `full_name` across user input schemas (`SelfProfileUpdate`, `UserUpdate`, `UserCreate`, `UserInvite`, `UserAdminCreate`, `UserDetailsUpdate`, `AcceptInviteRequest`) so oversized names return 422 instead of a database truncation error, surface inline field errors on `ProfileDetailsCard`, and pluralize the Add people email chip counter (`1 address` vs `N addresses`) (#1282, #1283).
 - Branding: validate non-empty `app_name` client-side on `/admin/branding` with an inline alert and disabled Publish button (#1283).
 - Settings: extract pydantic numeric bounds (`ge`/`le`/`gt`/`lt`) into module settings metadata, wire HTML `min`/`max` and client-side range validation with Save disabled on invalid values, and add upper/lower bounds on host and background-tasks database pool settings (#1283).
+- UI: `InlineBanner` warning tone descriptions now use full-opacity `text-amber-800` instead of `text-amber-800/80` in light mode to meet WCAG AA color contrast (#1301).
 
 ## [0.0.50] — 2026-11-28
 

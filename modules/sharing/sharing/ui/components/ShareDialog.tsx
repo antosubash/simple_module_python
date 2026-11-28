@@ -12,7 +12,7 @@ import {
 import { Input } from '@simple-module-py/ui/components/ui/input';
 import { Label } from '@simple-module-py/ui/components/ui/label';
 import { NativeSelect } from '@simple-module-py/ui/components/ui/native-select';
-import { useId, useState } from 'react';
+import { Fragment, isValidElement, type ReactNode, useId, useRef, useState } from 'react';
 import { MIN_QUERY, useShares } from '../hooks/useShares';
 
 export interface ShareRole {
@@ -24,6 +24,31 @@ export interface ShareDialogProps {
   resourceId: string;
   /** Translated labels for the resource's custom share_roles. Defaults to view/edit. */
   roles?: readonly ShareRole[];
+  /**
+   * Controlled open state. When omitted, the dialog manages its own open state.
+   * Keep a given instance either controlled or uncontrolled for its lifetime.
+   */
+  open?: boolean;
+  /** Called when the dialog requests an open-state change. */
+  onOpenChange?: (open: boolean) => void;
+  /**
+   * Custom trigger rendered inside `<DialogTrigger>`.
+   * - `undefined`: renders the default Share button.
+   * - `null` (or `false`): omits `<DialogTrigger>` entirely (restoring focus to the invoking control on close).
+   * - Interactive element (`<button>`, `<a>`, or a keyboard-operable component forwarding props/refs): slotted via `asChild`.
+   * - Plain text or non-interactive element (e.g. `<span>`): wrapped in a native `<DialogTrigger type="button">`.
+   */
+  trigger?: ReactNode | null;
+}
+
+function isSlottableTrigger(node: ReactNode): boolean {
+  if (!isValidElement(node) || node.type === Fragment) return false;
+  return (
+    typeof node.type === 'function' ||
+    typeof node.type === 'object' ||
+    node.type === 'button' ||
+    node.type === 'a'
+  );
 }
 
 export function ShareDialog(props: ShareDialogProps) {
@@ -31,14 +56,31 @@ export function ShareDialog(props: ShareDialogProps) {
   return <ResourceShareDialog key={`${props.resourceType}/${props.resourceId}`} {...props} />;
 }
 
-function ResourceShareDialog({ resourceType, resourceId, roles }: ShareDialogProps) {
+function ResourceShareDialog({
+  resourceType,
+  resourceId,
+  roles,
+  open: controlledOpen,
+  onOpenChange,
+  trigger,
+}: ShareDialogProps) {
   const { t } = useT();
   const id = useId();
   const options = roles ?? [
     { value: 'view', label: t(keys.sharing.dialog.role_view) },
     { value: 'edit', label: t(keys.sharing.dialog.role_edit) },
   ];
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : uncontrolledOpen;
+  const triggerOmitted = trigger === null || trigger === false;
+  const prevOpenRef = useRef(false);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  if (open && !prevOpenRef.current && triggerOmitted) {
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    returnFocusRef.current = active instanceof HTMLElement ? active : null;
+  }
+  prevOpenRef.current = open;
   const [selected, setSelected] = useState(options[0]?.value ?? '');
   const role = options.some((option) => option.value === selected) ? selected : options[0]?.value;
   const state = useShares(resourceType, resourceId, open);
@@ -51,20 +93,41 @@ function ResourceShareDialog({ resourceType, resourceId, roles }: ShareDialogPro
     };
     return labels[subjectId] ?? fallback;
   };
+  const handleOpenChange = (next: boolean) => {
+    if (state.pending) return;
+    if (!isControlled) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!state.pending) setOpen(next);
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button type="button" variant="outline">
-          {t(keys.sharing.dialog.button)}
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto" showCloseButton={false}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      {triggerOmitted ? null : trigger === undefined ? (
+        <DialogTrigger asChild>
+          <Button type="button" variant="outline">
+            {t(keys.sharing.dialog.button)}
+          </Button>
+        </DialogTrigger>
+      ) : isSlottableTrigger(trigger) ? (
+        <DialogTrigger asChild>{trigger}</DialogTrigger>
+      ) : (
+        <DialogTrigger type="button">{trigger}</DialogTrigger>
+      )}
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto"
+        showCloseButton={false}
+        onCloseAutoFocus={
+          triggerOmitted
+            ? (event) => {
+                const target = returnFocusRef.current;
+                returnFocusRef.current = null;
+                if (target?.isConnected) {
+                  event.preventDefault();
+                  target.focus();
+                }
+              }
+            : undefined
+        }
+      >
         <DialogHeader>
           <DialogTitle>{t(keys.sharing.dialog.title)}</DialogTitle>
           <DialogDescription>{t(keys.sharing.dialog.description)}</DialogDescription>
