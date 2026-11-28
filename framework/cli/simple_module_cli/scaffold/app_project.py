@@ -35,6 +35,7 @@ from simple_module_cli.scaffold._local_env import (
     write_local_env,
 )
 from simple_module_cli.scaffold.case import to_kebab_case, to_pascal_case, to_snake_case
+from simple_module_cli.scaffold.cli_assets import scaffold_cli_package
 from simple_module_cli.scaffold.docker_assets import scaffold_docker_assets
 from simple_module_cli.scaffold.recipes import RECIPES, ScaffoldCtx
 from simple_module_cli.scaffold.scaffolding import (
@@ -69,6 +70,8 @@ def create_app_project(
     tenancy: bool = False,
     selected: Sequence[str] | None = None,
     flat: bool = False,
+    include_cli: bool = True,
+    cli_name: str | None = None,
 ) -> tuple[Path, list[Path]]:
     """Greenfield ``simple-module new`` scaffold.
 
@@ -84,6 +87,8 @@ def create_app_project(
     scaffold copy was skipped because the user already had one.
     """
     chosen = list(selected) if selected is not None else list(PRESETS["standard"])
+    if include_cli and "api_tokens" not in chosen:
+        chosen.append("api_tokens")
     resolved, _added = expand_deps(chosen)
 
     display_names = [to_pascal_case(CATALOG[m].display) for m in resolved]
@@ -176,6 +181,14 @@ def create_app_project(
             RECIPES[recipe_key].apply(target, ctx)
 
     scaffold_docker_assets(target, ctx, flat=flat)
+    if include_cli:
+        scaffold_cli_package(
+            target,
+            app_name=name,
+            framework_version=_FRAMEWORK_VERSION,
+            cli_name=cli_name,
+            flat=flat,
+        )
     # Last, so .env picks up every key the recipes added to .env.example.
     write_local_env(target, secret_keys=secret_keys, overrides=local_overrides)
 

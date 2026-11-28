@@ -22,10 +22,49 @@ directory to `PATH` (uv warns when it is missing).
 uv tool install ./host_cli
 ```
 
-A downstream app gets its own CLI the same way: a small package with
-`[project.scripts]`, an `openapi.json` exported by `smpy openapi export --out ...`
-(re-export after API changes), an optional defaults file, and a `main()` calling
-`build_cli`. See [Remote CLI engine](/framework/remote-cli).
+## Scaffolding a project CLI
+
+`smpy new <name>` scaffolds a project CLI under `cli/` by default and adds
+`simple_module_api_tokens` (with its initial migration) so the app can mint
+tokens right away:
+
+```bash
+smpy new my-app --yes                  # includes cli/ and api_tokens by default
+smpy new my-app --yes --cli-name acme  # override the CLI command name
+smpy new my-app --yes --no-cli         # omit cli/ and api_tokens
+```
+
+In the default workspace layout, `cli/` is a sibling uv workspace member of
+`host/` (a uv workspace member cannot be nested inside another member), so
+`make install` installs the command into the workspace venv (`uv run my-app --help`)
+and `uv tool install ./cli` installs it standalone.
+
+To add a project CLI to an existing app:
+
+```bash
+uv run smpy add cli
+```
+
+`smpy add cli` is idempotent and never overwrites edited files. It creates
+`cli/`, adds `cli` to `[tool.uv.workspace].members` (in workspace apps), appends
+`cli-schema` and `ci-cli-schema-fresh` to `Makefile`, and adds
+`.github/workflows/cli.yml` (schema freshness check) and
+`.github/workflows/release-cli.yml` (builds the wheel with
+`uv build cli --wheel --out-dir cli/dist` on `v*` tags). If the host does not
+declare `simple_module_api_tokens` yet, `smpy add cli` prints the dependency,
+`SM_MODULES_ENABLED` enablement, and migration commands as separate steps
+instead of modifying `host/pyproject.toml`.
+
+To export the real host app's OpenAPI schema offline (including host routers and
+`customize`, without requiring a live database or migrations), pass `--app`:
+
+```bash
+uv run smpy openapi export --app host.main:create_app --out cli/my_app_cli/openapi.json
+```
+
+`make cli-schema` wraps this command (using `main:create_app` in `--flat`
+apps), and `make ci-cli-schema-fresh` fails when the committed schema is stale.
+See [Remote CLI engine](/framework/remote-cli) for providers and schema extensions.
 
 ## Environments
 
@@ -75,7 +114,14 @@ Approval strictly requires a signed-in browser session (never a bearer token).
 ### Sign in with a personal access token
 
 Sign in to the app in a browser, open `<environment url>/api-tokens/` and create
-a personal access token. Tick the permissions the commands you will run need: a
+a personal access token.
+
+> **Multi-tenant apps (`--tenancy` / `SM_MULTI_TENANT=true`):** every token is
+> pinned to an organisation. Before minting your first token, create an
+> organisation and switch to it in the web UI — otherwise the server returns
+> `409` ("Choose an organisation…").
+
+Tick the permissions the commands you will run need: a
 token holds at most the scopes you give it, and a command the token cannot use
 answers 403 (the hint names the missing permission). Tokens cannot manage tokens
 (`smdev api --session-only` lists every route a token cannot call), and a token

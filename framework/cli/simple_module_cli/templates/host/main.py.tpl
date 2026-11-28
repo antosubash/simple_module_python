@@ -2,7 +2,13 @@
 
 from simple_module_hosting.boot.host import build_host_app
 
-app = build_host_app(__file__, app_name="{{HOST_NAME}}", routers=("routes:router",))
+
+def create_app():
+    """Build the host FastAPI application."""
+    return build_host_app(__file__, app_name="{{HOST_NAME}}", routers=("routes:router",))
+
+
+app = create_app()
 
 if __name__ == "__main__":
     import uvicorn
