@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from ipaddress import ip_address
+from typing import Annotated, Any
 
 from fastapi import Depends, Request
 from simple_module_inertia import INERTIA_HEADER, Inertia, is_inertia_request
@@ -13,13 +14,36 @@ from simple_module_hosting.frontend._inertia_shared import resolve_inertia_share
 SESSION_CLEAR_HISTORY_KEY = "_inertia_clear_history"
 
 
+def _is_secure_browser_context(request: Request) -> bool:
+    """True when browsers expose ``crypto.subtle`` for Inertia history encryption.
+
+    Plain HTTP on non-loopback LAN addresses is not a secure context, so
+    enabling ``encryptHistory`` there stalls Inertia's client history writes.
+    """
+    if request.url.scheme == "https":
+        return True
+    hostname = (request.url.hostname or "").lower().rstrip(".")
+    if hostname in {"localhost", "testserver"} or hostname.endswith(".localhost"):
+        return True
+    try:
+        return ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
 def apply_inertia_history_policy(request: Request, inertia: Inertia) -> None:
-    """Apply one-shot post-logout history clearing and authenticated encryption."""
-    session = request.scope.get("session")
-    if isinstance(session, dict) and session.pop(SESSION_CLEAR_HISTORY_KEY, False):
-        inertia.clear_history()
-    if getattr(request.state, "user", None) is not None:
-        inertia.encrypt_history()
+    """Apply post-logout history clearing and encryption only when rendering a page."""
+    original_render = inertia.render
+
+    async def _render_with_history_policy(*args: Any, **kwargs: Any) -> Any:
+        session = request.scope.get("session")
+        if isinstance(session, dict) and session.pop(SESSION_CLEAR_HISTORY_KEY, False):
+            inertia.clear_history()
+        if getattr(request.state, "user", None) is not None and _is_secure_browser_context(request):
+            inertia.encrypt_history()
+        return await original_render(*args, **kwargs)
+
+    inertia.render = _render_with_history_policy  # type: ignore[method-assign]
 
 
 async def get_inertia(request: Request) -> Inertia:
