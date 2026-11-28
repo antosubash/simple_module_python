@@ -55,10 +55,12 @@ def test_login_rejects_token_argument(make_cli, logged_in):
     assert cli.requests == []
 
 
-def test_login_plain_points_to_token_modes(make_cli, logged_in):
+def test_login_no_browser_conflicts_with_token_modes(make_cli, logged_in):
     cli = make_cli()
-    result = logged_in(cli, login=False).invoke(cli, ["login"])
-    assert result.exit_code == 1 and "--token" in result.output
+    runner = logged_in(cli, login=False)
+    for flag in ("--token", "--token-stdin"):
+        result = runner.invoke(cli, ["login", flag, "--no-browser"])
+        assert result.exit_code == 1 and "--no-browser" in result.output
 
 
 def test_login_rejected_token_not_stored(make_cli, keyring_store, logged_in):

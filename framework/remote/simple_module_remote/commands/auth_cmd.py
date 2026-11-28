@@ -6,6 +6,7 @@ import sys
 
 import click
 
+from simple_module_remote.commands.device_login import run_device_login
 from simple_module_remote.commands.runtime import (
     WHOAMI_PATH,
     AppState,
@@ -13,6 +14,7 @@ from simple_module_remote.commands.runtime import (
     fetch_whoami,
     state_of,
 )
+from simple_module_remote.commands.schema_cmd import sync_env_best_effort
 from simple_module_remote.config.credentials import (
     CredentialError,
     StoredCredential,
@@ -51,25 +53,41 @@ class _LoginCommand(click.Command):
             return super().parse_args(ctx, args)
         except click.UsageError:
             raise CliError(
-                "login takes no arguments and no token value: use --token (hidden prompt) "
-                "or --token-stdin (--env and --tenant go before the word login)"
+                "login takes no arguments and no token value: run `login` for browser sign-in, "
+                "or use --token (hidden prompt) / --token-stdin "
+                "(--env and --tenant go before the word login)"
             ) from None
 
 
 @click.command(
-    "login", cls=_LoginCommand, help="Store a personal access token for the selected environment."
+    "login",
+    cls=_LoginCommand,
+    help="Sign in via browser device approval, or store a personal access token.",
 )
 @click.option("--token", "prompt_token", is_flag=True, help="Prompt for the token (hidden input).")
 @click.option("--token-stdin", is_flag=True, help="Read the token from one line of stdin.")
+@click.option(
+    "--no-browser",
+    is_flag=True,
+    help="Print the verification URL instead of opening a browser.",
+)
 @click.pass_context
-def login(ctx: click.Context, prompt_token: bool, token_stdin: bool) -> None:
+def login(
+    ctx: click.Context,
+    prompt_token: bool,
+    token_stdin: bool,
+    no_browser: bool,
+) -> None:
     state = state_of(ctx)
     if prompt_token and token_stdin:
         raise CliError("choose one of --token and --token-stdin")
-    if not (prompt_token or token_stdin):
-        raise CliError("browser login arrives in a later release: use --token or --token-stdin")
-    env, _ = state.select()
-    if token_stdin:
+    if no_browser and (prompt_token or token_stdin):
+        raise CliError("--no-browser applies only to browser login, not --token or --token-stdin")
+    env, explicit = state.select()
+    used_browser = not (prompt_token or token_stdin)
+    if used_browser:
+        candidate = run_device_login(state, env, no_browser=no_browser)
+    elif token_stdin:
         candidate = sys.stdin.readline(MAX_TOKEN_CHARS + 2).strip()
         if len(candidate) > MAX_TOKEN_CHARS:
             raise CliError(f"the token is longer than {MAX_TOKEN_CHARS} characters")
@@ -120,6 +138,8 @@ def login(ctx: click.Context, prompt_token: bool, token_stdin: bool) -> None:
         click.echo("warning: no OS keyring; token stored in a 0600 file", err=True)
     click.echo(f"logged in to {where} as {sanitize(str(who.get('email', 'unknown')))}")
     _adopt_as_current(state, env.name)
+    if used_browser:
+        sync_env_best_effort(state, env, explicit, token=candidate)
 
 
 def _adopt_as_current(state: AppState, name: str) -> None:

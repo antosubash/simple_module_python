@@ -15,6 +15,7 @@ from simple_module_hosting.i18n.i18n_deps import TranslatorDep
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api_tokens.core.settings import ApiTokensSettings
+from api_tokens.credentials.device_service import DeviceAuthService
 from api_tokens.credentials.service import ApiTokenService, TokenError
 
 
@@ -22,6 +23,14 @@ async def get_api_token_service(
     request: Request, db: AsyncSession = Depends(get_db)
 ) -> ApiTokenService:
     return ApiTokenService(db, get_user_directory(request.app))
+
+
+async def get_device_auth_service(db: AsyncSession = Depends(get_db)) -> DeviceAuthService:
+    return DeviceAuthService(db)
+
+
+def get_secret_key(request: Request) -> str:
+    return request.app.state.sm.settings.secret_key
 
 
 def get_settings(request: Request) -> ApiTokensSettings:
@@ -69,5 +78,6 @@ def http_error(t, exc: TokenError) -> HTTPException:
 
 
 ApiTokenServiceDep = Annotated[ApiTokenService, Depends(get_api_token_service)]
+DeviceAuthServiceDep = Annotated[DeviceAuthService, Depends(get_device_auth_service)]
 SettingsDep = Annotated[ApiTokensSettings, Depends(get_settings)]
 SessionPrincipal = Annotated[UserContext, Depends(require_session_principal)]

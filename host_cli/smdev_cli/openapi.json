@@ -7832,6 +7832,94 @@
         ]
       }
     },
+    "/api/api_tokens/device/start": {
+      "post": {
+        "tags": [
+          "ApiTokens"
+        ],
+        "summary": "Device Start",
+        "description": "Start a device authorization request and return codes for the CLI.",
+        "operationId": "api_tokens_device_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceStartResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-sm-token": false,
+        "security": []
+      }
+    },
+    "/api/api_tokens/device/token": {
+      "post": {
+        "tags": [
+          "ApiTokens"
+        ],
+        "summary": "Device Token",
+        "description": "Poll for an approved PAT; returns RFC 8628 errors or the token once.",
+        "operationId": "api_tokens_device_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceTokenResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-sm-token": false,
+        "security": []
+      }
+    },
     "/api/permissions/": {
       "get": {
         "tags": [
@@ -8726,6 +8814,144 @@
         ],
         "title": "CreatedToken",
         "description": "The one response that carries the plaintext token."
+      },
+      "DeviceStartRequest": {
+        "properties": {
+          "client_name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Client Name"
+          },
+          "hostname": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Hostname"
+          },
+          "tenant": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant"
+          }
+        },
+        "type": "object",
+        "required": [
+          "client_name",
+          "hostname"
+        ],
+        "title": "DeviceStartRequest",
+        "description": "Initiate an RFC 8628 device authorization flow for a CLI."
+      },
+      "DeviceStartResponse": {
+        "properties": {
+          "device_code": {
+            "type": "string",
+            "title": "Device Code"
+          },
+          "user_code": {
+            "type": "string",
+            "title": "User Code"
+          },
+          "verification_uri": {
+            "type": "string",
+            "title": "Verification Uri"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          },
+          "interval": {
+            "type": "integer",
+            "title": "Interval"
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_code",
+          "user_code",
+          "verification_uri",
+          "expires_in",
+          "interval"
+        ],
+        "title": "DeviceStartResponse",
+        "description": "Response from ``POST /api/api_tokens/device/start``."
+      },
+      "DeviceTokenRequest": {
+        "properties": {
+          "device_code": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Device Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_code"
+        ],
+        "title": "DeviceTokenRequest",
+        "description": "Poll ``POST /api/api_tokens/device/token`` for an approved token."
+      },
+      "DeviceTokenResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          },
+          "tenant_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Slug"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token"
+        ],
+        "title": "DeviceTokenResponse",
+        "description": "One-time token delivery from ``POST /api/api_tokens/device/token``."
       },
       "ErrorModel": {
         "properties": {

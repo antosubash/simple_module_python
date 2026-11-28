@@ -111,5 +111,34 @@
         "help": "The longest expiry a new token can be given. Existing tokens keep their own expiry."
       }
     }
+  },
+  "device": {
+    "title": "Approve CLI sign-in",
+    "description": "Confirm the code shown in your terminal to grant this command-line client a personal access token.",
+    "code_label": "Verification code",
+    "code_placeholder": "XXXX-XXXX",
+    "continue": "Continue",
+    "confirm_heading": "Verify this code matches your terminal",
+    "client": "Client",
+    "hostname": "Host",
+    "server": "Server",
+    "tenant": "Organisation",
+    "no_tenants": "You do not belong to any active organisation.",
+    "scopes_select_all": "Select all",
+    "scopes_clear": "Clear",
+    "approve": "Approve",
+    "deny": "Deny",
+    "approved_title": "CLI sign-in approved",
+    "approved_description": "A personal access token ({name}) was created. You can close this tab and return to your terminal.",
+    "denied_title": "CLI sign-in denied",
+    "denied_description": "The sign-in request was rejected. No token was created. You can close this tab.",
+    "manage_tokens": "Manage API tokens",
+    "errors": {
+      "invalid_code": "That verification code is not valid. Check the code in your terminal and try again.",
+      "expired": "This verification code has expired. Start the login command again in your terminal.",
+      "locked": "Too many failed attempts. This sign-in request has been locked — start login again.",
+      "already_handled": "This sign-in request has already been completed.",
+      "tenant_invalid": "Choose an active organisation you belong to."
+    }
   }
 }

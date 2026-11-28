@@ -15,13 +15,14 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection
 from enum import StrEnum
-from typing import Any
+from typing import Any, NamedTuple
 
 from simple_module_core.modules.app_state import (
     get_services,
     get_tenant_exists,
     get_tenant_members,
     get_tenant_slug,
+    get_user_tenants,
 )
 
 TENANT_ROLE_PREFIX = "tenant:"
@@ -143,6 +144,25 @@ async def tenant_member_ids(
     return set(await check(db, tenant_id, user_ids))
 
 
+class UserTenant(NamedTuple):
+    """One active tenant membership belonging to a user."""
+
+    id: str
+    slug: str
+    name: str
+    role: str
+
+
+UserTenants = Callable[[str], Awaitable[list[UserTenant]]]
+"""``async (user_id) -> list[UserTenant]``: active tenant memberships of a user."""
+
+
+async def user_tenants(app: Any, user_id: str) -> list[UserTenant] | None:
+    """Active tenant memberships for *user_id*, or ``None`` when no tenants module is installed."""
+    lookup: UserTenants | None = get_user_tenants(app)
+    return None if lookup is None else list(await lookup(user_id))
+
+
 __all__ = [
     "TENANT_ROLE_PREFIX",
     "TenancyMode",
@@ -150,10 +170,13 @@ __all__ = [
     "TenantMembers",
     "TenantRole",
     "TenantSlug",
+    "UserTenant",
+    "UserTenants",
     "is_tenant_role",
     "request_tenant_id",
     "tenant_exists",
     "tenant_member_ids",
     "tenant_role",
     "tenant_slug",
+    "user_tenants",
 ]
