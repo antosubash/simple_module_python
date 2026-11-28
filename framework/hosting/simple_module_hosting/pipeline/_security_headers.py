@@ -6,6 +6,7 @@ import secrets
 from typing import TYPE_CHECKING
 
 from starlette.datastructures import MutableHeaders
+from starlette.routing import get_route_path
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from simple_module_hosting.pipeline._csp_dynamic import DynamicCsp
@@ -18,6 +19,7 @@ _MSG_RESPONSE_START = "http.response.start"
 
 # Security response header names
 _HEADER_CSP = "Content-Security-Policy"
+_HEADER_CSP_BYTES = b"content-security-policy"
 _HEADER_HSTS = "Strict-Transport-Security"
 _HEADER_REFERRER_POLICY = "Referrer-Policy"
 
@@ -125,28 +127,38 @@ class SecurityHeadersMiddleware:
         nonce = secrets.token_urlsafe(16)
         scope.setdefault("state", {})["csp_nonce"] = nonce
         exemption = (
-            self._csp_registry.exemption_for(scope.get("path", ""))
+            self._csp_registry.exemption_for(get_route_path(scope))
             if self._csp_registry is not None
             else None
         )
-        skip_xfo = exemption is not None and exemption.exempt_frame_options
-        replace_names = self._always_names if skip_xfo else self._static_names
-        static_headers = self._always_headers if skip_xfo else self._static_headers
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == _MSG_RESPONSE_START:
+                is_not_modified = message.get("status") == _HTTP_NOT_MODIFIED
+                incoming = message.get("headers", ())
+                has_response_csp = any(
+                    name.lower() == _HEADER_CSP_BYTES and value.strip() for name, value in incoming
+                )
+                # Only honor a prefix exemption when the response supplies its
+                # own CSP (or on 304, which refreshes a cached 200's headers):
+                # framework error pages (e.g. HTML 404s) under an exempt prefix
+                # keep the host's CSP and framing defaults.
+                exempt_active = exemption is not None and (has_response_csp or is_not_modified)
+                skip_xfo = exempt_active and exemption.exempt_frame_options
+                replace_names = self._always_names if skip_xfo else self._static_names
+                static_headers = self._always_headers if skip_xfo else self._static_headers
                 # Build a fresh list: the app's own list (or tuple) is never mutated.
-                raw = [h for h in message.get("headers", ()) if h[0] not in replace_names]
+                raw = [h for h in incoming if h[0].lower() not in replace_names]
                 raw.extend(static_headers)
                 message["headers"] = raw
                 headers = MutableHeaders(raw=raw)
                 # A 304 refreshes the cached response's headers: adding the default
                 # there would replace a stricter policy the cached 200 carried.
-                if message.get("status") != _HTTP_NOT_MODIFIED:
+                if not is_not_modified:
                     headers.setdefault(_HEADER_REFERRER_POLICY, _REFERRER_STRICT_ORIGIN)
                 # A 304 refreshes the cached response's headers: a new nonce there
                 # would no longer match the cached body, so keep the cached CSP.
-                if exemption is None and self.csp and message.get("status") != _HTTP_NOT_MODIFIED:
+                if not exempt_active and self.csp and not is_not_modified:
                     # Separate policies intersect, so a response's own policy is
                     # kept beside the app policy: it can tighten a page (#870) but
                     # never relax default-src or frame-ancestors.

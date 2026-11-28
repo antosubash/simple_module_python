@@ -93,7 +93,13 @@ async def test_traversal_path_never_matches_exempt_prefix():
     messages = []
 
     async def raw_app(scope, receive, send):
-        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-security-policy", _SANDBOX_CSP.encode("latin-1"))],
+            }
+        )
         await send({"type": "http.response.body", "body": b""})
 
     async def send(message):
@@ -104,9 +110,100 @@ async def test_traversal_path_never_matches_exempt_prefix():
     middleware = SecurityHeadersMiddleware(raw_app, csp_registry=registry)
     await middleware({"type": "http", "path": "/p/../admin"}, None, send)
 
+    csp_headers = [v for k, v in messages[0]["headers"] if k.lower() == b"content-security-policy"]
     headers = dict(messages[0]["headers"])
-    assert b"content-security-policy" in headers
+    assert len(csp_headers) == 2
     assert headers[b"x-frame-options"] == b"SAMEORIGIN"
+
+
+async def test_exempt_prefix_uses_app_relative_route_path_with_root_path():
+    async def send_sandbox(scope, receive, send):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-security-policy", _SANDBOX_CSP.encode("latin-1"))],
+            }
+        )
+        await send({"type": "http.response.body", "body": b""})
+
+    registry = CspSourceRegistry()
+    registry.exempt_prefix("/p/", exempt_frame_options=True)
+    middleware = SecurityHeadersMiddleware(send_sandbox, csp_registry=registry)
+
+    # Deployment mounted at /p: /p/admin has app-relative path /admin, NOT exempt.
+    unrelated: list[dict] = []
+
+    async def capture_unrelated(message: dict) -> None:
+        unrelated.append(message)
+
+    await middleware(
+        {"type": "http", "root_path": "/p", "path": "/p/admin"},
+        None,
+        capture_unrelated,
+    )
+    unrelated_csp = [
+        v for k, v in unrelated[0]["headers"] if k.lower() == b"content-security-policy"
+    ]
+    assert len(unrelated_csp) == 2
+    assert dict(unrelated[0]["headers"])[b"x-frame-options"] == b"SAMEORIGIN"
+
+    # Deployment mounted at /site: /site/p/embed has app-relative path /p/embed, exempt.
+    prefixed: list[dict] = []
+
+    async def capture_prefixed(message: dict) -> None:
+        prefixed.append(message)
+
+    await middleware(
+        {"type": "http", "root_path": "/site", "path": "/site/p/embed"},
+        None,
+        capture_prefixed,
+    )
+    prefixed_csp = [v for k, v in prefixed[0]["headers"] if k.lower() == b"content-security-policy"]
+    assert prefixed_csp == [_SANDBOX_CSP.encode("latin-1")]
+    assert b"x-frame-options" not in dict(prefixed[0]["headers"])
+
+
+async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_preserves_304():
+    async def no_csp_404(request):
+        return HTMLResponse("not found", status_code=404)
+
+    async def blank_csp(request):
+        return HTMLResponse("ok", headers={"Content-Security-Policy": "   "})
+
+    async def cached_304(request):
+        return PlainTextResponse("", status_code=304)
+
+    registry = CspSourceRegistry()
+    registry.exempt_prefix("/p/", exempt_frame_options=True)
+    app = SecurityHeadersMiddleware(
+        Starlette(
+            routes=[
+                Route("/p/missing", no_csp_404),
+                Route("/p/blank", blank_csp),
+                Route("/p/cached", cached_304),
+            ]
+        ),
+        csp_registry=registry,
+    )
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        missing = await client.get("/p/missing")
+        blank = await client.get("/p/blank")
+        not_mod = await client.get("/p/cached")
+
+    assert missing.status_code == 404
+    assert "script-src 'self' 'nonce-" in missing.headers["content-security-policy"]
+    assert missing.headers["x-frame-options"] == "SAMEORIGIN"
+
+    assert any(
+        "script-src 'self' 'nonce-" in v for v in blank.headers.get_list("content-security-policy")
+    )
+    assert blank.headers["x-frame-options"] == "SAMEORIGIN"
+
+    assert not_mod.status_code == 304
+    assert "content-security-policy" not in not_mod.headers
+    assert "x-frame-options" not in not_mod.headers
 
 
 async def test_module_register_csp_sources_exempt_prefix_end_to_end(monkeypatch):
