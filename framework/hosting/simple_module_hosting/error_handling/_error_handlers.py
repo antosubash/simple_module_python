@@ -15,7 +15,10 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from simple_module_hosting.error_handling._error_negotiation import _wants_json
-from simple_module_hosting.error_handling._error_page import render_error_page
+from simple_module_hosting.error_handling._error_page import (
+    render_error_page,
+    should_expose_permission,
+)
 from simple_module_hosting.error_handling.sanitization import sanitize_error_payload
 from simple_module_hosting.frontend.inertia_utils import redirect_back_with_errors
 from simple_module_hosting.observability._observability import CorrelationIdMiddleware
@@ -32,9 +35,16 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> Respon
     # body, since both answer with the same status.
     headers = getattr(exc, "headers", None)
     detail = sanitize_error_payload(exc.detail)
+    required: str | None = None
+    if isinstance(exc, PermissionDenied):
+        if should_expose_permission(request):
+            required = exc.permission
+        else:
+            # Redact both default and custom details when permission exposure
+            # is disabled so no permission string leaks into JSON or HTML props.
+            detail = "Forbidden"
     if exc.status_code in _INERTIA_ERROR_STATUSES and not _wants_json(request):
         message = str(detail) if detail else ""
-        required = exc.permission if isinstance(exc, PermissionDenied) else None
         return await render_error_page(request, exc.status_code, message, headers, required)
     return JSONResponse(
         status_code=exc.status_code,

@@ -63,11 +63,13 @@ class InertiaMiddleware:
                 headers = MutableHeaders(scope=message)
                 html = headers.get("content-type", "").split(";", 1)[0].strip() == "text/html"
                 payload = inertia or "x-inertia" in headers
+                authenticated = (scope.get("state") or {}).get("user") is not None
                 if payload or html:
                     add_vary(headers)
-                if payload:
-                    # The payload carries this user's auth, permissions and menus:
-                    # it must never answer a page request from a cache (GH #272).
+                if payload or (html and authenticated):
+                    # Authenticated HTML and Inertia payloads carry this user's
+                    # auth, permissions and menus: never serve them from cache
+                    # or let Back restore a signed-in page after logout (#272, #1232).
                     headers["cache-control"] = "private, no-store"
                     del headers["etag"]
                 if inertia:

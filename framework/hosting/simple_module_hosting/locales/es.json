@@ -110,6 +110,15 @@
         "label": "Página tras iniciar sesión",
         "help": "Adónde llegan los usuarios tras iniciar sesión. Debe ser una ruta de este sitio, como /dashboard."
       },
+      "expose_required_permission": {
+        "label": "Mostrar permiso faltante en 403",
+        "help": "Controla si las respuestas y páginas de error 403 muestran el permiso requerido.",
+        "choices": {
+          "always": "Siempre",
+          "admin_only": "Solo en rutas de administración",
+          "never": "Nunca"
+        }
+      },
       "auth_provider": {
         "label": "Proveedor de autenticación",
         "help": "Qué módulo de inicio de sesión está activo cuando hay varios instalados, por ejemplo users o keycloak."

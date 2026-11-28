@@ -1,7 +1,7 @@
 import { Head } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import { PageShell } from '@simple-module-py/ui/components/PageShell';
-import { AuthenticatedLayout } from '@simple-module-py/ui/layouts/AuthenticatedLayout';
+import { AppShellLayout } from '@simple-module-py/ui/layouts/AuthenticatedLayout';
 import { PasswordCard } from '../auth_local/components/PasswordCard';
 import { PreferencesCard } from '../auth_local/components/PreferencesCard';
 import { ProfileDetailsCard } from '../auth_local/components/ProfileDetailsCard';
@@ -48,5 +48,5 @@ function Profile({ user }: Props) {
   );
 }
 
-Profile.layout = [AuthenticatedLayout];
+Profile.layout = [AppShellLayout];
 export default Profile;

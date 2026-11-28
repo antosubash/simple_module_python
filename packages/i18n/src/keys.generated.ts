@@ -1158,6 +1158,15 @@ export const keys = {
           help: 'hosting.settings_form.fields.default_tenant.help',
           label: 'hosting.settings_form.fields.default_tenant.label',
         },
+        expose_required_permission: {
+          choices: {
+            admin_only: 'hosting.settings_form.fields.expose_required_permission.choices.admin_only',
+            always: 'hosting.settings_form.fields.expose_required_permission.choices.always',
+            never: 'hosting.settings_form.fields.expose_required_permission.choices.never',
+          },
+          help: 'hosting.settings_form.fields.expose_required_permission.help',
+          label: 'hosting.settings_form.fields.expose_required_permission.label',
+        },
         forwarded_host_allowlist: {
           help: 'hosting.settings_form.fields.forwarded_host_allowlist.help',
           label: 'hosting.settings_form.fields.forwarded_host_allowlist.label',

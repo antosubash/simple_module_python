@@ -171,5 +171,9 @@ def setup_inertia(
         use_flash_errors=True,
         site=site_info,
     )
+    from simple_module_hosting.frontend.inertia_deps import SESSION_CLEAR_HISTORY_KEY
+    from simple_module_hosting.pipeline.session import preserve_across_sign_in
+
+    preserve_across_sign_in(app, SESSION_CLEAR_HISTORY_KEY)
     app.state.inertia_dependency = inertia_dependency_factory(inertia_config)
     return inertia_config

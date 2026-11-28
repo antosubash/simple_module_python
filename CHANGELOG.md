@@ -16,6 +16,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Hosting / UI: `HostSettings.expose_required_permission` (`"always"`, `"admin_only"`, `"never"`) controls whether 403 responses and error pages expose the missing permission string; `@simple-module-py/ui` `LayoutComponents` now supports `AppLayout` and `ErrorLayout` overrides (used by `ErrorShell` and `users/pages/Profile.tsx` via `AppShellLayout`) (#1253, #1232).
+- Users: `/users/login?next=...` now honors validated same-origin `next` query targets via `safe_next_or_none` (#1232).
 - Frontend / CLI: module pages can now import host-owned UI components via `#host/*` (resolved to `host/client_app/` by `@simple-module-py/vite-plugin`, scaffolded in `host/client_app/tsconfig.json` by `smpy new`, and injected into generated module tsconfigs by `smpy gen` / `smpy host typecheck` when missing), documented in `docs/module-authoring.md` (#1223).
 - OIDC: `oidc.contracts.ensure_oidc_user(session, issuer, subject, *, email=None, full_name=None, user_id=None) -> UUID` idempotently reserves a stable framework UUID for an `(issuer, subject)` pair before the user's first OIDC sign-in (#1218).
 - Users: `users.contracts.allow_demo_write(app, method, pattern)` and `users.contracts.allow_demo_write_predicate(app, predicate)` let hosts and modules allow demo accounts to write to specific routes or resources while keeping the rest of the instance read-only; `auth` `principal_guards` now accept async callables as well as sync ones (#1216).
@@ -23,6 +25,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Hosting: `login_redirect_url` now falls back to `/` when the Dashboard module is not installed instead of picking the first arbitrary module view prefix (#1232).
+- Inertia / Hosting: authenticated HTML responses now emit `Cache-Control: private, no-store` (with `ETag` removed) and authenticated Inertia pages enable `encryptHistory` by default so signed-in pages are not restorable via Back after logout (#1232).
+- UI: darken `--input` border contrast in light and dark themes to meet WCAG 1.4.11 (≥ 3:1), expand touch targets on `Input`, `Checkbox`, and `RadioGroupItem`, and prevent horizontal overflow in `SidebarLayout` at 200% zoom (#1232).
 - OIDC: **Behaviour change:** `OidcSettings.role_mapping` now defaults to `{}` instead of `{"admin": "admin", "user": "user"}` so no shared-IdP role grants application privileges until explicitly mapped (#1217).
 
 ### Fixed

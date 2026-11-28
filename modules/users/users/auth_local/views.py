@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from ipaddress import IPv6Address, ip_address
 
@@ -75,8 +76,7 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
     users_state = request.app.state.users
     users_settings = users_state.settings
     oauth_error = request.query_params.get("oauth_error")
-    # Only direct loopback development requests get click-to-fill credentials,
-    # resolved the same way as the boot-time seeder.
+    # Only direct loopback dev requests get click-to-fill credentials.
     dev_accounts: list[dict[str, str]] = []
     if request.app.state.sm.settings.is_development and _is_direct_loopback(request):
         resolved = resolve_bootstrap_credentials()
@@ -89,22 +89,20 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
                         "password": resolved[password_key],
                     }
                 )
+    raw_next = request.query_params.get("next")
+    query_next = (
+        safe_next_or_none(raw_next)
+        if raw_next and len(json.dumps(raw_next).encode()) <= 1024
+        else None
+    )
+    if query_next is not None:
+        request.session[SESSION_NEXT_KEY] = query_next
     response = await inertia.render(
         _PAGE_LOGIN,
         {
             "csrfToken": get_csrf_token(request),
             "allow_signup": users_settings.allow_signup,
-            # One entry per configured demo account, in button order. Carries
-            # no passwords: each button posts to /api/users/auth/demo/{role}
-            # and the server looks the account up itself. ``read_only`` is
-            # here so the card can say what the visitor will and will not be
-            # able to do before they click, rather than after their first
-            # refused save.
-            #
-            # Not ``demo`` — that name belongs to the shared prop describing
-            # the *current* session (``users.web.shared_props``). Page props win
-            # the merge, so reusing it would have this key quietly shadow the
-            # banner's on this one page.
+            # Named ``demo_signin`` so it never shadows the ``demo`` shared prop.
             "demo_signin": {
                 "accounts": [
                     {"role": account.role} for account in resolve_demo_accounts(users_settings)
@@ -113,12 +111,10 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
             },
             # Clear previously received credentials even on a partial reload.
             "dev_accounts": always(dev_accounts),
-            # Where AuthMiddleware bounced them from, when it bounced them.
-            # Read, not popped: a reload of the login page must not silently
-            # downgrade the deep link to the default landing page. The POST
-            # handler clears it once login actually succeeds.
+            # Explicit ``?next=`` wins over a stashed AuthMiddleware target (read, not popped).
             "login_redirect_url": (
-                safe_next_or_none(request.session.get(SESSION_NEXT_KEY))
+                query_next
+                or safe_next_or_none(request.session.get(SESSION_NEXT_KEY))
                 # The host owns the default for every auth provider.
                 or login_redirect_url(request.app, "Users")
             ),
