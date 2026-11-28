@@ -47,7 +47,7 @@ class UserRead(CreateUpdateDictModel, SQLModel):
     model_config = ConfigDict(from_attributes=True)  # ty: ignore[invalid-assignment]
 
     id: uuid.UUID
-    email: str
+    email: str | None = None
     is_active: bool = True
     is_superuser: bool = False
     is_verified: bool = False
@@ -132,13 +132,13 @@ class UserAdminCreate(SQLModel):
 
 
 class UserDetailsUpdate(SQLModel):
-    email: EmailStr
+    email: EmailStr | None = None
     full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
 
 
 class UserListItem(SQLModel):
     id: uuid.UUID
-    email: str
+    email: str | None = None
     full_name: str | None = None
     is_active: bool
     is_verified: bool

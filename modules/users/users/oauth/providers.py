@@ -37,6 +37,8 @@ class OAuthProvider(NamedTuple):
     trust_email: bool = False
     # Addresses on these domains count as proof for this provider (#878).
     trusted_domains: frozenset[str] = frozenset()
+    # Allow linking an unlinked sign-in to an existing local user by verified email (#1222).
+    associate_by_email: bool = True
 
     @property
     def uses_pkce(self) -> bool:

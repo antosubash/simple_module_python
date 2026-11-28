@@ -2657,6 +2657,10 @@ export const keys = {
           help: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.help',
           label: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.label',
         },
+        oauth_oidc_associate_by_email: {
+          help: 'users.settings_form.fields.oauth_oidc_associate_by_email.help',
+          label: 'users.settings_form.fields.oauth_oidc_associate_by_email.label',
+        },
         oauth_oidc_client_id: {
           help: 'users.settings_form.fields.oauth_oidc_client_id.help',
           label: 'users.settings_form.fields.oauth_oidc_client_id.label',

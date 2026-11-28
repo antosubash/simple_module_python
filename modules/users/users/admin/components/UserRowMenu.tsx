@@ -32,7 +32,9 @@ export function UserRowMenu({ user, actions }: Props) {
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label={t(keys.users.user_row.actions_aria, { email: user.email })}
+          aria-label={t(keys.users.user_row.actions_aria, {
+            email: user.email ?? user.full_name ?? user.id,
+          })}
           disabled={actions.busy === user.id}
         >
           <MoreHorizontal aria-hidden="true" />

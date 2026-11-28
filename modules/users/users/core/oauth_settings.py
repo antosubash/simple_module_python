@@ -72,6 +72,9 @@ class OAuthSettings(DbBackedSettings):
     oauth_oidc_client_secret: str = Field(default="", json_schema_extra={"group": "OIDC"})
     oauth_oidc_discovery_url: str = Field(default="", json_schema_extra={"group": "OIDC"})
     oauth_oidc_display_name: str = Field(default="OIDC", json_schema_extra={"group": "OIDC"})
+    # Link an unlinked OIDC sign-in to an existing local user with a matching
+    # verified email. Turn off to link only by stored (iss, sub) identity (#1222).
+    oauth_oidc_associate_by_email: bool = Field(default=True, json_schema_extra={"group": "OIDC"})
     # Microsoft Entra ID / Microsoft accounts. tenant: "common" (any work/school
     # or personal account), "organizations" (work/school only), or a tenant GUID
     # to restrict sign-in to a single Entra tenant.

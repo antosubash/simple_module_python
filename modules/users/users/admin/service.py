@@ -85,14 +85,14 @@ class UserService(_UserAdminSafety):
     async def update_details(
         self,
         user_id: uuid.UUID,
-        email: str,
+        email: str | None,
         full_name: str | None,
         *,
         update_full_name: bool = True,
     ) -> User:
-        """Update a user's email and (when provided) full name."""
+        """Update a user's email (when supplied) and (when provided) full name."""
         user = await self._require_manageable_user(user_id)
-        if email.lower() != user.email.lower():
+        if email is not None and email.lower() != (user.email or "").lower():
             if await self._email_taken(email, user_id):
                 raise EmailAlreadyExistsError(email)
             # Only a changed address is normalised: a name-only edit leaves a
@@ -100,28 +100,20 @@ class UserService(_UserAdminSafety):
             user.email = email.lower()
         if update_full_name:
             user.full_name = full_name
-        await self._flush_email_change(email, user_id)
+        if email is not None:
+            await self._flush_email_change(email, user_id)
+        else:
+            await self._db.flush()
         return user
 
     async def delete_user(self, user_id: uuid.UUID) -> None:
         """Hard-delete a user and all of its dependent rows.
 
         Every child table is cleared with an explicit bulk ``DELETE`` so the
-        result is deterministic and identical on Postgres and SQLite, including
-        tables such as ``RefreshToken`` without DB cascade. SQLite foreign keys
-        are enabled by the framework. Other modules clean up via ``UserDeleted``.
-
-        The user is loaded with ``roles`` and ``oauth_accounts`` forced to
-        ``noload``. ``noload`` returns an empty collection *without* emitting a
-        query, which matters twice: (1) the unit of work isn't tracking the
-        ``users_user_role`` / ``oauth_account`` rows, so our bulk deletes don't
-        race the ORM and trigger ``StaleDataError`` on flush (the original bug —
-        it only bit a real request session deleting a user that actually had a
-        role); (2) ``session.delete(user)`` won't trigger an implicit async
-        lazy-load of the ``delete-orphan`` ``oauth_accounts`` collection
-        mid-flush. ``session.delete(user)`` is what flags the session as
-        written so ``get_db`` commits — a bulk ``DELETE`` of the user alone
-        would be rolled back as a read-only request."""
+        result is deterministic on Postgres and SQLite. Other modules clean up
+        via ``UserDeleted``. The user is loaded with ``noload`` on ``roles``
+        and ``oauth_accounts`` so bulk deletes never race the ORM, while
+        ``session.delete(user)`` flags the request session as written."""
         user = await self._require_manageable_user(user_id)
         await self._guard_admin_removal(user)
         self._db.expunge(user)

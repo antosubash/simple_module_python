@@ -64,10 +64,10 @@ export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
         <SectionTitle>{t(keys.users.profile.details_title)}</SectionTitle>
         <div className="mb-5 flex items-center gap-3.5">
           <span className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-600/10 text-lg font-bold text-primary-700 font-display dark:text-primary-400">
-            {initials(user.full_name, user.email)}
+            {initials(user.full_name, user.email ?? '')}
           </span>
           <div className="min-w-0">
-            <div className="truncate text-sm font-medium">{user.email}</div>
+            <div className="truncate text-sm font-medium">{user.email ?? ''}</div>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {t(keys.users.profile.avatar_hint)}
             </p>
@@ -108,7 +108,7 @@ export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
               <Input
                 id={emailId}
                 type="email"
-                value={user.email}
+                value={user.email ?? ''}
                 readOnly
                 className="bg-muted max-lg:min-h-11"
               />

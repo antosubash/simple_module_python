@@ -900,11 +900,8 @@ export interface components {
         };
         /** UserDetailsUpdate */
         UserDetailsUpdate: {
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
+            /** Email */
+            email?: string | null;
             /** Full Name */
             full_name?: string | null;
         };
@@ -931,7 +928,7 @@ export interface components {
              */
             id: string;
             /** Email */
-            email: string;
+            email?: string | null;
             /** Full Name */
             full_name?: string | null;
             /** Is Active */
@@ -974,7 +971,7 @@ export interface components {
              */
             id: string;
             /** Email */
-            email: string;
+            email?: string | null;
             /**
              * Is Active
              * @default true

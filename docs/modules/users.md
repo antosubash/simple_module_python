@@ -227,7 +227,11 @@ Edit the remaining settings under Users at `/admin/settings/`:
 | `oauth_signup_providers` / `oauth_signup_default_role` | `[]` / `""` — providers that create accounts on first sign-in with `allow_signup` off, and the role those accounts get (see [Provisioning accounts through SSO](#provisioning-accounts-through-sso)) |
 | `oauth_trusted_email_domains` | `{}` — per provider, domains whose addresses count as verified; `microsoft` and `oidc` only (see [Trusted email domains](#trusted-email-domains)) |
 | `oauth_sync_profile` | `False` — update `full_name` from the IdP's display name on every sign-in, not only when the account is created |
-| `oauth_oidc_client_id` / `oauth_oidc_client_secret` / `oauth_oidc_discovery_url` / `oauth_oidc_display_name` | `""` / `""` / `""` / `"OIDC"` — generic OIDC |
+| `oauth_oidc_client_id` / `oauth_oidc_client_secret` / `oauth_oidc_discovery_url` / `oauth_oidc_display_name` / `oauth_oidc_associate_by_email` | `""` / `""` / `""` / `"OIDC"` / `True` — generic OIDC (uses S256 PKCE, nonce, JWKS-validated ID token, and issuer-scoped `(oauth_name, issuer, account_id)` linking; turn `oauth_oidc_associate_by_email` off to disable email-based linking) |
+
+### Pre-creating OAuth-linked users (`ensure_oauth_user`)
+
+Modules or migration scripts that import users before their first OAuth/OIDC sign-in can call `users.contracts.ensure_oauth_user(session, oauth_name, account_id, *, issuer=None, username=None, full_name=None, email=None, user_id=None) -> UUID`. The call is idempotent, allows `email=None` (no placeholder address needed — `User.email` is nullable with uniqueness enforced on non-null `lower(email)`), and flushes inside a savepoint. When the user later signs in with a verified IdP email claim while `User.email` is still `None`, the email is backfilled automatically.
 
 ## Permissions
 

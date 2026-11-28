@@ -41,8 +41,9 @@ async def _user_candidates(ctx: SubjectContext, term: str, owner_id: str) -> lis
     )
     candidates = []
     for user in found:
-        local, separator, domain = user.email.rpartition("@")
-        email = f"{local[:1]}•••@{domain}" if separator else "•••"
+        raw_email = user.email or ""
+        local, separator, domain = raw_email.rpartition("@")
+        email = f"{local[:1]}•••@{domain}" if separator else ("•••" if raw_email else "")
         # Names may themselves contain an email; never echo those verbatim.
         label = user.label if "@" not in user.label else email
         candidates.append(ShareCandidate(id=user.id, display_name=label, email=email))

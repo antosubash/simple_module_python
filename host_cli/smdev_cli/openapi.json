@@ -11575,8 +11575,15 @@
       "UserDetailsUpdate": {
         "properties": {
           "email": {
-            "type": "string",
-            "format": "email",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "email"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Email"
           },
           "full_name": {
@@ -11593,9 +11600,6 @@
           }
         },
         "type": "object",
-        "required": [
-          "email"
-        ],
         "title": "UserDetailsUpdate"
       },
       "UserInvite": {
@@ -11640,7 +11644,14 @@
             "title": "Id"
           },
           "email": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Email"
           },
           "full_name": {
@@ -11756,7 +11767,6 @@
         "type": "object",
         "required": [
           "id",
-          "email",
           "is_active",
           "is_verified"
         ],
@@ -11867,7 +11877,14 @@
             "title": "Id"
           },
           "email": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Email"
           },
           "is_active": {
@@ -11928,8 +11945,7 @@
         },
         "type": "object",
         "required": [
-          "id",
-          "email"
+          "id"
         ],
         "title": "UserRead"
       },
