@@ -162,9 +162,7 @@ class FileStorageService(FileStoragePublic, FileStorageReads, FileStorageDeletes
                 await self.db.flush()
                 await self.db.refresh(row)
                 if public and owner_module is not None and self.access is not None:
-                    stmt = select(StoredFile).where(col(StoredFile.id) == row.id)
-                    if await self.access.load(self.db, stmt, ACTION_PUBLISH) is None:
-                        raise StoredFileNotFoundError(str(row.id))
+                    await self.get(row.id, platform=platform, action=ACTION_PUBLISH)
         except BaseException:
             try:
                 await self.backend.delete(key)

@@ -159,7 +159,8 @@ async def test_multipart_session_public_owner_module_checks_publish_action(
                     assert created is True and stored.public is True
                     await db.commit()
 
-                # Publishable registry but principal lacks ACTION_PUBLISH fails closed.
+                # Publishable registry but principal lacks ACTION_PUBLISH fails closed
+                # without consuming backend parts, so a later authorized retry succeeds.
                 registry_deny = FileAccessPolicyRegistry()
                 registry_deny.register(TAG, PublishTogglePolicy(False), publishable=True)
                 async with app.state.sm.db.session_factory() as db:
@@ -172,15 +173,90 @@ async def test_multipart_session_public_owner_module_checks_publish_action(
                     )
                     sessions = UploadSessionService(files)
                     session = await sessions.create(
-                        filename="deny.bin",
+                        filename="retry.bin",
                         content_type="application/octet-stream",
                         total_size=len(payload),
                         public=True,
                         owner_module=TAG,
                     )
                     part = await sessions.write_part(session, 1, _chunks(payload))
+                    session_id = session.id
+                    await db.commit()
+
+                async with app.state.sm.db.session_factory() as db:
+                    files = FileStorageService(
+                        db,
+                        storage.backend,
+                        app.state.file_storage.settings,
+                        policies=registry_deny,
+                        principal=principal,
+                    )
+                    sessions = UploadSessionService(files)
+                    loaded = await sessions.get(session_id)
                     with pytest.raises((PermissionDenied, StoredFileNotFoundError)):
-                        await sessions.complete(session, {1: part.etag})
-                    await db.rollback()
+                        await sessions.complete(loaded, {1: part.etag})
+                    await db.commit()
+
+                # Parts are still intact and no StoredFile was created; authorized retry completes.
+                async with app.state.sm.db.session_factory() as db:
+                    files = FileStorageService(
+                        db,
+                        storage.backend,
+                        app.state.file_storage.settings,
+                        policies=registry_ok,
+                        principal=principal,
+                    )
+                    sessions = UploadSessionService(files)
+                    loaded = await sessions.get(session_id)
+                    retried, created = await sessions.complete(loaded, {1: part.etag})
+                    assert created is True and retried.public is True
+                    await db.commit()
+            finally:
+                current_user_id.reset(token)
+
+
+async def test_multipart_session_bounds_total_size_and_owner_module_length(
+    app, storage, tenant_client
+):
+    max_tag = "a" * 128
+    too_long_tag = "a" * 129
+    async with tenant_client("member") as uploader:
+        with tenant_context(uploader.tenant_id):
+            token = current_user_id.set(uploader.user_id)
+            try:
+                async with app.state.sm.db.session_factory() as db:
+                    files = FileStorageService(
+                        db,
+                        storage.backend,
+                        app.state.file_storage.settings,
+                        policies=FileAccessPolicyRegistry(),
+                    )
+                    sessions = UploadSessionService(files)
+                    for bad_size in (-1, 0):
+                        with pytest.raises(ValueError, match="positive"):
+                            await sessions.create(
+                                filename="a.bin",
+                                content_type="application/octet-stream",
+                                total_size=bad_size,
+                            )
+                    with pytest.raises(ValueError, match="owner tag"):
+                        await sessions.create(
+                            filename="a.bin",
+                            content_type="application/octet-stream",
+                            total_size=1,
+                            owner_module=too_long_tag,
+                        )
+                    session = await sessions.create(
+                        filename="ok.bin",
+                        content_type="application/octet-stream",
+                        total_size=1,
+                        owner_module=max_tag,
+                    )
+                    part = await sessions.write_part(session, 1, _chunks(b"x"))
+                    stored, created = await sessions.complete(session, {1: part.etag})
+                    assert created is True
+                    await db.commit()
+                    row = await db.get(StoredFile, stored.id)
+                    assert row is not None and row.owner_module == max_tag
             finally:
                 current_user_id.reset(token)

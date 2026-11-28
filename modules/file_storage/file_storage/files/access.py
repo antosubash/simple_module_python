@@ -74,3 +74,27 @@ def check_owner_module_upload(
     entry = policies.get(owner_module)
     if public and (entry is None or not entry.publishable):
         raise PermissionDenied("resource:publish")
+
+
+async def authorize_session_publish(files: Any, session: Any) -> None:
+    """Authorize ``ACTION_PUBLISH`` in a rolled-back savepoint before consuming parts."""
+    if not (session.public and session.owner_module is not None and files.access is not None):
+        return
+    async with files.db.begin_nested() as sp:
+        probe = StoredFile(
+            tenant_id=session.tenant_id,
+            key=session.key,
+            filename=session.filename,
+            content_type=session.content_type,
+            size_bytes=session.total_size,
+            backend=files.backend.backend_id,
+            checksum_sha256=None,
+            public=True,
+            owner_module=session.owner_module,
+        )
+        files.db.add(probe)
+        await files.db.flush()
+        try:
+            await files.get(probe.id, action=ACTION_PUBLISH)
+        finally:
+            await sp.rollback()

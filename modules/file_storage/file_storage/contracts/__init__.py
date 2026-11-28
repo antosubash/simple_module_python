@@ -91,7 +91,7 @@ def store_path(
 
 
 def delete_file(file_id: UUID) -> None:
-    """Soft-delete a file row and remove its backend object in an independent transaction."""
+    """Soft-delete a file row in an independent transaction; object removal is best effort."""
     from file_storage.core.worker import delete_file as delete
 
     delete(file_id)

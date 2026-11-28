@@ -466,8 +466,11 @@ public=False, owner_module=None)` accepts a string/path-like path or binary
 stream and returns `StoredFileOut`. Paths default to their basename; streams use
 their `name` basename or require an explicit filename. Streams are read from
 their current position and remain open. The API reuses MIME, size, quota,
-`owner_module`, and SHA-256 checks, with an independent transaction. It returns
-after commit and publishes `FileUploaded` on the worker event bus only after a
+`owner_module`, and SHA-256 checks, with an independent transaction. Because
+workers do not load the web app's `FileAccessPolicyRegistry`, tagged worker
+uploads (`owner_module=...`) only support `public=False`; passing `public=True`
+with `owner_module` fails closed with `PermissionDenied`. It returns after
+commit and publishes `FileUploaded` on the worker event bus only after a
 successful commit. Flush or commit failures attempt to delete the uploaded
 object; an uncertain commit outcome is checked in a fresh session first. If that
 check cannot reach the DB, the object is preserved for reconciliation. Cleanup
@@ -475,10 +478,11 @@ failures are logged without replacing the original error. Settings are hydrated
 from the DB through the existing worker cache (normally refreshed within 30
 seconds), and calls reuse the worker thread's event loop and pooled engine.
 
-`delete_file(file_id)` soft-deletes the `StoredFile` row in an independent
-transaction and, once the commit succeeds, removes the backend object (and any
-cached thumbnails) and publishes `FileDeleted` on the worker event bus. Missing
-and cross-tenant IDs raise `StoredFileNotFoundError`.
+`delete_file(file_id)` durably soft-deletes the `StoredFile` row in an
+independent transaction and then runs best-effort post-commit cleanup to remove
+the backend object and cached thumbnails (retaining objects on backend mismatch
+and logging cleanup failures) before publishing `FileDeleted` on the worker
+event bus. Missing and cross-tenant IDs raise `StoredFileNotFoundError`.
 
 All four operations inherit the caller's tenant context. A strict multi-tenant
 install refuses unscoped access; missing and cross-tenant IDs behave alike.

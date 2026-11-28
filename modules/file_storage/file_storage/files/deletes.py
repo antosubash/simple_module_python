@@ -111,6 +111,13 @@ class FileStorageDeletes:
         # platform row is touched, so the guard never sees that change.
         async with platform_scope(self.db, platform):
             row = await self.get(file_id, platform=platform, owner=owner, action=ACTION_DELETE)
+            # Serialize concurrent deleters on Postgres so only the winner
+            # transitions the row and queues drop_object / FileDeleted.
+            await self.db.refresh(row, with_for_update=True)
+            if row.is_deleted:
+                from file_storage.files.service import StoredFileNotFoundError
+
+                raise StoredFileNotFoundError(str(file_id))
             # Soft-delete in DB first; if the backend delete fails afterwards we
             # still have a row marked deleted that can be reaped by a janitor.
             row.is_deleted = True

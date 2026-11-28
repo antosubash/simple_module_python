@@ -195,7 +195,6 @@ def delete_file(file_id: UUID) -> None:
 
     async def delete() -> None:
         async with independent_session(factory) as db:
-            owning_tenant(db)
             service = FileStorageService(db, backend, settings)
             row = await service.delete(file_id, drop_object=False)
             register_on_commit(db, partial(service.drop_object, row))

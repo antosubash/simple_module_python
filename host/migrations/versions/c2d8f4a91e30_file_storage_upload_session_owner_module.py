@@ -20,5 +20,17 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
+    active_tagged = bind.execute(
+        sa.text(
+            "SELECT count(*) FROM file_storage_upload_session "
+            "WHERE status = 'active' AND owner_module IS NOT NULL"
+        )
+    ).scalar_one()
+    if active_tagged:
+        raise RuntimeError(
+            f"Cannot downgrade while {active_tagged} active upload session(s) have "
+            "owner_module set; complete or abort them first."
+        )
     with op.batch_alter_table(_TABLE) as batch:
         batch.drop_column("owner_module")

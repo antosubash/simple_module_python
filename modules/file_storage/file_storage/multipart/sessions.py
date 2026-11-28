@@ -12,7 +12,6 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from simple_module_core.access.file_access import ACTION_PUBLISH
 from simple_module_db.models.listeners import current_user_id
 from sqlalchemy import select
 from sqlmodel import col
@@ -26,7 +25,7 @@ from file_storage.contracts.service import (
 from file_storage.core import constants
 from file_storage.core.scope import owning_tenant
 from file_storage.files import queries
-from file_storage.files.access import check_owner_module_upload
+from file_storage.files.access import authorize_session_publish, check_owner_module_upload
 from file_storage.files.service import (
     FileStorageService,
     FileTooLargeError,
@@ -72,6 +71,8 @@ class UploadSessionService(UploadGuards):
         public: bool = False,
         owner_module: str | None = None,
     ) -> UploadSession:
+        if total_size <= 0:
+            raise ValueError("total_size must be positive")
         check_owner_module_upload(owner_module, public=public, policies=self.files.policies)
         backend = self.backend
         self.files._check_content_type(content_type)
@@ -235,6 +236,7 @@ class UploadSessionService(UploadGuards):
         check_owner_module_upload(
             session.owner_module, public=session.public, policies=self.files.policies
         )
+        await authorize_session_publish(self.files, session)
 
         backend = self.backend
         held = {p.no: p for p in await self.parts(session)}
@@ -282,14 +284,6 @@ class UploadSessionService(UploadGuards):
             self.db.add(row)
             await self.db.flush()
             await self.db.refresh(row)
-            if (
-                session.public
-                and session.owner_module is not None
-                and self.files.access is not None
-            ):
-                stmt = select(StoredFile).where(col(StoredFile.id) == row.id)
-                if await self.files.access.load(self.db, stmt, ACTION_PUBLISH) is None:
-                    raise StoredFileNotFoundError(str(row.id))
             session.status = constants.UploadStatus.COMPLETED
             session.file_id = row.id
             await self.db.flush()
