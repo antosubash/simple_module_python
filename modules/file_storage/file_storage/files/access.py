@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from simple_module_core.access.file_access import ACTION_PUBLISH, FileAccessPolicyRegistry
+from simple_module_core.access.file_access import (
+    ACTION_PUBLISH,
+    FileAccessPolicyRegistry,
+    validate_owner_module,
+)
 from simple_module_core.access.permission_denied import PermissionDenied
 from simple_module_core.access.resources import ACTION_VIEW, ResourcePrincipal
 from simple_module_db.queries.resource_policy import OwnedResourcePolicy, load_authorized
@@ -58,3 +62,15 @@ class FileAccess:
         if row is not None and not allowed:
             raise PermissionDenied(f"resource:{action}")
         return row
+
+
+def check_owner_module_upload(
+    owner_module: str | None, *, public: bool, policies: FileAccessPolicyRegistry
+) -> None:
+    """Validate ``owner_module`` and fail closed on unpublishable ``public=True``."""
+    if owner_module is None:
+        return
+    validate_owner_module(owner_module)
+    entry = policies.get(owner_module)
+    if public and (entry is None or not entry.publishable):
+        raise PermissionDenied("resource:publish")
