@@ -110,7 +110,7 @@ The `entra` preset derives the discovery URL
 (`https://login.microsoftonline.com/{tenant_id}/v2.0/.well-known/openid-configuration`),
 validates the **id_token**, keys the user cache on **(issuer, `oid`)**, and
 maps Entra **app roles** (the `roles` claim) to application roles via
-`role_mapping` (default: `admin` and `user` map 1:1). Assign app roles in
+`role_mapping` (default: `{}` — configure explicit mappings before the first admin signs in). Assign app roles in
 *Entra → App registrations → App roles* and *Enterprise applications → Users and groups*.
 
 ## Any other OIDC provider
@@ -153,7 +153,7 @@ and tenant-claim trust read the live settings state.
 | `username_claim` / `name_claim` | `preferred_username` / `name` | Display name with fallback. |
 | `email_claim` | `email` | Display email; only generic OIDC literal `email_verified=true` attests ownership. Entra never attests it. |
 | `roles_claim_path` | `roles` for Entra, otherwise empty | Dotted claim path to role list. |
-| `role_mapping` | admin/user map to themselves | External roles to application roles; `tenant:*` roles are filtered on login and restored sessions. |
+| `role_mapping` | `{}` (empty) | External roles to application roles; no IdP role grants app privileges until mapped, and `tenant:*` roles are filtered on login and restored sessions. |
 | `jwks_cache_ttl_seconds` | 3600 | Last-good signing keys retained on outage; unknown keys share a 30-second fetch cooldown. |
 
 ## Login, sessions and logout

@@ -75,9 +75,36 @@ the Settings UI is enabled:
 ```
 
 Choose external roles and app roles appropriate for your host. `role_mapping`
-produces application roles; permission grants still come from the framework's
-permission registry. No mapping grants `tenant:*` roles. Visit `/oidc/login` to
-start sign-in. Cached identity is `(issuer, sub)` with a stable framework UUID.
+defaults to `{}` so no external role grants app privileges until mapped; before
+the first admin signs in, seed it via the settings CLI (for example
+`smpy settings set oidc.role_mapping '{"admin":"admin","user":"user"}'`) or your
+host's bootstrap script. `role_mapping` produces application roles; permission
+grants still come from the framework's permission registry. No mapping grants
+`tenant:*` roles. Visit `/oidc/login` to start sign-in. Cached identity is
+`(issuer, sub)` with a stable framework UUID.
+
+## Pre-creating users before first sign-in
+
+Data importers that own records belonging to people who have not signed in yet
+can reserve a stable framework UUID with `oidc.contracts.ensure_oidc_user`:
+
+```python
+from oidc.contracts import ensure_oidc_user
+
+user_id = await ensure_oidc_user(
+    session,
+    issuer="https://idp.example.com",
+    subject="sub-123",
+    email="alice@example.com",
+    full_name="Alice",
+)
+```
+
+`ensure_oidc_user` is idempotent and race-safe on `(issuer, subject)`. You may
+also pass an explicit `user_id: uuid.UUID`; if a row already exists with a
+different UUID, `ValueError` is raised. When the user later signs in via OIDC,
+the login path looks up the same `(issuer, subject)` row and attaches to the
+pre-created UUID.
 
 ## Presets and Microsoft Entra ID
 
@@ -108,7 +135,8 @@ It requests `openid email profile offline_access`: `offline_access` allows a
 refresh token so the app can renew expired browser sessions. Define app roles
 under App registrations → App roles and assign them under Enterprise
 applications → Users and groups. The preset reads the `roles` claim and maps
-it through `role_mapping` (default `admin`/`user` map to themselves).
+it through `role_mapping` (empty `{}` by default — configure explicit mappings
+so no shared-IdP role grants app privileges unintentionally).
 
 Entra uses the required `oid` identity claim, namespaced by the exact issuer
 (which identifies the directory). A changed pairwise `sub` does not change that
@@ -143,7 +171,7 @@ ignored. Host selection `SM_AUTH_PROVIDER=oidc` is a separate host setting.
 | `name_claim` | — | `name` | Fallback display name. |
 | `roles_claim_path` | `SM_OIDC_ROLES_CLAIM_PATH` | preset | Generic empty; Entra `roles`; dotted path to a list. |
 | `jwks_cache_ttl_seconds` | — | `3600` | Nonnegative signing-key cache TTL. Restart required. Last-good keys survive outages; unknown keys share a 30-second fetch cooldown. |
-| `role_mapping` | — | `{"admin":"admin","user":"user"}` | External roles to application roles. Unmapped roles and mapped `tenant:*` roles are discarded. |
+| `role_mapping` | — | `{}` | External roles to application roles (empty by default so no IdP role grants privileges until mapped). Unmapped roles and mapped `tenant:*` roles are discarded. |
 
 Claim and role policy reads current module state after hydration/reload. Mapping
 changes affect fresh tokens (callback, bearer, refresh); roles already in a

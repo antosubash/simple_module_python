@@ -76,9 +76,8 @@ class OidcSettings(DbBackedSettings):
         default=3600, ge=0, json_schema_extra={"requires_restart": True}
     )
 
-    role_mapping: dict[str, str] = Field(
-        default_factory=lambda: {"admin": "admin", "user": "user"},
-    )
+    # Secure by default: no IdP role grants app privileges until mapped (#1217).
+    role_mapping: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _apply_preset(self) -> OidcSettings:
