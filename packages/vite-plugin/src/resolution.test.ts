@@ -71,6 +71,10 @@ it.each([true, false])(
     for (const source of ['./relative', '/absolute', '\0virtual', 'virtual:test']) {
       expect(await invoke(source, `${wheel}/pages/Widget.tsx`)).toBeNull();
     }
+    fs.mkdirSync(path.join(root, 'layout'), { recursive: true });
+    const appShell = path.join(root, 'layout', 'AppShell.tsx');
+    fs.writeFileSync(appShell, 'export const AppShell = () => null;');
+    expect(await invoke('#host/layout/AppShell', `${wheel}/pages/Widget.tsx`)).toBe(appShell);
     expect(await invoke('host-dep', `${wheel}_extra/editor/Widget.tsx`)).toBeNull();
     expect(await invoke('missing-dep', `${wheel}/pages/Widget.tsx`)).toBeNull();
   },

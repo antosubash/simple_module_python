@@ -40,7 +40,9 @@ it('configures a consuming app from generated manifests and hashes app-owned key
     'serve',
   );
   expect(config.resolve.alias).toContainEqual({ find: '@example/widget', replacement: pkg });
+  expect(config.resolve.alias).toContainEqual({ find: '#host', replacement: root });
   expect(config.server.fs.allow).toContain(pkg);
+  expect(config.server.fs.allow).toContain(root);
   expect(config.optimizeDeps.entries).toContain(`${pkg}/pages/**/*.tsx`);
   expect(config.resolve.dedupe).toContain('@inertiajs/react');
   expect(config.optimizeDeps.rolldownOptions?.resolve?.modules).toEqual([

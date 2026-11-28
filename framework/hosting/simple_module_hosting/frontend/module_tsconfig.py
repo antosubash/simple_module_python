@@ -64,6 +64,43 @@ def check_local_coverage(assets: Sequence[ModuleAssets], repo_root: Path) -> Non
                 )
 
 
+def _host_tsconfig_paths(output_dir: Path) -> dict[str, list[str]]:
+    """Read host tsconfig ``paths`` if present, stripping single-line JSONC comments."""
+    tsconfig = output_dir / "tsconfig.json"
+    if not tsconfig.is_file():
+        return {}
+    raw = tsconfig.read_text(encoding="utf-8")
+    # Strip // comments only outside strings (simple line-start comments used in host configs).
+    cleaned = re.sub(r"(?m)^\s*//.*$", "", raw)
+    try:
+        data = json.loads(cleaned)
+    except json.JSONDecodeError:
+        return {}
+    paths = data.get("compilerOptions", {}).get("paths")
+    return paths if isinstance(paths, dict) else {}
+
+
+def _module_compiler_options(output_dir: Path) -> dict[str, object]:
+    """Compiler options for generated module tsconfigs, ensuring ``#host/*`` resolves."""
+    options: dict[str, object] = {"preserveSymlinks": True}
+    host_paths = _host_tsconfig_paths(output_dir)
+    if "#host/*" not in host_paths:
+        # Preserve any existing host paths by resolving relative entries against
+        # ``output_dir`` so setting ``paths`` here does not shadow host aliases.
+        merged: dict[str, list[str]] = {}
+        for key, targets in host_paths.items():
+            if isinstance(targets, list):
+                merged[key] = [
+                    str((output_dir / target).resolve())
+                    if isinstance(target, str) and not Path(target).is_absolute()
+                    else target
+                    for target in targets
+                ]
+        merged["#host/*"] = [f"{output_dir.as_posix()}/*"]
+        options["paths"] = merged
+    return options
+
+
 def write_module_tsconfigs(assets: Sequence[ModuleAssets], output_dir: Path) -> list[Path]:
     """Return authored overrides or generate defaults, without writing into modules."""
     output_dir = output_dir.resolve()
@@ -106,7 +143,7 @@ def write_module_tsconfigs(assets: Sequence[ModuleAssets], output_dir: Path) -> 
         _link(package, linked)
         config = {
             "extends": str(output_dir / "tsconfig.json"),
-            "compilerOptions": {"preserveSymlinks": True},
+            "compilerOptions": _module_compiler_options(output_dir),
             "include": [str(linked / "**/*.ts"), str(linked / "**/*.tsx")],
             "exclude": [
                 str(linked / "**/node_modules/**"),
