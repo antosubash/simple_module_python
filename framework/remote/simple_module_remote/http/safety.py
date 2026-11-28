@@ -17,11 +17,17 @@ def validate_api_path(path: str) -> str:
         raise UnsafePathError(f"path must start with {API_PREFIX}: {path!r}")
     if any(token in path for token in _FORBIDDEN_SUBSTRINGS):
         raise UnsafePathError(f"unsafe characters in path: {path!r}")
-    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in path):
-        raise UnsafePathError("control characters in path")
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in path):
+        raise UnsafePathError("control characters or whitespace in path")
     for segment in path.split("/"):
         decoded = unquote(segment)
-        if decoded in _DOT_SEGMENTS or "/" in decoded or "\\" in decoded:
+        if (
+            decoded in _DOT_SEGMENTS
+            or "/" in decoded
+            or "\\" in decoded
+            or "\x00" in decoded
+            or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in decoded)
+        ):
             raise UnsafePathError(f"unsafe path segment in {path!r}")
     return path
 

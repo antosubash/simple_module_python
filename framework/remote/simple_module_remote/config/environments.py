@@ -3,6 +3,7 @@
 import contextlib
 import os
 import re
+import secrets
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -69,6 +70,8 @@ class Config:
     # The keys the user file sets per environment; defaults fill in the rest, so only
     # what the user passed is written back.
     overrides: dict[str, dict[str, object]] = field(default_factory=dict)
+    # Environments whose project default defines a tenant (clearing needs an explicit override).
+    default_tenants: dict[str, str] = field(default_factory=dict)
 
 
 def _read(path: Path | None) -> dict[str, object]:
@@ -94,6 +97,7 @@ def _build(name: str, table: dict[str, object], base: Environment | None) -> Env
     tenant = table.get("tenant", base.tenant if base else None)
     if tenant is not None and not isinstance(tenant, str):
         raise ConfigError(f"environment {name!r}: 'tenant' must be a string")
+    tenant = tenant or None
     protected = table.get("protected", base.protected if base else False)
     if not isinstance(protected, bool):
         raise ConfigError(f"environment {name!r}: 'protected' must be true or false")
@@ -112,8 +116,11 @@ def load_config(cli: str, defaults_path: Path | None) -> Config:
     defaults = _read(defaults_path)
     user = _read(user_config_path(cli))
     envs: dict[str, Environment] = {}
+    default_tenants: dict[str, str] = {}
     for name, table in _env_tables(defaults).items():
         envs[name] = _build(name, table, None)
+        if default_tenant := envs[name].tenant:
+            default_tenants[name] = default_tenant
     user_tables = _env_tables(user)
     for name, table in user_tables.items():
         envs[name] = _build(name, table, envs.get(name))
@@ -123,6 +130,7 @@ def load_config(cli: str, defaults_path: Path | None) -> Config:
         envs=envs,
         user_envs=set(user_tables),
         overrides={name: dict(table) for name, table in user_tables.items()},
+        default_tenants=default_tenants,
     )
 
 
@@ -133,6 +141,20 @@ def _user_table(config: Config, env: Environment) -> dict[str, object]:
     if env.tenant is not None:
         table["tenant"] = env.tenant
     return table
+
+
+def _fsync_dir(directory: Path) -> None:
+    if not hasattr(os, "O_DIRECTORY"):
+        return
+    try:
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return
+    try:
+        with contextlib.suppress(OSError):
+            os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def save_config(cli: str, config: Config) -> None:
@@ -147,11 +169,15 @@ def save_config(cli: str, config: Config) -> None:
         data["current"] = config.current
     if tables:
         data[ENV_TABLE] = tables
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        tmp.write_text(tomli_w.dumps(data), encoding="utf-8")
+        with tmp.open("wb") as handle:
+            handle.write(tomli_w.dumps(data).encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
         tmp.replace(path)
+        _fsync_dir(path.parent)
     except OSError as exc:
         raise ConfigError(f"cannot write config {path}: {os_reason(exc)}") from None
     finally:

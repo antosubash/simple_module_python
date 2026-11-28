@@ -6,7 +6,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TextIO
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import click
 
@@ -110,9 +110,18 @@ def prepare_request(
     for dest, param in param_map(op).items():
         value = values.get(dest)
         if param.location == "path":
-            if not str(value).strip():
+            raw_val = str(value)
+            if not raw_val.strip():
                 raise click.UsageError(f"path parameter {param.name!r} must not be empty")
-            path = path.replace("{" + param.name + "}", quote(str(value), safe=""))
+            if (
+                any(ch.isspace() for ch in raw_val)
+                or "\x00" in raw_val
+                or "\x00" in unquote(raw_val)
+            ):
+                raise click.UsageError(
+                    f"path parameter {param.name!r} must not contain whitespace or NUL characters"
+                )
+            path = path.replace("{" + param.name + "}", quote(raw_val, safe=""))
         elif value is not None and value != ():
             query[param.name] = _query_value(value)
     prep = Prepared(path=path, params=query)

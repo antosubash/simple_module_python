@@ -170,6 +170,7 @@ class AppState:
             resolved = self._resolved(env, explicit)
             client = self.client(env, resolved.token)
             run_ctx.tenant = resolved.tenant_label  # one canonical name
+            run_ctx.token_env_var = resolved.source_var
             return client
 
         run_ctx = RunContext(

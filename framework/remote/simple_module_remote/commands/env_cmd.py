@@ -57,7 +57,10 @@ def list_envs(ctx: click.Context) -> None:
     default=None,
     help="Base URL of the app, e.g. https://app.example.com (required for a new environment).",
 )
-@click.option("--tenant", default=None, help="Default tenant (kept when omitted).")
+@click.option(
+    "--tenant", default=None, help="Default tenant (kept when omitted; pass '' to clear)."
+)
+@click.option("--clear-tenant", is_flag=True, help="Clear the stored default tenant.")
 @click.option(
     "--protected/--no-protected",
     default=None,
@@ -65,9 +68,17 @@ def list_envs(ctx: click.Context) -> None:
 )
 @click.pass_context
 def add_env(
-    ctx: click.Context, name: str, url: str | None, tenant: str | None, protected: bool | None
+    ctx: click.Context,
+    name: str,
+    url: str | None,
+    tenant: str | None,
+    clear_tenant: bool,
+    protected: bool | None,
 ) -> None:
     state = state_of(ctx)
+    if clear_tenant and tenant is not None:
+        raise CliError("cannot combine --tenant and --clear-tenant")
+    clearing_tenant = clear_tenant or tenant == ""
     with state.guard():
         validate_env_name(name)
         if url is not None:
@@ -81,21 +92,29 @@ def add_env(
         if existing is None:
             raise CliError(f"--url is required to add the new environment {name!r}")
         url = existing.url
-    changed = existing is not None and (
-        url != existing.url or (tenant is not None and tenant != existing.tenant)
+    new_tenant = (
+        None
+        if clearing_tenant
+        else (tenant if tenant is not None else (existing.tenant if existing else None))
     )
+    changed = existing is not None and (url != existing.url or new_tenant != existing.tenant)
     # Only what was passed changes; the rest comes from the existing (or default) environment.
     overrides = dict(config.overrides.get(name, {}))
     if url_given or existing is None:  # an inherited url stays inherited, not copied
         overrides["url"] = url
-    if tenant is not None:
+    if clearing_tenant:
+        if name in config.default_tenants:
+            overrides["tenant"] = ""
+        else:
+            overrides.pop("tenant", None)
+    elif tenant is not None:
         overrides["tenant"] = tenant
     if protected is not None:
         overrides["protected"] = protected
     config.envs[name] = Environment(
         name=name,
         url=url,
-        tenant=tenant if tenant is not None else (existing.tenant if existing else None),
+        tenant=new_tenant,
         protected=protected
         if protected is not None
         else (existing.protected if existing else False),

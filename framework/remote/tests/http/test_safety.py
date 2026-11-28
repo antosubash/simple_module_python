@@ -21,11 +21,33 @@ from simple_module_remote.http.safety import (
         "/api/%2e%2e/admin",
         "/api/a?x=1",
         "/api/a#f",
+        "/api/a%00b",
+        "/api/a\x00b",
+        "/api/a b",
+        "/api/a\tb",
+        "/api/a%0ab",
     ],
 )
 def test_rejects_paths(path: str) -> None:
     with pytest.raises(UnsafePathError):
         validate_api_path(path)
+
+
+def test_prepare_request_rejects_nul_and_whitespace_in_path_param(make_op) -> None:
+    import io
+    from contextlib import ExitStack
+
+    import click
+    from simple_module_remote.generate.operations import Param
+    from simple_module_remote.generate.prepare import prepare_request
+
+    op = make_op(
+        path="/api/items/{item_id}",
+        params=(Param("item_id", "path", True, {"type": "string"}, ""),),
+    )
+    for bad in ("a b", "a\tb", "a\nb", "a\x00b", "a%00b"):
+        with ExitStack() as stack, pytest.raises(click.UsageError, match="whitespace or NUL"):
+            prepare_request(op, {"p_item_id": bad}, {"paths": {}}, io.StringIO(""), stack)
 
 
 def test_accepts_api_path() -> None:

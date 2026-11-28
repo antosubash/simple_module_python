@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import uuid
 
 import click
 from click.core import ParameterSource
@@ -31,11 +32,34 @@ RESERVED_OPTIONS: frozenset[str] = frozenset(
 )  # fmt: skip
 
 PATH_VAR = re.compile(r"\{([^}]+)\}")  # one ``{param}`` placeholder (name captured)
+_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$"
+)
 _SCALARS: dict[str, click.ParamType] = {
     "integer": click.INT,
     "number": click.FLOAT,
     "boolean": click.BOOL,
 }
+
+
+class _UuidParamType(click.ParamType):
+    name = "uuid"
+
+    def convert(
+        self, value: object, param: click.Parameter | None, ctx: click.Context | None
+    ) -> str:
+        if isinstance(value, uuid.UUID):
+            return str(value)
+        text = str(value)
+        if not _UUID_RE.fullmatch(text):
+            self.fail(f"{text!r} is not a valid UUID.", param, ctx)
+        try:
+            return str(uuid.UUID(text))
+        except ValueError:
+            self.fail(f"{text!r} is not a valid UUID.", param, ctx)
+
+
+_UUID_TYPE = _UuidParamType()
 
 
 def _flag_only(ctx: click.Context, param: click.Parameter, value: bool) -> bool:
@@ -79,20 +103,32 @@ def _value_type(schema: dict) -> click.ParamType:
     if choices and all(c.isprintable() and sanitize(c) == c for c in choices):
         return click.Choice(choices)
     kind = schema.get("type")
+    if (kind == "string" or kind is None) and schema.get("format") == "uuid":
+        return _UUID_TYPE
     return _SCALARS.get(kind, click.STRING) if isinstance(kind, str) else click.STRING
 
 
-def _param_option(dest: str, param: Param) -> click.Parameter:
+def _param_option(
+    dest: str, param: Param, used_flags: set[str], *, defer_cursor_required: bool = False
+) -> click.Parameter:
     kebab = kebab_name(param.name) or "param"
-    flag = f"--param-{kebab}" if kebab in RESERVED_OPTIONS else f"--{kebab}"
+    base = f"--param-{kebab}" if kebab in RESERVED_OPTIONS else f"--{kebab}"
+    flag, suffix = base, 2
+    while flag in used_flags:
+        flag = f"{base}-{suffix}"
+        suffix += 1
+    used_flags.add(flag)
     schema = param.schema
     multiple = schema.get("type") == "array"
     item = schema.get("items") if multiple else schema
+    required = (
+        False if defer_cursor_required and param.name in ("page", "offset") else param.required
+    )
     return click.Option(
         [flag, dest],
         type=_value_type(item if isinstance(item, dict) else {}),
         multiple=multiple,
-        required=param.required,
+        required=required,
         help=param.description or None,
     )
 
@@ -172,7 +208,12 @@ def click_params_for(op: Operation, *, list_returning: bool = False) -> list[cli
             params.append(
                 click.Argument([dest], type=_value_type(param.schema), metavar=kebab, required=True)
             )
-    params.extend(_param_option(d, p) for d, p in mapping.items() if p.location == "query")
+    used_flags: set[str] = set()
+    params.extend(
+        _param_option(d, p, used_flags, defer_cursor_required=list_returning)
+        for d, p in mapping.items()
+        if p.location == "query"
+    )
     params.extend(_body_options(op))
     params.extend(
         [

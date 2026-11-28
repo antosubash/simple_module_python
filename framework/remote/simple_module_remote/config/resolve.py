@@ -26,6 +26,8 @@ class ResolvedToken(NamedTuple):
     token: str
     # How to name the tenant in output: the slug when the stored login knows it.
     tenant_label: str | None
+    # Environment variable name when the token came from the environment (e.g. SMDEV_TOKEN).
+    source_var: str | None = None
 
 
 def find_credential(
@@ -59,7 +61,7 @@ def resolve_credential(
     from_env = environ.get(var)
     if from_env:
         if explicit:
-            return ResolvedToken(validate_token(from_env, source=var), tenant)
+            return ResolvedToken(validate_token(from_env, source=var), tenant, source_var=var)
         raise CredentialError(
             f"{var} is set but not used: it is only honoured when the environment is chosen "
             f"explicitly (pass --env or set {env_var_name(cli)})"

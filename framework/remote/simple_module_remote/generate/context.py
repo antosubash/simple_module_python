@@ -34,5 +34,7 @@ class RunContext:
     tenant: str | None = None
     # The operation is known to refuse tokens (a session-only route reached through `api`).
     session_only: bool = False
+    # Environment variable name when the token came from the environment (e.g. SMDEV_TOKEN).
+    token_env_var: str | None = None
     # Strips the active token from server-derived text before it is shown (set per request).
     redact: Callable[[str], str] = _keep

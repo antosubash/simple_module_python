@@ -7,6 +7,7 @@ import secrets
 import stat
 import tomllib
 from collections.abc import Generator
+from pathlib import Path
 
 import tomli_w
 
@@ -70,6 +71,24 @@ class FileStoreError(Exception):
     """Unusable credentials file; the message never contains a token."""
 
 
+_READ_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+
+
+def _fsync_dir(directory: Path) -> None:
+    """Best-effort fsync of a directory after an atomic rename."""
+    if not hasattr(os, "O_DIRECTORY"):
+        return
+    try:
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return
+    try:
+        with contextlib.suppress(OSError):
+            os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 class FileStore:
     def __init__(self, cli: str) -> None:
         if not (hasattr(os, "O_NOFOLLOW") and hasattr(os, "getuid")):
@@ -80,7 +99,7 @@ class FileStore:
 
     def _load(self) -> dict[str, dict[str, str]]:
         try:
-            fd = os.open(self._path, os.O_RDONLY | os.O_NOFOLLOW)
+            fd = os.open(self._path, _READ_FLAGS)
         except FileNotFoundError:
             return {}
         except OSError as exc:
@@ -139,6 +158,7 @@ class FileStore:
                 handle.flush()
                 os.fsync(handle.fileno())
             tmp.replace(self._path)
+            _fsync_dir(self._path.parent)
         except OSError as exc:
             raise FileStoreError(f"cannot write {self._path}: {exc.__class__.__name__}") from None
         finally:

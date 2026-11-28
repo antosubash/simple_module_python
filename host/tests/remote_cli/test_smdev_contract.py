@@ -133,8 +133,8 @@ async def test_put_part_takes_a_raw_body_file(smdev, make_actor, tmp_path):
     part = tmp_path / "part.bin"
     part.write_bytes(b"abc")
     result = await smdev.run(
-        "--env", "local", "file-storage", "put-part", "sid", "1", "--body-file", str(part),
-        "--dry-run",
+        "--env", "local", "file-storage", "put-part", "00000000-0000-0000-0000-000000000001", "1",
+        "--body-file", str(part), "--dry-run",
     )  # fmt: skip
     assert result.exit_code == 0, result.output
     assert "body-file" in result.output and "application/octet-stream" in result.output
