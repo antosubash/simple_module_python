@@ -19,26 +19,12 @@ pytestmark = pytest.mark.e2e
 BASE_URL_LABEL = "Account link base URL"
 
 
-def _login(page: Page, username: str, password: str) -> None:
-    page.get_by_role("link", name="Sign in").first.click()
-    page.locator("#email").fill(username)
-    page.locator("#password").fill(password)
-    page.get_by_role("button", name="Sign in").click()
-    # Wait for the session cookie to land before navigating away, or
-    # /admin/settings/ bounces us back to login and the sidebar never renders.
-    page.wait_for_url("**/dashboard/**", timeout=15_000)
-
-
-def test_toggle_host_multi_tenant_persists(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_toggle_host_multi_tenant_persists(authenticated_page: Page) -> None:
     """Toggle ``host.multi_tenant`` from the admin UI and confirm the PUT
     succeeds (surfaced by the Save button going idle). Proves the typed
     settings form wires up to the REST API. Host settings are listed under
     their translated title, "Application"."""
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
-
+    page = authenticated_page
     page.goto("/admin/settings/")
     page.get_by_role("button", name=re.compile(r"^Application\b")).click()
 
@@ -63,14 +49,11 @@ def test_toggle_host_multi_tenant_persists(
     assert toggle.is_checked() == before
 
 
-def test_bool_description_stays_while_stored_value_overrides(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_bool_description_stays_while_stored_value_overrides(authenticated_page: Page) -> None:
     """A toggle's help stays on its row once a stored value overrides it
     (#1062), and the switch announces it as its description (#1138). Label
     and help come from the module's ``settings_form`` locale keys."""
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
     page.goto("/admin/settings/")
     page.get_by_role("button", name=re.compile(r"^File storage\b")).click()
 
@@ -102,13 +85,10 @@ def test_bool_description_stays_while_stored_value_overrides(
     expect(toggle).to_have_accessible_description(described)
 
 
-def test_module_url_search_and_draft_guard(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_module_url_search_and_draft_guard(authenticated_page: Page) -> None:
     """The selected module lives in ``?module=``, an empty search says so, and
     switching module with a draft asks before discarding it (#1159)."""
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
     page.goto("/admin/settings/?module=users")
     expect(page.get_by_role("heading", name="Users & sign-up")).to_be_visible()
 
@@ -130,12 +110,9 @@ def test_module_url_search_and_draft_guard(
     expect(page.get_by_role("heading", name="Mail", exact=True)).to_be_visible()
 
 
-def test_rejected_field_error_is_linked_and_focused(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_rejected_field_error_is_linked_and_focused(authenticated_page: Page) -> None:
     """A 422 field error is announced, linked to its control and focused (#1156)."""
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
     page.goto("/admin/settings/?module=users")
     control = page.get_by_label(BASE_URL_LABEL, exact=True)
     control.fill("javascript:alert(1)")

@@ -37,14 +37,6 @@ _ROUTES = [
 ]
 
 
-def _login(page: Page, username: str, password: str) -> None:
-    page.goto("/users/login")
-    page.locator("#email").fill(username)
-    page.locator("#password").fill(password)
-    page.get_by_role("button", name="Sign in").click()
-    page.wait_for_url("**/dashboard/**", timeout=15_000)
-
-
 def _page_payload_url(page: Page) -> str | None:
     """The ``url`` the server put in the ``data-page`` script blob, or None."""
     raw = page.evaluate(
@@ -55,26 +47,11 @@ def _page_payload_url(page: Page) -> str | None:
     return json.loads(raw).get("url")
 
 
-@pytest.mark.parametrize("route", _ROUTES)
-def test_page_url_is_root_relative(
-    page: Page, e2e_username: str, e2e_password: str, route: str
+def test_page_url_is_root_relative_and_has_no_history_security_error(
+    authenticated_page: Page,
 ) -> None:
-    """No origin may appear in the payload — that is what breaks pushState."""
-    _login(page, e2e_username, e2e_password)
-    page.goto(route)
-    url = _page_payload_url(page)
-    assert url is not None, f"{route} rendered no Inertia payload"
-    assert not url.startswith(("http://", "https://")), (
-        f"{route} shipped an absolute page url ({url!r}); behind a TLS proxy "
-        "this makes every history write throw a SecurityError"
-    )
-    assert url.startswith("/"), f"{route} page url is not root-relative: {url!r}"
-
-
-def test_no_history_security_error_on_any_route(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
-    """The console must stay free of the pushState SecurityError."""
+    """No origin may appear in any Inertia payload and no history write may throw."""
+    page = authenticated_page
     errors: list[str] = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.on(
@@ -82,25 +59,30 @@ def test_no_history_security_error_on_any_route(
         lambda msg: errors.append(msg.text) if msg.type == "error" else None,
     )
 
-    _login(page, e2e_username, e2e_password)
     for route in _ROUTES:
         page.goto(route)
+        url = _page_payload_url(page)
+        assert url is not None, f"{route} rendered no Inertia payload"
+        assert not url.startswith(("http://", "https://")), (
+            f"{route} shipped an absolute page url ({url!r}); behind a TLS proxy "
+            "this makes every history write throw a SecurityError"
+        )
+        assert url.startswith("/"), f"{route} page url is not root-relative: {url!r}"
 
     history_errors = [e for e in errors if "pushState" in e or "replaceState" in e]
     assert not history_errors, f"history write was rejected: {history_errors}"
 
 
-def test_history_state_is_written_and_back_works(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_history_state_is_written_and_back_works(authenticated_page: Page) -> None:
     """A client-side visit is the real pushState path; a load only replaces.
 
     A rejected state write leaves ``history.state`` null and makes the back
     button a no-op — the user-visible half of GH #223, which no amount of
     console-watching would catch on its own.
     """
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
     page.goto("/dashboard/")
+    expect(page.get_by_role("link", name="Files").first).to_be_visible()
     assert page.evaluate("() => window.history.state !== null"), (
         "the initial replaceState did not land"
     )

@@ -1,5 +1,11 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
+
+const NODE_TESTS = [
+  'scripts/**/*.test.mts',
+  'packages/vite-plugin/**/*.test.ts',
+  'packages/i18n/**/*.test.ts',
+];
 
 export default defineConfig({
   plugins: [react()],
@@ -7,21 +13,36 @@ export default defineConfig({
     tsconfigPaths: true,
   },
   test: {
-    environment: 'jsdom',
-    setupFiles: ['./vitest.setup.ts'],
-    globals: true,
-    include: [
-      'packages/**/*.test.ts',
-      'packages/**/*.test.tsx',
-      'framework/hosting/tests-js/**/*.test.ts',
-      'framework/hosting/tests-js/**/*.test.tsx',
-      'host/client_app/**/*.test.ts',
-      'host/client_app/**/*.test.tsx',
-      'modules/**/tests-js/**/*.test.ts',
-      'modules/**/tests-js/**/*.test.tsx',
-      // The lint gates are code too — a "fix" to one of their heuristics
-      // should not be able to quietly stop them detecting anything.
-      'scripts/**/*.test.mts',
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'node',
+          environment: 'node',
+          globals: true,
+          include: NODE_TESTS,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'jsdom',
+          environment: 'jsdom',
+          setupFiles: ['./vitest.setup.ts'],
+          globals: true,
+          include: [
+            'packages/**/*.test.ts',
+            'packages/**/*.test.tsx',
+            'framework/hosting/tests-js/**/*.test.ts',
+            'framework/hosting/tests-js/**/*.test.tsx',
+            'host/client_app/**/*.test.ts',
+            'host/client_app/**/*.test.tsx',
+            'modules/**/tests-js/**/*.test.ts',
+            'modules/**/tests-js/**/*.test.tsx',
+          ],
+          exclude: [...configDefaults.exclude, ...NODE_TESTS],
+        },
+      },
     ],
   },
 });
