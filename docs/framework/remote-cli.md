@@ -48,6 +48,20 @@ CI without a config file: set `<CLI>_ENV`, `<CLI>_URL` and `<CLI>_TOKEN`.
 | `http/` | Guarded `httpx` client: `/api/` only, no credentials in URLs, auth only on same-origin redirects under `/api/` |
 | `output/` | Table/JSON/YAML/`id` rendering with terminal-escape sanitising |
 | `commands/` | Built-in commands and the operation-to-click adapter |
+| `curated/` | `CuratedProvider` interface, allowlisted entry-point loader, and first-party `users`, `settings`, and `tenants` providers |
+
+## Curated providers
+
+A `CuratedProvider` (`simple_module_remote.CuratedProvider`) names a `tag`, the `required_operations` (`operationId`s) it depends on, and a `register(group, curated_ctx)` callback that adds Click commands using `CuratedContext`. Before mounting, `apply_curated_providers` checks that the tag exists and every required operation is present and token-capable (`x-sm-token: true`) in the active schema; otherwise the provider is hidden and `doctor` reports why. Curated commands overlay shallow copies of the top-level groups so `raw` always keeps the untouched generated tree, and `--help` appends `Provider: <name>`.
+
+Third-party packages can register providers under the `simple_module_remote.commands` entry point group. They are loaded **only** when explicitly listed in the project CLI's `defaults.toml`:
+
+```toml
+[curated]
+providers = ["pagebuilder"]
+```
+
+Duplicate provider names, duplicate entry points, missing allowlisted providers, or two curated providers registering the same `<group> <command>` raise `CuratedError`. First-party providers live under `simple_module_remote/curated/` and never import server packages.
 
 ## `x-sm-token`
 

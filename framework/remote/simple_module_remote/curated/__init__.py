@@ -1,1 +1,1 @@
-"""curated area of the remote CLI engine."""
+"""Curated command providers for ``simple_module_remote``."""
