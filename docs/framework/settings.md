@@ -168,9 +168,7 @@ keys with HKDF-SHA256 using `simple-module/v1/users/password-reset` and
 `simple-module/v1/users/email-verification`. Users resolves keys lazily from the
 current root, caching them per root value, so links issued after setup survive
 restarts. Editable DB module settings hydration and reloads cannot change them.
-Explicit non-placeholder
-legacy users token-secret env overrides log a deprecation warning and remain
-supported until 0.0.50. Existing links signed by other keys need to be reissued.
+Reissue existing links signed with legacy token secrets.
 Identity-provider, SMTP, S3 and Sentry credentials remain separate external credentials.
 
 ## Module settings

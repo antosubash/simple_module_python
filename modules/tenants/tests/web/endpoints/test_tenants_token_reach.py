@@ -9,7 +9,7 @@ from _api_tokens_support import (  # ty: ignore[import-not-found]
     join_tenant,
     pat_for,
 )
-from feature_flags.core.constants import PERM_FEATURE_FLAGS_VIEW
+from feature_flags.core.constants import Permissions as FeatureFlagsPermissions
 from simple_module_test.web.tenant_client import session_client
 from tenants.core.constants import SESSION_ACTIVE_TENANT, Permissions
 
@@ -49,7 +49,7 @@ async def test_pat_with_platform_manage_creates_tenant_without_cookie(app):
 
 
 async def test_pat_without_platform_manage_blocked_whatever_self_service_says(app):
-    _, token, _t = await _admin_pat(app, [PERM_FEATURE_FLAGS_VIEW])
+    _, token, _t = await _admin_pat(app, [FeatureFlagsPermissions.VIEW])
     for allowed in (False, True):
         app.state.tenants.settings.allow_self_service = allowed
         async with bearer_client(app, token) as bc:

@@ -6,7 +6,6 @@ import re
 from typing import Final
 
 from simple_module_core.access.permissions import PermissionCatalogue
-from simple_module_core.runtime.deprecation import deprecate
 from simple_module_core.web.design_packs import SLUG_RE
 
 ROUTE_PREFIX: Final = "/api/branding"
@@ -31,14 +30,6 @@ _PAGE_MANAGE: Final = "Branding/Manage"
 class Permissions(PermissionCatalogue, group="Branding", label_key="branding.permission_group"):
     VIEW = "branding.view"
     MANAGE = "branding.manage"
-
-
-deprecate(
-    "branding PERM_* constants",
-    remove_in="0.0.50",
-    use="branding.core.constants.Permissions",
-)
-PERM_VIEW: Final = Permissions.VIEW
 
 
 # A #rrggbb hex colour (single source of truth for both the settings and the

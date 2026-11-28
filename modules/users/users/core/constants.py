@@ -3,7 +3,6 @@
 import uuid
 
 from simple_module_core.access.permissions import PermissionCatalogue
-from simple_module_core.runtime.deprecation import deprecate
 from simple_module_core.web.redirect_safety import SESSION_NEXT_KEY
 
 ADMIN_ROLE_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -28,14 +27,6 @@ MAIL_TEMPLATE_INVITE = "invite.txt"
 class Permissions(PermissionCatalogue, group="Users", label_key="users.permission_group"):
     MANAGE = "users.manage"
     SELF_PROFILE = "users.self.profile"
-
-
-deprecate(
-    "users PERM_* constants",
-    remove_in="0.0.50",
-    use="users.core.constants.Permissions",
-)
-PERM_USERS_MANAGE = Permissions.MANAGE
 
 
 # Only the pending redirect belongs to both the anonymous and signed-in session.

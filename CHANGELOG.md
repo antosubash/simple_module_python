@@ -155,6 +155,12 @@ All notable changes to this project are documented in this file. The format is b
 - Exclude dotenv paths from Biome, correct the migration example and secret/permissions/CLI/diagnostic guidance, and deduplicate the 0.0.48 release notes (#1089).
 - Disable the anyio pytest plugin in shared addopts and register its compatibility marker so async tests use pytest-asyncio consistently (#1090).
 
+### Removed
+
+- **Behaviour change:** removed `SM_USERS_RESET_PASSWORD_TOKEN_SECRET` and `SM_USERS_VERIFICATION_TOKEN_SECRET`. Users derives both signing keys from the resolved host root. Reissue outstanding links signed with legacy overrides (#969).
+- Removed the `smpy package-update` alias. Use `uv run smpy update` (#984).
+- Removed the legacy `PERM_*` constants from api_tokens, audit_log, background_tasks, branding, dashboard, feature_flags, permissions, settings, sharing and users. Import `Permissions` from each module's `core.constants` and use its members for the same permission keys (#1037).
+
 ## [0.0.49] — 2026-11-20
 
 ### Added

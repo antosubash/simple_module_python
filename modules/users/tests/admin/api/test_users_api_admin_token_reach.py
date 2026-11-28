@@ -7,7 +7,7 @@ import uuid
 import pytest
 from _api_tokens_support import admin_pat, bearer_client, make_admin  # ty: ignore[import-not-found]
 from _users_admin_support import _make_user
-from feature_flags.core.constants import PERM_FEATURE_FLAGS_VIEW
+from feature_flags.core.constants import Permissions as FeatureFlagsPermissions
 from users.core.constants import Permissions
 from users.models import OAuthAccount
 
@@ -66,7 +66,7 @@ async def test_unknown_user_is_404(app):
 
 @pytest.mark.anyio
 async def test_token_without_scope_is_403(app):
-    token = await admin_pat(app, [PERM_FEATURE_FLAGS_VIEW])
+    token = await admin_pat(app, [FeatureFlagsPermissions.VIEW])
     target, links = await _user_with_links(app, 1)
     async with bearer_client(app, token) as c:
         for method, url in (

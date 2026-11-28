@@ -189,9 +189,7 @@ signing keys are derived from the resolved host root key with HKDF-SHA256 and
 distinct purpose labels. No separate secret configuration is required. The keys
 live in runtime state rather than editable DB settings.
 
-Explicit non-placeholder legacy token-secret environment overrides remain supported
-with a deprecation warning until 0.0.50. Without them, outstanding links signed
-with an earlier key stop working on upgrade; request a new link.
+Request a new link if the previous one was signed with a legacy token secret.
 
 Edit the remaining settings under Users at `/admin/settings/`:
 

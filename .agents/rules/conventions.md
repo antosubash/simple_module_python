@@ -40,7 +40,7 @@ description: Coding conventions, frontend TypeScript/i18n/UI rules, error handli
   SettingsCls, services_factory)`, which mounts the services object on
   `app.state.<package>` (`SM012`); this works with the `settings` plugin
   disabled. The exceptions that read env are secrets and process wiring
-  (`SM_BG_TASKS_*`, `SM_KEYCLOAK_*`, `SM_USERS_*_TOKEN_SECRET`).
+  (`SM_BG_TASKS_*`, `SM_KEYCLOAK_*`).
   `docs/framework/settings.md`, `docs/reference/env-vars.md`.
 - **Framework must not import plugins** (`SM009`): nothing under `framework/`
   imports from `modules/`; the framework exposes registries and callbacks
