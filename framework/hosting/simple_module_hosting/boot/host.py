@@ -131,7 +131,7 @@ def build_host_app(
             if app_name is not None
             else merge_host_settings()
         )
-    setup_logging(level=settings.log_level, json_format=settings.log_format == "json")
+        setup_logging(level=settings.log_level, json_format=settings.log_format == "json")
     options: dict[str, Any] = {"database": database} if database is not None else {}
     if customize is not None:
         options["customize"] = customize
