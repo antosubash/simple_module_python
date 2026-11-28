@@ -84,8 +84,18 @@ export function splitValidationErrors(
   return out;
 }
 
-export function clientFieldError(field: SettingsFieldMeta, value: unknown): string | undefined {
-  if (field.is_secret || field.control || field.choices?.length) return undefined;
+export function clientFieldError(
+  field: SettingsFieldMeta,
+  value: unknown,
+  hasCustomControl?: (control: string) => boolean,
+): string | undefined {
+  if (
+    field.is_secret ||
+    field.choices?.length ||
+    (field.control && (hasCustomControl ? hasCustomControl(field.control) : true))
+  ) {
+    return undefined;
+  }
   const kind = field.input_type ?? field.type;
   if (kind !== 'int' && kind !== 'float') return undefined;
   const k = keys.settings.validation;
@@ -117,11 +127,12 @@ export function validateModuleFields(
   fields: readonly SettingsFieldMeta[],
   values: Record<string, unknown>,
   modified: ReadonlySet<string>,
+  hasCustomControl?: (control: string) => boolean,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const field of fields) {
     if (!modified.has(field.name)) continue;
-    const msg = clientFieldError(field, values[field.name]);
+    const msg = clientFieldError(field, values[field.name], hasCustomControl);
     if (msg) out[field.name] = msg;
   }
   return out;

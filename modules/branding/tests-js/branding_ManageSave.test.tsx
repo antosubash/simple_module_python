@@ -80,6 +80,12 @@ describe('branding Manage publish', () => {
     fireEvent.change(input, { target: { value: '\u0085' } });
     expect(publishBtn).toBeDisabled();
 
+    fireEvent.change(input, { target: { value: '\u001c' } });
+    expect(publishBtn).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: '\ufeff' } });
+    expect(publishBtn).toBeEnabled();
+
     fireEvent.change(input, { target: { value: 'Globex' } });
     expect(publishBtn).toBeEnabled();
     expect(input).toHaveAttribute('aria-invalid', 'false');

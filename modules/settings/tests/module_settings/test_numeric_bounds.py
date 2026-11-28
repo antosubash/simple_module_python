@@ -18,6 +18,7 @@ class _BoundedSettings(BaseSettings):
     inclusive: int = Field(default=5, ge=1, le=100)
     exclusive: float = Field(default=0.5, gt=0.0, lt=1.0)
     non_finite: float = Field(default=1.0, ge=-math.inf, le=math.inf)
+    huge_int: int = Field(default=1, le=2**2048)
     unbounded: int = 10
 
 
@@ -29,6 +30,7 @@ def test_numeric_bounds_extracted_and_serialized():
     assert exclusive_bounds == {"exclusive_min": 0.0, "exclusive_max": 1.0}
 
     assert numeric_bounds_for(_BoundedSettings.model_fields["non_finite"]) == {}
+    assert numeric_bounds_for(_BoundedSettings.model_fields["huge_int"]) == {}
     assert numeric_bounds_for(_BoundedSettings.model_fields["unbounded"]) == {}
 
     view = _build_view("Bounded", "bounded", _BoundedSettings())
@@ -54,7 +56,7 @@ def test_numeric_bounds_extracted_and_serialized():
         ("db_recycle", -1),
         ("db_recycle", 999_999),
         ("db_statement_timeout_ms", -1),
-        ("db_statement_timeout_ms", 99_999_999),
+        ("db_statement_timeout_ms", 2_147_483_648),
     ],
 )
 def test_worker_database_settings_reject_out_of_range_values(field_name: str, bad_value: int):
@@ -71,6 +73,7 @@ def test_worker_database_settings_reject_out_of_range_values(field_name: str, ba
         ("db_max_overflow", 999_999),
         ("db_pool_recycle", -2),
         ("db_pool_recycle", 999_999),
+        ("db_statement_timeout_ms", 2_147_483_648),
     ],
 )
 def test_host_database_settings_reject_out_of_range_values(field_name: str, bad_value: int):
@@ -79,7 +82,13 @@ def test_host_database_settings_reject_out_of_range_values(field_name: str, bad_
 
 
 def test_host_database_settings_preserve_sqlalchemy_sentinels():
-    s = Settings(db_pool_size=0, db_max_overflow=-1, db_pool_recycle=-1)
+    s = Settings(
+        db_pool_size=0,
+        db_max_overflow=-1,
+        db_pool_recycle=-1,
+        db_statement_timeout_ms=7_200_000,
+    )
     assert s.db_pool_size == 0
     assert s.db_max_overflow == -1
     assert s.db_pool_recycle == -1
+    assert s.db_statement_timeout_ms == 7_200_000

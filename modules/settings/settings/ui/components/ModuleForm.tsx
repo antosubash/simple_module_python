@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import { Card } from '@simple-module-py/ui/components/ui/card';
+import { useExtensions } from '@simple-module-py/ui/extensions';
 import { apiResult } from '@simple-module-py/ui/lib/api';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../pages/api.generated';
@@ -31,6 +32,7 @@ type Props = {
 
 export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
   const { t } = useT();
+  const registry = useExtensions();
   const text = useSettingsText(m.package);
   const description = text.description();
   const initial = useMemo(() => {
@@ -89,8 +91,9 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
 
   const dirty = modifiedFields.size > 0;
   const clientErrors = useMemo(
-    () => validateModuleFields(m.fields, values, modifiedFields),
-    [m.fields, values, modifiedFields],
+    () =>
+      validateModuleFields(m.fields, values, modifiedFields, (c) => !!registry.getFieldRenderer(c)),
+    [m.fields, values, modifiedFields, registry],
   );
   const hasClientErrors = Object.keys(clientErrors).length > 0;
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
@@ -200,10 +203,8 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
     setErrors({});
     setFormErrors([]);
     setSaved(false);
-    // Secret editors remount masked rather than keep a half-typed value.
+    // Remount masked secret editors and return focus to the module heading.
     setSavedGeneration((n) => n + 1);
-    // Discard unmounts the focused button; land on the module heading instead
-    // of dropping focus to the page.
     heading.current?.focus();
   }
 

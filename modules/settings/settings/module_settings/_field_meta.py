@@ -87,8 +87,15 @@ def choices_for(info) -> list[str] | None:
     return None
 
 
+_MAX_SAFE_JS_INT = 9_007_199_254_740_991
+
+
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return abs(value) <= _MAX_SAFE_JS_INT
+    return isinstance(value, float) and math.isfinite(value)
 
 
 def numeric_bounds_for(info) -> dict[str, int | float]:
