@@ -7,12 +7,17 @@ from typing import Any
 
 import click
 
-from simple_module_remote.commands.runtime import CliError
-from simple_module_remote.config.credentials import tenant_matches, token_env_var
+from simple_module_remote.commands.runtime import CliError, fetch_whoami
+from simple_module_remote.config.credentials import (
+    describe_tenant,
+    is_single_tenant,
+    tenant_matches,
+    token_env_var,
+)
 from simple_module_remote.config.resolve import resolve_credential
 from simple_module_remote.curated.provider import CuratedContext, safe_segment
 from simple_module_remote.generate.context import RunContext
-from simple_module_remote.http.errors import EXIT_NOT_FOUND
+from simple_module_remote.http.errors import EXIT_NOT_FOUND, ApiError, exit_code_for
 
 __all__ = [
     "as_uuid",
@@ -38,6 +43,29 @@ def tenant_run_context(cctx: CuratedContext, tenant_ref: str) -> RunContext:
     run_ctx = cctx.state.run_context(env, explicit)
     var = token_env_var(cctx.state.cli)
     if cctx.state.environ.get(var) and explicit:
+
+        def make_env_client():
+            with cctx.state.guard():
+                resolved = resolve_credential(
+                    cctx.state.store(), env, tenant_ref, cctx.state.environ, cctx.state.cli, True
+                )
+            client = cctx.state.client(env, resolved.token)
+            try:
+                who = fetch_whoami(client)
+            except ApiError as exc:
+                client.close()
+                raise CliError(
+                    f"cannot verify token tenant: {exc.message}", exit_code_for(exc.status)
+                ) from None
+            if not is_single_tenant(who) and not tenant_matches(tenant_ref, who):
+                client.close()
+                pinned = describe_tenant(who.get("tenant_slug"), who.get("tenant_id"))
+                raise CliError(f"token from {var} is pinned to tenant {pinned}, not {tenant_ref!r}")
+            run_ctx.tenant = who.get("tenant_slug") or tenant_ref
+            return client
+
+        run_ctx.client_factory = make_env_client
+        run_ctx.tenant = tenant_ref
         return run_ctx
 
     store = cctx.state.store()

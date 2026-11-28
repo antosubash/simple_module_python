@@ -24,6 +24,7 @@ __all__ = [
     "find_module",
     "load_import_file",
     "parse_setting_key",
+    "print_manual_list",
     "validate_no_masks",
     "write_export_0600",
 ]
@@ -50,10 +51,10 @@ def find_module(modules: list[dict[str, Any]], name: str) -> dict[str, Any]:
 
 
 def _is_override(field: dict[str, Any]) -> bool:
-    if "db_override" in field:
-        return bool(field["db_override"])
     if "source" in field:
         return field["source"] == "db"
+    if "db_override" in field:
+        return bool(field["db_override"])
     return True
 
 
@@ -176,3 +177,14 @@ def compute_diff(
                     }
                 )
     return rows
+
+
+def print_manual_list(say_fn: Any, run_ctx: Any, secrets: list[str], skipped: list[str]) -> None:
+    """Print the 'Set manually' reminder list for secrets and dedicated-page modules."""
+    if not secrets and not skipped:
+        return
+    say_fn(run_ctx, "Set manually:")
+    for key in sorted(set(secrets)):
+        say_fn(run_ctx, f"  secret: {key}")
+    for pkg in sorted(set(skipped)):
+        say_fn(run_ctx, f"  module (dedicated settings page): {pkg}")

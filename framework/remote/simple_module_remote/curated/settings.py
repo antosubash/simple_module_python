@@ -25,6 +25,7 @@ from simple_module_remote.curated.settings_io import (
     find_module,
     load_import_file,
     parse_setting_key,
+    print_manual_list,
     validate_no_masks,
     write_export_0600,
 )
@@ -64,11 +65,13 @@ def _fetch_modules_for_env(
         known = ", ".join(sorted(config.envs)) or "none"
         raise CliError(f"unknown environment {env_name!r} (known: {known})")
     with cctx.state.guard():
+        # Never send a single <CLI>_TOKEN to two different origins: each side uses its
+        # own origin-bound stored credential.
         resolved = resolve_credential(
             cctx.state.store(),
             env,
             cctx.state.tenant(env),
-            cctx.state.environ,
+            {},
             cctx.state.cli,
             explicit=True,
         )
@@ -76,16 +79,6 @@ def _fetch_modules_for_env(
     with cctx.state.client(env, resolved.token) as client:
         run_ctx.redact = client.redact
         return _fetch_modules(ctx, cctx, run_ctx, client)
-
-
-def _print_manual_list(run_ctx: Any, secrets: list[str], skipped_modules: list[str]) -> None:
-    if not secrets and not skipped_modules:
-        return
-    say(run_ctx, "Set manually:")
-    for key in sorted(set(secrets)):
-        say(run_ctx, f"  secret: {key}")
-    for pkg in sorted(set(skipped_modules)):
-        say(run_ctx, f"  module (dedicated settings page): {pkg}")
 
 
 def _register_settings(group: click.Group, cctx: CuratedContext) -> None:
@@ -233,18 +226,21 @@ def _register_settings(group: click.Group, cctx: CuratedContext) -> None:
                     say(run_ctx, f"skipping {pkg}: dedicated settings page ({meta['manage_url']})")
                     manual_modules.append(pkg)
                     continue
+                secret_names: set[str] = set()
                 if meta:
                     for f in meta.get("fields") or ():
                         if isinstance(f, dict) and f.get("is_secret") and f.get("name"):
+                            secret_names.add(str(f["name"]))
                             manual_secrets.append(f"{pkg}.{f['name']}")
-                if fields:
-                    work.append((pkg, fields))
+                filtered = {k: v for k, v in fields.items() if k not in secret_names}
+                if filtered:
+                    work.append((pkg, filtered))
 
             if dry_run:
                 for pkg, fields in work:
                     path = f"/api/settings/modules/{safe_segment(pkg, 'module')}"
                     cctx.dry_run_line(run_ctx, "PUT", path, json_body=fields)
-                _print_manual_list(run_ctx, manual_secrets, manual_modules)
+                print_manual_list(say, run_ctx, manual_secrets, manual_modules)
                 return
 
             if work:
@@ -269,7 +265,7 @@ def _register_settings(group: click.Group, cctx: CuratedContext) -> None:
                 applied.append(pkg)
 
         say(run_ctx, f"applied: {', '.join(applied) or 'none'}")
-        _print_manual_list(run_ctx, manual_secrets, manual_modules)
+        print_manual_list(say, run_ctx, manual_secrets, manual_modules)
 
     @group.command("diff", help="Compare non-secret setting overrides between two environments.")
     @click.option("--from", "from_env", required=True, help="Source environment name.")

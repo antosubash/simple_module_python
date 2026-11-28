@@ -26,6 +26,7 @@ from simple_module_remote.commands.schema_source import (
 )
 from simple_module_remote.config.credentials import KeyringBackend
 from simple_module_remote.curated import (
+    CuratedError,
     CuratedProvider,
     apply_curated_providers,
     builtin_providers,
@@ -80,7 +81,10 @@ class _RootGroup(click.Group):
             state.preselected = (
                 (flags.env, *choice.selected) if choice.selected is not None else None
             )
-            self.install(choice.groups, choice.root, state)
+            try:
+                self.install(choice.groups, choice.root, state)
+            except CuratedError as exc:
+                raise CliError(str(exc)) from None
             builtin = flags.command in {cmd.name for cmd in BUILTINS}
             if choice.error and flags.command is not None and not builtin:
                 raise CliError(choice.error)
