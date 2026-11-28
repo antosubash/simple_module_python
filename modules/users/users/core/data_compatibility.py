@@ -89,7 +89,12 @@ async def _email_conflicts(db: AsyncSession) -> list[DataCompatibilityIssue]:
         return []
     users = table("users_user", column("email"))
     email = users.c.email
-    duplicates = select(func.lower(email)).group_by(func.lower(email)).having(func.count() > 1)
+    duplicates = (
+        select(func.lower(email))
+        .where(email.is_not(None))
+        .group_by(func.lower(email))
+        .having(func.count() > 1)
+    )
     conflicts = list((await db.scalars(duplicates)).all())
     if not conflicts:
         return []

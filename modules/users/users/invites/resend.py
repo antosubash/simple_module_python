@@ -69,24 +69,25 @@ async def admin_resend_invite(
         ) from None
 
     invited_by_name = getattr(actor, "name", None) or "Administrator"
+    user_email = user.email or ""
 
-    if mailer_delivers(mailer):
+    if mailer_delivers(mailer) and user_email:
         try:
-            await mailer.send_invite(user.email, token, invited_by_name)
+            await mailer.send_invite(user_email, token, invited_by_name)
         except Exception:
             # The token is valid and the account is waiting; only delivery
             # failed. Handing back the link turns a dead end into a copy-paste.
-            logger.exception("invite resend mail failed for %s", user.email)
+            logger.exception("invite resend mail failed for %s", user_email)
             return BulkInviteResult(
-                email=user.email,
+                email=user_email,
                 status=STATUS_LINK,
                 detail=MAILER_FAILURE_DETAIL,
                 link=invite_link(request, token),
             )
-        return BulkInviteResult(email=user.email, status=STATUS_SENT)
+        return BulkInviteResult(email=user_email, status=STATUS_SENT)
 
     return BulkInviteResult(
-        email=user.email,
+        email=user_email,
         status=STATUS_LINK,
         link=invite_link(request, token),
     )

@@ -1,5 +1,6 @@
 """Public APIs for modules that depend on Users."""
 
+from users.contracts.provisioning import ensure_oauth_user
 from users.demo.allowlist import (
     DemoWriteAllowlist,
     DemoWritePredicate,
@@ -16,5 +17,6 @@ __all__ = [
     "OAuthProviderFactory",
     "allow_demo_write",
     "allow_demo_write_predicate",
+    "ensure_oauth_user",
     "register_oauth_provider",
 ]

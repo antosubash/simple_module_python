@@ -19,8 +19,10 @@ from users.oauth.api import register_oauth_routes
 DISCOVERY_URL = "https://idp.example/.well-known/openid-configuration"
 LOGIN_URL = "/api/users/auth/oidc/login"
 DISCOVERY = {
+    "issuer": "https://idp.example",
     "authorization_endpoint": "https://idp.example/authorize",
     "token_endpoint": "https://idp.example/token",
+    "jwks_uri": "https://idp.example/jwks",
     "userinfo_endpoint": "https://idp.example/userinfo",
 }
 

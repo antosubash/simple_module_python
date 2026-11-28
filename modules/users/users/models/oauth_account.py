@@ -29,7 +29,9 @@ class OAuthAccount(Base, table=True):  # ty: ignore[unsupported-base]
 
     __tablename__ = "users_oauth_account"
     __table_args__ = (
-        sa.UniqueConstraint("oauth_name", "account_id", name=OAUTH_IDENTITY_CONSTRAINT_NAME),
+        sa.UniqueConstraint(
+            "oauth_name", "issuer", "account_id", name=OAUTH_IDENTITY_CONSTRAINT_NAME
+        ),
     )
 
     id: uuid.UUID = Field(
@@ -44,11 +46,19 @@ class OAuthAccount(Base, table=True):  # ty: ignore[unsupported-base]
         index=True,
     )
     oauth_name: str = Field(max_length=100, index=True)
+    # Issuer URL for OIDC providers (empty string for non-OIDC providers or
+    # unscoped legacy links) so switching discovery URLs never collides on sub (#1222).
+    issuer: str = Field(
+        default="",
+        max_length=512,
+        index=True,
+        sa_column_kwargs={"server_default": ""},
+    )
     access_token: str = Field(sa_type=sa.Text)
     expires_at: int | None = Field(default=None)
     refresh_token: str | None = Field(default=None, sa_type=sa.Text)
     account_id: str = Field(max_length=320, index=True)
-    account_email: str = Field(max_length=320)
+    account_email: str | None = Field(default=None, max_length=320)
     # The IdP's profile, refreshed on every sign-in (#877): who the identity is
     # at the provider, for administrators and for a provider that changes its key.
     subject: str | None = Field(default=None, max_length=320)

@@ -1891,6 +1891,8 @@ const resources = {
     'users.settings_form.fields.oauth_microsoft_tenant.label': '',
     'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.help': '',
     'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.label': '',
+    'users.settings_form.fields.oauth_oidc_associate_by_email.help': '',
+    'users.settings_form.fields.oauth_oidc_associate_by_email.label': '',
     'users.settings_form.fields.oauth_oidc_client_id.help': '',
     'users.settings_form.fields.oauth_oidc_client_id.label': '',
     'users.settings_form.fields.oauth_oidc_client_secret.help': '',

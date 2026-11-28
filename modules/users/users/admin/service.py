@@ -92,7 +92,7 @@ class UserService(_UserAdminSafety):
     ) -> User:
         """Update a user's email and (when provided) full name."""
         user = await self._require_manageable_user(user_id)
-        if email.lower() != user.email.lower():
+        if email.lower() != (user.email or "").lower():
             if await self._email_taken(email, user_id):
                 raise EmailAlreadyExistsError(email)
             # Only a changed address is normalised: a name-only edit leaves a

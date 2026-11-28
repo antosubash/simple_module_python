@@ -37,7 +37,8 @@ class UserDatabaseWithRoles(SQLAlchemyUserDatabase):
     """
 
     async def create(self, create_dict):
-        create_dict = {**create_dict, "email": create_dict["email"].lower()}
+        email = create_dict.get("email")
+        create_dict = {**create_dict, "email": email.lower() if isinstance(email, str) else email}
         user = self.user_table(**create_dict)
         # A savepoint scopes a lost email race to this insert: rolling back the
         # whole request session would also drop on-commit work queued for other
@@ -48,7 +49,10 @@ class UserDatabaseWithRoles(SQLAlchemyUserDatabase):
                 self.session.add(user)
         except IntegrityError:
             # Only translate an email race; unrelated constraint errors still surface.
-            if await self.get_by_email(create_dict["email"]) is not None:
+            if (
+                isinstance(create_dict.get("email"), str)
+                and await self.get_by_email(create_dict["email"]) is not None
+            ):
                 raise UserAlreadyExists() from None
             raise
         await self.session.commit()
@@ -96,10 +100,12 @@ class UserDatabaseWithRoles(SQLAlchemyUserDatabase):
             await self.session.execute(select(User.id).where(User.id == user.id).with_for_update())
         # Query fresh links under the lock, independent of the ORM collection
         # loaded during the earlier email lookup.
+        issuer = create_dict.get("issuer", "")
         conflict = select(OAuthAccount.id).where(
             OAuthAccount.user_id == user.id,
             OAuthAccount.oauth_name == create_dict["oauth_name"],
-            OAuthAccount.account_id != create_dict["account_id"],
+            (OAuthAccount.account_id != create_dict["account_id"])
+            | (OAuthAccount.issuer != issuer),
         )
         if await self.session.scalar(conflict.limit(1)) is not None:
             raise OAuthAccountLinkedElsewhereError
@@ -117,10 +123,12 @@ class UserDatabaseWithRoles(SQLAlchemyUserDatabase):
 def _is_oauth_identity_conflict(exc: IntegrityError) -> bool:
     original = exc.orig
     if getattr(original, "sqlite_errorcode", None) == sqlite3.SQLITE_CONSTRAINT_UNIQUE:
-        return str(original) == (
+        return str(original) in {
             "UNIQUE constraint failed: users_oauth_account.oauth_name, "
-            "users_oauth_account.account_id"
-        )
+            "users_oauth_account.account_id",
+            "UNIQUE constraint failed: users_oauth_account.oauth_name, "
+            "users_oauth_account.issuer, users_oauth_account.account_id",
+        }
     # psycopg exposes diag; SQLAlchemy's asyncpg adapter chains the driver error.
     diagnostic = getattr(original, "diag", None) or getattr(original, "__cause__", None)
     sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)

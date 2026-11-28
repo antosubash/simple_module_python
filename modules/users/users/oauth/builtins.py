@@ -62,10 +62,12 @@ def _oidc(settings: UsersSettings) -> OAuthProvider | None:
         and settings.oauth_oidc_discovery_url
     ):
         return None
-    from httpx_oauth.clients.openid import OpenID, OpenIDConfigurationError
+    from httpx_oauth.clients.openid import OpenIDConfigurationError
+
+    from users.oauth.oidc import GenericOidc
 
     try:
-        client: OpenID | OidcDiscovery = OpenID(
+        client: GenericOidc | OidcDiscovery = GenericOidc(
             settings.oauth_oidc_client_id,
             settings.oauth_oidc_client_secret,
             settings.oauth_oidc_discovery_url,
@@ -80,7 +82,12 @@ def _oidc(settings: UsersSettings) -> OAuthProvider | None:
             safe_url,
         )
         client = OidcDiscovery(settings)
-    return OAuthProvider("oidc", settings.oauth_oidc_display_name or "OIDC", client)
+    return OAuthProvider(
+        "oidc",
+        settings.oauth_oidc_display_name or "OIDC",
+        client,
+        associate_by_email=settings.oauth_oidc_associate_by_email,
+    )
 
 
 def _microsoft_client(settings: UsersSettings) -> BaseOAuth2:

@@ -604,6 +604,10 @@
         "label": "Beschriftung der Schaltfläche",
         "help": "Name, der auf der Anmelde-Schaltfläche angezeigt wird."
       },
+      "oauth_oidc_associate_by_email": {
+        "label": "Bestehende Konten per E-Mail verknüpfen",
+        "help": "Ordnet eine OIDC-Anmeldung einem bestehenden lokalen Konto zu, wenn der Anbieter eine bestätigte passende E-Mail liefert. Ausschalten, um nur über die gespeicherte (Issuer, Sub)-Identität zu verknüpfen."
+      },
       "oauth_microsoft_client_id": {
         "label": "Client-ID",
         "help": "Anwendungs-(Client-)ID Ihrer Microsoft-App-Registrierung."

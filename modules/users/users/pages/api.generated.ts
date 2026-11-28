@@ -931,7 +931,7 @@ export interface components {
              */
             id: string;
             /** Email */
-            email: string;
+            email?: string | null;
             /** Full Name */
             full_name?: string | null;
             /** Is Active */
@@ -974,7 +974,7 @@ export interface components {
              */
             id: string;
             /** Email */
-            email: string;
+            email?: string | null;
             /**
              * Is Active
              * @default true
