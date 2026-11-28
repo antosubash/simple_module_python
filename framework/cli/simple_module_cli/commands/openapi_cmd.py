@@ -36,9 +36,10 @@ _ModuleOption = Annotated[
 ]
 
 
-def _project_root() -> Path:
+def _project_root(*, set_env: bool = True) -> Path:
     project_root = Path(os.environ.get("SM_PROJECT_ROOT") or Path.cwd())
-    os.environ.setdefault("SM_PROJECT_ROOT", str(project_root))
+    if set_env:
+        os.environ.setdefault("SM_PROJECT_ROOT", str(project_root))
     return project_root
 
 
@@ -156,7 +157,7 @@ def export(
 ) -> None:
     """Write the host's OpenAPI document (``/api/**`` only) to ``--out``."""
     out_path = out.resolve()
-    project_root = _project_root()
+    project_root = _project_root(set_env=not app_factory)
     host_app = (
         _load_app_from_spec(app_factory, project_root) if app_factory else _build_app(project_root)
     )

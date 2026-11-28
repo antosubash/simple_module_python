@@ -26,15 +26,13 @@ _OFFLINE_EXPORT: ContextVar[bool] = ContextVar("_OFFLINE_EXPORT", default=False)
 def offline_app_build() -> Generator[None]:
     """Build host apps without connecting to a database (used by ``smpy openapi export --app``)."""
     token = _OFFLINE_EXPORT.set(True)
-    prev_env = os.environ.get("SM_ENVIRONMENT")
+    prev_environ = os.environ.copy()
     os.environ["SM_ENVIRONMENT"] = "testing"
     try:
         yield
     finally:
-        if prev_env is None:
-            os.environ.pop("SM_ENVIRONMENT", None)
-        else:
-            os.environ["SM_ENVIRONMENT"] = prev_env
+        os.environ.clear()
+        os.environ.update(prev_environ)
         _OFFLINE_EXPORT.reset(token)
 
 
