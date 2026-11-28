@@ -151,6 +151,13 @@ export function FieldInput({
       value === null || value === undefined || (typeof value === 'number' && Number.isNaN(value))
         ? ''
         : String(value);
+    const handleNumeric = (el: HTMLInputElement) => {
+      if (el.validity?.badInput) {
+        onChange(field.name, Number.NaN);
+        return;
+      }
+      onChange(field.name, el.value === '' ? null : Number(el.value));
+    };
     return (
       <Input
         id={id}
@@ -161,13 +168,8 @@ export function FieldInput({
         min={minAttr}
         max={maxAttr}
         value={displayValue}
-        onChange={(e) => {
-          if (e.target.validity?.badInput) {
-            onChange(field.name, Number.NaN);
-            return;
-          }
-          onChange(field.name, e.target.value === '' ? null : Number(e.target.value));
-        }}
+        onInput={(e) => handleNumeric(e.currentTarget)}
+        onChange={(e) => handleNumeric(e.target)}
         className={`w-full max-w-[200px] tabular-nums ${TOUCH_TARGET_CLASS} ${highlight}`}
       />
     );

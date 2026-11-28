@@ -13,7 +13,7 @@ class WorkerDatabaseSettings(BaseSettings):
 
     db_pool_size: int = Field(default=2, ge=1, le=1000, json_schema_extra=_RESTART)
     db_max_overflow: int = Field(default=3, ge=0, le=1000, json_schema_extra=_RESTART)
-    db_recycle: int = Field(default=1800, ge=0, le=86400, json_schema_extra=_RESTART)
+    db_recycle: int = Field(default=1800, ge=0, le=2_147_483_647, json_schema_extra=_RESTART)
     db_statement_timeout_ms: int | None = Field(
         default=None, ge=0, le=2_147_483_647, json_schema_extra=_RESTART
     )

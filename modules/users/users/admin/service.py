@@ -87,10 +87,10 @@ class UserService(_UserAdminSafety):
         user_id: uuid.UUID,
         email: str,
         full_name: str | None,
+        *,
+        update_full_name: bool = True,
     ) -> User:
-        """Update a user's email + full name. Raises UserNotFoundError if the
-        user is missing, EmailAlreadyExistsError if the new email is taken by
-        another user."""
+        """Update a user's email and (when provided) full name."""
         user = await self._require_manageable_user(user_id)
         if email.lower() != user.email.lower():
             if await self._email_taken(email, user_id):
@@ -98,7 +98,8 @@ class UserService(_UserAdminSafety):
             # Only a changed address is normalised: a name-only edit leaves a
             # legacy mixed-case login identity as it is.
             user.email = email.lower()
-        user.full_name = full_name
+        if update_full_name:
+            user.full_name = full_name
         await self._flush_email_change(email, user_id)
         return user
 

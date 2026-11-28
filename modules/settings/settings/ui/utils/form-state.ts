@@ -2,7 +2,7 @@ import type { FieldMeta } from '../components/FieldInput';
 
 /** Value inequality for form drafts: objects (JSON fields) compare by content. */
 export function notEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return false;
+  if (a === b || (Number.isNaN(a) && Number.isNaN(b))) return false;
   if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
     return JSON.stringify(a) !== JSON.stringify(b);
   }

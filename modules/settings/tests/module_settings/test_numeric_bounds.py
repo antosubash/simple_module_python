@@ -54,7 +54,7 @@ def test_numeric_bounds_extracted_and_serialized():
         ("db_max_overflow", -1),
         ("db_max_overflow", 999_999),
         ("db_recycle", -1),
-        ("db_recycle", 999_999),
+        ("db_recycle", 2_147_483_648),
         ("db_statement_timeout_ms", -1),
         ("db_statement_timeout_ms", 2_147_483_648),
     ],
@@ -72,7 +72,7 @@ def test_worker_database_settings_reject_out_of_range_values(field_name: str, ba
         ("db_max_overflow", -2),
         ("db_max_overflow", 999_999),
         ("db_pool_recycle", -2),
-        ("db_pool_recycle", 999_999),
+        ("db_pool_recycle", 2_147_483_648),
         ("db_statement_timeout_ms", 2_147_483_648),
     ],
 )
