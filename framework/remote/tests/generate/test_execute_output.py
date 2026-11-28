@@ -128,3 +128,70 @@ def test_all_dry_run_prints_first_page_request(
     assert h.run(op, all_pages=True, dry_run=True) == 0
     assert expected_fragment in h.out.getvalue()
     assert h.requests == []
+
+
+def test_all_works_when_cursor_param_is_required_in_schema(tmp_path, monkeypatch):
+    import json
+
+    from click.testing import CliRunner
+    from simple_module_remote.commands.root import build_cli
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    schema_file = tmp_path / "openapi.json"
+    schema_file.write_text(
+        json.dumps(
+            {
+                "openapi": "3.1.0",
+                "info": {"title": "T", "version": "1"},
+                "paths": {
+                    "/api/items": {
+                        "get": {
+                            "tags": ["Items"],
+                            "operationId": "items_list",
+                            "x-sm-token": True,
+                            "parameters": [
+                                {
+                                    "name": "page",
+                                    "in": "query",
+                                    "required": True,
+                                    "schema": {"type": "integer"},
+                                },
+                                {
+                                    "name": "per_page",
+                                    "in": "query",
+                                    "required": False,
+                                    "schema": {"type": "integer"},
+                                },
+                            ],
+                            "responses": {
+                                "200": {
+                                    "content": {
+                                        "application/json": {
+                                            "schema": {"type": "array", "items": {}}
+                                        }
+                                    }
+                                }
+                            },
+                        }
+                    }
+                },
+            }
+        )
+    )
+    cli = build_cli(
+        name="smdev",
+        version="1.0",
+        schema_path=schema_file,
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(
+                200, json=[{"id": 1}] if r.url.params.get("page") == "1" else []
+            )
+        ),
+    )
+    env = {"SMDEV_ENV": "dev", "SMDEV_URL": "http://localhost:8000", "SMDEV_TOKEN": "tok"}
+    runner = CliRunner()
+    res = runner.invoke(cli, ["items", "list", "--all", "-o", "json"], env=env)
+    assert res.exit_code == 0, res.output
+    assert json.loads(res.output) == [{"id": 1}]
+    missing = runner.invoke(cli, ["items", "list"], env=env)
+    assert missing.exit_code != 0 and "--page" in missing.output

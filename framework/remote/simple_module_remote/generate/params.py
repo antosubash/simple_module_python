@@ -108,7 +108,9 @@ def _value_type(schema: dict) -> click.ParamType:
     return _SCALARS.get(kind, click.STRING) if isinstance(kind, str) else click.STRING
 
 
-def _param_option(dest: str, param: Param, used_flags: set[str]) -> click.Parameter:
+def _param_option(
+    dest: str, param: Param, used_flags: set[str], *, defer_cursor_required: bool = False
+) -> click.Parameter:
     kebab = kebab_name(param.name) or "param"
     base = f"--param-{kebab}" if kebab in RESERVED_OPTIONS else f"--{kebab}"
     flag, suffix = base, 2
@@ -119,11 +121,14 @@ def _param_option(dest: str, param: Param, used_flags: set[str]) -> click.Parame
     schema = param.schema
     multiple = schema.get("type") == "array"
     item = schema.get("items") if multiple else schema
+    required = (
+        False if defer_cursor_required and param.name in ("page", "offset") else param.required
+    )
     return click.Option(
         [flag, dest],
         type=_value_type(item if isinstance(item, dict) else {}),
         multiple=multiple,
-        required=param.required,
+        required=required,
         help=param.description or None,
     )
 
@@ -205,7 +210,9 @@ def click_params_for(op: Operation, *, list_returning: bool = False) -> list[cli
             )
     used_flags: set[str] = set()
     params.extend(
-        _param_option(d, p, used_flags) for d, p in mapping.items() if p.location == "query"
+        _param_option(d, p, used_flags, defer_cursor_required=list_returning)
+        for d, p in mapping.items()
+        if p.location == "query"
     )
     params.extend(_body_options(op))
     params.extend(

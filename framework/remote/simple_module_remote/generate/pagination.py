@@ -100,15 +100,13 @@ def _items_of(payload: Any, style: PaginationStyle) -> tuple[list[Any], dict]:
 
 
 def _exhausted(
-    meta: dict, style: PaginationStyle, cursor: int, requested: int, count: int
+    meta: dict, style: PaginationStyle, cursor: int, count: int, seen: int
 ) -> bool | None:
     """Whether this was the last page according to the response metadata; ``None`` if unknown."""
     if style in ("page_envelope", "page_size_envelope") and isinstance(meta.get("pages"), int):
         return cursor >= meta["pages"]
     if style in ("file_storage", "page_size_envelope") and isinstance(meta.get("total"), int):
-        key = _size_key(style)
-        served = meta.get(key) if isinstance(meta.get(key), int) else requested
-        return (cursor - 1) * served + count >= meta["total"]
+        return seen >= meta["total"]
     if style == "limit_offset_envelope" and isinstance(meta.get("total"), int):
         return cursor + count >= meta["total"]
     return None
@@ -139,7 +137,7 @@ def iter_items(
         on_progress(seen)
         if not items:
             return
-        done = _exhausted(meta, style, cursor, page_size, len(items))
+        done = _exhausted(meta, style, cursor, len(items), seen)
         # The server may clamp page size, so a short page only ends the walk without metadata.
         if done or (done is None and len(items) < page_size):
             return

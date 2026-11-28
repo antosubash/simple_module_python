@@ -146,7 +146,7 @@ directly (`--set a.0.b=val`, coerced via the array's `items` schema; negative
 indices and indices above 1000 are refused); `--set k=null`
 sends `null`; `--set k=@file` or `@-` reads the value from a file or stdin (one
 trailing newline stripped; a UTF-8 BOM is ignored) and applies schema coercion;
-escape a literal leading `@` with `\@` (`--set bio=\@ada` sends `"@ada"`), and
+escape a literal leading `@` with `\@` (`--set 'bio=\@ada'` sends `"@ada"`), and
 use `--set-json` for the literal string `"null"`. Order: `--json`, `--file`,
 `--set-json`, `--set`. Path and query parameters declared with `format: uuid` are
 validated client-side before any request is sent, and path parameters reject

@@ -201,6 +201,15 @@ def run_operation(ctx: RunContext, op: Operation, values: dict[str, Any]) -> int
         is_get = op.method == "GET"
         paged = is_get and bool(values.get("all_pages") or values.get("limit"))
         style = _resolve_paging(ctx, op, prep) if paged else None
+        if not paged:
+            for p in op.params:
+                if (
+                    p.location == "query"
+                    and p.required
+                    and p.name in ("page", "offset")
+                    and p.name not in prep.params
+                ):
+                    raise click.UsageError(f"Missing option '--{p.name}'.")
         if values.get("dry_run"):
             if style is not None:
                 prep = Prepared(

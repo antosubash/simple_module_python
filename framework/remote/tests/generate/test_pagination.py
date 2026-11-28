@@ -159,3 +159,17 @@ def test_first_page_params_and_conflicts():
     assert paging_conflict("page_size_envelope", {"page": 2}) is not None
     assert paging_conflict("limit_offset", {"offset": 10}) is not None
     assert paging_conflict("limit_offset", {"limit": 10}) is None
+
+
+def test_capped_page_size_envelope_without_page_size_in_meta_fetches_all():
+    calls = []
+
+    def fetch(params):
+        calls.append(dict(params))
+        start = (params["page"] - 1) * 25
+        rows = list(range(start, min(start + 25, 120)))
+        return {"items": rows, "total": 120}
+
+    rows = list(iter_items(fetch, "page_size_envelope", {}, None, lambda n: None))
+    assert rows == list(range(120))
+    assert len(calls) == 5

@@ -83,8 +83,23 @@ def test_array_index_rejects_negative_and_oversized_indices():
         build(sets=["nums.-2=1"])
     with pytest.raises(BodyError, match="exceeds maximum"):
         build(sets=[f"nums.{MAX_ARRAY_INDEX + 1}=1"])
+    with pytest.raises(BodyError, match="exceeds maximum"):
+        build(sets=[f"nums.{'9' * 4305}=1"])
     with pytest.raises(BodyError, match="cannot use array index"):
-        build(sets=["0.name=bad"])
+        build(sets=["0.name=bad"], body_schema=None)
+
+
+def test_numeric_keys_stay_object_keys_when_schema_or_container_is_object():
+    schema = {
+        "type": "object",
+        "properties": {"metadata": {"type": "object"}},
+    }
+    assert build(sets=["metadata.2025=value"], body_schema=schema) == {
+        "metadata": {"2025": "value"}
+    }
+    assert build(set_jsons=['metadata={"2024": 1}'], sets=["metadata.2025=two"]) == {
+        "metadata": {"2024": 1, "2025": "two"}
+    }
 
 
 def test_array_index_type_mismatch_errors():

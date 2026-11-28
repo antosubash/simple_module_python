@@ -8,14 +8,21 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TextIO
 
+from simple_module_remote.generate.body_path import MAX_ARRAY_INDEX, assign_path, existing_list
 from simple_module_remote.generate.pairs import split_pair
 from simple_module_remote.output.reasons import os_reason
 from simple_module_remote.schema.loader import resolve_ref, unwrap_nullable
 
-__all__ = ["BodyError", "build_json_body", "missing_required", "object_shape", "type_of"]
+__all__ = [
+    "MAX_ARRAY_INDEX",
+    "BodyError",
+    "build_json_body",
+    "missing_required",
+    "object_shape",
+    "type_of",
+]
 
 STDIN = "-"
-MAX_ARRAY_INDEX = 1000
 _TRUE = frozenset({"true", "1", "yes"})
 _FALSE = frozenset({"false", "0", "no"})
 
@@ -130,71 +137,30 @@ def _coerce(raw: str, key: str, schema: dict | None, root: dict) -> object:
     return raw
 
 
-def _parse_index(part: str, key: str, flag: str) -> int | None:
-    if part.isascii() and part.isdigit():
-        idx = int(part)
-        if idx > MAX_ARRAY_INDEX:
-            raise BodyError(f"{flag} {key}: array index {idx} exceeds maximum ({MAX_ARRAY_INDEX})")
-        return idx
-    if part.startswith("-") and len(part) > 1 and part[1:].isascii() and part[1:].isdigit():
-        raise BodyError(f"{flag} {key}: negative array index {part!r} is not allowed")
-    return None
-
-
-def _existing(body: dict, key: str) -> list | None:
-    """The list currently at ``key`` (dotted), or ``None`` when it is not a list."""
-    node: object = body
-    for part in key.split("."):
-        if isinstance(node, dict):
-            node = node.get(part)
-        elif isinstance(node, list) and part.isascii() and part.isdigit():
-            idx = int(part)
-            node = node[idx] if idx < len(node) else None
-        else:
-            return None
-    return node if isinstance(node, list) else None
-
-
 def _related(a: str, b: str) -> bool:
     return a == b or a.startswith(b + ".") or b.startswith(a + ".")
 
 
-def _assign(target: dict, key: str, value: object, flag: str) -> None:
-    parts = key.split(".")
-    if not all(parts):
-        raise BodyError(f"{flag} {key}: empty path segment")
-    parsed = [_parse_index(part, key, flag) for part in parts]
-    if parsed[0] is not None:
-        raise BodyError(f"{flag} {key}: cannot use array index {parts[0]!r} on an object")
-    node: dict | list = target
-    for i in range(len(parts) - 1):
-        part, idx, next_is_index = parts[i], parsed[i], parsed[i + 1] is not None
-        if idx is not None:
-            assert isinstance(node, list)
-            if len(node) <= idx:
-                node.extend([None] * (idx + 1 - len(node)))
-            if node[idx] is None:
-                node[idx] = [] if next_is_index else {}
-            child = node[idx]
-        else:
-            assert isinstance(node, dict)
-            if part not in node or node[part] is None:
-                node[part] = [] if next_is_index else {}
-            child = node[part]
-        if next_is_index and not isinstance(child, list):
-            raise BodyError(f"{flag} {key}: {part!r} is not an array")
-        if not next_is_index and not isinstance(child, dict):
-            raise BodyError(f"{flag} {key}: {part!r} is not an object")
-        node = child
-    last_part, last_idx = parts[-1], parsed[-1]
-    if last_idx is not None:
-        assert isinstance(node, list)
-        if len(node) <= last_idx:
-            node.extend([None] * (last_idx + 1 - len(node)))
-        node[last_idx] = value
-    else:
-        assert isinstance(node, dict)
-        node[last_part] = value
+def _assign(
+    target: dict,
+    key: str,
+    value: object,
+    flag: str,
+    *,
+    body_schema: dict | None = None,
+    root: dict | None = None,
+) -> None:
+    assign_path(
+        target,
+        key,
+        value,
+        flag,
+        error=BodyError,
+        body_schema=body_schema,
+        root=root or {},
+        type_of=type_of,
+        object_shape=object_shape,
+    )
 
 
 def _set_value(raw: str, key: str, stdin: TextIO, schema: dict | None, root: dict) -> object:
@@ -244,19 +210,26 @@ def build_json_body(
     if isinstance(body, dict):
         for item in set_jsons:
             key, raw = split_pair(item, "--set-json", BodyError)
-            _assign(body, key, _parse_json(raw, f"--set-json {key}"), "--set-json")
+            _assign(
+                body,
+                key,
+                _parse_json(raw, f"--set-json {key}"),
+                "--set-json",
+                body_schema=body_schema,
+                root=root,
+            )
         arrays: set[str] = set()
         for item in sets:
             key, raw = split_pair(item, "--set", BodyError)
             schema = _property_schema(root, body_schema, key.split("."))
             value = _set_value(raw, key, stdin, schema, root)
-            current = _existing(body, key) if key in arrays else None
+            current = existing_list(body, key) if key in arrays else None
             if current is not None and isinstance(value, list):
                 current.extend(value)  # a repeated --set on an array field adds an element
                 continue
             # Replacing a field (or an ancestor) ends any array being accumulated under it.
             arrays = {a for a in arrays if not _related(a, key)}
-            _assign(body, key, value, "--set")
+            _assign(body, key, value, "--set", body_schema=body_schema, root=root)
             if type_of(schema, root) == "array" and isinstance(value, list):
                 arrays.add(key)
     return body
