@@ -83,9 +83,9 @@ _EXPECTED_MULTI_TENANT = (
     "AuthMiddleware",
     "TenantMiddleware",
     "LocaleMiddleware",
-    "DemoWritePredicateMiddleware",
     "InertiaLayoutDataMiddleware",
     "RateLimitMiddleware",
+    "DemoWritePredicateMiddleware",
     "SetupMiddleware",
     "MaintenanceMiddleware",
     "CommitBeforeResponseMiddleware",
@@ -105,9 +105,9 @@ _EXPECTED_SINGLE_TENANT = (
     "CookielessPublicFilesMiddleware",
     "AuthMiddleware",
     "LocaleMiddleware",
-    "DemoWritePredicateMiddleware",
     "InertiaLayoutDataMiddleware",
     "RateLimitMiddleware",
+    "DemoWritePredicateMiddleware",
     "SetupMiddleware",
     "MaintenanceMiddleware",
     "CommitBeforeResponseMiddleware",
@@ -200,6 +200,6 @@ def test_named_stages_preserve_dependency_order(settings, monkeypatch, multi_ten
     expected = list(_EXPECTED_MULTI_TENANT if multi_tenant else _EXPECTED_SINGLE_TENANT)
     expected.insert(expected.index("SessionMiddleware"), "BeforeSession")
     expected.insert(expected.index("DemoReadOnlyMiddleware"), "Default")
-    index = expected.index("DemoWritePredicateMiddleware")
+    index = expected.index("InertiaLayoutDataMiddleware")
     expected[index:index] = ["DependentAfterTenant", "AfterTenant"]
     assert _names(app) == tuple(expected)

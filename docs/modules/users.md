@@ -453,9 +453,9 @@ def customize(app):
     allow_demo_write(app, "POST", r"/api/sandbox/demo-[0-9]+")
 
     # Sync or async predicate(request, principal) -> bool.
-    # Runs in the after_tenant stage, so authentication and TenantMiddleware
-    # have already run and request.path_params / request.state.demo_route_path
-    # reflect the matched app-relative route.
+    # Runs after authentication, TenantMiddleware (when enabled), and
+    # RateLimitMiddleware, with request.path_params and
+    # request.state.demo_route_path populated for the matched route.
     async def allow_sandbox_campaign(request, principal) -> bool:
         return (
             request.state.demo_route_path == "/api/campaigns/sandbox/annotate"
@@ -468,11 +468,14 @@ def customize(app):
 Allowlist rules use `Pattern.fullmatch` against the app-relative route path
 (with dot-segment traversal paths always rejected). Predicates receive a
 metadata-only `Request` (method, headers, query parameters, matched
-`request.path_params`, `request.state.demo_route_path`, and
-`request.state.tenant_id`, without an ASGI receive channel — do not call
-`await request.body()` or `await request.json()`). Allowing a write only lifts
-the demo read-only refusal — normal authentication, role, and permission checks
-still apply to the request.
+`request.path_params`, and `request.state.demo_route_path`, without an ASGI
+receive channel — do not call `await request.body()` or
+`await request.json()`). When `multi_tenant` or `default_tenant` is enabled,
+`TenantMiddleware` has also bound `current_tenant_id` and
+`request.state.tenant_id`; use `getattr(request.state, "tenant_id", None)` in
+predicates that must run on both single-tenant and multi-tenant hosts. Allowing
+a write only lifts the demo read-only refusal — normal authentication, role,
+and permission checks still apply to the request.
 
 ### `demo_read_only = false`
 

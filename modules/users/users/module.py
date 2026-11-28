@@ -172,7 +172,7 @@ class UsersModule(ModuleBase):
         app.state.users.demo_write_allowlist.has_predicate_middleware = True
         app.state.auth.principal_guards.append(demo_principal_refusal)
         app.add_middleware(DemoReadOnlyMiddleware)
-        add_middleware(app, DemoWritePredicateMiddleware, stage="after_tenant")
+        add_middleware(app, DemoWritePredicateMiddleware, stage="after_rate_limit")
 
     def register_public_routes(self, registry: PublicRouteRegistry) -> None:
         for prefix in PUBLIC_PATH_PREFIXES:

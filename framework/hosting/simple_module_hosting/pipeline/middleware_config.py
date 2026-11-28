@@ -16,14 +16,19 @@ from simple_module_hosting.observability._observability import RequestLoggingMid
 from simple_module_hosting.pipeline._server_timing import ServerTimingMiddleware
 from simple_module_hosting.pipeline.compression import HostGZipMiddleware
 from simple_module_hosting.pipeline.session import SessionMiddleware
+from simple_module_hosting.rate_limit._rate_limit import RateLimitMiddleware
 
-MiddlewareStage = Literal["before_session", "default", "after_tenant"]
+MiddlewareStage = Literal["before_session", "default", "after_tenant", "after_rate_limit"]
 
 # These change compression/observability only, never access or request safety.
 _DISABLABLE = frozenset(
     {GZipMiddleware, HostGZipMiddleware, RequestLoggingMiddleware, ServerTimingMiddleware}
 )
-_STAGE_ANCHORS = {"before_session": SessionMiddleware, "after_tenant": LocaleMiddleware}
+_STAGE_ANCHORS = {
+    "before_session": SessionMiddleware,
+    "after_tenant": LocaleMiddleware,
+    "after_rate_limit": RateLimitMiddleware,
+}
 
 
 @dataclass
@@ -62,7 +67,7 @@ def add_middleware(
         if after != "tenant" or stage != "default":
             raise ValueError('Use after="tenant" alone, or specify a stage')
         stage = "after_tenant"
-    if stage not in ("default", "before_session", "after_tenant"):
+    if stage not in ("default", "before_session", "after_tenant", "after_rate_limit"):
         raise ValueError(f"Unknown middleware stage: {stage!r}")
     if stage == "default":
         app.add_middleware(middleware_class, *args, **kwargs)
@@ -111,8 +116,8 @@ def finalize_middleware(app: FastAPI) -> None:
     for stage, entries in config.stages.items():
         anchor = _STAGE_ANCHORS[stage]
         index = _target_index(layers, anchor)
-        if stage == "after_tenant":
-            index += 1  # Inside Locale; also inside Tenant whenever it is enabled.
+        if stage in ("after_tenant", "after_rate_limit"):
+            index += 1  # Inside the anchor layer.
         layers[index:index] = reversed(entries)
     for target, replacement in config.overrides.items():
         index = _target_index(layers, target)

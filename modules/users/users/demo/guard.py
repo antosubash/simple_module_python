@@ -104,6 +104,20 @@ def _match_effective_context(ctx: Any, route_path: str, method: str) -> dict[str
     }
 
 
+def _match_candidates(candidates: Any, route_path: str, method: str) -> dict[str, Any] | None:
+    for candidate in candidates:
+        nested = getattr(candidate, "effective_candidates", None)
+        if callable(nested):
+            resolved = _match_candidates(nested(), route_path, method)
+            if resolved is not None:
+                return resolved
+            continue
+        resolved = _match_effective_context(candidate, route_path, method)
+        if resolved is not None:
+            return resolved
+    return None
+
+
 def _match_route_params(scope: Scope) -> dict[str, Any]:
     """Match FastAPI's router on ``scope`` without mutating it, returning path params."""
     app = scope.get("app")
@@ -121,10 +135,9 @@ def _match_route_params(scope: Scope) -> dict[str, Any]:
             return dict(params)
         effective_candidates = getattr(route, "effective_candidates", None)
         if callable(effective_candidates):
-            for ctx in effective_candidates():
-                resolved = _match_effective_context(ctx, route_path, method)
-                if resolved is not None:
-                    return resolved
+            resolved = _match_candidates(effective_candidates(), route_path, method)
+            if resolved is not None:
+                return resolved
         return {}
     return {}
 
@@ -239,6 +252,7 @@ class DemoReadOnlyMiddleware:
                 nonlocal replaced
                 if (
                     message["type"] == "http.response.start"
+                    and message.get("status") in (302, 401)
                     and not state_dict.get(_DEMO_DEFERRED_REACHED_KEY)
                     and state_dict.get("user") is None
                 ):
