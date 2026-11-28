@@ -26,6 +26,7 @@ def test_breadcrumb_names_the_section_on_sub_pages(authenticated_page: Page) -> 
 def test_command_palette_opens_filters_and_navigates(authenticated_page: Page) -> None:
     page = authenticated_page
     page.goto("/dashboard/")
+    expect(page.get_by_role("button", name="Search ⌘K")).to_be_visible()
 
     page.keyboard.press("Control+k")
     palette = page.get_by_placeholder("Jump to…")
