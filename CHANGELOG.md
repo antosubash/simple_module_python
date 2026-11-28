@@ -14,6 +14,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Hosting / Core: `CspSourceRegistry.exempt_prefix(prefix, *, exempt_frame_options=False)` lets a module take ownership of the `Content-Security-Policy` (and optionally `X-Frame-Options`) for a route prefix such as `/p/`, while `SecurityHeadersMiddleware` keeps `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and HSTS enforced (#1284).
+
 ## [0.0.50] — 2026-11-28
 
 ### Added

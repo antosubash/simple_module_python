@@ -100,11 +100,14 @@ class SecurityHeadersMiddleware:
         self.app = app
         self.csp = content_security_policy
         self.hsts = strict_transport_security
-        self._static_headers = (
+        self._csp_registry = csp_registry
+        self._always_headers = (
             (b"x-content-type-options", _XCTO_NOSNIFF.encode("latin-1")),
-            (b"x-frame-options", _XFO_SAMEORIGIN.encode("latin-1")),
             (b"x-xss-protection", _XXSS_DISABLED.encode("latin-1")),
         )
+        self._xfo_header = (b"x-frame-options", _XFO_SAMEORIGIN.encode("latin-1"))
+        self._static_headers = (*self._always_headers, self._xfo_header)
+        self._always_names = frozenset(name for name, _ in self._always_headers)
         self._static_names = frozenset(name for name, _ in self._static_headers)
         # Providers (settings-driven origins, #434) are evaluated per response;
         # with none, the precomputed string above is the whole story.
@@ -121,12 +124,20 @@ class SecurityHeadersMiddleware:
 
         nonce = secrets.token_urlsafe(16)
         scope.setdefault("state", {})["csp_nonce"] = nonce
+        exemption = (
+            self._csp_registry.exemption_for(scope.get("path", ""))
+            if self._csp_registry is not None
+            else None
+        )
+        skip_xfo = exemption is not None and exemption.exempt_frame_options
+        replace_names = self._always_names if skip_xfo else self._static_names
+        static_headers = self._always_headers if skip_xfo else self._static_headers
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == _MSG_RESPONSE_START:
                 # Build a fresh list: the app's own list (or tuple) is never mutated.
-                raw = [h for h in message.get("headers", ()) if h[0] not in self._static_names]
-                raw.extend(self._static_headers)
+                raw = [h for h in message.get("headers", ()) if h[0] not in replace_names]
+                raw.extend(static_headers)
                 message["headers"] = raw
                 headers = MutableHeaders(raw=raw)
                 # A 304 refreshes the cached response's headers: adding the default
@@ -135,7 +146,7 @@ class SecurityHeadersMiddleware:
                     headers.setdefault(_HEADER_REFERRER_POLICY, _REFERRER_STRICT_ORIGIN)
                 # A 304 refreshes the cached response's headers: a new nonce there
                 # would no longer match the cached body, so keep the cached CSP.
-                if self.csp and message.get("status") != _HTTP_NOT_MODIFIED:
+                if exemption is None and self.csp and message.get("status") != _HTTP_NOT_MODIFIED:
                     # Separate policies intersect, so a response's own policy is
                     # kept beside the app policy: it can tighten a page (#870) but
                     # never relax default-src or frame-ancestors.
