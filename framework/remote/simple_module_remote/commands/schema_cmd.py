@@ -28,7 +28,13 @@ from simple_module_remote.schema.cache import (
     write_to,
 )
 
-__all__ = ["format_age", "schema_fingerprint", "schema_group", "schema_info"]
+__all__ = [
+    "format_age",
+    "schema_fingerprint",
+    "schema_group",
+    "schema_info",
+    "sync_env_best_effort",
+]
 
 FINGERPRINT_CHARS = 12
 MAX_VERSION_CHARS = 64
@@ -105,13 +111,13 @@ def _cached_meta(store: PrivateDir, env: Environment) -> CacheMeta | None:
     return cached.meta if cached is not None else None
 
 
-def _sync(state: AppState, env: Environment, explicit: bool) -> str:
-    token = state.token(env, explicit)
+def _sync(state: AppState, env: Environment, explicit: bool, *, token: str | None = None) -> str:
+    resolved_token = token if token is not None else state.token(env, explicit)
     with open_cache(state.cli, env.name, create=True) as store, store.locked(LOCK_FILENAME):
         previous = _cached_meta(store, env)
         etag = replayable_etag(previous.etag) if previous else None
         headers = {"If-None-Match": etag} if etag else {}
-        with state.client(env, token) as client:
+        with state.client(env, resolved_token) as client:
             try:
                 fetched = fetch_schema(client, headers)
             except ApiError as exc:
@@ -159,3 +165,15 @@ def sync(ctx: click.Context, env_name: str | None) -> None:
     except (SchemaCacheError, PrivateDirError) as exc:
         raise CliError(sanitize(f"schema sync failed: {exc}")) from None
     click.echo(f"schema for {env.name!r} {outcome}; commands for {env.url} now use it")
+
+
+def sync_env_best_effort(
+    state: AppState, env: Environment, explicit: bool, *, token: str | None = None
+) -> None:
+    """Sync the live schema after browser login, warning without failing on refusal."""
+    try:
+        outcome = _sync(state, env, explicit, token=token)
+    except (CliError, SchemaCacheError, PrivateDirError, ApiError) as exc:
+        click.echo(f"warning: could not sync schema: {sanitize(str(exc))}", err=True)
+        return
+    click.echo(f"schema for {env.name!r} {outcome}", err=True)

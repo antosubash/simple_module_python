@@ -183,6 +183,14 @@ def get_tenant_members(app: Any) -> TenantMembers | None:
     return getattr(app.state, "tenant_members", None)
 
 
+def get_user_tenants(app: Any) -> Any:
+    """The tenants module installs the active-memberships lookup for a user.
+
+    Returns None when absent.
+    """
+    return getattr(app.state, "user_tenants", None)
+
+
 def get_inertia_dependency(app: Any) -> Callable[..., Inertia] | None:
     """Hosting Inertia setup installs the configured dependency factory.
 

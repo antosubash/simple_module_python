@@ -52,7 +52,27 @@ cannot be written only warns). The environment is chosen by
 `--env`, then `SMDEV_ENV`, then the saved current environment. The config lives
 in `~/.config/smdev/` (or `$XDG_CONFIG_HOME/smdev/`).
 
-## Sign in with a personal access token
+## Sign in
+
+### Browser login (device approval)
+
+Run `login` to sign in through your browser without manually copying a token:
+
+```bash
+uv run smdev --env local login
+uv run smdev --env local --tenant acme login --no-browser
+```
+
+The CLI starts an RFC 8628 device authorization request (`POST /api/api_tokens/device/start`),
+prints an 8-character verification code (`XXXX-XXXX`), and opens `<environment url>/api-tokens/device?code=XXXX-XXXX`
+in your browser (pass `--no-browser` on headless machines to print the URL only).
+In the browser, verify the code matches your terminal, pick the organisation, scopes and expiry
+(default 90 days), and approve. The server mints a personal access token named `<cli> on <hostname>`,
+the CLI receives it once from `POST /api/api_tokens/device/token`, verifies it against
+`GET /api/_meta/whoami`, stores it in the credential store, and runs a best-effort `schema sync`.
+Approval strictly requires a signed-in browser session (never a bearer token).
+
+### Sign in with a personal access token
 
 Sign in to the app in a browser, open `<environment url>/api-tokens/` and create
 a personal access token. Tick the permissions the commands you will run need: a

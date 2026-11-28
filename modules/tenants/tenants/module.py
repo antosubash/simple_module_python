@@ -68,6 +68,24 @@ def _tenant_members() -> TenantMembers:
     return members
 
 
+def _user_tenants(app: FastAPI):
+    """The ``app.state.user_tenants`` callable core's ``user_tenants()`` reads."""
+    from simple_module_core.access.tenancy import UserTenant
+
+    from tenants.core.constants import TenantStatus
+    from tenants.resolution.resolver import memberships_for
+
+    async def list_for_user(user_id: str) -> list[UserTenant]:
+        views = await memberships_for(app, user_id)
+        return [
+            UserTenant(id=v.id, slug=v.slug, name=v.name, role=str(v.role))
+            for v in views
+            if v.status == TenantStatus.ACTIVE
+        ]
+
+    return list_for_user
+
+
 class TenantsModule(ModuleBase):
     permissions = c.Permissions
 
@@ -134,6 +152,7 @@ class TenantsModule(ModuleBase):
         app.state.tenant_exists = _tenant_exists(app)
         app.state.tenant_slug = _tenant_slug(app)
         app.state.tenant_members = _tenant_members()
+        app.state.user_tenants = _user_tenants(app)
         register_inertia_shared_provider(app, tenant_shared_props)
 
     def register_exception_handlers(self, app: FastAPI) -> None:

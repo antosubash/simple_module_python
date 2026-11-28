@@ -53,6 +53,7 @@ _OWNER: dict[str, str] = {
     "b1153e9c7b62": "users",  # unique OAuth identities (#1153)
     "c2d8f4a91e30": "file_storage",  # upload session owner_module (#1285)
     "d3e9a5b7c124": "users",  # issuer-scoped OAuth accounts & nullable email (#1222, #1278)
+    "e7f1b9c3d405": "api_tokens",  # device authorization requests (#1179)
     "51b2058d8afd": "api_tokens",
     "168a2882f443": "keycloak",
     "f6a3b9d2e8c4": "keycloak",
@@ -81,7 +82,7 @@ _ROOTS = {
 # head revision -> module owning the tables it creates or alters.
 _HEADS = {
     "c5e8a1f3d702": "audit_log",
-    "d3e9a5b7c124": "users",  # shared trunk: users, file_storage, api_tokens, background_tasks
+    "e7f1b9c3d405": "api_tokens",  # shared trunk: users, file_storage, api_tokens, background_tasks
     "f1a9c3d7b2e4": "tenants",
     "f6a3b9d2e8c4": "keycloak",
     "c9d2e4f6a810": "oidc",
@@ -138,6 +139,7 @@ _INHERITED_MISLABELS = {
     "b1153e9c7b62": "api_tokens",
     "c2d8f4a91e30": "api_tokens",
     "d3e9a5b7c124": "api_tokens",
+    "e7f1b9c3d405": "api_tokens",
     "a626b1c8d023": "api_tokens",  # also inherits ``background_tasks``
     "51b2058d8afd": "api_tokens",  # ancestors of a labelled revision inherit its label too
 }
