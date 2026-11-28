@@ -53,3 +53,21 @@ it('configures a consuming app from generated manifests and hashes app-owned key
     /^"[a-f0-9]{64}"$/,
   );
 });
+
+it('preserves an explicit app #host alias instead of shadowing it', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'smpy-plugin-host-alias-'));
+  dirs.push(root);
+  const customHostSrc = path.join(root, 'src');
+  const config = await resolveConfig(
+    {
+      root,
+      configFile: false,
+      envDir: false,
+      resolve: { alias: { '#host': customHostSrc } },
+      plugins: simpleModule({ root }),
+    },
+    'build',
+  );
+  const hostAliases = config.resolve.alias.filter((entry) => entry.find === '#host');
+  expect(hostAliases).toEqual([{ find: '#host', replacement: customHostSrc }]);
+});

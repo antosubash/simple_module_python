@@ -83,6 +83,35 @@ def test_wheel_defaults_resolve_dependencies_from_host(tmp_path):
     assert not any("tests-js" in value for value in data["include"])
 
 
+def test_host_jsonc_extends_and_base_url_paths_are_preserved(tmp_path):
+    from simple_module_hosting.frontend.module_tsconfig import write_module_tsconfigs
+
+    package = tmp_path / "site-packages" / "orders"
+    package.mkdir(parents=True)
+    (package / "widget.ts").write_text("export const value = 1")
+    output = tmp_path / "host" / "client_app"
+    output.mkdir(parents=True)
+    (tmp_path / "host" / "tsconfig.base.json").write_text(
+        "{\n"
+        "  /* block comment */\n"
+        '  "compilerOptions": {\n'
+        '    "baseUrl": "./client_app/src", // inline comment\n'
+        '    "paths": {\n'
+        '      "@/*": ["./*"],\n'
+        "    },\n"
+        "  },\n"
+        "}\n"
+    )
+    (output / "tsconfig.json").write_text('{"extends": "../tsconfig.base.json",}\n')
+
+    (config,) = write_module_tsconfigs([_asset(package)], output)
+    data = json.loads(config.read_text())
+    assert data["compilerOptions"]["paths"] == {
+        "@/*": [f"{(output / 'src').as_posix()}/*"],
+        "#host/*": [f"{output.as_posix()}/*"],
+    }
+
+
 def test_real_typecheck_covers_external_sources_and_host_dependencies(tmp_path):
     import subprocess
 

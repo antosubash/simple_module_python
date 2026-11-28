@@ -64,40 +64,133 @@ def check_local_coverage(assets: Sequence[ModuleAssets], repo_root: Path) -> Non
                 )
 
 
-def _host_tsconfig_paths(output_dir: Path) -> dict[str, list[str]]:
-    """Read host tsconfig ``paths`` if present, stripping single-line JSONC comments."""
-    tsconfig = output_dir / "tsconfig.json"
-    if not tsconfig.is_file():
-        return {}
-    raw = tsconfig.read_text(encoding="utf-8")
-    # Strip // comments only outside strings (simple line-start comments used in host configs).
-    cleaned = re.sub(r"(?m)^\s*//.*$", "", raw)
+def _strip_jsonc(raw: str) -> str:
+    """Strip JSONC line/block comments and trailing commas without corrupting strings."""
+    out: list[str] = []
+    i = 0
+    n = len(raw)
+    in_string = False
+    while i < n:
+        ch = raw[i]
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(raw[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and raw[i + 1] == "/":
+            i += 2
+            while i < n and raw[i] not in "\r\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and raw[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (raw[i] == "*" and raw[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    no_comments = "".join(out)
+    # Remove trailing commas before closing } or ] outside strings.
+    return re.sub(r",(\s*[}\]])", r"\1", no_comments)
+
+
+def _read_jsonc(path: Path) -> dict[str, object] | None:
+    if not path.is_file():
+        return None
     try:
-        data = json.loads(cleaned)
-    except json.JSONDecodeError:
-        return {}
-    paths = data.get("compilerOptions", {}).get("paths")
-    return paths if isinstance(paths, dict) else {}
+        data = json.loads(_strip_jsonc(path.read_text(encoding="utf-8")))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _resolve_extends_path(base_dir: Path, spec: str) -> Path | None:
+    if not spec.startswith((".", "/")):
+        return None
+    candidate = (base_dir / spec).resolve()
+    if candidate.is_file():
+        return candidate
+    if not candidate.suffix:
+        with_json = candidate.with_suffix(".json")
+        if with_json.is_file():
+            return with_json
+    if candidate.is_dir() and (candidate / "tsconfig.json").is_file():
+        return candidate / "tsconfig.json"
+    return None
+
+
+def _effective_tsconfig_paths(
+    tsconfig_path: Path, seen: set[Path] | None = None
+) -> tuple[dict[str, list[str]], bool]:
+    """Return effective rebased ``paths`` and whether ``#host/*`` is already configured."""
+    resolved = tsconfig_path.resolve()
+    visited = set() if seen is None else seen
+    if resolved in visited:
+        return {}, False
+    visited.add(resolved)
+    data = _read_jsonc(resolved)
+    if data is None:
+        return {}, False
+
+    merged: dict[str, list[str]] = {}
+    has_host = False
+    extends = data.get("extends")
+    parents = (
+        [extends] if isinstance(extends, str) else extends if isinstance(extends, list) else []
+    )
+    for parent_spec in parents:
+        if not isinstance(parent_spec, str):
+            continue
+        parent_path = _resolve_extends_path(resolved.parent, parent_spec)
+        if parent_path is None:
+            continue
+        parent_paths, parent_has_host = _effective_tsconfig_paths(parent_path, visited)
+        merged.update(parent_paths)
+        has_host = has_host or parent_has_host
+
+    compiler = data.get("compilerOptions")
+    if isinstance(compiler, dict):
+        base_url = compiler.get("baseUrl")
+        anchor = (
+            (resolved.parent / base_url).resolve()
+            if isinstance(base_url, str) and base_url
+            else resolved.parent
+        )
+        raw_paths = compiler.get("paths")
+        if isinstance(raw_paths, dict):
+            # A config declaring ``paths`` replaces inherited ``paths`` in TypeScript.
+            merged = {}
+            has_host = "#host/*" in raw_paths
+            for key, targets in raw_paths.items():
+                if isinstance(key, str) and isinstance(targets, list):
+                    merged[key] = [
+                        (anchor / target).resolve().as_posix()
+                        if isinstance(target, str) and not Path(target).is_absolute()
+                        else target
+                        for target in targets
+                        if isinstance(target, str)
+                    ]
+    return merged, has_host
 
 
 def _module_compiler_options(output_dir: Path) -> dict[str, object]:
     """Compiler options for generated module tsconfigs, ensuring ``#host/*`` resolves."""
     options: dict[str, object] = {"preserveSymlinks": True}
-    host_paths = _host_tsconfig_paths(output_dir)
-    if "#host/*" not in host_paths:
-        # Preserve any existing host paths by resolving relative entries against
-        # ``output_dir`` so setting ``paths`` here does not shadow host aliases.
-        merged: dict[str, list[str]] = {}
-        for key, targets in host_paths.items():
-            if isinstance(targets, list):
-                merged[key] = [
-                    str((output_dir / target).resolve())
-                    if isinstance(target, str) and not Path(target).is_absolute()
-                    else target
-                    for target in targets
-                ]
-        merged["#host/*"] = [f"{output_dir.as_posix()}/*"]
-        options["paths"] = merged
+    effective_paths, has_host = _effective_tsconfig_paths(output_dir / "tsconfig.json")
+    if not has_host:
+        effective_paths["#host/*"] = [f"{output_dir.as_posix()}/*"]
+        options["paths"] = effective_paths
     return options
 
 

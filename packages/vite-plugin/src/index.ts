@@ -18,11 +18,22 @@ export function simpleModule({ root }: { root: string }): Plugin[] {
     moduleBareImportResolver(assets.pagesPrefixes, path.join(fsRoot, 'package.json')),
     {
       name: 'simple-module:assets',
-      config() {
+      config(userConfig) {
+        const userAlias = userConfig.resolve?.alias;
+        const hasHostAlias = Array.isArray(userAlias)
+          ? userAlias.some((entry) => entry.find === '#host' || entry.find === '#host/')
+          : Boolean(
+              userAlias &&
+                typeof userAlias === 'object' &&
+                ('#host' in userAlias || '#host/' in userAlias),
+            );
+        const aliases = hasHostAlias
+          ? assets.aliases.filter((entry) => entry.find !== '#host')
+          : assets.aliases;
         return {
           resolve: {
             tsconfigPaths: true,
-            alias: assets.aliases,
+            alias: aliases,
             dedupe: [
               'react',
               'react-dom',

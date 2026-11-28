@@ -127,6 +127,7 @@ def run_generation(project_root: Path | None = None) -> list[str]:
             "assets": render_assets_json(assets),
             "admin_surfaces": render_admin_surfaces(modules),
             "sources": sorted(str(p) for p in page_sources),
+            "tsconfig": file_hashes([client / "tsconfig.json"]),
             "generator": file_hashes(
                 [
                     hosting / "frontend/manifest.py",
@@ -135,12 +136,20 @@ def run_generation(project_root: Path | None = None) -> list[str]:
                     hosting / "frontend/page_globs.py",
                     hosting / "frontend/admin_surfaces.py",
                     hosting / "frontend/frontend_extensions.py",
+                    hosting / "frontend/module_tsconfig.py",
                 ]
             ),
         },
         [
             client / f"modules.{n}"
             for n in ("manifest.json", "generated.ts", "generated.css", "assets.json")
+        ]
+        + [
+            client / ".module-tsconfig" / f"{a.package_name}.json"
+            for a in assets
+            if any(p.is_relative_to(a.package_dir) for p in page_sources)
+            and not (a.package_dir / "tsconfig.json").is_file()
+            and not (a.package_dir.parents[a.package_name.count(".")] / "tsconfig.json").is_file()
         ],
         lambda: write_module_pages_manifest(modules, client),
     )
