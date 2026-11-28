@@ -21,8 +21,11 @@ without needing to scrape server stdout.
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
+from playwright.sync_api import Browser, BrowserContext, Page, Playwright
 
 # ---------------------------------------------------------------------------
 # Base fixtures
@@ -51,6 +54,44 @@ def browser_context_args(browser_context_args, base_url):
     With this in place, ``page.goto("/")`` resolves relative to E2E_BASE_URL.
     """
     return {**browser_context_args, "base_url": base_url}
+
+
+@pytest.fixture(scope="session")
+def auth_storage_state(
+    playwright: Playwright,
+    base_url: str,
+    e2e_username: str,
+    e2e_password: str,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> str:
+    """Sign in once per pytest session via the API and persist the session cookie."""
+    path = tmp_path_factory.mktemp("e2e-auth") / "state.json"
+    api = playwright.request.new_context(base_url=base_url)
+    resp = api.post(
+        "/api/users/auth/login",
+        form={"username": e2e_username, "password": e2e_password},
+    )
+    assert resp.status == 204, f"E2E login failed: {resp.status} {resp.text()}"
+    api.storage_state(path=str(path))
+    api.dispose()
+    return str(path)
+
+
+@pytest.fixture
+def authenticated_page(
+    browser: Browser, browser_context_args: dict, auth_storage_state: str
+) -> Iterator[Page]:
+    """Fresh browser context + page already signed in as the E2E admin."""
+    ctx: BrowserContext = browser.new_context(
+        **browser_context_args,
+        storage_state=Path(auth_storage_state),
+    )
+    pg = ctx.new_page()
+    try:
+        yield pg
+    finally:
+        pg.close()
+        ctx.close()
 
 
 # ---------------------------------------------------------------------------

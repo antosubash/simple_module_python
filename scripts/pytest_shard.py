@@ -20,6 +20,10 @@ import tomllib
 from pathlib import Path
 
 _XDIST_GROUP_RE = re.compile(r"""xdist_group\(\s*["']([^"']+)["']""")
+_SUBPROCESS_RE = re.compile(r"\bsubprocess\.(?:run|Popen|check_output|check_call)\b")
+# Subprocess-spawning tests are much slower per byte than in-process tests;
+# add a synthetic weight so they spread evenly across shards.
+_SUBPROCESS_BYTE_WEIGHT = 25_000
 
 
 def _is_test_file(path: Path) -> bool:
@@ -76,8 +80,17 @@ def _file_xdist_group(path: Path) -> str | None:
     return match.group(1) if match else None
 
 
+def _file_weight(path: Path) -> int:
+    size = path.stat().st_size
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return size
+    return size + len(_SUBPROCESS_RE.findall(text)) * _SUBPROCESS_BYTE_WEIGHT
+
+
 def assign_shards(root: Path, files: list[Path], total: int) -> list[list[Path]]:
-    """Partition ``files`` into ``total`` size-balanced, deterministic shards."""
+    """Partition ``files`` into ``total`` cost-balanced, deterministic shards."""
     if total < 1:
         raise ValueError(f"total shards must be >= 1 (got {total})")
 
@@ -94,7 +107,7 @@ def assign_shards(root: Path, files: list[Path], total: int) -> list[list[Path]]
 
     weighted: list[tuple[int, str, list[Path]]] = []
     for unit in units:
-        size = sum((root / rel).stat().st_size for rel in unit)
+        size = sum(_file_weight(root / rel) for rel in unit)
         weighted.append((size, unit[0].as_posix(), unit))
     weighted.sort(key=lambda item: (-item[0], item[1]))
 

@@ -105,6 +105,6 @@ def test_repo_default_shards_are_complete_and_balanced() -> None:
     buckets = shard.assign_shards(REPO_ROOT, all_files, total=4)
     assert sum(len(b) for b in buckets) == len(all_files)
     assert set().union(*buckets) == set(all_files)
-    sizes = [sum((REPO_ROOT / p).stat().st_size for p in b) for b in buckets]
-    # Greedy LPT packing should keep shard byte totals within 10% of each other.
-    assert max(sizes) <= min(sizes) * 1.10
+    weights = [sum(shard._file_weight(REPO_ROOT / p) for p in b) for b in buckets]
+    # Greedy LPT packing should keep shard weights within 10% of each other.
+    assert max(weights) <= min(weights) * 1.10
