@@ -23,7 +23,7 @@ def _is_secure_browser_context(request: Request) -> bool:
     if request.url.scheme == "https":
         return True
     hostname = (request.url.hostname or "").lower().rstrip(".")
-    if hostname in {"localhost", "testserver"} or hostname.endswith(".localhost"):
+    if hostname == "localhost" or hostname.endswith(".localhost"):
         return True
     try:
         return ip_address(hostname).is_loopback
@@ -37,11 +37,15 @@ def apply_inertia_history_policy(request: Request, inertia: Inertia) -> None:
 
     async def _render_with_history_policy(*args: Any, **kwargs: Any) -> Any:
         session = request.scope.get("session")
-        if isinstance(session, dict) and session.pop(SESSION_CLEAR_HISTORY_KEY, False):
+        should_clear = isinstance(session, dict) and bool(session.get(SESSION_CLEAR_HISTORY_KEY))
+        if should_clear:
             inertia.clear_history()
         if getattr(request.state, "user", None) is not None and _is_secure_browser_context(request):
             inertia.encrypt_history()
-        return await original_render(*args, **kwargs)
+        response = await original_render(*args, **kwargs)
+        if should_clear and isinstance(session, dict):
+            session.pop(SESSION_CLEAR_HISTORY_KEY, None)
+        return response
 
     inertia.render = _render_with_history_policy  # type: ignore[method-assign]
 

@@ -147,11 +147,6 @@ async def logout(
     """POST-only to resist cross-site `<img>` logout attacks — the menu's
     logout link submits this as an Inertia form."""
     cookie_name = await end_browser_session(request, db, background_tasks)
-    # Signal the next Inertia page load to clear encrypted client history so
-    # Back navigation cannot decrypt prior authenticated entries (#1232).
-    from simple_module_hosting.frontend.inertia_deps import SESSION_CLEAR_HISTORY_KEY
-
-    request.session[SESSION_CLEAR_HISTORY_KEY] = True
     # 303 forces the follow-up to GET — Inertia treats the redirect as a full
     # navigation rather than replaying the POST.
     response = RedirectResponse("/", status_code=303)

@@ -71,23 +71,76 @@ async def test_logout_clear_history_survives_redirect_from_inertia_dep_route(
 
 
 async def test_encrypt_history_gated_on_secure_browser_context(users_app, admin_client):
-    # Plain HTTP on a non-loopback LAN host does not expose crypto.subtle.
+    # Plain HTTP on non-loopback hosts (including testserver) does not expose crypto.subtle.
     cookies = dict(admin_client.cookies)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=users_app),
-        base_url="http://192.168.1.50:8000",
-        cookies=cookies,
-    ) as lan_client:
-        lan_resp = await lan_client.get("/users/me", headers=inertia_headers(users_app))
-    assert lan_resp.status_code == 200
-    assert inertia_page(lan_resp).encrypt_history is False
+    for insecure_url in ("http://192.168.1.50:8000", "http://testserver"):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=users_app),
+            base_url=insecure_url,
+            cookies=cookies,
+        ) as client:
+            resp = await client.get("/users/me", headers=inertia_headers(users_app))
+        assert resp.status_code == 200
+        assert inertia_page(resp).encrypt_history is False
 
     # Loopback and HTTPS contexts enable history encryption.
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=users_app),
-        base_url="https://192.168.1.50",
-        cookies=cookies,
-    ) as https_client:
-        https_resp = await https_client.get("/users/me", headers=inertia_headers(users_app))
-    assert https_resp.status_code == 200
-    assert inertia_page(https_resp).encrypt_history is True
+    for secure_url in ("http://localhost:8000", "https://192.168.1.50"):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=users_app),
+            base_url=secure_url,
+            cookies=cookies,
+        ) as client:
+            resp = await client.get("/users/me", headers=inertia_headers(users_app))
+        assert resp.status_code == 200
+        assert inertia_page(resp).encrypt_history is True
+
+
+async def test_api_logout_also_sets_clear_history_for_browser_session(users_app, admin_client):
+    login_page = await admin_client.get("/users/login", headers=inertia_headers(users_app))
+    csrf_token = inertia_page(login_page).props["csrfToken"]
+    logout_resp = await admin_client.post(
+        "/api/users/auth/logout",
+        headers={"Origin": "http://testserver", "X-CSRF-Token": csrf_token},
+    )
+    assert logout_resp.status_code in (200, 204)
+
+    next_page = await admin_client.get("/users/login", headers=inertia_headers(users_app))
+    assert next_page.status_code == 200
+    assert inertia_page(next_page).clear_history is True
+
+
+async def test_failed_render_does_not_consume_clear_history_flag():
+    from types import SimpleNamespace
+
+    import pytest
+    from simple_module_hosting.frontend.inertia_deps import (
+        SESSION_CLEAR_HISTORY_KEY,
+        apply_inertia_history_policy,
+    )
+
+    session: dict[str, object] = {SESSION_CLEAR_HISTORY_KEY: True}
+    request = SimpleNamespace(
+        scope={"session": session},
+        state=SimpleNamespace(user=None),
+        url=SimpleNamespace(scheme="https", hostname="app.example"),
+    )
+
+    class _FailingInertia:
+        cleared = False
+
+        def clear_history(self) -> None:
+            self.cleared = True
+
+        def encrypt_history(self) -> None:
+            pass
+
+        async def render(self, *_args, **_kwargs):
+            raise RuntimeError("template render failed")
+
+    inertia = _FailingInertia()
+    apply_inertia_history_policy(request, inertia)  # type: ignore[arg-type]
+
+    with pytest.raises(RuntimeError, match="template render failed"):
+        await inertia.render("Error", {})
+    assert inertia.cleared is True
+    assert session.get(SESSION_CLEAR_HISTORY_KEY) is True

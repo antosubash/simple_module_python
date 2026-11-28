@@ -9,6 +9,7 @@ from auth.contracts.events import session_logout_event
 from auth.core.constants import SESSION_ID_KEY
 from fastapi import BackgroundTasks, Request
 from simple_module_db.engine.callbacks import register_on_commit
+from simple_module_hosting.frontend.inertia_deps import SESSION_CLEAR_HISTORY_KEY
 from simple_module_hosting.pipeline.session import SESSION_EXPIRES_AT_KEY, SESSION_SIGNATURE_MAX_AGE
 from sqlalchemy import delete
 from sqlalchemy.dialects import postgresql, sqlite
@@ -72,6 +73,7 @@ async def end_browser_session(
         logger.warning("Logout session validation failed (%s); skipping event", type(exc).__name__)
     await revoke_browser_session(request, db)
     request.session.clear()
+    request.session[SESSION_CLEAR_HISTORY_KEY] = True
     cookie_name = request.app.state.users.settings.cookie_name
     await revoke_access_token(db, request.cookies.get(cookie_name))
     if event is not None:
