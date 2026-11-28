@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -37,6 +38,13 @@ def _is_excluded(rel_posix: str, normalized_excludes: tuple[str, ...]) -> bool:
     )
 
 
+def _normalize_rel(root: Path, path: Path) -> Path:
+    """Normalize ``..`` segments lexically without dereferencing symlinks."""
+    norm_root = Path(os.path.normpath(root.absolute()))
+    norm_path = Path(os.path.normpath(path.absolute()))
+    return norm_path.relative_to(norm_root)
+
+
 def discover_test_files(
     root: Path,
     *,
@@ -44,24 +52,23 @@ def discover_test_files(
     excludes: tuple[str, ...] = (),
 ) -> list[Path]:
     """Return sorted repo-relative test file paths from pyproject testpaths or ``paths``."""
-    resolved_root = root.resolve()
     explicit = paths is not None
     if paths:
         search_roots = paths
     else:
-        pyproject = tomllib.loads((resolved_root / "pyproject.toml").read_text(encoding="utf-8"))
+        pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
         search_roots = pyproject["tool"]["pytest"]["ini_options"]["testpaths"]
 
     normalized_excludes = tuple(prefix.rstrip("/") for prefix in excludes if prefix.rstrip("/"))
     found: set[Path] = set()
     for raw in search_roots:
-        target = (resolved_root / raw).resolve()
+        target = Path(os.path.normpath((root / raw).absolute()))
         if not target.exists():
             if explicit:
                 raise FileNotFoundError(f"explicit test path does not exist: {raw}")
             continue
         if target.is_file() and _is_test_file(target):
-            rel = target.relative_to(resolved_root)
+            rel = _normalize_rel(root, target)
             if not _is_excluded(rel.as_posix(), normalized_excludes):
                 found.add(rel)
             continue
@@ -70,7 +77,7 @@ def discover_test_files(
         for candidate in target.rglob("*.py"):
             if not _is_test_file(candidate):
                 continue
-            rel = candidate.resolve().relative_to(resolved_root)
+            rel = _normalize_rel(root, candidate)
             if not _is_excluded(rel.as_posix(), normalized_excludes):
                 found.add(rel)
     if not found:
