@@ -22,7 +22,7 @@ def resolve_project_root(*, fallback: Path | None = None) -> Path:
     except RuntimeError:
         home = None
     for depth, root in enumerate((cwd, *cwd.parents[:_PROJECT_WALK_LIMIT])):
-        if root == home or (root != cwd and root.stat().st_mode & 0o002):
+        if root != cwd and (root == home or root.stat().st_mode & 0o002):
             break
         if any((root / marker).exists() for marker in _PROJECT_MARKERS):
             return root

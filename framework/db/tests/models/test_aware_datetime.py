@@ -74,3 +74,20 @@ def test_renders_as_plain_timezone_datetime():
 
     assert render_item("type", AwareDateTime(), ctx) == "sa.DateTime(timezone=True)"
     assert ctx.imports == set()
+
+
+def test_db_package_requires_sqlmodel_with_utcdatetime():
+    """GH #1280: ``UTCDateTime`` was introduced in sqlmodel 0.0.45."""
+    import tomllib
+    from pathlib import Path
+
+    from packaging.requirements import Requirement
+    from packaging.version import Version
+
+    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    deps = tomllib.loads(pyproject.read_text())["project"]["dependencies"]
+    sqlmodel_reqs = [Requirement(d) for d in deps if Requirement(d).name == "sqlmodel"]
+    assert len(sqlmodel_reqs) == 1
+    spec = sqlmodel_reqs[0].specifier
+    assert Version("0.0.44") not in spec
+    assert Version("0.0.45") in spec

@@ -80,6 +80,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Core: `resolve_project_root` inspects `cwd` even when `cwd == $HOME` before stopping upward traversal, and the scaffolded Dockerfiles (`host.Dockerfile`, `host-flat.Dockerfile`) pin `SM_PROJECT_ROOT=/app`, so containerized apps find host templates and `alembic.ini` when the runtime user's home is `/app` (#1281).
+- Database: raise `simple_module_db`'s `sqlmodel` floor to `>=0.0.45,<0.1` so `UTCDateTime` is guaranteed available on upgrades (#1280).
+
 - **Behaviour change:** single-tenant resource principals, permission grant sources, and request feature-flag helpers use the install's tenant ID (`default_tenant`, otherwise `DEFAULT_TENANT_ID`), so tenant flag overrides for `"default"` apply without extra configuration. Headless principals use the same ID; database stamping, unbound read scope, and multi-tenant resolution are unchanged (#1261).
 
 - Hosting and settings: error responses replace lone Unicode surrogates with U+FFFD while preserving validation payload fields, so malformed string input keeps its 422 status. Browser error pages, maintenance responses, standalone Inertia validation and form errors use the same sanitization (#1258).

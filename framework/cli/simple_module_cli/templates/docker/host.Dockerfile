@@ -55,6 +55,7 @@ FROM python:3.12-slim-bookworm AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    SM_PROJECT_ROOT=/app \
     PATH="/app/.venv/bin:$PATH"
 
 RUN apt-get update \
