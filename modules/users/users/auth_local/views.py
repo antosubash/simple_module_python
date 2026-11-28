@@ -89,7 +89,8 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
                         "password": resolved[password_key],
                     }
                 )
-    query_next = safe_next_or_none(request.query_params.get("next"))
+    raw_next = request.query_params.get("next")
+    query_next = safe_next_or_none(raw_next) if raw_next and len(raw_next) <= 2048 else None
     if query_next is not None:
         request.session[SESSION_NEXT_KEY] = query_next
     response = await inertia.render(
@@ -97,17 +98,8 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
         {
             "csrfToken": get_csrf_token(request),
             "allow_signup": users_settings.allow_signup,
-            # One entry per configured demo account, in button order. Carries
-            # no passwords: each button posts to /api/users/auth/demo/{role}
-            # and the server looks the account up itself. ``read_only`` is
-            # here so the card can say what the visitor will and will not be
-            # able to do before they click, rather than after their first
-            # refused save.
-            #
-            # Not ``demo`` — that name belongs to the shared prop describing
-            # the *current* session (``users.web.shared_props``). Page props win
-            # the merge, so reusing it would have this key quietly shadow the
-            # banner's on this one page.
+            # One entry per configured demo account (no passwords; server resolves).
+            # Named ``demo_signin`` so it never shadows the ``demo`` shared prop.
             "demo_signin": {
                 "accounts": [
                     {"role": account.role} for account in resolve_demo_accounts(users_settings)
@@ -153,6 +145,11 @@ async def logout(
     """POST-only to resist cross-site `<img>` logout attacks — the menu's
     logout link submits this as an Inertia form."""
     cookie_name = await end_browser_session(request, db, background_tasks)
+    # Signal the next Inertia page load to clear encrypted client history so
+    # Back navigation cannot decrypt prior authenticated entries (#1232).
+    from simple_module_hosting.frontend.inertia_deps import SESSION_CLEAR_HISTORY_KEY
+
+    request.session[SESSION_CLEAR_HISTORY_KEY] = True
     # 303 forces the follow-up to GET — Inertia treats the redirect as a full
     # navigation rather than replaying the POST.
     response = RedirectResponse("/", status_code=303)

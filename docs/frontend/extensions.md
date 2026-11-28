@@ -79,19 +79,27 @@ still enforce authorization, and tenant routes must use the active tenant.
 
 ## Layout chrome and icons
 
-The app-level `LayoutComponentsProvider` supplies `UserMenu` and `Topbar`, used by
-both authenticated and admin sidebar layouts. Their defaults are
-`SidebarUserMenu` and `AppTopbar`. Replacement components receive the same typed
-props, including navigation callbacks for the user menu and current navigation
-context for the topbar. Exported `LayoutComponents` describes these contracts.
+The app-level `LayoutComponentsProvider` supplies `UserMenu`, `Topbar`,
+`AppLayout`, and `ErrorLayout`. `UserMenu` and `Topbar` default to
+`SidebarUserMenu` and `AppTopbar`; `AppLayout` replaces the signed-in non-admin
+shell used by `users/pages/Profile.tsx` (via `AppShellLayout`) and non-admin
+`ErrorPage` views; `ErrorLayout` overrides `ErrorShell` everywhere (taking
+precedence over both `AppLayout` and `AdminLayout`). Exported
+`LayoutComponents` describes these contracts.
 
 ```tsx
 export function register(registry: ExtensionRegistry) {
   registry.registerLayout('UserMenu', MyUserMenu);
   registry.registerLayout('Topbar', MyTopbar);
+  registry.registerLayout('AppLayout', MyAppShell);
+  registry.registerLayout('ErrorLayout', MyErrorShell);
   registry.registerIcon('my_module.orbit', OrbitIcon);
 }
 ```
+
+To hide internal permission strings from end-user 403 error pages and JSON
+responses, configure `host.expose_required_permission` to `"admin_only"` (or
+`"never"`).
 
 Custom icons receive `className`, `aria-hidden` and `strokeWidth`. Use the
 registered name as the backend menu item's `icon`. Icons are additive: built-in

@@ -62,3 +62,34 @@ async def test_expose_required_permission_modes(mode, path, expected_perm, expec
         api_resp = await client.get(path, headers={"Accept": "application/json"})
         assert api_resp.status_code == 403
         assert api_resp.json() == {"detail": expected_json_detail}
+
+
+async def test_custom_permission_denied_detail_is_redacted_when_suppressed():
+    settings = Settings(
+        database_url="sqlite+aiosqlite:///:memory:",
+        environment="testing",
+        secret_key="x" * 32,
+        modules_enabled=["Auth"],
+    )
+    app = create_app(settings)
+    app.state.host = SimpleNamespace(settings=HostSettings(expose_required_permission="admin_only"))
+
+    @app.get("/campaigns/custom")
+    async def custom_denied():
+        raise PermissionDenied("campaigns.secret", "Missing campaigns.secret grant")
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        page_resp = await client.get(
+            "/campaigns/custom", headers={"X-Inertia": "true", "X-Inertia-Version": "1.0"}
+        )
+        assert page_resp.status_code == 403
+        props = inertia_page(page_resp).props
+        assert props["required_permission"] is None
+        assert props["message"] == ""
+        assert "campaigns.secret" not in page_resp.text
+
+        api_resp = await client.get("/campaigns/custom", headers={"Accept": "application/json"})
+        assert api_resp.status_code == 403
+        assert api_resp.json() == {"detail": "Forbidden"}

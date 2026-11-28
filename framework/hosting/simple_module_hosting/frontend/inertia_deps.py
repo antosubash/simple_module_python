@@ -10,6 +10,8 @@ from simple_module_inertia import INERTIA_HEADER, Inertia, is_inertia_request
 from simple_module_hosting.auth.token_guard import GATE_PAGE, mark_token_gate
 from simple_module_hosting.frontend._inertia_shared import resolve_inertia_shared
 
+SESSION_CLEAR_HISTORY_KEY = "_inertia_clear_history"
+
 
 async def get_inertia(request: Request) -> Inertia:
     """Resolve the Inertia instance from the app's configured dependency.
@@ -23,6 +25,9 @@ async def get_inertia(request: Request) -> Inertia:
     shared = await resolve_inertia_shared(request)
     if shared:
         inertia.share(**shared)
+    session = request.scope.get("session")
+    if isinstance(session, dict) and session.pop(SESSION_CLEAR_HISTORY_KEY, False):
+        inertia.clear_history()
     if getattr(request.state, "user", None) is not None:
         inertia.encrypt_history()
 
@@ -40,6 +45,7 @@ InertiaDep = Annotated[Inertia, Depends(get_inertia)]
 # can await the layout props, without importing private hosting modules.
 __all__ = [
     "INERTIA_HEADER",
+    "SESSION_CLEAR_HISTORY_KEY",
     "InertiaDep",
     "get_inertia",
     "is_inertia_request",

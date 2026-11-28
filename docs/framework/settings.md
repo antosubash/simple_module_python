@@ -126,8 +126,11 @@ default (and thus inheriting the host); their database rows are retained.
 Unset means Secure outside development/testing and HTTP-compatible within them;
 changing it needs a restart. `host.login_redirect_url` is the live post-login
 destination for Users, Keycloak and OIDC. It defaults to `/dashboard/`; without
-Dashboard each provider chooses the first other module with view routes, then
-`/`. Safe saved deep links still take precedence.
+Dashboard it falls back to `/`. Safe saved deep links (including a validated
+`/users/login?next=...` query parameter) still take precedence.
+`host.expose_required_permission` (`"always"`, `"admin_only"`, or `"never"`)
+controls whether 403 responses and error pages include the missing permission
+string.
 
 The old provider `login_redirect_url` and `users.cookie_secure` fields are no
 longer read; move any overrides to the corresponding host field. The unused

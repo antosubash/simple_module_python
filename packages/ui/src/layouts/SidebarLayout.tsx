@@ -220,7 +220,7 @@ function SidebarShell({ children, menuKey, theme, headerSlot, footerNavSlot }: S
         </aside>
 
         {/* Main content */}
-        <main className="flex min-h-screen min-w-0 flex-col overflow-x-clip lg:ml-64">
+        <main className="flex min-h-screen min-w-0 flex-col lg:ml-64">
           <Topbar
             navItems={paletteItems}
             accountItems={menus?.userDropdown ?? NO_ITEMS}

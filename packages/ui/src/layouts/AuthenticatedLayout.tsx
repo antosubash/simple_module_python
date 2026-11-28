@@ -4,7 +4,7 @@ import { DEFAULT_SIDEBAR_THEME, SidebarLayout } from './SidebarLayout';
 
 const THEME = {
   ...DEFAULT_SIDEBAR_THEME,
-  mobileTitleLabel: 'App',
+  mobileTitleLabel: '',
 } as const;
 
 export function AuthenticatedLayout({ children }: { children: React.ReactNode }) {

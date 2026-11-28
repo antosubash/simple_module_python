@@ -7,7 +7,7 @@ import logging
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from simple_module_core.access.permission_denied import PERMISSION_DENIED_PREFIX, PermissionDenied
+from simple_module_core.access.permission_denied import PermissionDenied
 from simple_module_core.modules.app_state import get_host_services
 from simple_module_core.runtime.exceptions import NotFoundError
 from simple_module_inertia import errors_from_validation, is_inertia_request
@@ -49,9 +49,9 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> Respon
     if isinstance(exc, PermissionDenied):
         if _should_expose_permission(request):
             required = exc.permission
-        elif isinstance(detail, str) and detail.startswith(PERMISSION_DENIED_PREFIX):
-            # Redact the default "Permission required: <perm>" detail so the
-            # permission string never leaks into JSON or HTML props.
+        else:
+            # Redact both default and custom details when permission exposure
+            # is disabled so no permission string leaks into JSON or HTML props.
             detail = "Forbidden"
     if exc.status_code in _INERTIA_ERROR_STATUSES and not _wants_json(request):
         message = str(detail) if detail else ""

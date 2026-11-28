@@ -144,6 +144,10 @@ async def render_error_page(
         )
         response.status_code = status_code
         _apply_headers(response, headers)
+        if getattr(request.state, "user", None) is not None:
+            response.headers["Cache-Control"] = "private, no-store"
+            if "etag" in response.headers:
+                del response.headers["etag"]
         return response
     except InertiaVersionConflictException as exc:
         return await inertia_version_conflict_exception_handler(request, exc)
