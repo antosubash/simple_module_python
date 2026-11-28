@@ -132,36 +132,25 @@ async def test_exempt_prefix_uses_app_relative_route_path_with_root_path():
     middleware = SecurityHeadersMiddleware(send_sandbox, csp_registry=registry)
 
     # Deployment mounted at /p: /p/admin has app-relative path /admin, NOT exempt.
-    unrelated: list[dict] = []
+    async def _run(scope: dict) -> list[tuple[bytes, bytes]]:
+        out: list[dict] = []
 
-    async def capture_unrelated(message: dict) -> None:
-        unrelated.append(message)
+        async def _capture(msg: dict) -> None:
+            out.append(msg)
 
-    await middleware(
-        {"type": "http", "root_path": "/p", "path": "/p/admin"},
-        None,
-        capture_unrelated,
-    )
-    unrelated_csp = [
-        v for k, v in unrelated[0]["headers"] if k.lower() == b"content-security-policy"
-    ]
+        await middleware(scope, None, _capture)
+        return out[0]["headers"]
+
+    unrelated_hdrs = await _run({"type": "http", "root_path": "/p", "path": "/p/admin"})
+    unrelated_csp = [v for k, v in unrelated_hdrs if k.lower() == b"content-security-policy"]
     assert len(unrelated_csp) == 2
-    assert dict(unrelated[0]["headers"])[b"x-frame-options"] == b"SAMEORIGIN"
+    assert dict(unrelated_hdrs)[b"x-frame-options"] == b"SAMEORIGIN"
 
     # Deployment mounted at /site: /site/p/embed has app-relative path /p/embed, exempt.
-    prefixed: list[dict] = []
-
-    async def capture_prefixed(message: dict) -> None:
-        prefixed.append(message)
-
-    await middleware(
-        {"type": "http", "root_path": "/site", "path": "/site/p/embed"},
-        None,
-        capture_prefixed,
-    )
-    prefixed_csp = [v for k, v in prefixed[0]["headers"] if k.lower() == b"content-security-policy"]
+    prefixed_hdrs = await _run({"type": "http", "root_path": "/site", "path": "/site/p/embed"})
+    prefixed_csp = [v for k, v in prefixed_hdrs if k.lower() == b"content-security-policy"]
     assert prefixed_csp == [_SANDBOX_CSP.encode("latin-1")]
-    assert b"x-frame-options" not in dict(prefixed[0]["headers"])
+    assert b"x-frame-options" not in dict(prefixed_hdrs)
 
 
 async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_preserves_304():
@@ -176,12 +165,15 @@ async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_pre
         "delim": " ; , ; ",
         "unknown": "default_src 'none'",
         "bare-tt": "require-trusted-types-for",
+        "upper-tt": "require-trusted-types-for 'SCRIPT'",
+        "dup-tt": "require-trusted-types-for; require-trusted-types-for 'script'",
     }
     app = SecurityHeadersMiddleware(
         Starlette(
             routes=[
                 Route("/p/missing", lambda _r: _resp(404)),
                 *[Route(f"/p/{k}", lambda _r, v=v: _resp(csp=v)) for k, v in bad_csps.items()],
+                Route("/p/empty-src", lambda _r: _resp(csp="script-src")),
                 Route("/p/cached", lambda _r: PlainTextResponse("", status_code=304)),
                 Route(
                     "/p/cached-xfo",
@@ -202,12 +194,15 @@ async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_pre
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         missing = await client.get("/p/missing")
         bad_resps = [await client.get(f"/p/{k}") for k in bad_csps]
+        empty_src = await client.get("/p/empty-src")
         not_mod = await client.get("/p/cached")
         not_mod_xfo = await client.get("/p/cached-xfo")
 
     assert missing.status_code == 404
     assert "script-src 'self' 'nonce-" in missing.headers["content-security-policy"]
     assert missing.headers["x-frame-options"] == "SAMEORIGIN"
+    assert empty_src.headers.get_list("content-security-policy") == ["script-src"]
+    assert "x-frame-options" not in empty_src.headers
 
     for empty_resp in bad_resps:
         assert any(

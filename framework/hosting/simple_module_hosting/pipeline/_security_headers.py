@@ -34,8 +34,7 @@ _HTTP_NOT_MODIFIED = 304
 _REFERRER_STRICT_ORIGIN = "strict-origin-when-cross-origin"
 
 
-_VALUELESS_CSP_DIRECTIVES = frozenset({b"sandbox", b"upgrade-insecure-requests"})
-_VALUED_CSP_DIRECTIVES = frozenset(
+_ENFORCING_CSP_DIRECTIVES = frozenset(
     {
         b"default-src",
         b"script-src",
@@ -56,27 +55,36 @@ _VALUED_CSP_DIRECTIVES = frozenset(
         b"base-uri",
         b"form-action",
         b"frame-ancestors",
+        b"sandbox",
+        b"upgrade-insecure-requests",
         b"trusted-types",
         b"fenced-frame-src",
     }
 )
 
 
+def _is_valid_csp_bytes(part: bytes) -> bool:
+    return all(0x20 <= b <= 0x7E or b in (0x09, 0x0A, 0x0C, 0x0D) for b in part)
+
+
 def _has_csp_directive(value: bytes) -> bool:
     """Return True if a serialized CSP header carries a recognized enforcing directive."""
-    for part in value.replace(b",", b";").split(b";"):
-        tokens = part.split()
-        if not tokens:
-            continue
-        name = tokens[0].lower()
-        if name in _VALUELESS_CSP_DIRECTIVES:
-            return True
-        if name in _VALUED_CSP_DIRECTIVES and len(tokens) >= 2:
-            return True
-        if name == b"require-trusted-types-for" and any(
-            t.lower() == b"'script'" for t in tokens[1:]
-        ):
-            return True
+    for policy in value.split(b","):
+        seen: set[bytes] = set()
+        for part in policy.split(b";"):
+            if not _is_valid_csp_bytes(part):
+                continue
+            tokens = part.split()
+            if not tokens:
+                continue
+            name = tokens[0].lower()
+            if name in seen:
+                continue
+            seen.add(name)
+            if name in _ENFORCING_CSP_DIRECTIVES:
+                return True
+            if name == b"require-trusted-types-for" and b"'script'" in tokens[1:]:
+                return True
     return False
 
 
