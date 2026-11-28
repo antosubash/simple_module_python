@@ -474,9 +474,11 @@ receive channel — do not call `await request.body()` or
 `await request.json()`). When `multi_tenant` or `default_tenant` is enabled,
 `TenantMiddleware` has also bound `current_tenant_id` and
 `request.state.tenant_id`; use `getattr(request.state, "tenant_id", None)` in
-predicates that must run on both single-tenant and multi-tenant hosts. Allowing
-a write only lifts the demo read-only refusal — normal authentication, role,
-and permission checks still apply to the request.
+predicates that must run on both single-tenant and multi-tenant hosts. Signed-in
+demo requests are unlimited by default, so configure `rate_limit_authenticated`
+or a route rule via `register_rate_limits` if your predicate queries the
+database. Allowing a write only lifts the demo read-only refusal — normal
+authentication, role, and permission checks still apply to the request.
 
 ### `demo_read_only = false`
 

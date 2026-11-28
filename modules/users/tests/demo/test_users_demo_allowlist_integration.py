@@ -54,11 +54,15 @@ async def test_nested_include_router_beats_overlapping_sibling_route(demo_app, d
 
 @pytest.mark.parametrize("credential", ["bearer", "pat"])
 async def test_cookieless_demo_token_evaluates_predicates(demo_app, demo_client, credential):
+    calls = 0
+
     @demo_app.post(
         "/api/sandbox/{slug}",
         dependencies=[Depends(RequiresPermission("users.manage"))],
     )
     async def write_sandbox(slug: str):
+        nonlocal calls
+        calls += 1
         return {"slug": slug}
 
     allow_demo_write_predicate(
@@ -80,6 +84,14 @@ async def test_cookieless_demo_token_evaluates_predicates(demo_app, demo_client,
             max_lifetime_days=30,
             owner_user_id=user_id,
         )
+        _, limited_pat = await ApiTokenService(db).create(
+            kind=TokenKind.PERSONAL,
+            name="demo limited PAT",
+            scopes=["api_tokens.use"],
+            expires_in_days=1,
+            max_lifetime_days=30,
+            owner_user_id=user_id,
+        )
         await db.commit()
 
     token = pair.access_token if credential == "bearer" else pat
@@ -88,10 +100,20 @@ async def test_cookieless_demo_token_evaluates_predicates(demo_app, demo_client,
     allowed = await demo_client.post("/api/sandbox/sandbox", headers=headers)
     assert allowed.status_code == 200
     assert allowed.json() == {"slug": "sandbox"}
+    assert calls == 1
 
     denied = await demo_client.post("/api/sandbox/prod", headers=headers)
     assert denied.status_code == 403
     assert denied.json()["detail"] == DEMO_READ_ONLY_DETAIL
+
+    # A PAT lacking the route's permission is still blocked by normal authorization.
+    if credential == "pat":
+        no_perm = await demo_client.post(
+            "/api/sandbox/sandbox", headers={"Authorization": f"Bearer {limited_pat}"}
+        )
+        assert no_perm.status_code == 403
+        assert no_perm.json()["detail"] != DEMO_READ_ONLY_DETAIL
+        assert calls == 1
 
 
 async def test_rate_limit_runs_before_demo_write_predicates(demo_app, demo_client):
@@ -185,25 +207,38 @@ async def test_custom_api_route_matcher_and_method_gating(demo_app, demo_client)
 
 async def test_mounted_subapp_route_params_reach_predicate(demo_app, demo_client):
     from fastapi import FastAPI
+    from fastapi.routing import APIRoute
 
-    sub_app = FastAPI()
+    class _RouteWithOwnMatch(APIRoute):
+        def _match(self, mode: str, path: str) -> tuple[str, str]:
+            return (mode, path)
+
+    sub_app = FastAPI(root_path="/sub")
 
     @sub_app.post("/campaigns/{slug}/annotate")
     async def annotate(slug: str):
         return {"mounted": True, "slug": slug}
 
+    sub_app.router.routes.append(_RouteWithOwnMatch("/custom/{slug}", annotate, methods=["POST"]))
+
     demo_app.mount("/sub", sub_app)
-    allow_demo_write_predicate(
-        demo_app,
-        lambda request, principal: (
-            request.method == "POST" and request.path_params.get("slug") == "sandbox"
-        ),
-    )
+    seen: list[dict[str, str]] = []
+
+    def allow_sandbox(request, principal) -> bool:
+        seen.append(dict(request.path_params))
+        return request.method == "POST" and request.path_params.get("slug") == "sandbox"
+
+    allow_demo_write_predicate(demo_app, allow_sandbox)
     await demo_client.post(f"/api/users/auth/demo/{ADMIN_ROLE_NAME}")
 
     ok = await demo_client.post("/sub/campaigns/sandbox/annotate")
     assert ok.status_code == 200
     assert ok.json() == {"mounted": True, "slug": "sandbox"}
+    assert seen[-1] == {"slug": "sandbox"}
+
+    custom_ok = await demo_client.post("/sub/custom/sandbox")
+    assert custom_ok.status_code == 200
+    assert seen[-1] == {"slug": "sandbox"}
 
     denied = await demo_client.post("/sub/campaigns/live/annotate")
     assert denied.status_code == 403

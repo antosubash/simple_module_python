@@ -16,8 +16,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from fastapi import routing as fastapi_routing
 from starlette.requests import Request
 from starlette.routing import Match, get_route_path
+
+_INCLUDED_ROUTER_TYPE: type[Any] | tuple[type[Any], ...] = getattr(
+    fastapi_routing, "_IncludedRouter", ()
+)
 
 if TYPE_CHECKING:
     from auth.contracts.schemas import UserContext
@@ -115,13 +120,16 @@ def _isolated_probe_scope(scope: Scope, child_scope: Scope | None = None) -> Sco
 
 
 def _descend_mount(route: Any, probe_scope: Scope) -> tuple[dict[str, Any], Any] | None:
+    mounted_app = getattr(route, "app", None)
     mounted_routes = getattr(route, "routes", None)
     if not mounted_routes:
-        mounted_app = getattr(route, "app", None)
         mounted_routes = getattr(getattr(mounted_app, "router", None), "routes", None)
     if not mounted_routes:
         return None
-    inner_params, inner_route = _match_routes(mounted_routes, probe_scope)
+    # FastAPI.__call__ replaces scope["root_path"] when a mounted child app sets root_path.
+    child_root_path = getattr(mounted_app, "root_path", "")
+    child_scope = {**probe_scope, "root_path": child_root_path} if child_root_path else probe_scope
+    inner_params, inner_route = _match_routes(mounted_routes, child_scope)
     merged_params = {**probe_scope.get("path_params", {}), **inner_params}
     return merged_params, inner_route if inner_route is not None else route
 
@@ -129,13 +137,12 @@ def _descend_mount(route: Any, probe_scope: Scope) -> tuple[dict[str, Any], Any]
 def _match_routes(routes: Any, scope: Scope) -> tuple[dict[str, Any], Any]:
     for route in routes:
         probe = _isolated_probe_scope(scope)
-        included_match = getattr(route, "_match", None)
-        if callable(included_match):
-            match, child_scope, matched_route, route_context = included_match(probe)
+        if _INCLUDED_ROUTER_TYPE and isinstance(route, _INCLUDED_ROUTER_TYPE):
+            match, child_scope, matched_route, route_context = route._match(probe)
             if match != Match.FULL:
                 continue
             next_probe = _isolated_probe_scope(probe, child_scope)
-            if callable(getattr(matched_route, "_match", None)):
+            if isinstance(matched_route, _INCLUDED_ROUTER_TYPE):
                 return _match_routes((matched_route,), next_probe)
             mounted = _descend_mount(matched_route, next_probe)
             if mounted is not None:
