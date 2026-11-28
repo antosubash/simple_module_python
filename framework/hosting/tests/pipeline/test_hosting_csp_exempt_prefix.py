@@ -165,31 +165,30 @@ async def test_exempt_prefix_uses_app_relative_route_path_with_root_path():
 
 
 async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_preserves_304():
-    async def no_csp_404(request):
-        return HTMLResponse("not found", status_code=404)
-
-    async def blank_csp(request):
-        return HTMLResponse("ok", headers={"Content-Security-Policy": "   "})
-
-    async def delimiter_only_csp(request):
-        return HTMLResponse("ok", headers={"Content-Security-Policy": " ; , ; "})
-
-    async def cached_304(request):
-        return PlainTextResponse("", status_code=304)
-
-    async def cached_304_with_xfo(request):
-        return PlainTextResponse("", status_code=304, headers={"X-Frame-Options": "ALLOWALL"})
+    def _resp(status: int = 200, headers: dict[str, str] | None = None):
+        return HTMLResponse("ok", status_code=status, headers=headers)
 
     registry = CspSourceRegistry()
     registry.exempt_prefix("/p/", exempt_frame_options=True)
     app = SecurityHeadersMiddleware(
         Starlette(
             routes=[
-                Route("/p/missing", no_csp_404),
-                Route("/p/blank", blank_csp),
-                Route("/p/delim", delimiter_only_csp),
-                Route("/p/cached", cached_304),
-                Route("/p/cached-xfo", cached_304_with_xfo),
+                Route("/p/missing", lambda _r: _resp(404)),
+                Route("/p/blank", lambda _r: _resp(headers={"Content-Security-Policy": "   "})),
+                Route("/p/delim", lambda _r: _resp(headers={"Content-Security-Policy": " ; , ; "})),
+                Route(
+                    "/p/unknown",
+                    lambda _r: _resp(headers={"Content-Security-Policy": "default_src 'none'"}),
+                ),
+                Route("/p/cached", lambda _r: PlainTextResponse("", status_code=304)),
+                Route(
+                    "/p/cached-xfo",
+                    lambda _r: PlainTextResponse(
+                        "",
+                        status_code=304,
+                        headers={"X-Frame-Options": "ALLOWALL", "Content-Security-Policy": " ; "},
+                    ),
+                ),
             ]
         ),
         csp_registry=registry,
@@ -199,6 +198,7 @@ async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_pre
         missing = await client.get("/p/missing")
         blank = await client.get("/p/blank")
         delim = await client.get("/p/delim")
+        unknown = await client.get("/p/unknown")
         not_mod = await client.get("/p/cached")
         not_mod_xfo = await client.get("/p/cached-xfo")
 
@@ -206,7 +206,7 @@ async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_pre
     assert "script-src 'self' 'nonce-" in missing.headers["content-security-policy"]
     assert missing.headers["x-frame-options"] == "SAMEORIGIN"
 
-    for empty_resp in (blank, delim):
+    for empty_resp in (blank, delim, unknown):
         assert any(
             "script-src 'self' 'nonce-" in v
             for v in empty_resp.headers.get_list("content-security-policy")

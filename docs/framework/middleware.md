@@ -160,9 +160,10 @@ host adds the default except on a 304, where the cache can keep its stored polic
 Outside development, `script-src` and `script-src-elem` use
 `'self' 'nonce-<request nonce>' 'strict-dynamic'`, without `'unsafe-inline'` or
 `'unsafe-eval'`; `script-src` additionally allows `'wasm-unsafe-eval'` so
-WebAssembly can compile without re-enabling JavaScript `eval`. A `304 Not
-Modified` carries no CSP header, so the cached document keeps the policy whose
-nonce matches its body; for the same reason a nonce-bearing document must not
+WebAssembly can compile without re-enabling JavaScript `eval`. The host omits its generated CSP header on a `304 Not Modified`, so the cached
+document keeps the policy whose nonce matches its body (route-supplied CSP
+headers on exempt 304s pass through only when they carry a recognized enforcing
+directive); for the same reason a nonce-bearing document must not
 be stored by a shared cache (`Cache-Control: public`), which would replay one
 nonce to every visitor. Each HTTP request gets `request.state.csp_nonce`. The host's
 pre-paint script and Inertia's module entry carry that nonce; custom templates

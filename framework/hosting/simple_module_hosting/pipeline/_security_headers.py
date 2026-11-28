@@ -34,9 +34,43 @@ _HTTP_NOT_MODIFIED = 304
 _REFERRER_STRICT_ORIGIN = "strict-origin-when-cross-origin"
 
 
+_ENFORCING_CSP_DIRECTIVES = frozenset(
+    {
+        b"default-src",
+        b"script-src",
+        b"script-src-elem",
+        b"script-src-attr",
+        b"style-src",
+        b"style-src-elem",
+        b"style-src-attr",
+        b"img-src",
+        b"font-src",
+        b"connect-src",
+        b"media-src",
+        b"object-src",
+        b"frame-src",
+        b"child-src",
+        b"worker-src",
+        b"manifest-src",
+        b"base-uri",
+        b"form-action",
+        b"frame-ancestors",
+        b"sandbox",
+        b"upgrade-insecure-requests",
+        b"require-trusted-types-for",
+        b"trusted-types",
+        b"fenced-frame-src",
+    }
+)
+
+
 def _has_csp_directive(value: bytes) -> bool:
-    """Return True if a serialized CSP header carries at least one non-empty directive."""
-    return any(part.strip() for part in value.replace(b",", b";").split(b";"))
+    """Return True if a serialized CSP header carries a recognized enforcing directive."""
+    for part in value.replace(b",", b";").split(b";"):
+        tokens = part.split()
+        if tokens and tokens[0].lower() in _ENFORCING_CSP_DIRECTIVES:
+            return True
+    return False
 
 
 class SecurityHeadersMiddleware:
@@ -156,7 +190,12 @@ class SecurityHeadersMiddleware:
                 # downstream X-Frame-Options too so the cache keeps the stored
                 # 200's framing policy rather than replacing it.
                 strip_xfo = not skip_xfo or (is_not_modified and not has_response_csp)
+                drop_invalid_304_csp = (
+                    exemption is not None and is_not_modified and not has_response_csp
+                )
                 replace_names = self._static_names if strip_xfo else self._always_names
+                if drop_invalid_304_csp:
+                    replace_names = replace_names | {_HEADER_CSP_BYTES}
                 static_headers = self._always_headers if skip_xfo else self._static_headers
                 # Build a fresh list: the app's own list (or tuple) is never mutated.
                 raw = [h for h in incoming if h[0].lower() not in replace_names]
