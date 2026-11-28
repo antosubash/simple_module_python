@@ -142,8 +142,7 @@ sources refresh their locked SHA, and immutable revisions stay pinned. Workspace
 path and URL sources stay unchanged. After editing manifests, the command runs
 `uv sync` (`--all-packages` at a workspace root), `npm install` where the frontend
 lives, then `uv run smpy gen`. Python-only apps skip frontend steps. A failed step stops
-the command; fix it and rerun. `uv run smpy package-update` is a deprecated alias, removed
-in 0.0.50. `--dry-run` neither writes nor installs.
+the command. Fix the error and rerun. `--dry-run` neither writes nor installs.
 
 ## `uv run smpy migrations prepare` — framework data upgrades
 

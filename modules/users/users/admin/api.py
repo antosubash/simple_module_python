@@ -107,12 +107,13 @@ async def admin_invite_user(
         )
     except fa_exceptions.UserAlreadyExists:
         raise HTTPException(status_code=409, detail=_DUPLICATE_EMAIL) from None
-    db.on_commit(lambda: mailer.send_invite(user.email, token, invited_by_name))
+    invited_email = user.email or data.email
+    db.on_commit(lambda: mailer.send_invite(invited_email, token, invited_by_name))
     await publish_admin_event(
         bus,
         UserInvited(
             user_id=user.id,
-            email=user.email,
+            email=invited_email,
             invited_by=(str(invited_by.id) if invited_by else None),
         ),
         db,
@@ -148,7 +149,7 @@ async def admin_create_user(
     except fa_exceptions.InvalidPasswordException as exc:
         raise HTTPException(status_code=400, detail=exc.reason) from None
     await publish_admin_event(
-        bus, UserCreated(user_id=user.id, email=user.email, created_by=created_by), db
+        bus, UserCreated(user_id=user.id, email=user.email or data.email, created_by=created_by), db
     )
     return service.to_list_item(user)
 
@@ -161,7 +162,12 @@ async def admin_update_user(
 ):
     """Update a user's email and full name."""
     try:
-        user = await service.update_details(user_id, data.email, data.full_name)
+        user = await service.update_details(
+            user_id,
+            data.email,
+            data.full_name,
+            update_full_name="full_name" in data.model_fields_set,
+        )
     except UserNotFoundError:
         raise HTTPException(status_code=404, detail="User not found") from None
     except EmailAlreadyExistsError:

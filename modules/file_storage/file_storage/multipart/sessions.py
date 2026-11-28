@@ -1,16 +1,8 @@
 """Resumable multipart upload sessions (#454).
 
-A browser uploading a multi-GB file cannot do it in one request: a dropped
-connection loses everything, and a proxy's body limit refuses it outright. A
-session splits the file into parts the client sends (straight to S3, or through
-the app for the filesystem) and can resume after a reload. The backend's own
-part listing is the truth about what arrived; the ``UploadSession`` row records
-only what was promised — key, size, owner, deadline.
-
-Reuses the one-shot upload's rules (content type, tenant-prefixed key, owning
-tenant, compensation on DB failure) so a file that arrives this way is
-indistinguishable from one posted to ``/upload`` — except that nothing hashed
-it on the way through, so its checksum starts null.
+Splits large uploads into parts (straight to S3, or relayed for filesystem)
+using the backend's part listing as truth, while reusing one-shot validation,
+tenant-prefixed keys, ownership policy checks, and DB failure compensation.
 """
 
 from __future__ import annotations
@@ -33,6 +25,7 @@ from file_storage.contracts.service import (
 from file_storage.core import constants
 from file_storage.core.scope import owning_tenant
 from file_storage.files import queries
+from file_storage.files.access import authorize_session_publish, check_owner_module_upload
 from file_storage.files.service import (
     FileStorageService,
     FileTooLargeError,
@@ -51,15 +44,12 @@ from file_storage.multipart.support import (
     choose_part_size,
     expected_part_size,
     part_path,
+    strip_etag,
     total_parts,
 )
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
-
-
-def _etag(value: str) -> str:
-    return value.strip('"')
 
 
 class UploadSessionService(UploadGuards):
@@ -73,8 +63,17 @@ class UploadSessionService(UploadGuards):
     # ── Lifecycle ────────────────────────────────────────────────────
 
     async def create(
-        self, *, filename: str, content_type: str, total_size: int, public: bool = False
+        self,
+        *,
+        filename: str,
+        content_type: str,
+        total_size: int,
+        public: bool = False,
+        owner_module: str | None = None,
     ) -> UploadSession:
+        if total_size <= 0:
+            raise ValueError("total_size must be positive")
+        check_owner_module_upload(owner_module, public=public, policies=self.files.policies)
         backend = self.backend
         self.files._check_content_type(content_type)
         if total_size > self.settings.max_direct_upload_bytes:
@@ -82,11 +81,8 @@ class UploadSessionService(UploadGuards):
                 f"Upload exceeds {self.settings.max_direct_upload_bytes} bytes."
             )
         tenant_id = owning_tenant(self.db)
-        # Housekeeping that needs no worker: without background_tasks nothing
-        # else ever reaps, so a user's abandoned uploads go when they start one.
-        # Done first so their reservations stop counting against the quota.
-        # The quota lock comes before any backend side effect, so a busy lock
-        # (a retryable 409) never leaves half-done work behind.
+        # Reap abandoned sessions before reserving quota (no worker needed);
+        # acquire the quota lock before any backend side effect.
         await self._lock_quota()
         owner = current_user_id.get()
         await self.abort_expired(owner=owner)
@@ -105,6 +101,7 @@ class UploadSessionService(UploadGuards):
                 part_size=choose_part_size(total_size, self.settings.multipart_part_size_bytes),
                 backend_upload_id=upload_id,
                 public=public,
+                owner_module=owner_module,
                 expires_at=datetime.now(UTC)
                 + timedelta(seconds=self.settings.upload_session_ttl_seconds),
             )
@@ -145,13 +142,7 @@ class UploadSessionService(UploadGuards):
         return session
 
     async def _lock(self, session: UploadSession) -> None:
-        """Re-read ``session`` under a row lock, held until this request commits.
-
-        Complete and abort are the two transitions out of ``active``; without
-        the lock two concurrent completes both assemble the object and record
-        two files (and publish twice), and an abort can delete parts a complete
-        is reading. The loser waits, then sees the winner's status.
-        """
+        """Re-read ``session`` under a row lock so concurrent complete/abort serialize."""
         await self.db.refresh(session, with_for_update=True)
 
     async def parts(self, session: UploadSession) -> list[Part]:
@@ -234,30 +225,34 @@ class UploadSessionService(UploadGuards):
     async def complete(
         self, session: UploadSession, claimed: dict[int, str]
     ) -> tuple[StoredFileOut, bool]:
-        """Assemble the object and record the file; ``(file, created)``.
-
-        ``created`` is false when a retried request finds the session already
-        completed, so the caller does not publish ``FileUploaded`` twice.
-        """
-        # Before assembly: a busy lock after it would leave an open session
-        # whose multipart object is already complete. SQLite only.
+        """Assemble the object and record the file; ``created`` is false on retries."""
+        # Lock before assembly so a busy SQLite lock never orphans an assembled object.
         await self._lock_quota()
         await self._lock(session)
         if session.status == constants.UploadStatus.COMPLETED and session.file_id:
-            existing = await self.files.get(session.file_id)
+            try:
+                existing = await self.files.get(session.file_id)
+            except StoredFileNotFoundError as exc:
+                raise UploadNotFoundError(str(session.id)) from exc
             return StoredFileOut.model_validate(queries.to_out_dict(existing)), False
         await self._require_open(session)
+        check_owner_module_upload(
+            session.owner_module, public=session.public, policies=self.files.policies
+        )
 
         backend = self.backend
         held = {p.no: p for p in await self.parts(session)}
         wanted = range(1, total_parts(session) + 1)
         missing = [n for n in wanted if n not in held]
         mismatched = [
-            n for n, etag in claimed.items() if n in held and _etag(held[n].etag) != _etag(etag)
+            n
+            for n, etag in claimed.items()
+            if n in held and strip_etag(held[n].etag) != strip_etag(etag)
         ] + [n for n in wanted if n in held and held[n].size != expected_part_size(session, n)]
         if missing or mismatched or set(held) - set(wanted):
             raise PartsMismatchError(missing, sorted(set(mismatched)))
 
+        authorized = await authorize_session_publish(self.files, session)
         await backend.complete_multipart(
             session.key, session.backend_upload_id, [held[n] for n in wanted]
         )
@@ -278,16 +273,20 @@ class UploadSessionService(UploadGuards):
             raise
 
         try:
-            row = StoredFile(
-                tenant_id=session.tenant_id,
-                key=session.key,
-                filename=session.filename,
-                content_type=session.content_type,
-                size_bytes=info.size,
-                backend=self.files.backend.backend_id,
-                checksum_sha256=None,
-                public=session.public,
-            )
+            row_kwargs: dict = {
+                "tenant_id": session.tenant_id,
+                "key": session.key,
+                "filename": session.filename,
+                "content_type": session.content_type,
+                "size_bytes": info.size,
+                "backend": self.files.backend.backend_id,
+                "checksum_sha256": None,
+                "public": session.public,
+                "owner_module": session.owner_module,
+            }
+            if authorized is not None:
+                row_kwargs["id"], row_kwargs["created_at"] = authorized
+            row = StoredFile(**row_kwargs)
             self.db.add(row)
             await self.db.flush()
             await self.db.refresh(row)

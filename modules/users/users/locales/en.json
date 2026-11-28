@@ -187,8 +187,10 @@
   "invite_fields": {
     "label": "Email addresses",
     "chip_placeholder": "Paste a list, or type and press Enter…",
-    "counter": "{count} addresses · {invalid} invalid",
-    "counter_clean": "{count} addresses",
+    "counter_one": "{count} address · {invalid} invalid",
+    "counter_other": "{count} addresses · {invalid} invalid",
+    "counter_clean_one": "{count} address",
+    "counter_clean_other": "{count} addresses",
     "remove_chip": "Remove {email}",
     "roles_label": "Roles for everyone in this batch",
     "message_label": "Message (optional)",
@@ -601,6 +603,10 @@
       "oauth_oidc_display_name": {
         "label": "Button label",
         "help": "Name shown on the sign-in button."
+      },
+      "oauth_oidc_associate_by_email": {
+        "label": "Link existing accounts by email",
+        "help": "Attach an OIDC sign-in to an existing local account when the provider returns a verified matching email. Turn off to match only by stored (issuer, sub) identity."
       },
       "oauth_microsoft_client_id": {
         "label": "Client ID",

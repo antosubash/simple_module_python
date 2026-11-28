@@ -15,8 +15,10 @@ async def test_registry_builds_all_builtins_with_existing_callbacks_and_pkce(htt
     httpx_mock.add_response(
         url="https://idp.example/.well-known/openid-configuration",
         json={
+            "issuer": "https://idp.example",
             "authorization_endpoint": "https://idp.example/authorize",
             "token_endpoint": "https://idp.example/token",
+            "jwks_uri": "https://idp.example/jwks",
             "userinfo_endpoint": "https://idp.example/userinfo",
         },
     )

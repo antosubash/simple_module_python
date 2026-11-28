@@ -38,7 +38,7 @@ export function SidebarBrandRow({
       </Button>
       <Link
         href={homeUrl}
-        className="flex items-center gap-2.5 group max-lg:min-h-11 pointer-coarse:min-h-11"
+        className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden group max-lg:min-h-11 pointer-coarse:min-h-11"
       >
         <BrandingMark
           appName={appName}

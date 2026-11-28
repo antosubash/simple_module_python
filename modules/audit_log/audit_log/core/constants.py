@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Final
 
 from simple_module_core.access.permissions import PermissionCatalogue
-from simple_module_core.runtime.deprecation import deprecate
 
 MODULE_NAME: Final = "AuditLog"
 MODULE_PACKAGE: Final = "audit_log"
@@ -27,13 +26,6 @@ PERM_GROUP: Final = MODULE_NAME
 class Permissions(PermissionCatalogue, group=PERM_GROUP, label_key="audit_log.permission_group"):
     VIEW = "audit_log.view"
 
-
-deprecate(
-    "audit_log PERM_* constants",
-    remove_in="0.0.50",
-    use="audit_log.core.constants.Permissions",
-)
-PERM_VIEW: Final = Permissions.VIEW
 
 ALL_PERMISSIONS: Final = tuple(Permissions)
 

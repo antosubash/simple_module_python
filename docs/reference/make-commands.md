@@ -41,8 +41,7 @@ Both take `--path` to point at a project root or `pyproject.toml` other than the
 when published on npm. It runs `uv sync` (workspace apps: `uv sync --all-packages`
 from the app root), `npm install` where the frontend lives, then `uv run smpy gen`.
 Python-only hosts skip the frontend steps. Installation failures stop the command;
-fix the error and rerun it. `uv run smpy package-update` forwards to `uv run smpy update` as a
-deprecated alias, removed in **0.0.50**.
+fix the error and rerun it.
 
 ### Authoring a module
 

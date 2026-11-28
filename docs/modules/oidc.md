@@ -55,10 +55,20 @@ SM_OIDC_CLIENT_SECRET=<client-secret>
 SM_OIDC_ROLES_CLAIM_PATH=realm_access.roles
 ```
 
-`SM_OIDC_ROLES_CLAIM_PATH` seeds the roles path, so the first Keycloak admin is
-mapped to `admin` on their first sign-in. Without it nobody holds `admin`, and
-the Settings UI that edits the path needs one. A value saved in the UI later
-wins over the variable.
+`SM_OIDC_ROLES_CLAIM_PATH` seeds the roles claim path. Because `role_mapping`
+defaults to `{}` (no external role grants privileges until mapped), also seed
+`oidc.role_mapping` before the first admin signs in so they can reach the
+Settings UI — for example, with `simple_module_settings` installed and after
+`make migrate`:
+
+```bash
+SM_OIDC_ROLE_MAPPING='{"admin":"admin","user":"user"}' \
+  uv run smpy settings import-from-env --prefix SM_OIDC_ROLE_MAPPING
+```
+
+(Without `simple_module_settings`, seed the `oidc.role_mapping` JSON row in
+`settings_setting` from your host bootstrap script.) A value saved in the
+Settings UI later wins over the seeded value.
 
 Here `<app>` includes the application's scheme and host, and `<server>` is the
 Keycloak server (including any deployment prefix). Discovery is exactly
@@ -75,9 +85,39 @@ the Settings UI is enabled:
 ```
 
 Choose external roles and app roles appropriate for your host. `role_mapping`
-produces application roles; permission grants still come from the framework's
-permission registry. No mapping grants `tenant:*` roles. Visit `/oidc/login` to
-start sign-in. Cached identity is `(issuer, sub)` with a stable framework UUID.
+defaults to `{}` so no external role grants app privileges until mapped; before
+the first admin signs in, seed it via `smpy settings import-from-env` (shown
+above) or your host's bootstrap script. `role_mapping` produces application
+roles; permission grants still come from the framework's permission registry.
+No mapping grants `tenant:*` roles. Visit `/oidc/login` to start sign-in.
+Cached identity is `(issuer, <uid_claim>)` with a stable framework UUID.
+
+## Pre-creating users before first sign-in
+
+Data importers that own records belonging to people who have not signed in yet
+can reserve a stable framework UUID with `oidc.contracts.ensure_oidc_user`.
+Pass the token's exact `iss` as `issuer` and the configured `uid_claim` value
+as `subject` (`sub` for `generic`, `oid` for `entra`), then commit the session:
+
+```python
+from oidc.contracts import ensure_oidc_user
+
+user_id = await ensure_oidc_user(
+    session,
+    issuer="https://idp.example.com",
+    subject="uid-claim-value",
+    email="alice@example.com",
+    full_name="Alice",
+)
+await session.commit()
+```
+
+`ensure_oidc_user` is idempotent and race-safe on `(issuer, subject)`. You may
+also pass an explicit `user_id: uuid.UUID`; if a row already exists with a
+different UUID, `ValueError` is raised. Existing non-empty `email` and
+`full_name` fields are preserved. When the user later signs in via OIDC, the
+login path looks up the same `(issuer, <uid_claim>)` row and attaches to the
+pre-created UUID.
 
 ## Presets and Microsoft Entra ID
 
@@ -108,7 +148,8 @@ It requests `openid email profile offline_access`: `offline_access` allows a
 refresh token so the app can renew expired browser sessions. Define app roles
 under App registrations → App roles and assign them under Enterprise
 applications → Users and groups. The preset reads the `roles` claim and maps
-it through `role_mapping` (default `admin`/`user` map to themselves).
+it through `role_mapping` (empty `{}` by default — configure explicit mappings
+so no shared-IdP role grants app privileges unintentionally).
 
 Entra uses the required `oid` identity claim, namespaced by the exact issuer
 (which identifies the directory). A changed pairwise `sub` does not change that
@@ -143,7 +184,7 @@ ignored. Host selection `SM_AUTH_PROVIDER=oidc` is a separate host setting.
 | `name_claim` | — | `name` | Fallback display name. |
 | `roles_claim_path` | `SM_OIDC_ROLES_CLAIM_PATH` | preset | Generic empty; Entra `roles`; dotted path to a list. |
 | `jwks_cache_ttl_seconds` | — | `3600` | Nonnegative signing-key cache TTL. Restart required. Last-good keys survive outages; unknown keys share a 30-second fetch cooldown. |
-| `role_mapping` | — | `{"admin":"admin","user":"user"}` | External roles to application roles. Unmapped roles and mapped `tenant:*` roles are discarded. |
+| `role_mapping` | — | `{}` | External roles to application roles (empty by default so no IdP role grants privileges until mapped). Unmapped roles and mapped `tenant:*` roles are discarded. |
 
 Claim and role policy reads current module state after hydration/reload. Mapping
 changes affect fresh tokens (callback, bearer, refresh); roles already in a
@@ -243,10 +284,11 @@ state (browser Back after signing in, or a second tab whose login another tab
 finished) sends a signed-in user on to `login_redirect_url` and answers anyone
 else with 419, the framework's "expired, sign in again" page. `/oidc/logged-out`
 likewise sends a signed-in visitor on to `login_redirect_url`. Entra support
-is single-tenant only. The directory lists only users who have signed in,
-reads cached names/emails and returns unknown roles (`None`), rather than
-claiming no roles. Activity statistics count last login; account creation dates
-are unknown. No remote IdP account listing is performed.
+is single-tenant only. The directory lists users who have signed in or been
+pre-created via `ensure_oidc_user`, reads cached names/emails and returns
+unknown roles (`None`), rather than claiming no roles. Activity statistics
+count recorded logins (`last_login_at`); account creation dates are unknown.
+No remote IdP account listing is performed.
 
 ## Shared protocol implementation
 
@@ -259,8 +301,8 @@ allowlist. Its issuer/subject identity,
 no migration or session conversion is needed.
 
 Post-login destinations use `host.login_redirect_url` for every provider. The
-default `/dashboard/` falls back to the first other view when Dashboard is absent,
-then `/`. Old per-provider redirect rows are ignored quietly.
+default `/dashboard/` falls back to `/` when Dashboard is absent. Old
+per-provider redirect rows are ignored quietly.
 
 ## Permission editor and role directory
 

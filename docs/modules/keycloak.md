@@ -194,8 +194,8 @@ dependencies = [
 Then `uv sync --all-packages`. The entry point (`keycloak = "keycloak.module:KeycloakModule"`) is discovered automatically; set the four `SM_KEYCLOAK_*` env vars (or configure them via the settings admin UI after first boot). It depends on the [`auth`](/modules/auth) and [`settings`](/modules/settings) modules.
 
 Post-login destinations use `host.login_redirect_url` for every provider. The
-default `/dashboard/` falls back to the first other view when Dashboard is absent,
-then `/`. Old per-provider redirect rows are ignored quietly.
+default `/dashboard/` falls back to `/` when Dashboard is absent. Old
+per-provider redirect rows are ignored quietly.
 
 ## Permission editor and role directory
 

@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from background_tasks.core import sync_db
-from background_tasks.core.constants import PERM_VIEW, TaskStatus
+from background_tasks.core.constants import Permissions, TaskStatus
 from background_tasks.executions import tenant_context
 from background_tasks.models import TaskExecution
 from sqlalchemy import select
@@ -144,7 +144,7 @@ def view_only(app) -> None:
     principal genuinely allowed to read the executions table and genuinely not
     allowed to sweep it.
     """
-    app.state.sm.permissions._role_map_cache = {"admin": [PERM_VIEW]}
+    app.state.sm.permissions._role_map_cache = {"admin": [Permissions.VIEW]}
 
 
 # ── Durable outbox (GH #459) ────────────────────────────────────

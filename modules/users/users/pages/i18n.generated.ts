@@ -204,6 +204,10 @@ export const keys = {
       chip_placeholder: 'users.invite_fields.chip_placeholder',
       counter: 'users.invite_fields.counter',
       counter_clean: 'users.invite_fields.counter_clean',
+      counter_clean_one: 'users.invite_fields.counter_clean_one',
+      counter_clean_other: 'users.invite_fields.counter_clean_other',
+      counter_one: 'users.invite_fields.counter_one',
+      counter_other: 'users.invite_fields.counter_other',
       label: 'users.invite_fields.label',
       message_label: 'users.invite_fields.message_label',
       message_placeholder: 'users.invite_fields.message_placeholder',
@@ -520,6 +524,10 @@ export const keys = {
           help: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.help',
           label: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.label',
         },
+        oauth_oidc_associate_by_email: {
+          help: 'users.settings_form.fields.oauth_oidc_associate_by_email.help',
+          label: 'users.settings_form.fields.oauth_oidc_associate_by_email.label',
+        },
         oauth_oidc_client_id: {
           help: 'users.settings_form.fields.oauth_oidc_client_id.help',
           label: 'users.settings_form.fields.oauth_oidc_client_id.label',
@@ -819,8 +827,10 @@ type ModuleTranslationResources = {
   readonly 'users.index.title': '';
   readonly 'users.index.view_label': '';
   readonly 'users.invite_fields.chip_placeholder': '';
-  readonly 'users.invite_fields.counter': '';
-  readonly 'users.invite_fields.counter_clean': '';
+  readonly 'users.invite_fields.counter_clean_one': '';
+  readonly 'users.invite_fields.counter_clean_other': '';
+  readonly 'users.invite_fields.counter_one': '';
+  readonly 'users.invite_fields.counter_other': '';
   readonly 'users.invite_fields.label': '';
   readonly 'users.invite_fields.message_label': '';
   readonly 'users.invite_fields.message_placeholder': '';
@@ -1049,6 +1059,8 @@ type ModuleTranslationResources = {
   readonly 'users.settings_form.fields.oauth_microsoft_tenant.label': '';
   readonly 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.help': '';
   readonly 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.label': '';
+  readonly 'users.settings_form.fields.oauth_oidc_associate_by_email.help': '';
+  readonly 'users.settings_form.fields.oauth_oidc_associate_by_email.label': '';
   readonly 'users.settings_form.fields.oauth_oidc_client_id.help': '';
   readonly 'users.settings_form.fields.oauth_oidc_client_id.label': '';
   readonly 'users.settings_form.fields.oauth_oidc_client_secret.help': '';

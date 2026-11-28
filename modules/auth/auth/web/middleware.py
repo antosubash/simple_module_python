@@ -8,6 +8,7 @@ principal-resolver chain. Sets ``request.state.user`` and the
 
 from __future__ import annotations
 
+import inspect
 import logging
 from urllib.parse import urlsplit
 
@@ -177,6 +178,8 @@ class AuthMiddleware:
             request.state.user = user_ctx
             for guard in auth_state.principal_guards:
                 refusal = guard(request)
+                if inspect.isawaitable(refusal):
+                    refusal = await refusal
                 if refusal is not None:
                     await refusal(scope, receive, send)
                     return

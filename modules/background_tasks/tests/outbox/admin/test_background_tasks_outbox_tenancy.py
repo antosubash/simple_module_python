@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
-from background_tasks.core.constants import PERM_MANAGE, PERM_VIEW, OutboxStatus
+from background_tasks.core.constants import OutboxStatus, Permissions
 from background_tasks.models import OutboxMessage
 from simple_module_core.access.tenancy import TenantRole, tenant_role
 
@@ -41,7 +41,9 @@ async def _seed(app, tenant_id: str | None, status: OutboxStatus = OutboxStatus.
 @pytest.fixture
 def tenant_admins_may_manage(app) -> None:
     """Register outbox permissions for the tenant admin role."""
-    app.state.sm.permissions.map_role(tenant_role(TenantRole.ADMIN), [PERM_VIEW, PERM_MANAGE])
+    app.state.sm.permissions.map_role(
+        tenant_role(TenantRole.ADMIN), [Permissions.VIEW, Permissions.MANAGE]
+    )
 
 
 async def test_tenant_member_without_grant_is_forbidden(tenant_client):

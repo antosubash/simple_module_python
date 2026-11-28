@@ -1,4 +1,4 @@
-"""Python manifest discovery and dependency planning for package-update."""
+"""Python manifest discovery and dependency planning for package update."""
 
 from __future__ import annotations
 

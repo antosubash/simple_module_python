@@ -27,7 +27,9 @@ from fastapi_users import exceptions as fu_exceptions
 from httpx import HTTPError
 from httpx_oauth.exceptions import HTTPXOAuthError
 from simple_module_core.web.redirect_safety import SESSION_NEXT_KEY, safe_next_or_none
+from simple_module_db.engine.session import RequestSession
 from simple_module_hosting.auth.auth_policy import login_redirect_url
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import RedirectResponse
 
 from users.core.constants import OAUTH_REGISTRATION_REQUEST_FLAG
@@ -36,6 +38,7 @@ from users.oauth.errors import (
     OAuthAccountLinkedElsewhereError,
     refuse_login,
 )
+from users.oauth.linking import complete_oauth_link, find_oauth_link
 from users.oauth.oidc_retry import OidcDiscoveryUnavailableError
 from users.oauth.profile import record_profile
 from users.web.deps import auth_backend, get_user_manager
@@ -79,25 +82,6 @@ async def _resolve_provider(request: Request, provider: str) -> OAuthProvider:
             found = found._replace(client=client)
             clients[provider] = found
         return found
-
-
-async def _existing_account(
-    user_manager: UserManager, provider: str, account_id: str, account_email: str
-) -> tuple[User | None, bool]:
-    """Find an existing identity or email, and whether it is already linked.
-
-    Mirrors the callback's two lookups: the linked OAuth account first, then
-    an account by email (which requires provider verification before linking).
-    ``(None, False)`` means the callback would create a new account.
-    """
-    try:
-        return await user_manager.get_by_oauth_account(provider, account_id), True
-    except fu_exceptions.UserNotExists:
-        pass
-    try:
-        return await user_manager.get_by_email(account_email), False
-    except fu_exceptions.UserNotExists:
-        return None, False
 
 
 def _unproven_account(user: User) -> bool:
@@ -201,14 +185,31 @@ def register_oauth_routes(api_router: APIRouter) -> None:
             # The browser only sees OAUTH_PROVIDER_ERROR; say why for the operator.
             logger.warning("OAuth sign-in through %s refused: %s", provider, exc)
             return refuse_login(request, "OAUTH_PROVIDER_ERROR")
-        if identity.email is None:
-            return refuse_login(request, "OAUTH_NO_EMAIL")
+        issuer = identity.issuer or ""
         account_id, account_email = identity.account_id, identity.email
         email_verified = identity.email_verified
 
-        existing, linked = await _existing_account(
-            user_manager, provider, account_id, account_email
-        )
+        session = getattr(getattr(user_manager, "user_db", None), "session", None)
+        existing_link = None
+        existing: User | None = None
+        if isinstance(session, (AsyncSession, RequestSession)):
+            link_hit = await find_oauth_link(session, provider, account_id, issuer=issuer)
+            if link_hit is not None:
+                existing_link, existing = link_hit
+        else:
+            try:
+                existing = await user_manager.get_by_oauth_account(provider, account_id)
+            except fu_exceptions.UserNotExists:
+                existing = None
+        linked = existing is not None
+        if not linked and account_email is None:
+            return refuse_login(request, "OAUTH_NO_EMAIL")
+        if not linked and account_email is not None:
+            try:
+                existing = await user_manager.get_by_email(account_email)
+            except fu_exceptions.UserNotExists:
+                existing = None
+
         # A lost insert race rolls back the session and expires ORM attributes.
         existing_user_id = existing.id if existing is not None else None
         # An OAuth sign-in is a signup when nobody holds this identity yet, and
@@ -218,6 +219,8 @@ def register_oauth_routes(api_router: APIRouter) -> None:
         settings = request.app.state.users.settings
         if existing is None and not _may_create_account(settings, provider, email_verified):
             return refuse_login(request, "OAUTH_SIGNUP_DISABLED", status.HTTP_403_FORBIDDEN)
+        if existing is not None and not linked and not provider_obj.associate_by_email:
+            return refuse_login(request, "OAUTH_USER_ALREADY_EXISTS", status.HTTP_403_FORBIDDEN)
         if existing is not None and not linked and _unproven_account(existing):
             return refuse_login(request, "OAUTH_ACCOUNT_NOT_VERIFIED", status.HTTP_403_FORBIDDEN)
 
@@ -226,15 +229,17 @@ def register_oauth_routes(api_router: APIRouter) -> None:
         # role. Ignored when the login links to an existing account.
         setattr(request.state, OAUTH_REGISTRATION_REQUEST_FLAG, provider)
         try:
-            user = await user_manager.oauth_callback(
-                provider,
-                token["access_token"],
-                account_id,
-                account_email,
-                token.get("expires_at"),
-                token.get("refresh_token"),
+            user = await complete_oauth_link(
+                user_manager,
                 request,
-                associate_by_email=email_verified,
+                provider=provider,
+                issuer=issuer,
+                account_id=account_id,
+                account_email=account_email,
+                token=token,
+                existing_link=existing_link,
+                existing_user=existing,
+                associate_by_email=email_verified and provider_obj.associate_by_email,
                 is_verified_by_default=email_verified,
             )
         except OAuthAccountLinkedElsewhereError:

@@ -96,6 +96,7 @@ class UploadSession(Base, AuditMixin, MultiTenantMixin, table=True):  # ty: igno
         default=False,
         sa_column=sa.Column(sa.Boolean(), nullable=False, server_default=sa.false()),
     )
+    owner_module: str | None = Field(default=None, max_length=128)
     expires_at: datetime = Field(sa_column=sa.Column(AwareDateTime(), nullable=False))
     # Set on completion, so a retried ``complete`` answers with the same file.
     file_id: uuid.UUID | None = Field(default=None, sa_column=sa.Column(sa.Uuid(), nullable=True))

@@ -53,6 +53,8 @@ InertiaLayoutData
   ↓
 RateLimit                   (429 for anonymous public-route traffic)
   ↓
+<after_rate_limit module middleware>
+  ↓
 Setup                       (first-run wizard takes precedence over maintenance)
   ↓
 Maintenance
@@ -152,7 +154,7 @@ Starlette's `GZipMiddleware` class remains a valid target for both
 
 ### `SecurityHeadersMiddleware`
 
-Sets conservative defaults: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 0` (the legacy auditor is disabled in favour of CSP), plus a default CSP and — outside development — HSTS. In development the CSP is widened for the Vite dev origin and HSTS is suppressed. Modules that load assets from an external origin extend the policy through the [`register_csp_sources`](lifecycle.md#register_csp_sourcesregistry) hook; both the dev and production variants include those origins.
+Sets conservative defaults: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 0` (the legacy auditor is disabled in favour of CSP), plus a default CSP and — outside development — HSTS. In development the CSP is widened for the Vite dev origin and HSTS is suppressed. Modules that load assets from an external origin extend the policy through the [`register_csp_sources`](lifecycle.md#register_csp_sourcesregistry) hook; both the dev and production variants include those origins. Modules that serve sandboxed content under their own route prefix (for example `/p/`) can call `registry.exempt_prefix("/p/", exempt_frame_options=...)` inside `register_csp_sources` to skip the app CSP (and optionally `X-Frame-Options: SAMEORIGIN`) on matching app-relative paths when the response supplies its own `Content-Security-Policy` (or returns `304 Not Modified`), while keeping `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and HSTS enforced. Responses other than `304 Not Modified` under an exempt prefix that omit `Content-Security-Policy` (or send a blank/directive-less value), such as framework-rendered 404 pages, still receive the host CSP and `X-Frame-Options: SAMEORIGIN`.
 
 A response can set its own `Referrer-Policy`. When the header is absent, the
 host adds the default except on a 304, where the cache can keep its stored policy.
@@ -160,9 +162,10 @@ host adds the default except on a 304, where the cache can keep its stored polic
 Outside development, `script-src` and `script-src-elem` use
 `'self' 'nonce-<request nonce>' 'strict-dynamic'`, without `'unsafe-inline'` or
 `'unsafe-eval'`; `script-src` additionally allows `'wasm-unsafe-eval'` so
-WebAssembly can compile without re-enabling JavaScript `eval`. A `304 Not
-Modified` carries no CSP header, so the cached document keeps the policy whose
-nonce matches its body; for the same reason a nonce-bearing document must not
+WebAssembly can compile without re-enabling JavaScript `eval`. The host omits its generated CSP header on a `304 Not Modified`, so the cached
+document keeps the policy whose nonce matches its body (route-supplied CSP
+headers on exempt 304s pass through only when they carry a recognized enforcing
+directive); for the same reason a nonce-bearing document must not
 be stored by a shared cache (`Cache-Control: public`), which would replay one
 nonce to every visitor. Each HTTP request gets `request.state.csp_nonce`. The host's
 pre-paint script and Inertia's module entry carry that nonce; custom templates
@@ -172,14 +175,15 @@ nonce. Development retains the permissive Vite/HMR policy.
 
 CSP3 browsers ignore script host allowlists under `strict-dynamic`; a nonced
 entry can load its imports. Module sources are retained for older browsers
-and other fetch directives. A response that sets its own
-`Content-Security-Policy` keeps it: the app policy is sent beside it as a
+and other fetch directives. On non-exempt responses, a response that sets its
+own `Content-Security-Policy` keeps it: the app policy is sent beside it as a
 separate header, and browsers enforce their intersection, so a page can
 tighten the policy (`frame-ancestors 'none'`, a `sandbox`) but never relax it.
 The nonce goes into the app policy only; a response policy that restricts
 `script-src` must allow the page's scripts itself, for example with
 a `'nonce-…'` source built from `request.state.csp_nonce`. `X-Frame-Options`
-stays `SAMEORIGIN`; CSP-aware browsers obey `frame-ancestors` instead, so a
+stays `SAMEORIGIN` unless the response matched an `exempt_prefix(..., exempt_frame_options=True)`
+exemption; CSP-aware browsers obey `frame-ancestors` instead, so a
 page's `frame-ancestors 'none'` is only weaker in browsers without CSP level 2.
 
 ### `SessionMiddleware`
@@ -294,6 +298,7 @@ def register_middleware(self, app):
 | `before_session` | Inside SecurityHeaders, immediately outside Session | Correlation ID and body protection; transport work that must precede session loading. No session, user, tenant or locale yet. |
 | `default` (default) | Inside InertiaMiddleware, outside Tenant | Session; existing auth and module middleware. User availability depends on dependency order within this tier. |
 | `after_tenant` / `after="tenant"` | Inside Tenant **and Locale**, before InertiaLayoutData | Session, resolved user, `request.state.tenant_id`, tenant ContextVar and `request.state.locale`. Layout permissions/shared props have not resolved yet. |
+| `after_rate_limit` | Inside RateLimit, before Setup | Everything from `after_tenant` plus layout data, after rate-limit enforcement. Signed-in traffic is unlimited by default, so configure `rate_limit_authenticated` or a matching route rule via `register_rate_limits` to bound database-backed guards (such as demo write predicates). |
 
 When Tenant is disabled, `after_tenant` still runs inside Locale; it does not
 create a tenant context. A resolved tenant may be `None`, including anonymous

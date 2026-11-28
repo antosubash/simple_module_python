@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from permissions.core.constants import PERM_MANAGE, PERM_VIEW, PERMISSION_GROUP
+from permissions.core.constants import PERMISSION_GROUP, Permissions
 from permissions.core.service import PermissionService
 from simple_module_core.access.permissions import PermissionRegistry
 from users.core.directory import UsersDirectory
@@ -18,7 +18,7 @@ class TestGrantSearchEscaping:
         await _seed_user(db_session, email="dana_x@test")
         await _seed_user(db_session, email="danaYx@test")
         registry = PermissionRegistry()
-        registry.add_group(PERMISSION_GROUP, [PERM_VIEW, PERM_MANAGE])
+        registry.add_group(PERMISSION_GROUP, [Permissions.VIEW, Permissions.MANAGE])
         svc = PermissionService(db_session, registry, UsersDirectory())
 
         rows = await svc.list_users_with_counts(search="dana_x")

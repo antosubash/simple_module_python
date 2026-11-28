@@ -110,6 +110,15 @@
         "label": "Seite nach der Anmeldung",
         "help": "Wohin Benutzer nach der Anmeldung gelangen. Muss ein Pfad dieser Website sein, zum Beispiel /dashboard."
       },
+      "expose_required_permission": {
+        "label": "Fehlende Berechtigung bei 403 anzeigen",
+        "help": "Legt fest, ob 403-Antworten und Fehlerseiten die erforderliche Berechtigung nennen.",
+        "choices": {
+          "always": "Immer",
+          "admin_only": "Nur im Admin-Bereich",
+          "never": "Nie"
+        }
+      },
       "auth_provider": {
         "label": "Authentifizierungsanbieter",
         "help": "Welches Anmeldemodul aktiv ist, wenn mehrere installiert sind, zum Beispiel users oder keycloak."

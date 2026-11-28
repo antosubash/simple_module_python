@@ -62,25 +62,35 @@ def _oidc(settings: UsersSettings) -> OAuthProvider | None:
         and settings.oauth_oidc_discovery_url
     ):
         return None
-    from httpx_oauth.clients.openid import OpenID, OpenIDConfigurationError
+    from httpx_oauth.clients.openid import OpenIDConfigurationError
+
+    from users.oauth.oidc import GenericOidc
 
     try:
-        client: OpenID | OidcDiscovery = OpenID(
+        client: GenericOidc | OidcDiscovery = GenericOidc(
             settings.oauth_oidc_client_id,
             settings.oauth_oidc_client_secret,
             settings.oauth_oidc_discovery_url,
             name="oidc",
         )
     except (OpenIDConfigurationError, ValueError, KeyError, TypeError, IndexError):
-        url = urlsplit(settings.oauth_oidc_discovery_url)
-        safe_url = urlunsplit((url.scheme, url.netloc.rsplit("@", 1)[-1], url.path, "", ""))
+        try:
+            url = urlsplit(settings.oauth_oidc_discovery_url)
+            safe_url = urlunsplit((url.scheme, url.netloc.rsplit("@", 1)[-1], url.path, "", ""))
+        except ValueError:
+            safe_url = "<invalid discovery URL>"
         logger.warning(
             "OIDC discovery failed for %s — sign-in temporarily unavailable; "
             "retrying on demand with backoff",
             safe_url,
         )
         client = OidcDiscovery(settings)
-    return OAuthProvider("oidc", settings.oauth_oidc_display_name or "OIDC", client)
+    return OAuthProvider(
+        "oidc",
+        settings.oauth_oidc_display_name or "OIDC",
+        client,
+        associate_by_email=settings.oauth_oidc_associate_by_email,
+    )
 
 
 def _microsoft_client(settings: UsersSettings) -> BaseOAuth2:

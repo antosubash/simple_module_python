@@ -5,21 +5,18 @@ from __future__ import annotations
 from settings.core.constants import (
     ALL_PERMISSIONS,
     ALL_SCOPES,
-    PERM_CREATE,
-    PERM_DELETE,
-    PERM_EDIT,
-    PERM_VIEW,
     STATUS_CONFLICT,
     STATUS_CREATED,
     STATUS_NO_CONTENT,
     STATUS_NOT_FOUND,
+    Permissions,
 )
 
 
 class TestSettingsModuleRegistration:
     async def test_permissions_registered(self, app):
         perms = set(app.state.sm.permissions.all_permissions)
-        for p in (PERM_VIEW, PERM_CREATE, PERM_EDIT, PERM_DELETE):
+        for p in (Permissions.VIEW, Permissions.CREATE, Permissions.EDIT, Permissions.DELETE):
             assert p in perms
 
     async def test_all_permissions_unique(self):

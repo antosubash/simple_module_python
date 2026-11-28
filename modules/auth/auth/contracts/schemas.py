@@ -21,7 +21,7 @@ class AccountLike(Protocol):
     """
 
     id: Any
-    email: str
+    email: str | None
     full_name: str | None
     roles: Iterable[NamedRole]
 
@@ -87,11 +87,12 @@ class UserContext:
         generic provider's claim path sets it).
         The caller is responsible for eager-loading roles (selectinload).
         """
+        email = user.email or ""
         return cls(
             id=str(user.id),
-            email=user.email,
-            email_verified=getattr(user, "is_verified", False) is True,
-            name=user.full_name or user.email,
+            email=email,
+            email_verified=bool(email) and getattr(user, "is_verified", False) is True,
+            name=user.full_name or email,
             roles=[r.name for r in user.roles],
             auth_kind=auth_kind,
             scopes=list(scopes) if scopes is not None else None,

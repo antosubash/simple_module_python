@@ -29,6 +29,12 @@ permissions:
 env:
   NODE_VERSION: "24"
   PYTHON_VERSION: "3.12"
+  UV_CACHE_GLOB: |
+    uv.lock
+    pyproject.toml
+    framework/*/pyproject.toml
+    modules/*/pyproject.toml
+    host/pyproject.toml
 
 jobs:
   # Resolve the release version once and share it with every downstream job.
@@ -119,9 +125,12 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: ${{ env.UV_CACHE_GLOB }}
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
       - uses: ./.github/actions/bump-version
         with:
           version: ${{ needs.resolve.outputs.version }}
@@ -296,9 +305,12 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: ${{ env.UV_CACHE_GLOB }}
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
       - uses: ./.github/actions/bump-version
         with:
           version: ${{ needs.resolve.outputs.version }}

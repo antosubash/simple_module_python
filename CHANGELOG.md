@@ -16,6 +16,34 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Users: generic OIDC (`oauth_oidc_*`) now uses S256 PKCE, nonce, and JWKS-validated ID tokens with issuer-scoped `(oauth_name, issuer, account_id)` linking, adds `oauth_oidc_associate_by_email` (default `true`) to disable email-based account linking, makes `User.email` and `OAuthAccount.account_email` nullable with a partial unique `lower(email)` index (`WHERE email IS NOT NULL`, migration `d3e9a5b7c124`), adds idempotent `users.contracts.ensure_oauth_user(...) -> UUID` for pre-creating OAuth-linked users without placeholder emails, and backfills `User.email` from verified IdP email claims on sign-in when unset (#1222, #1278).
+- Hosting / UI: `HostSettings.expose_required_permission` (`"always"`, `"admin_only"`, `"never"`) controls whether 403 responses and error pages expose the missing permission string; `@simple-module-py/ui` `LayoutComponents` now supports `AppLayout` and `ErrorLayout` overrides (used by `ErrorShell` and `users/pages/Profile.tsx` via `AppShellLayout`) (#1253, #1232).
+- Users: `/users/login?next=...` now honors validated same-origin `next` query targets via `safe_next_or_none` (#1232).
+- Frontend / CLI: module pages can now import host-owned UI components via `#host/*` (resolved to `host/client_app/` by `@simple-module-py/vite-plugin`, scaffolded in `host/client_app/tsconfig.json` by `smpy new`, and injected into generated module tsconfigs by `smpy gen` / `smpy host typecheck` when missing), documented in `docs/module-authoring.md` (#1223).
+- OIDC: `oidc.contracts.ensure_oidc_user(session, issuer, subject, *, email=None, full_name=None, user_id=None) -> UUID` idempotently reserves a stable framework UUID for an `(issuer, subject)` pair before the user's first OIDC sign-in (#1218).
+- Users: `users.contracts.allow_demo_write(app, method, pattern)` and `users.contracts.allow_demo_write_predicate(app, predicate)` let hosts and modules allow demo accounts to write to specific routes or resources while keeping the rest of the instance read-only; `auth` `principal_guards` now accept async callables as well as sync ones (#1216).
+- Hosting / Core: `CspSourceRegistry.exempt_prefix(prefix, *, exempt_frame_options=False)` lets a module take ownership of the `Content-Security-Policy` (and optionally `X-Frame-Options`) for a route prefix such as `/p/`, while `SecurityHeadersMiddleware` keeps `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and HSTS enforced (#1284).
+
+### Changed
+
+- Hosting: `login_redirect_url` now falls back to `/` when the Dashboard module is not installed instead of picking the first arbitrary module view prefix (#1232).
+- Inertia / Hosting: authenticated HTML responses now emit `Cache-Control: private, no-store` (with `ETag` removed) and authenticated Inertia pages enable `encryptHistory` by default so signed-in pages are not restorable via Back after logout (#1232).
+- UI: darken `--input` border contrast in light and dark themes to meet WCAG 1.4.11 (≥ 3:1), expand touch targets on `Input`, `Checkbox`, and `RadioGroupItem`, and prevent horizontal overflow in `SidebarLayout` at 200% zoom (#1232).
+- OIDC: **Behaviour change:** `OidcSettings.role_mapping` now defaults to `{}` instead of `{"admin": "admin", "user": "user"}` so no shared-IdP role grants application privileges until explicitly mapped (#1217).
+
+### Fixed
+
+- Project CLI engine (#1241): a 403 that explains a refused action no longer suggests logging in again; the `schema sync` hint appears only for a route or method mismatch (404 with no detail or the router's exact `Not Found`, 405) or a 422 for a missing or unknown field; a generated command's `--help` lists up to 40 top-level JSON body fields (`*` = required); the schema fingerprint hashes content, so the bundled and live copies of one schema match; `login` to a configured environment makes it current when none is (a config that cannot be written only warns).
+- Audit log CSV export adds `auth_kind` and `token_id` columns after `tenant_id` (#1242).
+- Users: enforce `MAX_FULL_NAME_LENGTH = 255` on `full_name` across user input schemas (`SelfProfileUpdate`, `UserUpdate`, `UserCreate`, `UserInvite`, `UserAdminCreate`, `UserDetailsUpdate`, `AcceptInviteRequest`) so oversized names return 422 instead of a database truncation error, surface inline field errors on `ProfileDetailsCard`, and pluralize the Add people email chip counter (`1 address` vs `N addresses`) (#1282, #1283).
+- Branding: validate non-empty `app_name` client-side on `/admin/branding` with an inline alert and disabled Publish button (#1283).
+- Settings: extract pydantic numeric bounds (`ge`/`le`/`gt`/`lt`) into module settings metadata, wire HTML `min`/`max` and client-side range validation with Save disabled on invalid values, and add upper/lower bounds on host and background-tasks database pool settings (#1283).
+
+## [0.0.50] — 2026-11-28
+
+### Added
+
+- File storage: `file_storage.contracts.store_path` accepts `owner_module` (private uploads, `public=False`), `file_storage.contracts.delete_file(file_id)` provides synchronous worker-side soft-delete with best-effort post-commit object removal, `file_storage.contracts` lazily re-exports `UploadSessionService`, and `UploadSessionService.create(..., owner_module=...)` persists `owner_module` on `UploadSession` (migration `c2d8f4a91e30`) and applies it on `complete()` with matching policy checks (#1277, #1285).
 - File storage: `file_storage.contracts` now re-exports `FileStorageService` and `get_file_storage_service` for module-owned upload routes, with lazy imports to avoid import cycles (#1231).
 - Hosting: `build_host_app(..., app_name="Acme")` and `create_app(..., app_name="Acme")` supply an app-local default for the API title, branding, Inertia titles and users' account emails. Environment and DB overrides retain priority; scaffolded hosts pass their project name (#1225).
 - User directories: `search(..., match_email=False)` matches full names before the result limit, and every built-in provider supports case-insensitive exact `find_by_email`. The optional `EmailLookupUserDirectory` protocol supplies the lookup default without changing legacy structural conformance; default search behavior is unchanged. Third-party `UserDirectory` implementations keep working at runtime; to stay statically conformant they should accept the new keyword-only `match_email: bool = True` parameter on `search` (#1227).
@@ -80,8 +108,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
-- Project CLI engine (#1241): a 403 that explains a refused action no longer suggests logging in again; the `schema sync` hint appears only for a route or method mismatch (404 with no detail or the router's exact `Not Found`, 405) or a 422 for a missing or unknown field; a generated command's `--help` lists up to 40 top-level JSON body fields (`*` = required); the schema fingerprint hashes content, so the bundled and live copies of one schema match; `login` to a configured environment makes it current when none is (a config that cannot be written only warns).
-- Audit log CSV export adds `auth_kind` and `token_id` columns after `tenant_id` (#1242).
+- Core: `resolve_project_root` inspects `cwd` even when `cwd == $HOME` before stopping upward traversal, and the scaffolded Dockerfiles (`host.Dockerfile`, `host-flat.Dockerfile`) pin `SM_PROJECT_ROOT=/app` in the runtime stage so framework root discovery and relative SQLite URLs resolve to `/app` when the runtime user's home is `/app` (#1281).
+- Database: raise `simple_module_db`'s `sqlmodel` floor to `>=0.0.45,<0.1` so `UTCDateTime` is guaranteed available on upgrades (#1280).
 - **Behaviour change:** single-tenant resource principals, permission grant sources, and request feature-flag helpers use the install's tenant ID (`default_tenant`, otherwise `DEFAULT_TENANT_ID`), so tenant flag overrides for `"default"` apply without extra configuration. Headless principals use the same ID; database stamping, unbound read scope, and multi-tenant resolution are unchanged (#1261).
 
 - Hosting and settings: error responses replace lone Unicode surrogates with U+FFFD while preserving validation payload fields, so malformed string input keeps its 422 status. Browser error pages, maintenance responses, standalone Inertia validation and form errors use the same sanitization (#1258).
@@ -153,6 +181,12 @@ All notable changes to this project are documented in this file. The format is b
 - Beat health checks no longer require a worker inspect responder; Compose invokes Celery directly and shares `SM_REDIS_URL` for broker and results (#1088).
 - Exclude dotenv paths from Biome, correct the migration example and secret/permissions/CLI/diagnostic guidance, and deduplicate the 0.0.48 release notes (#1089).
 - Disable the anyio pytest plugin in shared addopts and register its compatibility marker so async tests use pytest-asyncio consistently (#1090).
+
+### Removed
+
+- **Behaviour change:** removed `SM_USERS_RESET_PASSWORD_TOKEN_SECRET` and `SM_USERS_VERIFICATION_TOKEN_SECRET`. Users derives both signing keys from the resolved host root. Reissue outstanding links signed with legacy overrides (#969).
+- Removed the `smpy package-update` alias. Use `uv run smpy update` (#984).
+- Removed the legacy `PERM_*` constants from api_tokens, audit_log, background_tasks, branding, dashboard, feature_flags, permissions, settings, sharing and users. Import `Permissions` from each module's `core.constants` and use its members for the same permission keys (#1037).
 
 ## [0.0.49] — 2026-11-20
 
@@ -2246,7 +2280,8 @@ Initial public release. All 12 Python packages publish to PyPI and all 3 JS pack
 - PyPI Trusted Publishing workflow (`.github/workflows/release.yml`) for zero-secret releases.
 - npm Trusted Publishing for all three JS packages.
 
-[Unreleased]: https://github.com/antosubash/simple_module_python/compare/v0.0.49...HEAD
+[Unreleased]: https://github.com/antosubash/simple_module_python/compare/v0.0.50...HEAD
+[0.0.50]: https://github.com/antosubash/simple_module_python/compare/v0.0.49...v0.0.50
 [0.0.49]: https://github.com/antosubash/simple_module_python/compare/v0.0.48...v0.0.49
 [0.0.48]: https://github.com/antosubash/simple_module_python/compare/v0.0.47...v0.0.48
 [0.0.47]: https://github.com/antosubash/simple_module_python/compare/v0.0.46...v0.0.47

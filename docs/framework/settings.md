@@ -126,8 +126,11 @@ default (and thus inheriting the host); their database rows are retained.
 Unset means Secure outside development/testing and HTTP-compatible within them;
 changing it needs a restart. `host.login_redirect_url` is the live post-login
 destination for Users, Keycloak and OIDC. It defaults to `/dashboard/`; without
-Dashboard each provider chooses the first other module with view routes, then
-`/`. Safe saved deep links still take precedence.
+Dashboard it falls back to `/`. Safe saved deep links (including a validated
+`/users/login?next=...` query parameter) still take precedence.
+`host.expose_required_permission` (`"always"`, `"admin_only"`, or `"never"`)
+controls whether 403 responses and error pages include the missing permission
+string.
 
 The old provider `login_redirect_url` and `users.cookie_secure` fields are no
 longer read; move any overrides to the corresponding host field. The unused
@@ -168,9 +171,7 @@ keys with HKDF-SHA256 using `simple-module/v1/users/password-reset` and
 `simple-module/v1/users/email-verification`. Users resolves keys lazily from the
 current root, caching them per root value, so links issued after setup survive
 restarts. Editable DB module settings hydration and reloads cannot change them.
-Explicit non-placeholder
-legacy users token-secret env overrides log a deprecation warning and remain
-supported until 0.0.50. Existing links signed by other keys need to be reissued.
+Reissue existing links signed with legacy token secrets.
 Identity-provider, SMTP, S3 and Sentry credentials remain separate external credentials.
 
 ## Module settings

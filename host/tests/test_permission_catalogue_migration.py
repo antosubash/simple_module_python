@@ -202,37 +202,3 @@ def test_app_permission_registry_matches_before_migration(settings) -> None:
             "tenants.members.view",
         ],
     }
-
-
-# Imports still used by other modules/tests remain compatible until 0.0.50.
-_ALIASES = {
-    "audit_log": {"PERM_VIEW": "VIEW"},
-    "background_tasks": {"PERM_VIEW": "VIEW", "PERM_MANAGE": "MANAGE"},
-    "branding": {"PERM_VIEW": "VIEW"},
-    "dashboard": {"PERM_VIEW": "VIEW"},
-    "feature_flags": {"PERM_FEATURE_FLAGS_VIEW": "VIEW", "PERM_FEATURE_FLAGS_MANAGE": "MANAGE"},
-    "permissions": {"PERM_VIEW": "VIEW", "PERM_MANAGE": "MANAGE"},
-    "settings": {
-        "PERM_VIEW": "VIEW",
-        "PERM_CREATE": "CREATE",
-        "PERM_EDIT": "EDIT",
-        "PERM_DELETE": "DELETE",
-        "PERM_TENANT_EDIT": "TENANT_EDIT",
-    },
-    "sharing": {"PERM_SHARE": "SHARE", "PERM_MANAGE": "MANAGE"},
-    "users": {"PERM_USERS_MANAGE": "MANAGE"},
-}
-
-
-@pytest.mark.parametrize("package", _ALIASES)
-def test_deprecated_permission_aliases_keep_their_keys_and_removal_release(package: str) -> None:
-    from simple_module_core.runtime.deprecation import registered_deprecations
-
-    constants = importlib.import_module(f"{package}.core.constants")
-    for old_name, member_name in _ALIASES[package].items():
-        assert getattr(constants, old_name) is getattr(constants.Permissions, member_name)
-    deprecation = next(
-        d for d in registered_deprecations() if d.name == f"{package} PERM_* constants"
-    )
-    assert deprecation.remove_in == "0.0.50"
-    assert deprecation.use == f"{package}.core.constants.Permissions"

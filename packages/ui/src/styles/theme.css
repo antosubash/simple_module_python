@@ -98,7 +98,8 @@
 
   /* Border / Input / Ring */
   --border: oklch(0.9 0.005 250);
-  --input: oklch(0.82 0.005 250);
+  /* >= 3:1 non-text contrast against white surfaces (WCAG 1.4.11, #1232). */
+  --input: oklch(0.55 0.01 250);
   --ring: oklch(0.66 0.16 158);
 
   /* Chart colors */
@@ -151,7 +152,8 @@
   --destructive: oklch(0.55 0.2 25);
 
   --border: oklch(0.26 0.02 250);
-  --input: oklch(0.26 0.02 250);
+  /* >= 3:1 non-text contrast against dark card/background surfaces (WCAG 1.4.11, #1232). */
+  --input: oklch(0.5 0.015 250);
   --ring: oklch(0.66 0.16 158);
 
   --chart-1: oklch(0.71 0.16 158);

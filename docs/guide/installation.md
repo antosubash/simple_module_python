@@ -199,7 +199,7 @@ multiple files are not atomic against filesystem errors. The command then syncs 
 lives, then `uv run smpy gen`. Python-only hosts skip the frontend steps.
 Failures stop the command; fix the error and rerun. Git tag sources update
 in groups per repository, branch sources refresh their SHA, and immutable revs
-stay pinned. The deprecated `package-update` alias is removed in 0.0.50.
+stay pinned.
 
 Each constraint keeps the operator you wrote — `==0.0.32` becomes `==0.0.33`,
 `>=0.0.32` becomes `>=0.0.33` — so bumping versions never changes your pinning

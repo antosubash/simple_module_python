@@ -590,6 +590,7 @@ export const keys = {
   branding: {
     manage: {
       app_name_label: 'branding.manage.app_name_label',
+      app_name_required: 'branding.manage.app_name_required',
       banner_label: 'branding.manage.banner_label',
       banner_placeholder: 'branding.manage.banner_placeholder',
       banner_severity_danger: 'branding.manage.banner_severity_danger',
@@ -1156,6 +1157,15 @@ export const keys = {
         default_tenant: {
           help: 'hosting.settings_form.fields.default_tenant.help',
           label: 'hosting.settings_form.fields.default_tenant.label',
+        },
+        expose_required_permission: {
+          choices: {
+            admin_only: 'hosting.settings_form.fields.expose_required_permission.choices.admin_only',
+            always: 'hosting.settings_form.fields.expose_required_permission.choices.always',
+            never: 'hosting.settings_form.fields.expose_required_permission.choices.never',
+          },
+          help: 'hosting.settings_form.fields.expose_required_permission.help',
+          label: 'hosting.settings_form.fields.expose_required_permission.label',
         },
         forwarded_host_allowlist: {
           help: 'hosting.settings_form.fields.forwarded_host_allowlist.help',
@@ -2327,6 +2337,10 @@ export const keys = {
       chip_placeholder: 'users.invite_fields.chip_placeholder',
       counter: 'users.invite_fields.counter',
       counter_clean: 'users.invite_fields.counter_clean',
+      counter_clean_one: 'users.invite_fields.counter_clean_one',
+      counter_clean_other: 'users.invite_fields.counter_clean_other',
+      counter_one: 'users.invite_fields.counter_one',
+      counter_other: 'users.invite_fields.counter_other',
       label: 'users.invite_fields.label',
       message_label: 'users.invite_fields.message_label',
       message_placeholder: 'users.invite_fields.message_placeholder',
@@ -2642,6 +2656,10 @@ export const keys = {
         oauth_microsoft_trust_tenant_upn: {
           help: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.help',
           label: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.label',
+        },
+        oauth_oidc_associate_by_email: {
+          help: 'users.settings_form.fields.oauth_oidc_associate_by_email.help',
+          label: 'users.settings_form.fields.oauth_oidc_associate_by_email.label',
         },
         oauth_oidc_client_id: {
           help: 'users.settings_form.fields.oauth_oidc_client_id.help',

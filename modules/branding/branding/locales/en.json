@@ -8,6 +8,7 @@
     "publish": "Publish branding",
     "publishing": "Publishing…",
     "app_name_label": "App name",
+    "app_name_required": "Enter an app name.",
     "primary_color_label": "Primary colour",
     "primary_color_invalid": "Enter a hex colour such as #0f766e or #0fe.",
     "design_pack_label": "Design pack",

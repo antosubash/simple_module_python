@@ -137,6 +137,27 @@ export function FieldInput({
   }
 
   if (kind === 'int' || kind === 'float') {
+    const mins = [
+      field.min,
+      kind === 'int' && field.exclusive_min != null ? Math.floor(field.exclusive_min) + 1 : null,
+    ].filter((v): v is number => v != null);
+    const maxs = [
+      field.max,
+      kind === 'int' && field.exclusive_max != null ? Math.ceil(field.exclusive_max) - 1 : null,
+    ].filter((v): v is number => v != null);
+    const minAttr = mins.length ? Math.max(...mins) : undefined;
+    const maxAttr = maxs.length ? Math.min(...maxs) : undefined;
+    const displayValue =
+      value === null || value === undefined || (typeof value === 'number' && Number.isNaN(value))
+        ? ''
+        : String(value);
+    const handleNumeric = (el: HTMLInputElement) => {
+      if (el.validity?.badInput) {
+        onChange(field.name, Number.NaN);
+        return;
+      }
+      onChange(field.name, el.value === '' ? null : Number(el.value));
+    };
     return (
       <Input
         id={id}
@@ -144,10 +165,11 @@ export function FieldInput({
         aria-invalid={invalid}
         type="number"
         step={kind === 'int' ? '1' : 'any'}
-        value={String(value ?? '')}
-        onChange={(e) =>
-          onChange(field.name, e.target.value === '' ? null : Number(e.target.value))
-        }
+        min={minAttr}
+        max={maxAttr}
+        value={displayValue}
+        onInput={(e) => handleNumeric(e.currentTarget)}
+        onChange={(e) => handleNumeric(e.target)}
         className={`w-full max-w-[200px] tabular-nums ${TOUCH_TARGET_CLASS} ${highlight}`}
       />
     );
