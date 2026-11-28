@@ -82,6 +82,7 @@ def test_history_state_is_written_and_back_works(authenticated_page: Page) -> No
     """
     page = authenticated_page
     page.goto("/dashboard/")
+    expect(page.get_by_role("link", name="Files").first).to_be_visible()
     assert page.evaluate("() => window.history.state !== null"), (
         "the initial replaceState did not land"
     )
