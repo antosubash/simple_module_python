@@ -27,18 +27,24 @@ import type { ProfileUser } from './profile-user';
 export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
   const { t } = useT();
   const nameId = useId();
+  const nameErrorId = useId();
   const emailId = useId();
   const [fullName, setFullName] = useState(user.full_name ?? '');
+  const [fullNameError, setFullNameError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     setSaving(true);
+    setFullNameError(null);
     apiResult(api.PATCH('/api/users/me', { body: { full_name: fullName } }))
       .then((res) => {
         if (res.ok) {
           toast.success(t(keys.users.profile.toast_updated));
           return;
+        }
+        if (res.fieldErrors?.full_name) {
+          setFullNameError(res.fieldErrors.full_name);
         }
         toast.error(
           failureMessage(
@@ -78,11 +84,22 @@ export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
                 id={nameId}
                 type="text"
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                onChange={(e) => {
+                  setFullName(e.target.value);
+                  if (fullNameError) setFullNameError(null);
+                }}
                 placeholder={t(keys.users.common.name_placeholder)}
-                maxLength={200}
+                maxLength={255}
+                disabled={saving}
+                aria-invalid={!!fullNameError}
+                aria-describedby={fullNameError ? nameErrorId : undefined}
                 className="max-lg:min-h-11"
               />
+              {fullNameError && (
+                <p id={nameErrorId} role="alert" className="text-xs text-destructive">
+                  {fullNameError}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor={emailId} className="text-sm font-medium text-muted-foreground">

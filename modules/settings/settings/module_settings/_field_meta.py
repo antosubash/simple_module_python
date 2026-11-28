@@ -7,8 +7,9 @@ this field?" questions live together and are testable without a FastAPI app.
 
 from __future__ import annotations
 
+import math
 import re
-from typing import Any, Literal, get_args, get_origin
+from typing import Any, Literal, TypeGuard, get_args, get_origin
 
 from pydantic_settings import BaseSettings
 
@@ -84,3 +85,30 @@ def choices_for(info) -> list[str] | None:
         if match:
             return match.group(1).split("|")
     return None
+
+
+_MAX_SAFE_JS_INT = 9_007_199_254_740_991
+
+
+def _is_number(value: Any) -> TypeGuard[int | float]:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return abs(value) <= _MAX_SAFE_JS_INT
+    return isinstance(value, float) and math.isfinite(value)
+
+
+def numeric_bounds_for(info) -> dict[str, int | float]:
+    """Extract numeric ``ge``/``gt``/``le``/``lt`` bounds from pydantic field metadata."""
+    bounds: dict[str, int | float] = {}
+    for constraint in info.metadata:
+        for attr, key in (
+            ("ge", "min"),
+            ("gt", "exclusive_min"),
+            ("le", "max"),
+            ("lt", "exclusive_max"),
+        ):
+            val = getattr(constraint, attr, None)
+            if _is_number(val):
+                bounds[key] = val
+    return bounds

@@ -7,6 +7,7 @@ export const keys = {
   branding: {
     manage: {
       app_name_label: 'branding.manage.app_name_label',
+      app_name_required: 'branding.manage.app_name_required',
       banner_label: 'branding.manage.banner_label',
       banner_placeholder: 'branding.manage.banner_placeholder',
       banner_severity_danger: 'branding.manage.banner_severity_danger',
@@ -90,6 +91,7 @@ export const keys = {
 
 type ModuleTranslationResources = {
   readonly 'branding.manage.app_name_label': '';
+  readonly 'branding.manage.app_name_required': '';
   readonly 'branding.manage.banner_label': '';
   readonly 'branding.manage.banner_placeholder': '';
   readonly 'branding.manage.banner_severity_danger': '';

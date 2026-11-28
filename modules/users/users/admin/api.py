@@ -161,7 +161,12 @@ async def admin_update_user(
 ):
     """Update a user's email and full name."""
     try:
-        user = await service.update_details(user_id, data.email, data.full_name)
+        user = await service.update_details(
+            user_id,
+            data.email,
+            data.full_name,
+            update_full_name="full_name" in data.model_fields_set,
+        )
     except UserNotFoundError:
         raise HTTPException(status_code=404, detail="User not found") from None
     except EmailAlreadyExistsError:
