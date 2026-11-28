@@ -56,6 +56,41 @@ def test_resolve_project_root_falls_back_when_cwd_is_home_without_markers(
     assert resolve_alembic_ini() is None
 
 
+def test_resolve_project_root_does_not_promote_home_named_host(monkeypatch, tmp_path: Path) -> None:
+    """Even when $HOME is named ``host``, discovery must not promote to its parent."""
+    (tmp_path / "pyproject.toml").touch()
+    home_host = tmp_path / "host"
+    home_host.mkdir()
+    (home_host / "alembic.ini").touch()
+    fallback = tmp_path / "fallback"
+    fallback.mkdir()
+
+    monkeypatch.delenv("SM_PROJECT_ROOT", raising=False)
+    monkeypatch.setenv("HOME", str(home_host))
+    monkeypatch.chdir(home_host)
+
+    assert resolve_project_root(fallback=fallback) == home_host
+
+
+def test_resolve_project_root_respects_walk_limit_on_host_parent_promotion(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """A ``host/alembic.ini`` at depth 4 must not promote to a parent at depth 5."""
+    (tmp_path / "pyproject.toml").touch()
+    host_dir = tmp_path / "host"
+    sub = host_dir / "a" / "b" / "c" / "d"
+    sub.mkdir(parents=True)
+    (host_dir / "alembic.ini").touch()
+    fallback = tmp_path / "fallback"
+    fallback.mkdir()
+
+    monkeypatch.delenv("SM_PROJECT_ROOT", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "unrelated-home"))
+    monkeypatch.chdir(sub)
+
+    assert resolve_project_root(fallback=fallback) == host_dir
+
+
 def test_resolve_project_root_does_not_walk_up_into_home(monkeypatch, tmp_path: Path) -> None:
     """A subdirectory under $HOME must not pick up ~/.env as a project root."""
     home_dir = tmp_path / "home"
