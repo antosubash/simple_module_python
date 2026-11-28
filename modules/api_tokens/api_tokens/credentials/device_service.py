@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import uuid
 from contextlib import nullcontext
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from simple_module_core.runtime.datetimes import utcnow as _utcnow
-from simple_module_db import ALL_TENANTS_OPTION, tenant_context
-from sqlalchemy import select
+from simple_module_db import tenant_context
+from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
@@ -18,25 +17,37 @@ from api_tokens.core.constants import (
     DEVICE_CODE_EXPIRES_SECONDS,
     DEVICE_MAX_FAILED_ATTEMPTS,
     DEVICE_POLL_INTERVAL_SECONDS,
-    DEVICE_SLOW_DOWN_INCREMENT_SECONDS,
     NAME_MAX_LENGTH,
     DeviceRequestStatus,
     TokenKind,
 )
 from api_tokens.credentials.device_crypto import (
-    InvalidToken,
     generate_device_code,
     generate_user_code,
     hash_code,
     normalize_user_code,
     seal_token,
-    unseal_token,
 )
+from api_tokens.credentials.device_poll import PollResult, poll_device_request
 from api_tokens.credentials.service import ApiTokenService
 from api_tokens.models import ApiToken, DeviceAuthRequest
 
 _PURGE_BATCH_LIMIT = 100
 _MAX_CODE_GENERATION_RETRIES = 5
+_ERROR_STATUSES = {
+    "api_tokens.device.errors.expired": 410,
+    "api_tokens.device.errors.locked": 423,
+    "api_tokens.device.errors.already_handled": 409,
+}
+
+
+def _pending_where(req_id: uuid.UUID, now: datetime) -> tuple:
+    return (
+        col(DeviceAuthRequest.id) == req_id,
+        col(DeviceAuthRequest.status) == DeviceRequestStatus.PENDING,
+        col(DeviceAuthRequest.expires_at) > now,
+        col(DeviceAuthRequest.failed_attempts) < DEVICE_MAX_FAILED_ATTEMPTS,
+    )
 
 
 class DeviceAuthError(Exception):
@@ -46,18 +57,6 @@ class DeviceAuthError(Exception):
         super().__init__(key)
         self.key = key
         self.status_code = status_code
-
-
-@dataclass(frozen=True)
-class PollResult:
-    """Outcome of polling ``POST /api/api_tokens/device/token``."""
-
-    error: str | None = None
-    error_description: str | None = None
-    interval: int | None = None
-    access_token: str | None = None
-    expires_at: datetime | None = None
-    tenant_id: str | None = None
 
 
 class DeviceAuthService:
@@ -151,26 +150,39 @@ class DeviceAuthService:
             if req.status != DeviceRequestStatus.PENDING:
                 raise DeviceAuthError("api_tokens.device.errors.already_handled", status_code=409)
             if normalized is None or hash_code(normalized) != req.user_code_hash:
-                req.failed_attempts += 1
-                if req.failed_attempts >= DEVICE_MAX_FAILED_ATTEMPTS:
-                    req.status = DeviceRequestStatus.DENIED
-                    req.sealed_token = None
+                now = _utcnow()
+                next_attempts = col(DeviceAuthRequest.failed_attempts) + 1
+                locked = next_attempts >= DEVICE_MAX_FAILED_ATTEMPTS
+                stmt = (
+                    update(DeviceAuthRequest)
+                    .where(*_pending_where(req.id, now))
+                    .values(
+                        failed_attempts=next_attempts,
+                        status=case(
+                            (locked, DeviceRequestStatus.DENIED),
+                            else_=col(DeviceAuthRequest.status),
+                        ),
+                        sealed_token=case(
+                            (locked, None), else_=col(DeviceAuthRequest.sealed_token)
+                        ),
+                        updated_at=now,
+                    )
+                )
+                await self.db.execute(stmt)
                 await self.db.commit()
-                if req.failed_attempts >= DEVICE_MAX_FAILED_ATTEMPTS:
+                refreshed = await self.db.get(DeviceAuthRequest, req.id)
+                if (
+                    refreshed is not None
+                    and refreshed.failed_attempts >= DEVICE_MAX_FAILED_ATTEMPTS
+                ):
                     raise DeviceAuthError("api_tokens.device.errors.locked", status_code=423)
                 raise DeviceAuthError("api_tokens.device.errors.invalid_code", status_code=400)
             return req
 
         req, err = await self.lookup_by_user_code(user_code)
         if req is None:
-            status = 410 if err == "api_tokens.device.errors.expired" else 400
-            if err == "api_tokens.device.errors.locked":
-                status = 423
-            elif err == "api_tokens.device.errors.already_handled":
-                status = 409
-            raise DeviceAuthError(
-                err or "api_tokens.device.errors.invalid_code", status_code=status
-            )
+            key = err or "api_tokens.device.errors.invalid_code"
+            raise DeviceAuthError(key, status_code=_ERROR_STATUSES.get(key, 400))
         return req
 
     async def approve(
@@ -185,7 +197,7 @@ class DeviceAuthService:
         secret_key: str,
         token_service: ApiTokenService,
     ) -> tuple[DeviceAuthRequest, ApiToken]:
-        """Mint a PAT for *req*, seal it at rest, and mark the request approved."""
+        """Mint a PAT for *req* and atomically claim the pending request."""
         token_name = f"{req.client_name} on {req.hostname}"[:NAME_MAX_LENGTH]
         ctx = tenant_context(tenant_id) if tenant_id is not None else nullcontext()
         with ctx:
@@ -197,99 +209,47 @@ class DeviceAuthService:
                 max_lifetime_days=max_lifetime_days,
                 owner_user_id=owner_user_id,
             )
-        req.status = DeviceRequestStatus.APPROVED
-        req.user_id = owner_user_id
-        req.tenant_id = token.tenant_id
-        req.token_id = token.id
-        req.sealed_token = seal_token(plaintext, secret_key)
+        now = _utcnow()
+        claim = (
+            update(DeviceAuthRequest)
+            .where(*_pending_where(req.id, now))
+            .values(
+                status=DeviceRequestStatus.APPROVED,
+                user_id=owner_user_id,
+                tenant_id=token.tenant_id,
+                token_id=token.id,
+                sealed_token=seal_token(plaintext, secret_key),
+                updated_at=now,
+            )
+        )
+        res = await self.db.execute(claim)
+        if (res.rowcount or 0) != 1:
+            raise DeviceAuthError("api_tokens.device.errors.already_handled", status_code=409)
         await self.db.flush()
         return req, token
 
     async def deny(self, *, req: DeviceAuthRequest, user_id: uuid.UUID) -> DeviceAuthRequest:
-        """Mark a pending device request denied."""
-        req.status = DeviceRequestStatus.DENIED
-        req.user_id = user_id
-        req.sealed_token = None
+        """Atomically mark a pending device request denied."""
+        now = _utcnow()
+        claim = (
+            update(DeviceAuthRequest)
+            .where(*_pending_where(req.id, now))
+            .values(
+                status=DeviceRequestStatus.DENIED,
+                user_id=user_id,
+                sealed_token=None,
+                updated_at=now,
+            )
+        )
+        res = await self.db.execute(claim)
+        if (res.rowcount or 0) != 1:
+            raise DeviceAuthError("api_tokens.device.errors.already_handled", status_code=409)
         await self.db.flush()
         return req
 
     async def poll(self, *, device_code: str, secret_key: str) -> PollResult:
-        """Poll for token issuance (RFC 8628 § 3.5); delivers the token at most once."""
-        now = _utcnow()
-        stmt = (
-            select(DeviceAuthRequest)
-            .where(col(DeviceAuthRequest.device_code_hash) == hash_code(device_code))
-            .with_for_update()
-        )
-        req = (await self.db.execute(stmt)).scalar_one_or_none()
-        if req is None or req.expires_at <= now or req.status == DeviceRequestStatus.CONSUMED:
-            return PollResult(
-                error="expired_token",
-                error_description="The device code has expired or was already used.",
-            )
-        if req.status == DeviceRequestStatus.DENIED or (
-            req.failed_attempts >= DEVICE_MAX_FAILED_ATTEMPTS
-        ):
-            return PollResult(
-                error="access_denied",
-                error_description="The authorization request was denied.",
-            )
-
-        if (
-            req.status == DeviceRequestStatus.PENDING
-            and req.last_polled_at is not None
-            and (now - req.last_polled_at).total_seconds() < req.interval_seconds
-        ):
-            req.interval_seconds += DEVICE_SLOW_DOWN_INCREMENT_SECONDS
-            req.last_polled_at = now
-            await self.db.flush()
-            return PollResult(
-                error="slow_down",
-                error_description="Polling too frequently; increase the polling interval.",
-                interval=req.interval_seconds,
-            )
-
-        if req.status == DeviceRequestStatus.PENDING:
-            req.last_polled_at = now
-            await self.db.flush()
-            return PollResult(
-                error="authorization_pending",
-                error_description="The authorization request is still pending.",
-            )
-
-        if req.status == DeviceRequestStatus.APPROVED and req.sealed_token:
-            try:
-                plaintext = unseal_token(req.sealed_token, secret_key)
-            except InvalidToken:
-                req.status = DeviceRequestStatus.CONSUMED
-                req.sealed_token = None
-                await self.db.flush()
-                return PollResult(
-                    error="expired_token",
-                    error_description="The device code is no longer valid.",
-                )
-            token_expires: datetime | None = None
-            if req.token_id is not None:
-                tok_stmt = (
-                    select(ApiToken.expires_at)
-                    .where(col(ApiToken.id) == req.token_id)
-                    .execution_options(**{ALL_TENANTS_OPTION: True})
-                )
-                token_expires = (await self.db.execute(tok_stmt)).scalar_one_or_none()
-            req.status = DeviceRequestStatus.CONSUMED
-            req.sealed_token = None
-            req.last_polled_at = now
-            await self.db.commit()
-            return PollResult(
-                access_token=plaintext,
-                expires_at=token_expires,
-                tenant_id=req.tenant_id,
-            )
-
-        return PollResult(
-            error="expired_token",
-            error_description="The device code has expired or was already used.",
-        )
+        """Poll for token issuance; delivers the token at most once."""
+        return await poll_device_request(self.db, device_code=device_code, secret_key=secret_key)
 
 
 __all__ = ["DeviceAuthError", "DeviceAuthService", "PollResult"]

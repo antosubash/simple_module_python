@@ -63,7 +63,7 @@ uv run smdev --env local login
 uv run smdev --env local --tenant acme login --no-browser
 ```
 
-The CLI starts an RFC 8628 device authorization request (`POST /api/api_tokens/device/start`),
+The CLI starts an RFC 8628-inspired device-approval flow (`POST /api/api_tokens/device/start`),
 prints an 8-character verification code (`XXXX-XXXX`), and opens `<environment url>/api-tokens/device?code=XXXX-XXXX`
 in your browser (pass `--no-browser` on headless machines to print the URL only).
 In the browser, verify the code matches your terminal, pick the organisation, scopes and expiry

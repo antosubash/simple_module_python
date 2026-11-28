@@ -77,6 +77,8 @@ class RevokedCount(SQLModel):
 
 
 def _strip_required(value: str, field_name: str) -> str:
+    if "\x00" in value:
+        raise ValueError(f"{field_name} must not contain NUL bytes")
     stripped = value.strip()
     if not stripped:
         raise ValueError(f"{field_name} must not be blank")
@@ -105,6 +107,8 @@ class DeviceStartRequest(SQLModel):
     def _strip_tenant(cls, value: str | None) -> str | None:
         if value is None:
             return None
+        if "\x00" in value:
+            raise ValueError("tenant must not contain NUL bytes")
         stripped = value.strip()
         return stripped or None
 

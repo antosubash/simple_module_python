@@ -128,7 +128,11 @@ async def _base_props(
     }
 
 
-@router.get("", response_model=None)
+@router.get(
+    "",
+    response_model=None,
+    dependencies=[Depends(RateLimit("30/minute", key="user"))],
+)
 async def device_page(
     request: Request,
     inertia: InertiaDep,
@@ -208,6 +212,8 @@ async def device_approve(
             secret_key=get_secret_key(request),
             token_service=token_service,
         )
+    except DeviceAuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=t.t(exc.key)) from None
     except TokenError as exc:
         raise http_error(t, exc) from None
     except TenantIsolationError:
@@ -243,10 +249,9 @@ async def device_deny(
         req = await device_service.resolve_for_submission(
             user_code=body.user_code, request_id=body.request_id
         )
+        await device_service.deny(req=req, user_id=owner)
     except DeviceAuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=t.t(exc.key)) from None
-
-    await device_service.deny(req=req, user_id=owner)
     normalized = normalize_user_code(body.user_code)
     display_code = format_user_code(normalized) if normalized else body.user_code.strip()
     props = await _base_props(
