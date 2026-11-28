@@ -16,6 +16,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from starlette.routing import get_route_path
+
 if TYPE_CHECKING:
     from auth.contracts.schemas import UserContext
     from fastapi import FastAPI
@@ -36,6 +38,7 @@ class DemoWriteAllowlist:
     def __init__(self) -> None:
         self._rules: list[DemoWriteRule] = []
         self._predicates: list[DemoWritePredicate] = []
+        self.has_predicate_middleware: bool = False
 
     @property
     def has_predicates(self) -> bool:
@@ -66,6 +69,8 @@ class DemoWriteAllowlist:
         )
 
     async def allows_principal(self, request: Request, principal: UserContext) -> bool:
+        if ".." in get_route_path(request.scope).split("/"):
+            return False
         for predicate in self._predicates:
             result = predicate(request, principal)
             if inspect.isawaitable(result):

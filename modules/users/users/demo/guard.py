@@ -23,14 +23,14 @@ also check the account before minting non-session credentials.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from simple_module_hosting.frontend.inertia_deps import is_inertia_request
 from simple_module_hosting.pipeline.redirects import safe_referer_or_root
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.routing import get_route_path
+from starlette.routing import Match, get_route_path
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from users.core.constants import SESSION_USER_ID_KEY
@@ -41,6 +41,10 @@ if TYPE_CHECKING:
 
 #: The error body the frontend matches on to show "this is a read-only demo".
 DEMO_READ_ONLY_DETAIL = "DEMO_READ_ONLY"
+
+#: Internal ASGI scope state marker set when an early guard defers a demo
+#: write to :class:`DemoWritePredicateMiddleware` after tenant resolution.
+_DEMO_DEFERRED_KEY = "_users_demo_write_deferred"
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 
@@ -82,15 +86,45 @@ def is_read_only_demo(app: FastAPI, user_id: str | UUID) -> bool:
     )
 
 
+def _match_route_params(scope: Scope) -> dict[str, Any]:
+    """Match FastAPI's router on ``scope`` without mutating it, returning path params."""
+    app = scope.get("app")
+    routes = getattr(getattr(app, "router", None), "routes", None)
+    if not routes:
+        return {}
+    for route in routes:
+        match, child_scope = route.matches(scope)
+        if match == Match.FULL:
+            return dict(child_scope.get("path_params", {}))
+    return {}
+
+
+def _build_predicate_request(scope: Scope) -> Request:
+    """Build a read-only Request carrying matched path params and app-relative route path."""
+    predicate_scope: Scope = dict(scope)
+    predicate_scope["path_params"] = _match_route_params(scope)
+    predicate_scope["state"] = {
+        **scope.get("state", {}),
+        "demo_route_path": get_route_path(scope),
+    }
+    return Request(predicate_scope)
+
+
 async def demo_principal_refusal(request: Request) -> Response | None:
     """Auth's post-resolution guard, including fallback principal resolvers."""
     if _write_is_allowed(request.scope):
         return None
-    if not is_read_only_demo(request.app, request.state.user.id):
+    deferred = bool(request.scope.get("state", {}).get(_DEMO_DEFERRED_KEY))
+    if not deferred and not is_read_only_demo(request.app, request.state.user.id):
         return None
     allowlist = getattr(getattr(request.app.state, "users", None), "demo_write_allowlist", None)
-    if allowlist is not None and await allowlist.allows_principal(request, request.state.user):
-        return None
+    if allowlist is not None and allowlist.has_predicates:
+        if allowlist.has_predicate_middleware:
+            request.scope.setdefault("state", {})[_DEMO_DEFERRED_KEY] = True
+            return None
+        predicate_request = _build_predicate_request(request.scope)
+        if await allowlist.allows_principal(predicate_request, request.state.user):
+            return None
     return _refusal(request.scope)
 
 
@@ -155,10 +189,41 @@ class DemoReadOnlyMiddleware:
             await self.app(scope, receive, send)
             return
 
-        # When resource/principal predicates are registered, defer refusal to
-        # ``demo_principal_refusal`` so the predicate receives the resolved principal.
+        # When resource/principal predicates are registered, carry the demo
+        # classification forward so ``DemoWritePredicateMiddleware`` evaluates
+        # predicates after Auth and TenantMiddleware have run.
         allowlist = getattr(state, "demo_write_allowlist", None)
-        if allowlist is not None and allowlist.has_predicates:
+        if (
+            allowlist is not None
+            and allowlist.has_predicates
+            and allowlist.has_predicate_middleware
+        ):
+            scope.setdefault("state", {})[_DEMO_DEFERRED_KEY] = True
+            await self.app(scope, receive, send)
+            return
+
+        await _refusal(scope)(scope, receive, send)
+
+
+class DemoWritePredicateMiddleware:
+    """Evaluate demo write predicates after Auth and TenantMiddleware have run."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not scope.get("state", {}).get(_DEMO_DEFERRED_KEY):
+            await self.app(scope, receive, send)
+            return
+
+        user = scope.get("state", {}).get("user")
+        state = getattr(scope["app"].state, "users", None)
+        allowlist = getattr(state, "demo_write_allowlist", None)
+        if (
+            user is not None
+            and allowlist is not None
+            and await allowlist.allows_principal(_build_predicate_request(scope), user)
+        ):
             await self.app(scope, receive, send)
             return
 
