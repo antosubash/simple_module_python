@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import uuid as uuid_mod
 
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from oidc.models import OidcUserCache
 
@@ -22,9 +24,10 @@ async def ensure_oidc_user(
 ) -> uuid_mod.UUID:
     """Idempotently reserve a framework UUID for an ``(issuer, subject)`` pair.
 
-    Used by data importers that need a stable user UUID before the person has
-    ever signed in via OIDC. When they later authenticate, the login path
-    matches the same ``(issuer, subject)`` row and attaches to this UUID.
+    ``issuer`` must match the token's exact ``iss`` claim and ``subject`` must
+    match the configured ``uid_claim`` (``sub`` for ``generic``, ``oid`` for
+    ``entra``). Callers must commit ``session`` so subsequent OIDC sign-ins
+    attach to the reserved UUID.
 
     Raises ``ValueError`` if ``issuer`` or ``subject`` is blank, or if a row
     already exists for ``(issuer, subject)`` with a different ``id`` than an
@@ -35,43 +38,64 @@ async def ensure_oidc_user(
     if not isinstance(subject, str) or not subject.strip():
         raise ValueError("subject must be a non-empty string")
 
+    conn = await session.connection()
+    insert_fn = pg_insert if conn.dialect.name == "postgresql" else sqlite_insert
+    candidate_id = user_id if user_id is not None else uuid_mod.uuid4()
+    insert_stmt = (
+        insert_fn(OidcUserCache)
+        .values(
+            id=candidate_id,
+            issuer=issuer,
+            subject=subject,
+            email=email or "",
+            full_name=full_name,
+            last_login_at=None,
+        )
+        .on_conflict_do_nothing(index_elements=["issuer", "subject"])
+    )
+    result = await session.execute(insert_stmt)
+    inserted = (result.rowcount or 0) > 0
+
     stmt = select(OidcUserCache).where(
         OidcUserCache.issuer == issuer,
         OidcUserCache.subject == subject,
     )
-    row = (await session.execute(stmt)).scalar_one_or_none()
-    if row is None:
-        try:
-            async with session.begin_nested():
-                row = OidcUserCache(
-                    id=user_id if user_id is not None else uuid_mod.uuid4(),
-                    issuer=issuer,
-                    subject=subject,
-                    email=email or "",
-                    full_name=full_name,
-                    last_login_at=None,
-                )
-                session.add(row)
-                await session.flush()
-            return row.id
-        except IntegrityError:
-            row = (await session.execute(stmt)).scalar_one_or_none()
-            if row is None:
-                raise
+    row = (await session.execute(stmt)).scalar_one()
+    row_id = row.id
 
-    if user_id is not None and row.id != user_id:
+    if user_id is not None and row_id != user_id:
         raise ValueError(
-            f"OIDC user ({issuer!r}, {subject!r}) already exists with id {row.id}, "
+            f"OIDC user ({issuer!r}, {subject!r}) already exists with id {row_id}, "
             f"cannot assign {user_id}"
         )
 
-    changed = False
-    if email and not row.email:
-        row.email = email
-        changed = True
-    if full_name is not None and row.full_name is None:
-        row.full_name = full_name
-        changed = True
-    if changed:
-        await session.flush()
-    return row.id
+    if not inserted:
+        updated = False
+        if email:
+            res = await session.execute(
+                update(OidcUserCache)
+                .where(
+                    col(OidcUserCache.id) == row_id,
+                    or_(col(OidcUserCache.email).is_(None), col(OidcUserCache.email) == ""),
+                )
+                .values(email=email)
+                .execution_options(synchronize_session=False)
+            )
+            updated = updated or (res.rowcount or 0) > 0
+        if full_name:
+            res = await session.execute(
+                update(OidcUserCache)
+                .where(
+                    col(OidcUserCache.id) == row_id,
+                    or_(
+                        col(OidcUserCache.full_name).is_(None),
+                        col(OidcUserCache.full_name) == "",
+                    ),
+                )
+                .values(full_name=full_name)
+                .execution_options(synchronize_session=False)
+            )
+            updated = updated or (res.rowcount or 0) > 0
+        if updated:
+            await session.refresh(row)
+    return row_id
