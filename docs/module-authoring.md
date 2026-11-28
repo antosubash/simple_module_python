@@ -595,6 +595,40 @@ and configures aliases for both JS and CSS. Upgrade the package with the rest of
 the framework to receive resolver fixes. Older copied Vite configs continue to
 work; adopt the plugin using the [migration guide](frontend/module-tooling-migration.md).
 
+### Importing host UI components
+
+App-specific modules often need components that live in the host app (such as a
+custom `AppShell` or navigation layout under `host/client_app/`). Use the
+framework-provided `#host/*` alias, which points at the host's `client_app/`
+directory:
+
+```tsx
+import { AppShell } from '#host/layout/AppShell';
+```
+
+- **Vite:** `@simple-module-py/vite-plugin` automatically registers `#host`
+  pointing at `host/client_app/` (after any explicit `#host` alias in your
+  `vite.config.ts`), so both workspace- and wheel-installed module pages bundle
+  and hot-reload without per-app Vite config. If you customize `#host/*` in
+  `tsconfig.json` (for example to `./src/*`), add a matching `#host` alias in
+  `vite.config.ts` so TypeScript and Vite resolve to the same directory.
+- **TypeScript:** `smpy new` scaffolds `"paths": { "#host/*": ["./*"] }` in
+  `host/client_app/tsconfig.json`. For existing apps that have not added it yet,
+  `smpy gen` and `smpy host typecheck` inject `#host/*` into the generated
+  module tsconfigs automatically (while preserving any existing host `paths`).
+  If a module provides its own authored `tsconfig.json` (which overrides the
+  generated config), ensure the host's `tsconfig.json` declares
+  `"#host/*": ["./*"]` and extend it — or, if the module defines its own
+  `compilerOptions.paths` (which replaces inherited `paths` in TypeScript),
+  include `"#host/*": ["../../host/client_app/*"]` (relative to the module
+  config) alongside the module's other path mappings.
+
+If you are publishing a reusable module intended for multiple hosts with
+different directory layouts, prefer an explicit npm package contract instead:
+have each host declare a `package.json` `exports` map (for example
+`"./layout/*": "./src/layout/*.tsx"`) and list the host package in your
+module's `peerDependencies`.
+
 ## Styling
 
 A module may ship two optional stylesheets beside its `pages/` directory.
