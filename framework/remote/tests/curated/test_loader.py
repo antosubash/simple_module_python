@@ -13,7 +13,7 @@ from click.testing import CliRunner
 from simple_module_remote import CuratedContext, CuratedError, CuratedProvider, build_cli
 from simple_module_remote.commands.generated import operation_command
 from simple_module_remote.commands.runtime import AppState
-from simple_module_remote.curated import apply_curated_providers, load_providers
+from simple_module_remote.curated.loader import apply_curated_providers, load_providers
 from simple_module_remote.curated.tenants import TENANTS_REQUIRED_OPS
 from simple_module_remote.generate.tree import build_groups
 

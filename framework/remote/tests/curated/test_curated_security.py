@@ -12,7 +12,7 @@ import httpx
 from click.testing import CliRunner
 from simple_module_remote import CuratedContext, CuratedProvider, build_cli
 from simple_module_remote.commands.runtime import AppState
-from simple_module_remote.curated import load_providers
+from simple_module_remote.curated.loader import load_providers
 
 
 def _schema(tmp_path: Path, paths: dict[str, Any]) -> Path:

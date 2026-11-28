@@ -25,11 +25,21 @@ if TYPE_CHECKING:
 __all__ = [
     "ENTRY_POINT_GROUP",
     "apply_curated_providers",
+    "builtin_providers",
     "load_allowlist",
     "load_providers",
 ]
 
 ENTRY_POINT_GROUP = "simple_module_remote.commands"
+
+
+def builtin_providers() -> tuple[CuratedProvider, ...]:
+    """The first-party curated command providers shipped with ``simple_module_remote``."""
+    from simple_module_remote.curated.settings import settings_provider
+    from simple_module_remote.curated.tenants import tenants_provider
+    from simple_module_remote.curated.users import users_provider
+
+    return (users_provider(), settings_provider(), tenants_provider())
 
 
 def load_allowlist(defaults_path: Path | None) -> tuple[str, ...]:

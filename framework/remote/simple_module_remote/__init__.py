@@ -8,6 +8,6 @@ except PackageNotFoundError:  # pragma: no cover - source checkout without insta
     __version__ = "0.0.0"
 
 from simple_module_remote.commands.root import build_cli
-from simple_module_remote.curated import CuratedContext, CuratedError, CuratedProvider
+from simple_module_remote.curated.provider import CuratedContext, CuratedError, CuratedProvider
 
 __all__ = ["CuratedContext", "CuratedError", "CuratedProvider", "__version__", "build_cli"]

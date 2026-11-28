@@ -25,13 +25,12 @@ from simple_module_remote.commands.schema_source import (
     peek_root_flags,
 )
 from simple_module_remote.config.credentials import KeyringBackend
-from simple_module_remote.curated import (
-    CuratedError,
-    CuratedProvider,
+from simple_module_remote.curated.loader import (
     apply_curated_providers,
     builtin_providers,
     load_providers,
 )
+from simple_module_remote.curated.provider import CuratedError, CuratedProvider
 from simple_module_remote.generate.tree import build_groups
 from simple_module_remote.schema.loader import load_schema
 
