@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Literal, get_args, get_origin
+from typing import Any, Literal, TypeGuard, get_args, get_origin
 
 from pydantic_settings import BaseSettings
 
@@ -90,7 +90,7 @@ def choices_for(info) -> list[str] | None:
 _MAX_SAFE_JS_INT = 9_007_199_254_740_991
 
 
-def _is_number(value: Any) -> bool:
+def _is_number(value: Any) -> TypeGuard[int | float]:
     if isinstance(value, bool):
         return False
     if isinstance(value, int):
