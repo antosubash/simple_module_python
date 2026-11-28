@@ -301,8 +301,8 @@ allowlist. Its issuer/subject identity,
 no migration or session conversion is needed.
 
 Post-login destinations use `host.login_redirect_url` for every provider. The
-default `/dashboard/` falls back to the first other view when Dashboard is absent,
-then `/`. Old per-provider redirect rows are ignored quietly.
+default `/dashboard/` falls back to `/` when Dashboard is absent. Old
+per-provider redirect rows are ignored quietly.
 
 ## Permission editor and role directory
 

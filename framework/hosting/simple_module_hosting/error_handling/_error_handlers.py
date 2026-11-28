@@ -8,16 +8,17 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from simple_module_core.access.permission_denied import PermissionDenied
-from simple_module_core.modules.app_state import get_host_services
 from simple_module_core.runtime.exceptions import NotFoundError
 from simple_module_inertia import errors_from_validation, is_inertia_request
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
-from starlette.routing import get_route_path
 
 from simple_module_hosting.error_handling._error_negotiation import _wants_json
-from simple_module_hosting.error_handling._error_page import render_error_page
+from simple_module_hosting.error_handling._error_page import (
+    render_error_page,
+    should_expose_permission,
+)
 from simple_module_hosting.error_handling.sanitization import sanitize_error_payload
 from simple_module_hosting.frontend.inertia_utils import redirect_back_with_errors
 from simple_module_hosting.observability._observability import CorrelationIdMiddleware
@@ -28,17 +29,6 @@ _INERTIA_ERROR_STATUSES = frozenset({401, 403, 404, 413, 419, 422, 429, 500, 503
 _FORM_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
-def _should_expose_permission(request: Request) -> bool:
-    host = get_host_services(request.app)
-    mode = getattr(getattr(host, "settings", None), "expose_required_permission", "always")
-    if mode == "never":
-        return False
-    if mode == "admin_only":
-        route_path = get_route_path(request.scope)
-        return route_path == "/admin" or route_path.startswith("/admin/")
-    return True
-
-
 async def http_exception_handler(request: Request, exc: HTTPException) -> Response:
     # Preserve exception headers (WWW-Authenticate, Retry-After, ...) the way
     # FastAPI's stock handler does — on the rendered page as well as the JSON
@@ -47,7 +37,7 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> Respon
     detail = sanitize_error_payload(exc.detail)
     required: str | None = None
     if isinstance(exc, PermissionDenied):
-        if _should_expose_permission(request):
+        if should_expose_permission(request):
             required = exc.permission
         else:
             # Redact both default and custom details when permission exposure

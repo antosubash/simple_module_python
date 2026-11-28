@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from ipaddress import IPv6Address, ip_address
 
@@ -75,8 +76,7 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
     users_state = request.app.state.users
     users_settings = users_state.settings
     oauth_error = request.query_params.get("oauth_error")
-    # Only direct loopback development requests get click-to-fill credentials,
-    # resolved the same way as the boot-time seeder.
+    # Only direct loopback dev requests get click-to-fill credentials.
     dev_accounts: list[dict[str, str]] = []
     if request.app.state.sm.settings.is_development and _is_direct_loopback(request):
         resolved = resolve_bootstrap_credentials()
@@ -90,7 +90,11 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
                     }
                 )
     raw_next = request.query_params.get("next")
-    query_next = safe_next_or_none(raw_next) if raw_next and len(raw_next) <= 2048 else None
+    query_next = (
+        safe_next_or_none(raw_next)
+        if raw_next and len(json.dumps(raw_next).encode()) <= 1024
+        else None
+    )
     if query_next is not None:
         request.session[SESSION_NEXT_KEY] = query_next
     response = await inertia.render(
@@ -98,7 +102,6 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
         {
             "csrfToken": get_csrf_token(request),
             "allow_signup": users_settings.allow_signup,
-            # One entry per configured demo account (no passwords; server resolves).
             # Named ``demo_signin`` so it never shadows the ``demo`` shared prop.
             "demo_signin": {
                 "accounts": [
@@ -108,8 +111,7 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
             },
             # Clear previously received credentials even on a partial reload.
             "dev_accounts": always(dev_accounts),
-            # Explicit ``?next=`` wins over a stashed AuthMiddleware target.
-            # Read, not popped, so reloading the login page keeps the deep link.
+            # Explicit ``?next=`` wins over a stashed AuthMiddleware target (read, not popped).
             "login_redirect_url": (
                 query_next
                 or safe_next_or_none(request.session.get(SESSION_NEXT_KEY))

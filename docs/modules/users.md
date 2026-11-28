@@ -931,5 +931,6 @@ Components (under `pages/Users/components/`):
 - The unique functional `lower(email)` index serves case-insensitive lookups on Postgres and enforces one account per address regardless of letter case; on SQLite the lookup uses `LOWER(email) = ?`.
 
 Post-login destinations use `host.login_redirect_url` for every provider. The
-default `/dashboard/` falls back to the first other view when Dashboard is absent,
-then `/`. Old per-provider redirect rows are ignored quietly.
+default `/dashboard/` falls back to `/` when Dashboard is absent. Validated
+same-origin `/users/login?next=...` targets take precedence over stashed
+redirects and the default. Old per-provider redirect rows are ignored quietly.

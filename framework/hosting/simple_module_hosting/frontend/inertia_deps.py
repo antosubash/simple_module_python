@@ -13,6 +13,15 @@ from simple_module_hosting.frontend._inertia_shared import resolve_inertia_share
 SESSION_CLEAR_HISTORY_KEY = "_inertia_clear_history"
 
 
+def apply_inertia_history_policy(request: Request, inertia: Inertia) -> None:
+    """Apply one-shot post-logout history clearing and authenticated encryption."""
+    session = request.scope.get("session")
+    if isinstance(session, dict) and session.pop(SESSION_CLEAR_HISTORY_KEY, False):
+        inertia.clear_history()
+    if getattr(request.state, "user", None) is not None:
+        inertia.encrypt_history()
+
+
 async def get_inertia(request: Request) -> Inertia:
     """Resolve the Inertia instance from the app's configured dependency.
 
@@ -25,11 +34,7 @@ async def get_inertia(request: Request) -> Inertia:
     shared = await resolve_inertia_shared(request)
     if shared:
         inertia.share(**shared)
-    session = request.scope.get("session")
-    if isinstance(session, dict) and session.pop(SESSION_CLEAR_HISTORY_KEY, False):
-        inertia.clear_history()
-    if getattr(request.state, "user", None) is not None:
-        inertia.encrypt_history()
+    apply_inertia_history_policy(request, inertia)
 
     return inertia
 
@@ -47,6 +52,7 @@ __all__ = [
     "INERTIA_HEADER",
     "SESSION_CLEAR_HISTORY_KEY",
     "InertiaDep",
+    "apply_inertia_history_policy",
     "get_inertia",
     "is_inertia_request",
     "resolve_inertia_shared",
