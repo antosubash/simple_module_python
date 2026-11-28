@@ -161,3 +161,107 @@ def test_all_and_limit_only_where_paging_is_supported(make_op):
 
     assert "--all" not in flags(make_op()) and "--limit" not in flags(make_op())
     assert {"--all", "--limit"} <= flags(make_op(params=paging))
+    page_size = tuple(
+        Param(n, "query", False, {"type": "integer"}, "") for n in ("page", "page_size")
+    )
+    limit_offset = tuple(
+        Param(n, "query", False, {"type": "integer"}, "") for n in ("limit", "offset")
+    )
+    assert {"--all", "--limit"} <= flags(make_op(params=page_size))
+    assert {"--all", "--limit"} <= flags(make_op(params=limit_offset))
+
+
+def test_uuid_format_validated_client_side_for_path_and_query(make_op):
+    from click.testing import CliRunner
+
+    op = make_op(
+        path="/api/items/{item_id}",
+        params=(
+            Param("item_id", "path", True, {"type": "string", "format": "uuid"}, ""),
+            Param("owner_id", "query", False, {"type": "string", "format": "uuid"}, ""),
+        ),
+    )
+    seen: list[dict] = []
+    cmd = click.Command("c", params=click_params_for(op), callback=lambda **kw: seen.append(kw))
+    runner = CliRunner()
+    bad_path = runner.invoke(cmd, ["not-a-uuid"])
+    assert bad_path.exit_code == 2 and "not a valid UUID" in bad_path.output
+    good = "550e8400-e29b-41d4-a716-446655440000"
+    bad_query = runner.invoke(cmd, [good, "--owner-id", "nope"])
+    assert bad_query.exit_code == 2 and "not a valid UUID" in bad_query.output
+    ok = runner.invoke(cmd, [good, "--owner-id", good.upper()])
+    assert ok.exit_code == 0, ok.output
+    assert seen[-1]["p_item_id"] == good
+    assert seen[-1]["q_owner_id"] == good
+
+
+def test_array_of_enum_ref_query_param_keeps_click_choice():
+    doc = {
+        "components": {"schemas": {"Role": {"type": "string", "enum": ["admin", "member"]}}},
+        "paths": {
+            "/api/users": {
+                "get": {
+                    "operationId": "list_users",
+                    "x-sm-token": True,
+                    "parameters": [
+                        {
+                            "name": "role",
+                            "in": "query",
+                            "schema": {
+                                "type": "array",
+                                "items": {"$ref": "#/components/schemas/Role"},
+                            },
+                        }
+                    ],
+                }
+            }
+        },
+    }
+    op = parse_operations(doc)[0]
+    params = by_name(click_params_for(op))
+    assert params["q_role"].multiple is True
+    assert isinstance(params["q_role"].type, click.Choice)
+    assert list(params["q_role"].type.choices) == ["admin", "member"]
+
+
+def test_colliding_kebab_query_params_are_disambiguated(make_op):
+    op = make_op(
+        params=(
+            Param("foo_bar", "query", False, {"type": "string"}, ""),
+            Param("foo-bar", "query", False, {"type": "string"}, ""),
+            Param("fooBar", "query", False, {"type": "string"}, ""),
+        )
+    )
+    opts = [o for p in click_params_for(op) for o in getattr(p, "opts", []) if o.startswith("--")]
+    assert "--foo-bar" in opts
+    assert "--foo-bar-2" in opts
+    assert "--foo-bar-3" in opts
+    assert len(opts) == len(set(opts))
+
+
+def test_path_params_named_like_keywords_or_reserved_options(make_op):
+    from click.testing import CliRunner
+
+    op = make_op(
+        path="/api/{from}/{class}/{json}/{output}/{all}/{help}",
+        params=(
+            Param("from", "path", True, {"type": "string"}, ""),
+            Param("class", "path", True, {"type": "string"}, ""),
+            Param("json", "path", True, {"type": "string"}, ""),
+            Param("output", "path", True, {"type": "string"}, ""),
+            Param("all", "path", True, {"type": "string"}, ""),
+            Param("help", "path", True, {"type": "string"}, ""),
+        ),
+    )
+    seen: list[dict] = []
+    cmd = click.Command(
+        "c", params=click_params_for(op, list_returning=True), callback=lambda **kw: seen.append(kw)
+    )
+    res = CliRunner().invoke(cmd, ["a", "b", "c", "d", "e", "f"])
+    assert res.exit_code == 0, res.output
+    assert seen[0]["p_from"] == "a"
+    assert seen[0]["p_class"] == "b"
+    assert seen[0]["p_json"] == "c"
+    assert seen[0]["p_output"] == "d"
+    assert seen[0]["p_all"] == "e"
+    assert seen[0]["p_help"] == "f"

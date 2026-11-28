@@ -77,20 +77,28 @@ ENV_TOKEN = {"SMDEV_ENV": "dev", "SMDEV_TOKEN": "tok"}
 
 
 def test_unauthorized_response_prints_login_hint(make_cli):
+    from simple_module_remote.config.credentials import StoredCredential
+
     cli = make_cli(lambda r: httpx.Response(401, json={"detail": "no"}))
     runner = CliRunner()
     runner.invoke(cli, ["env", "add", "dev", "--url", "http://localhost:8000"])
+    cli.context_settings["obj"].store().put("dev", StoredCredential("tok", "http://localhost:8000"))
     for args in (["users", "list-users", "--page", "1"], ["api", "GET", "/api/x"]):
-        result = runner.invoke(cli, args, env=ENV_TOKEN)
+        result = runner.invoke(cli, ["--env", "dev", *args])
         assert result.exit_code == 4, result.output
         assert TOKEN_HINT in result.output
 
 
 def test_api_forbidden_with_tenant_hint_names_tenant(make_cli):
+    from simple_module_remote.config.credentials import StoredCredential
+
     cli = make_cli(lambda r: httpx.Response(403, json={}))
     runner = CliRunner()
     runner.invoke(cli, ["env", "add", "dev", "--url", "http://localhost:8000"])
-    result = runner.invoke(cli, ["--tenant", "t-1", "api", "GET", "/api/x"], env=ENV_TOKEN)
+    cli.context_settings["obj"].store().put(
+        "dev/t-1", StoredCredential("tok", "http://localhost:8000")
+    )
+    result = runner.invoke(cli, ["--env", "dev", "--tenant", "t-1", "api", "GET", "/api/x"])
     assert result.exit_code == 4
     assert "smdev --env dev --tenant t-1 login --token" in result.output
 

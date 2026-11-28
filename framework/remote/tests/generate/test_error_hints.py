@@ -108,3 +108,18 @@ def test_a_403_without_detail_is_judged_by_its_body(execute_harness, make_op, bo
     h.ctx.login_hint = LOGIN
     assert h.run(make_op(method="POST")) == 4
     assert any(LOGIN in ln for ln in _hints(h)) == hinted
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_env_token_auth_error_points_to_env_var_not_login(make_cli, status):
+    from click.testing import CliRunner
+
+    cli = make_cli(lambda r: httpx.Response(status, json={"detail": "Not authenticated"}))
+    result = CliRunner().invoke(
+        cli,
+        ["api", "GET", "/api/users"],
+        env={"SMDEV_ENV": "local", "SMDEV_URL": "http://localhost:8000", "SMDEV_TOKEN": "tok"},
+    )
+    assert result.exit_code == 4
+    assert "SMDEV_TOKEN" in result.output
+    assert "login --token" not in result.output

@@ -256,6 +256,7 @@ class ApiClient:
 
     def _follow(self, response: httpx.Response, stream: bool) -> httpx.Response:
         current = response
+        left_api = False
         for _ in range(MAX_HOPS):
             location = current.headers.get("Location")
             if current.status_code not in REDIRECT_STATUSES or not location:
@@ -273,8 +274,10 @@ class ApiClient:
                 raise ApiError(0, message="redirect to a URL carrying credentials or invalid")
             current.close()
             # Same origin and still under the env's /api/: the token travels with it.
-            # Anything else goes out bare, through the client that holds no credentials.
-            keep_token = self._stays_in_api(target)
+            # Once a redirect leaves /api/, never re-attach the token even if redirected back.
+            keep_token = not left_api and self._stays_in_api(target)
+            if not keep_token:
+                left_api = True
             if not keep_token and (why := self._blocked_hop(target)):
                 raise ApiError(0, message=f"redirect refused: it points at {why}")
             client = self._client if keep_token else self._follower
@@ -284,7 +287,7 @@ class ApiClient:
             except httpx.InvalidURL:
                 raise ApiError(0, message=INVALID_REDIRECT) from None
             current = self._send(client, hop, stream)
-            if not keep_token:
+            if left_api:
                 current.extensions[REDIRECTED_EXTENSION] = True
         if current.status_code in REDIRECT_STATUSES:
             current.close()

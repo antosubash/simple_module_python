@@ -1,5 +1,10 @@
 from simple_module_remote.generate.operations import Operation, Param
-from simple_module_remote.generate.pagination import iter_items, pagination_style
+from simple_module_remote.generate.pagination import (
+    first_page_params,
+    iter_items,
+    pagination_style,
+    paging_conflict,
+)
 
 
 def make_op(*names: str) -> Operation:
@@ -96,3 +101,61 @@ def test_clamped_per_page_continues_while_metadata_says_more():
     assert list(iter_items(files, "file_storage", {"per_page": 50}, None, lambda n: None)) == [
         1, 1, 2, 2,
     ]  # fmt: skip
+
+
+def test_page_size_and_limit_offset_detection():
+    ps_op = make_op("page", "page_size")
+    assert pagination_style(ps_op, {"type": "array"}) == "page_size_array"
+    assert pagination_style(ps_op, FILES) == "page_size_envelope"
+    lo_op = make_op("limit", "offset")
+    assert pagination_style(lo_op, {"type": "array"}) == "limit_offset"
+    assert pagination_style(lo_op, FILES) == "limit_offset_envelope"
+
+
+def test_page_size_envelope_paginates_with_total():
+    calls = []
+
+    def fetch(params):
+        calls.append(dict(params))
+        page, size = params["page"], params["page_size"]
+        items = list(range(5))[(page - 1) * size : page * size]
+        return {"items": items, "total": 5, "page": page, "page_size": size}
+
+    items = list(iter_items(fetch, "page_size_envelope", {"page_size": 2}, None, lambda n: None))
+    assert items == [0, 1, 2, 3, 4]
+    assert [c["page"] for c in calls] == [1, 2, 3]
+
+
+def test_limit_offset_array_and_envelope():
+    calls = []
+
+    def fetch_arr(params):
+        calls.append(dict(params))
+        off, lim = params["offset"], params["limit"]
+        return list(range(5))[off : off + lim]
+
+    assert list(iter_items(fetch_arr, "limit_offset", {"limit": 2}, None, lambda n: None)) == [
+        0, 1, 2, 3, 4,
+    ]  # fmt: skip
+    assert [(c["offset"], c["limit"]) for c in calls] == [(0, 2), (2, 2), (4, 2)]
+
+    env_calls = []
+
+    def fetch_env(params):
+        env_calls.append(dict(params))
+        off, lim = params["offset"], params["limit"]
+        return {"items": list(range(4))[off : off + lim], "total": 4}
+
+    assert list(
+        iter_items(fetch_env, "limit_offset_envelope", {"limit": 2}, None, lambda n: None)
+    ) == [0, 1, 2, 3]
+    assert len(env_calls) == 2  # total=4 stops without a third request
+
+
+def test_first_page_params_and_conflicts():
+    assert first_page_params("page_per_page", {"q": "a"}) == {"q": "a", "per_page": 100, "page": 1}
+    assert first_page_params("page_size_envelope", {}) == {"page_size": 100, "page": 1}
+    assert first_page_params("limit_offset", {}) == {"limit": 100, "offset": 0}
+    assert paging_conflict("page_size_envelope", {"page": 2}) is not None
+    assert paging_conflict("limit_offset", {"offset": 10}) is not None
+    assert paging_conflict("limit_offset", {"limit": 10}) is None

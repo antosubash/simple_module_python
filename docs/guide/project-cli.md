@@ -70,7 +70,8 @@ uv run smdev whoami
 The token is verified against `GET /api/_meta/whoami` before anything is stored.
 It goes to the OS keyring (guarded by a `keyring.lock` lock file with no secrets in
 the config directory, so concurrent logins do not lose entries), or to a `0600`
-file when none exists, and is bound to
+file when none exists on POSIX systems (Windows requires an OS keyring backend because
+the file fallback relies on POSIX ownership and `0600` permissions), and is bound to
 the environment's origin: if you later edit the environment URL, the stored
 token is refused and nothing is sent until you log in again. A token never
 travels in a URL, never follows a redirect to another origin, and is never
@@ -140,11 +141,19 @@ prints a bracketed banner on stderr: `[env]`, or `[env/tenant]` with a tenant; a
 
 `--set` coerces by the body schema (numbers, booleans); an array field takes one
 element per `--set` (repeat it to add more, each coerced by the items schema, or
-use `--set-json field=[...]`); `--set k=null`
+use `--set-json field=[...]`), and integer path segments address array elements
+directly (`--set a.0.b=val`, coerced via the array's `items` schema; negative
+indices and indices above 1000 are refused); `--set k=null`
 sends `null`; `--set k=@file` or `@-` reads the value from a file or stdin (one
-trailing newline stripped; a UTF-8 BOM is ignored); a value that must start with
-a literal `@` or be the text `null` needs `--set-json`. Order: `--json`, `--file`,
-`--set-json`, `--set`. `--all` starts at page 1 (do not combine with `--page`).
+trailing newline stripped; a UTF-8 BOM is ignored) and applies schema coercion;
+escape a literal leading `@` with `\@` (`--set bio=\@ada` sends `"@ada"`), and
+use `--set-json` for the literal string `"null"`. Order: `--json`, `--file`,
+`--set-json`, `--set`. Path and query parameters declared with `format: uuid` are
+validated client-side before any request is sent, and path parameters reject
+whitespace and NUL characters. `--all` and `--limit` support `page`/`per_page`,
+`page`/`page_size`, and `limit`/`offset` endpoints, starting at page 1 or offset 0
+(do not combine with `--page` or `--offset`); `--all --dry-run` prints the first
+page request with its paging parameters.
 `smdev api METHOD /api/path [--query k=v ...]` calls any path;
 `smdev raw <group> <command>` is the same command tree as the top-level groups (kept for scripts
 that must not collide with future built-ins). Which schema builds the commands
@@ -162,7 +171,8 @@ stderr are terminals, pass `--yes`. Operations marked `x-cli-safe` (read-only
 despite using POST) skip the prompt. `api METHOD PATH` takes the safe/confirm
 marks of the schema operation whose path template matches; an unmatched
 mutation, or a path that matches more than one template, is always confirmed. Re-running `env add` for an existing environment
-changes only the flags you pass (`--protected`/`--no-protected`, `--tenant`);
+changes only the flags you pass (`--protected`/`--no-protected`, `--tenant`,
+or `--clear-tenant` / `--tenant ""` to clear the stored default tenant);
 `--url` is required only for a new environment. `env remove` of a name that a
 project default also defines resets it to the default. It deletes the
 environment's stored logins first and lists the keys it removed; if the keyring
@@ -188,7 +198,9 @@ A runner has no config file, so name the environment and give its URL:
 environment of that name is configured, and follows the same rules as `env add`
 (https, or http on loopback). `SMDEV_TOKEN` is honoured only when the
 environment is chosen explicitly (`--env` or `SMDEV_ENV`), so a stray variable
-can never be sent to the default environment. An environment made this way is
+can never be sent to the default environment. When a 401/403 occurs while using
+`<CLI>_TOKEN` (for example `SMDEV_TOKEN`), the error hint tells you to check
+that environment variable rather than run `login --token`. An environment made this way is
 not protected.
 
 ## Credential matrix

@@ -166,3 +166,37 @@ def test_redirect_targets_that_parsers_may_disagree_on_drop_the_token(location: 
     except ApiError:
         pass  # refused outright is as safe as following without the token
     assert all("authorization" not in r.headers for r in seen[1:])
+
+
+def test_redirect_away_and_back_to_env_origin_never_reattaches_token() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        if len(seen) == 1:
+            return httpx.Response(302, headers={"Location": "https://other.example/bounce"})
+        if len(seen) == 2:
+            return httpx.Response(302, headers={"Location": "https://app.example/api/secret"})
+        return httpx.Response(200, json={"ok": True})
+
+    with _client(handler) as c:
+        response = c.request("GET", "/api/x")
+    assert len(seen) == 3
+    assert seen[0].headers["authorization"] == f"Bearer {TOKEN}"
+    assert "authorization" not in seen[1].headers
+    assert "authorization" not in seen[2].headers
+    assert c.was_redirected(response)
+
+
+@pytest.mark.parametrize(
+    "location",
+    ["ftp://files.example/a", "file:///etc/passwd", "gopher://x.example/", "data:text/plain,hi"],
+)
+def test_non_http_redirect_schemes_are_refused(location: str) -> None:
+    seen: list[httpx.Request] = []
+    with (
+        _client(_redirecting(location, seen)) as c,
+        pytest.raises(ApiError, match=r"unsupported URL scheme|invalid redirect URL"),
+    ):
+        c.request("GET", "/api/x")
+    assert len(seen) == 1

@@ -163,9 +163,9 @@ def test_binary_to_pipe_streams_raw_bytes(download):
     h = Harness(binary)
     sink = io.BytesIO()
     h.ctx.stdout = io.TextIOWrapper(sink, write_through=True)
-    assert h.run(download, p_file_id="a b") == 0
+    assert h.run(download, p_file_id="a+b") == 0
     assert sink.getvalue() == b"\x00\x01bin"
-    assert h.requests[0].url.raw_path == b"/api/files/a%20b/download"
+    assert h.requests[0].url.raw_path == b"/api/files/a%2Bb/download"
 
 
 def test_binary_without_byte_stdout_refused(download):

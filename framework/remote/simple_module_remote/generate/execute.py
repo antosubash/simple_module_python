@@ -26,7 +26,13 @@ from simple_module_remote.generate.emit import (
     say_server,
 )
 from simple_module_remote.generate.operations import Operation
-from simple_module_remote.generate.pagination import iter_items, pagination_style
+from simple_module_remote.generate.pagination import (
+    PaginationStyle,
+    first_page_params,
+    iter_items,
+    pagination_style,
+    paging_conflict,
+)
 from simple_module_remote.generate.params import json_response_schema
 from simple_module_remote.generate.prepare import DEFAULT_CONTENT_TYPE, Prepared, prepare_request
 from simple_module_remote.http.client import ApiClient
@@ -106,13 +112,23 @@ def _send(
     )
 
 
-def _all_pages(
-    ctx: RunContext, client: ApiClient, op: Operation, prep: Prepared, values: dict[str, Any]
-) -> None:
+def _resolve_paging(ctx: RunContext, op: Operation, prep: Prepared) -> PaginationStyle:
     style = pagination_style(op, json_response_schema(op, ctx.root))
     if style is None:
         raise click.UsageError("--all and --limit are not supported by this command")
+    if conflict := paging_conflict(style, prep.params):
+        raise click.UsageError(conflict)
+    return style
 
+
+def _all_pages(
+    ctx: RunContext,
+    client: ApiClient,
+    op: Operation,
+    prep: Prepared,
+    style: PaginationStyle,
+    values: dict[str, Any],
+) -> None:
     def fetch(params: dict) -> Any:
         response = client.request(op.method, prep.path, params=params)
         if not is_success(response.status_code):
@@ -122,8 +138,6 @@ def _all_pages(
         except ValueError:
             raise ApiError(response.status_code, response.text, "response is not JSON") from None
 
-    if "page" in prep.params:
-        raise click.UsageError("--all and --limit start at page 1: drop --page")
     show = is_terminal(ctx.stderr)
 
     def progress(count: int) -> None:
@@ -151,12 +165,12 @@ def _exchange(
     prep: Prepared,
     values: dict[str, Any],
     *,
-    paged: bool,
+    style: PaginationStyle | None,
     stream: bool,
 ) -> int:
-    if paged:
+    if style is not None:
         try:
-            _all_pages(ctx, client, op, prep, values)
+            _all_pages(ctx, client, op, prep, style, values)
         except _HttpFailureError as failure:
             print_error(ctx, failure.response)
             return exit_code_for(failure.response.status_code)
@@ -184,7 +198,20 @@ def run_operation(ctx: RunContext, op: Operation, values: dict[str, Any]) -> int
                 f"{exc}; a path value may not contain '/' or '..', because it would change "
                 "which endpoint is called"
             ) from None
+        is_get = op.method == "GET"
+        paged = is_get and bool(values.get("all_pages") or values.get("limit"))
+        style = _resolve_paging(ctx, op, prep) if paged else None
         if values.get("dry_run"):
+            if style is not None:
+                prep = Prepared(
+                    path=prep.path,
+                    params=first_page_params(style, prep.params),
+                    json=prep.json,
+                    files=prep.files,
+                    data=prep.data,
+                    content=prep.content,
+                    headers=prep.headers,
+                )
             _dry_run(ctx, op, prep, values)
             return 0
         client = stack.enter_context(ctx.client_factory())  # fail on credentials before prompting
@@ -202,12 +229,10 @@ def run_operation(ctx: RunContext, op: Operation, values: dict[str, Any]) -> int
         )
         if mutation:
             say(ctx, f"[{ctx.env.name}/{ctx.tenant}]" if ctx.tenant else f"[{ctx.env.name}]")
-        is_get = op.method == "GET"
-        paged = is_get and bool(values.get("all_pages") or values.get("limit"))
         # Read nothing up front: emit() streams what is not rendered and caps what is.
         stream = is_get
         try:
-            return _exchange(ctx, client, op, prep, values, paged=paged, stream=stream)
+            return _exchange(ctx, client, op, prep, values, style=style, stream=stream)
         except ApiError as exc:
             return _fail(ctx, exc)
         except httpx.HTTPError as exc:

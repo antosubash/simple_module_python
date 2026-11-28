@@ -68,11 +68,15 @@ def _media_type(response: httpx.Response) -> str:
     return response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
 
 
+def _xml_type(kind: str) -> bool:
+    return kind.endswith(("/xml", "+xml"))
+
+
 def is_binary(response: httpx.Response) -> bool:
     kind = _media_type(response)
     if not kind:
         return False
-    return not (_json_type(kind) or kind.startswith("text/"))
+    return not (_json_type(kind) or _xml_type(kind) or kind.startswith("text/"))
 
 
 def has_type(response: httpx.Response) -> bool:
@@ -130,11 +134,17 @@ def _auth_hint(ctx: RunContext, status: int, text: str) -> None:
         msg = f"hint: tokens cannot call this route; `{cli} api --session-only` lists such routes"
     elif "permission" in lowered or "scope" in lowered:
         msg = "hint: the token lacks the permission named above; create one with the needed scopes"
-    elif ctx.login_hint and token_problem(status, text):
-        msg = (
-            f"hint: the token may be missing or expired; run `{ctx.login_hint}` "
-            "(or pipe it to --token-stdin)"
-        )
+    elif token_problem(status, text) and (ctx.token_env_var or ctx.login_hint):
+        if ctx.token_env_var:
+            msg = (
+                f"hint: the token from {ctx.token_env_var} may be invalid or expired; "
+                f"check {ctx.token_env_var}"
+            )
+        else:
+            msg = (
+                f"hint: the token may be missing or expired; run `{ctx.login_hint}` "
+                "(or pipe it to --token-stdin)"
+            )
     if msg is not None:
         say(ctx, msg)
 

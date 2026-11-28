@@ -79,3 +79,52 @@ def test_any_plus_json_response_is_rendered_as_json(execute_harness, make_op, ki
     )
     assert h.run(make_op(), output="id") == 0
     assert h.out.getvalue() == "7\n"
+
+
+@pytest.mark.parametrize(
+    "kind", ["application/xml", "text/xml", "application/atom+xml", "image/svg+xml"]
+)
+def test_xml_content_types_are_treated_as_text_not_binary(execute_harness, make_op, kind):
+    h = execute_harness(lambda r: httpx.Response(200, text="<ok/>", headers={"Content-Type": kind}))
+    h.ctx.is_tty = True
+    assert h.run(make_op()) == 0
+    assert h.out.getvalue() == "<ok/>"
+    assert "binary" not in h.err.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("query_names", "expected_fragment"),
+    [
+        (("page", "per_page"), "per_page=100&page=1"),
+        (("page", "page_size"), "page_size=100&page=1"),
+        (("limit", "offset"), "limit=100&offset=0"),
+    ],
+)
+def test_all_dry_run_prints_first_page_request(
+    execute_harness, make_op, query_names, expected_fragment
+):
+    from simple_module_remote.generate.operations import Param
+
+    op = make_op(
+        path="/api/items",
+        params=tuple(Param(n, "query", False, {"type": "integer"}, "") for n in query_names),
+    )
+    h = execute_harness(lambda r: pytest.fail("dry-run must not send"))
+    h.ctx.root = {
+        "paths": {
+            "/api/items": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "content": {
+                                "application/json": {"schema": {"type": "array", "items": {}}}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert h.run(op, all_pages=True, dry_run=True) == 0
+    assert expected_fragment in h.out.getvalue()
+    assert h.requests == []

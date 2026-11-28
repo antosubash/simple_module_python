@@ -15,6 +15,7 @@ from simple_module_remote.schema.loader import resolve_ref, unwrap_nullable
 __all__ = ["BodyError", "build_json_body", "missing_required", "object_shape", "type_of"]
 
 STDIN = "-"
+MAX_ARRAY_INDEX = 1000
 _TRUE = frozenset({"true", "1", "yes"})
 _FALSE = frozenset({"false", "0", "no"})
 
@@ -81,6 +82,12 @@ def _property_schema(root: dict, schema: dict | None, parts: Sequence[str]) -> d
     for part in parts:
         if current is None:
             return None
+        if part.isascii() and part.isdigit():
+            unwrapped = unwrap_nullable(root, resolve_ref(root, current))
+            if type_of(unwrapped, root) == "array":
+                items = unwrapped.get("items")
+                current = resolve_ref(root, items) if isinstance(items, dict) else None
+                continue
         nxt = object_shape(root, current)[0].get(part)
         current = nxt if isinstance(nxt, dict) else None
     return resolve_ref(root, current) if current is not None else None
@@ -123,11 +130,28 @@ def _coerce(raw: str, key: str, schema: dict | None, root: dict) -> object:
     return raw
 
 
+def _parse_index(part: str, key: str, flag: str) -> int | None:
+    if part.isascii() and part.isdigit():
+        idx = int(part)
+        if idx > MAX_ARRAY_INDEX:
+            raise BodyError(f"{flag} {key}: array index {idx} exceeds maximum ({MAX_ARRAY_INDEX})")
+        return idx
+    if part.startswith("-") and len(part) > 1 and part[1:].isascii() and part[1:].isdigit():
+        raise BodyError(f"{flag} {key}: negative array index {part!r} is not allowed")
+    return None
+
+
 def _existing(body: dict, key: str) -> list | None:
     """The list currently at ``key`` (dotted), or ``None`` when it is not a list."""
     node: object = body
     for part in key.split("."):
-        node = node.get(part) if isinstance(node, dict) else None
+        if isinstance(node, dict):
+            node = node.get(part)
+        elif isinstance(node, list) and part.isascii() and part.isdigit():
+            idx = int(part)
+            node = node[idx] if idx < len(node) else None
+        else:
+            return None
     return node if isinstance(node, list) else None
 
 
@@ -139,19 +163,46 @@ def _assign(target: dict, key: str, value: object, flag: str) -> None:
     parts = key.split(".")
     if not all(parts):
         raise BodyError(f"{flag} {key}: empty path segment")
-    node = target
-    for part in parts[:-1]:
-        child = node.setdefault(part, {})
-        if not isinstance(child, dict):
+    parsed = [_parse_index(part, key, flag) for part in parts]
+    if parsed[0] is not None:
+        raise BodyError(f"{flag} {key}: cannot use array index {parts[0]!r} on an object")
+    node: dict | list = target
+    for i in range(len(parts) - 1):
+        part, idx, next_is_index = parts[i], parsed[i], parsed[i + 1] is not None
+        if idx is not None:
+            assert isinstance(node, list)
+            if len(node) <= idx:
+                node.extend([None] * (idx + 1 - len(node)))
+            if node[idx] is None:
+                node[idx] = [] if next_is_index else {}
+            child = node[idx]
+        else:
+            assert isinstance(node, dict)
+            if part not in node or node[part] is None:
+                node[part] = [] if next_is_index else {}
+            child = node[part]
+        if next_is_index and not isinstance(child, list):
+            raise BodyError(f"{flag} {key}: {part!r} is not an array")
+        if not next_is_index and not isinstance(child, dict):
             raise BodyError(f"{flag} {key}: {part!r} is not an object")
         node = child
-    node[parts[-1]] = value
+    last_part, last_idx = parts[-1], parsed[-1]
+    if last_idx is not None:
+        assert isinstance(node, list)
+        if len(node) <= last_idx:
+            node.extend([None] * (last_idx + 1 - len(node)))
+        node[last_idx] = value
+    else:
+        assert isinstance(node, dict)
+        node[last_part] = value
 
 
 def _set_value(raw: str, key: str, stdin: TextIO, schema: dict | None, root: dict) -> object:
+    if raw.startswith(r"\@"):
+        return _coerce(raw[1:], key, schema, root)
     if raw.startswith("@"):
-        text = _read_text(raw[1:], stdin, f"--set {key}")
-        return text.removesuffix("\n").removesuffix("\r")
+        text = _read_text(raw[1:], stdin, f"--set {key}").removesuffix("\n").removesuffix("\r")
+        return _coerce(text, key, schema, root)
     if raw == "null":
         return None
     return _coerce(raw, key, schema, root)

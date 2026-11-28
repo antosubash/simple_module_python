@@ -220,3 +220,33 @@ def test_flag_only_update_of_a_bundled_env_does_not_copy_its_url(make_cli, tmp_p
     saved = (xdg_config / "config.toml").read_text()
     assert "protected = true" in saved and "url" not in saved
     assert "PROTECTED" in CliRunner().invoke(cli, ["env", "list"]).output
+
+
+@pytest.mark.parametrize("clear_args", [["--clear-tenant"], ["--tenant", ""]])
+def test_env_add_clears_default_tenant_on_user_env(make_cli, xdg_config, clear_args):
+    cli, runner = make_cli(), CliRunner()
+    runner.invoke(cli, ["env", "add", "dev", "--url", "http://localhost:8000", "--tenant", "acme"])
+    assert "tenant:    acme" in runner.invoke(cli, ["env", "show", "dev"]).output
+    res = runner.invoke(cli, ["env", "add", "dev", *clear_args])
+    assert res.exit_code == 0, res.output
+    assert "tenant:    -" in runner.invoke(cli, ["env", "show", "dev"]).output
+    assert "tenant" not in (xdg_config / "config.toml").read_text()
+
+
+def test_env_add_clears_tenant_inherited_from_project_defaults(make_cli, tmp_path):
+    defaults = tmp_path / "defaults.toml"
+    defaults.write_text('[env.prod]\nurl = "https://app.example"\ntenant = "acme"\n')
+    cli = make_cli()
+    cli.context_settings["obj"].defaults_path = defaults
+    runner = CliRunner()
+    assert "tenant:    acme" in runner.invoke(cli, ["env", "show", "prod"]).output
+    assert runner.invoke(cli, ["env", "add", "prod", "--clear-tenant"]).exit_code == 0
+    assert "tenant:    -" in runner.invoke(cli, ["env", "show", "prod"]).output
+
+
+def test_env_add_rejects_tenant_and_clear_tenant_together(make_cli):
+    res = CliRunner().invoke(
+        make_cli(),
+        ["env", "add", "dev", "--url", "http://localhost:8000", "--tenant", "a", "--clear-tenant"],
+    )
+    assert res.exit_code == 1 and "cannot combine" in res.output

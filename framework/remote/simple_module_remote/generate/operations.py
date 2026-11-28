@@ -68,12 +68,18 @@ def _collect_params(schema: dict, path_item: dict, op: dict) -> tuple[Param, ...
     params: list[Param] = []
     for (loc, name), p in merged.items():
         location: Literal["path", "query"] = "path" if loc == "path" else "query"
+        param_schema = unwrap_nullable(schema, resolve_ref(schema, p.get("schema") or {}))
+        if param_schema.get("type") == "array" and isinstance(param_schema.get("items"), dict):
+            param_schema = {
+                **param_schema,
+                "items": unwrap_nullable(schema, resolve_ref(schema, param_schema["items"])),
+            }
         params.append(
             Param(
                 name=name,
                 location=location,
                 required=bool(p.get("required", False)) or location == "path",
-                schema=unwrap_nullable(schema, resolve_ref(schema, p.get("schema") or {})),
+                schema=param_schema,
                 description=str(p.get("description") or ""),
             )
         )
