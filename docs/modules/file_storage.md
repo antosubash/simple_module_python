@@ -305,7 +305,7 @@ transport or offering a resume prompt. Completed queue rows and their retained
 browser files are cleared after the file-list reload finishes; failed rows keep
 their files available for retry (#695, #588).
 
-Files above `direct_upload_threshold_bytes` (default 64 MiB) upload in parts through a *session*, so a dropped connection or a reload loses at most one part. The Files page does this automatically; API clients drive it themselves. All routes need `file_storage.upload` and act only on the caller's own sessions (anyone else's id is a 404).
+Files above `direct_upload_threshold_bytes` (default 64 MiB) upload in parts through a *session*, so a dropped connection or a reload loses at most one part. The Files page does this automatically; API clients drive it themselves. All routes need `file_storage.upload` and act only on the caller's own unowned sessions (anyone else's id, or a module-owned session created with `owner_module`, answers 404 — only the owning module resumes, uploads parts for, completes, or aborts its sessions, #1289).
 
 | Route | Purpose |
 |---|---|
@@ -316,7 +316,7 @@ Files above `direct_upload_threshold_bytes` (default 64 MiB) upload in parts thr
 | `POST /uploads/{id}/complete` `{parts: [{n, etag}]}` | Assemble, verify, create the `StoredFile`, publish `FileUploaded`. The assembled size must equal `total_size`; the maximum and the quota are re-checked against the stored object, and a violation deletes it. Retrying a completed session returns the same file. |
 | `DELETE /uploads/{id}` | Abort and discard the parts. |
 
-Sessions expire after `upload_session_ttl_seconds` (24 h). With `background_tasks` installed, the hourly beat task `file_storage.reap_stale_uploads` aborts expired sessions and, on S3, orphaned multipart uploads older than twice the TTL that have this module's key shape and no active session (a bucket shared with other applications is left alone); without it, `POST /uploads` aborts the caller's own expired sessions. Completed and aborted session rows are deleted `upload_session_retention_days` (default 7) after their expiry, by the same task or, without `background_tasks`, by the caller's next `POST /uploads` (own rows only). `file_storage.compute_checksum` fills `checksum_sha256` after completion when `background_tasks` is installed.
+Sessions expire after `upload_session_ttl_seconds` (24 h). With `background_tasks` installed, the hourly beat task `file_storage.reap_stale_uploads` aborts expired sessions and, on S3, orphaned multipart uploads older than twice the TTL that have this module's key shape and no active session (a bucket shared with other applications is left alone); without it, `POST /uploads` aborts the caller's own expired sessions. Completed and aborted session rows are deleted `upload_session_retention_days` (default 7) after their expiry, by the same task or, without `background_tasks`, by the caller's next `POST /uploads` (own rows only). `file_storage.compute_checksum` fills `checksum_sha256` after completion when `background_tasks` is installed; its post-commit broker publish runs off the event loop with bounded timeouts and no retries so an unreachable broker logs a warning and never hangs upload completion (#1288).
 
 In the browser, parts go four at a time with per-part retry and backoff. The session id is kept in `localStorage` keyed by file name, size and last-modified time; after a reload, select the same file again and the page offers **Resume upload** or **Start over**. (Browsers cannot keep a file handle across a reload, so the file must be picked again.)
 
@@ -572,6 +572,8 @@ tasks need the same files and a writable directory for the container's app user
 ### S3
 
 Async client built on `aioboto3`. `aioboto3` is an **optional** dependency — install with `uv add --optional s3 aioboto3` (or include it in your deployment's lockfile). Works against AWS S3 and any S3-compatible provider (MinIO, Cloudflare R2, …) by setting `s3_endpoint_url`. `presigned_get_url()` returns a time-limited URL so downloads don't have to round-trip through the API.
+
+For multi-object writes and deletes (such as publishing or pruning a static-site bundle), use `backend.put_many(items, max_concurrency=16)` (with `PutItem` from `file_storage.contracts`) and `backend.delete_many(keys)` (#1304). On S3, each batch opens a single `aioboto3` client context — `put_many` uploads concurrently under a semaphore and `delete_many` uses S3 `DeleteObjects` in chunks of up to 1,000 keys.
 
 ### Writing your own backend
 

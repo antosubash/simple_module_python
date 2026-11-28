@@ -5,7 +5,9 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 
+import pytest
 from file_storage.contracts import FileStorageService, UploadSessionService
+from file_storage.multipart.support import UploadNotFoundError
 from simple_module_core.access.file_access import (
     ACTION_PUBLISH,
     FileAccessPolicyRegistry,
@@ -76,10 +78,10 @@ async def test_multipart_complete_persists_exact_authorized_uuid(app, storage, t
                 current_user_id.reset(token)
 
 
-async def test_http_complete_maps_view_denied_tagged_public_session_to_404(
+async def test_complete_maps_view_denied_tagged_public_session_to_not_found(
     app, storage, tenant_client
 ):
-    """View denial during tagged public completion returns 404 (not 500) and keeps parts."""
+    """View denial during tagged public completion raises UploadNotFoundError and keeps parts."""
 
     class DenyAllPolicy:
         def filter(self, principal, action, stmt):
@@ -91,6 +93,9 @@ async def test_http_complete_maps_view_denied_tagged_public_session_to_404(
     register_file_access_policy(app, "kuri.hidden", DenyAllPolicy(), publishable=True)
     async with tenant_client("member") as uploader:
         payload = b"hidden-bytes"
+        principal = ResourcePrincipal(
+            user_id=uploader.user_id, tenant_id=uploader.tenant_id, permissions=frozenset()
+        )
         with tenant_context(uploader.tenant_id):
             token = current_user_id.set(uploader.user_id)
             try:
@@ -112,16 +117,20 @@ async def test_http_complete_maps_view_denied_tagged_public_session_to_404(
                     part = await sessions.write_part(session, 1, _chunks(payload))
                     session_id = session.id
                     await db.commit()
+
+                async with app.state.sm.db.session_factory() as db:
+                    files = FileStorageService(
+                        db,
+                        storage.backend,
+                        app.state.file_storage.settings,
+                        policies=app.state.file_access_policies,
+                        principal=principal,
+                    )
+                    sessions = UploadSessionService(files)
+                    loaded = await sessions.get(session_id)
+                    with pytest.raises(UploadNotFoundError):
+                        await sessions.complete(loaded, {1: part.etag})
+                    # Parts remain available on the backend for the session.
+                    assert len(await sessions.parts(loaded)) == 1
             finally:
                 current_user_id.reset(token)
-
-        resp = await uploader.client.post(
-            f"{API}/uploads/{session_id}/complete",
-            json={"parts": [{"n": 1, "etag": part.etag}]},
-        )
-        assert resp.status_code == 404
-
-        # Parts remain available on the backend for the session.
-        get_resp = await uploader.client.get(f"{API}/uploads/{session_id}")
-        assert get_resp.status_code == 200
-        assert len(get_resp.json()["parts"]) == 1

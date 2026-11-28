@@ -55,10 +55,11 @@ if TYPE_CHECKING:
 class UploadSessionService(UploadGuards):
     """Creates, resumes, completes and aborts a user's upload sessions."""
 
-    def __init__(self, files: FileStorageService) -> None:
+    def __init__(self, files: FileStorageService, *, allow_module_owned: bool = True) -> None:
         self.files = files
         self.db: AsyncSession = files.db
         self.settings = files.settings
+        self._allow_module_owned = allow_module_owned
 
     # ── Lifecycle ────────────────────────────────────────────────────
 
@@ -88,7 +89,6 @@ class UploadSessionService(UploadGuards):
         await self.abort_expired(owner=owner)
         await self.purge_finished(owner=owner)
         await self._check_quota(total_size, reserve=True)
-
         key = generate_key(tenant_id, filename)
         upload_id = await backend.create_multipart(key, content_type)
         try:
@@ -119,6 +119,8 @@ class UploadSessionService(UploadGuards):
             col(UploadSession.id) == upload_id,
             UploadSession.created_by == owner,
         )
+        if not self._allow_module_owned:
+            stmt = stmt.where(col(UploadSession.owner_module).is_(None))
         session = (await self.db.execute(stmt)).scalar_one_or_none() if owner else None
         if session is None:
             raise UploadNotFoundError(str(upload_id))
@@ -169,12 +171,12 @@ class UploadSessionService(UploadGuards):
             col(UploadSession.status) == constants.UploadStatus.ACTIVE,
             col(UploadSession.expires_at) <= datetime.now(UTC),
         )
+        if not self._allow_module_owned:
+            stmt = stmt.where(col(UploadSession.owner_module).is_(None))
         expired = list((await self.db.execute(stmt)).scalars())
         for session in expired:
             await self.abort(session)
         return len(expired)
-
-    # ── Parts ────────────────────────────────────────────────────────
 
     def _check_part_no(self, session: UploadSession, part_no: int) -> None:
         if not 1 <= part_no <= total_parts(session):
@@ -219,8 +221,6 @@ class UploadSessionService(UploadGuards):
         if part.size != limit:
             raise InvalidPartError(f"part {part_no} is {part.size} bytes, expected {limit}")
         return part
-
-    # ── Completion ───────────────────────────────────────────────────
 
     async def complete(
         self, session: UploadSession, claimed: dict[int, str]

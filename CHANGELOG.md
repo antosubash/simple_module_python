@@ -28,6 +28,7 @@ All notable changes to this project are documented in this file. The format is b
 - Hosting / Core: `CspSourceRegistry.exempt_prefix(prefix, *, exempt_frame_options=False)` lets a module take ownership of the `Content-Security-Policy` (and optionally `X-Frame-Options`) for a route prefix such as `/p/`, while `SecurityHeadersMiddleware` keeps `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and HSTS enforced (#1284).
 - File storage: `runResumable`, `findSession`, and `discardSession` in `resumable-upload.ts` now accept an optional `base` URL (defaulting to `/api/file-storage/uploads` with trailing slashes stripped) so modules wrapping resumable uploads behind their own routes can reuse the client (#1292).
 - Sharing: `ShareDialog` now supports controlled `open` / `onOpenChange` props and a `trigger` prop (`null` to omit the trigger, a custom `ReactNode`, or `undefined` for the default button) so host pages can open it programmatically (#1293).
+- File storage: `StorageBackend.put_many(items, *, max_concurrency=16)` and `delete_many(keys)` (with `PutItem` exported from `file_storage.contracts`), reusing a single `aioboto3` S3 client context per batch and chunking S3 `DeleteObjects` in batches of up to 1,000 keys (#1304).
 
 ### Changed
 
@@ -45,6 +46,8 @@ All notable changes to this project are documented in this file. The format is b
 - Branding: validate non-empty `app_name` client-side on `/admin/branding` with an inline alert and disabled Publish button (#1283).
 - Settings: extract pydantic numeric bounds (`ge`/`le`/`gt`/`lt`) into module settings metadata, wire HTML `min`/`max` and client-side range validation with Save disabled on invalid values, and add upper/lower bounds on host and background-tasks database pool settings (#1283).
 - UI: `InlineBanner` warning tone descriptions now use full-opacity `text-amber-800` instead of `text-amber-800/80` in light mode to meet WCAG AA color contrast (#1301).
+- File storage / Background tasks: non-eager `enqueue_after_commit` publishes (including multipart upload checksum scheduling) now offload off the event loop with a bounded timeout, `retry=False`, and `max_retries=0` so an unreachable or stalled broker logs a warning instead of hanging upload completion or blocking the event loop (#1288).
+- File storage: generic `/api/file-storage/uploads/{id}*` routes now refuse module-owned upload sessions (`owner_module` set) with 404 so only the owning module can resume, upload parts for, complete, or abort them (#1289).
 
 ## [0.0.50] — 2026-11-28
 
