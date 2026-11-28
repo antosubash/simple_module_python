@@ -46,6 +46,8 @@ All notable changes to this project are documented in this file. The format is b
 - Branding: validate non-empty `app_name` client-side on `/admin/branding` with an inline alert and disabled Publish button (#1283).
 - Settings: extract pydantic numeric bounds (`ge`/`le`/`gt`/`lt`) into module settings metadata, wire HTML `min`/`max` and client-side range validation with Save disabled on invalid values, and add upper/lower bounds on host and background-tasks database pool settings (#1283).
 - UI: `InlineBanner` warning tone descriptions now use full-opacity `text-amber-800` instead of `text-amber-800/80` in light mode to meet WCAG AA color contrast (#1301).
+- Hosting: `SM012` no longer warns when a module's `register_settings(app)` only registers a file access policy for the module via `register_file_access_policy(...)` (#1296).
+- Testing / CLI: set `asyncio_default_fixture_loop_scope = "function"` in root `pyproject.toml` and `smpy new` workspace/host `pyproject.toml` templates to silence `pytest-asyncio`'s `PytestDeprecationWarning` (#1291).
 - File storage / Background tasks: non-eager `enqueue_after_commit` publishes (including multipart upload checksum scheduling) now offload off the event loop with a bounded timeout, `retry=False`, and `max_retries=0` so an unreachable or stalled broker logs a warning instead of hanging upload completion or blocking the event loop (#1288).
 - File storage: generic `/api/file-storage/uploads/{id}*` routes now refuse module-owned upload sessions (`owner_module` set) with 404 so only the owning module can resume, upload parts for, complete, or abort them (#1289).
 
