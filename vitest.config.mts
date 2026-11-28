@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 const NODE_TESTS = [
   'scripts/**/*.test.mts',
@@ -40,7 +40,7 @@ export default defineConfig({
             'modules/**/tests-js/**/*.test.ts',
             'modules/**/tests-js/**/*.test.tsx',
           ],
-          exclude: NODE_TESTS,
+          exclude: [...configDefaults.exclude, ...NODE_TESTS],
         },
       },
     ],

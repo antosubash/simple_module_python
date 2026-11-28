@@ -13,7 +13,7 @@ from simple_module_cli.scaffold.scaffolding import create_module
 
 
 def test_scaffolded_modules_import_independently(tmp_path: Path):
-    """Every scaffolded Python file imports on its own, and all 3 variants emit the same package."""
+    """Every scaffolded Python file imports on its own for each distinct package tree."""
     variant_packages: dict[str, dict[str, str]] = {}
     for variant in ("workspace", "standalone", "framework_repo"):
         dest = create_module(
@@ -55,17 +55,17 @@ def test_scaffolded_modules_import_independently(tmp_path: Path):
         }
         assert not (dest / "tsconfig.json").exists()
 
-    # Deduplicate identical generated Python files across variants so we still
-    # verify every unique (module, source) in a fresh subprocess without paying
-    # 3x interpreter startups for byte-identical files.
-    checked: set[tuple[str, str]] = set()
+    # Deduplicate only when the entire generated Python package snapshot is
+    # byte-identical (e.g. standalone == workspace), so a variant with any
+    # differing sibling module still runs every file's isolated import check.
+    checked_trees: set[tuple[tuple[str, str], ...]] = set()
     for variant in ("workspace", "standalone", "framework_repo"):
+        snapshot = tuple(sorted(variant_packages[variant].items()))
+        if snapshot in checked_trees:
+            continue
+        checked_trees.add(snapshot)
         dest = tmp_path / variant
-        for rel_py, content in variant_packages[variant].items():
-            key = (rel_py, content)
-            if key in checked:
-                continue
-            checked.add(key)
+        for rel_py in variant_packages[variant]:
             name = ".".join((Path("layout_import_probe") / rel_py).with_suffix("").parts)
             if name.endswith(".__init__"):
                 name = name.removesuffix(".__init__")

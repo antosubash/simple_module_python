@@ -21,11 +21,11 @@ without needing to scrape server stdout.
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, Playwright
+from playwright.sync_api import BrowserContext, Page, Playwright
 
 # ---------------------------------------------------------------------------
 # Base fixtures
@@ -79,19 +79,16 @@ def auth_storage_state(
 
 @pytest.fixture
 def authenticated_page(
-    browser: Browser, browser_context_args: dict, auth_storage_state: str
+    new_context: Callable[..., BrowserContext], auth_storage_state: str
 ) -> Iterator[Page]:
-    """Fresh browser context + page already signed in as the E2E admin."""
-    ctx: BrowserContext = browser.new_context(
-        **browser_context_args,
-        storage_state=Path(auth_storage_state),
-    )
+    """Fresh browser context + page already signed in as the E2E admin.
+
+    Uses pytest-playwright's ``new_context`` fixture so ``--tracing``,
+    screenshots, video capture, and context markers continue to work.
+    """
+    ctx = new_context(storage_state=Path(auth_storage_state))
     pg = ctx.new_page()
-    try:
-        yield pg
-    finally:
-        pg.close()
-        ctx.close()
+    yield pg
 
 
 # ---------------------------------------------------------------------------

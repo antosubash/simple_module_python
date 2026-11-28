@@ -142,7 +142,6 @@ asyncio_mode = "auto"
 # Test support modules are plain modules; importlib mode doesn't add their directories.
 pythonpath = [
     ".",
-    "scripts",
     "framework/db/tests",
     "framework/hosting/tests",
     "modules/api_tokens/tests",

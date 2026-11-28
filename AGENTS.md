@@ -122,10 +122,13 @@ CI calls the same `make ci-*` targets as
 `UV_SYNC_FLAGS=--locked` so a stale `uv.lock` fails: commit `uv.lock` whenever a
 `pyproject.toml` changes (`make install` stays unlocked). `make ci-css-build`,
 `make ci-docs-build` and `make ci-docker-smoke` are in CI but not in `make lint` (slow).
-`.github/workflows/postgres-tests.yml` runs `make test-py-pg` nightly, on
-demand and on PRs touching `framework/db`, `framework/testing`,
-`modules/{tenants,users,background_tasks,file_storage}` or `host/migrations`;
-it is not in `pr-checks`. e2e-smoke and perf-guards enable a hardcoded
+`.github/workflows/postgres-tests.yml` runs the Python suite on Postgres across
+4 sharded runners via `scripts/pytest_shard.py` (nightly and on demand for the
+full suite minus `test_module_css_build.py`, and on PRs touching `framework/db`,
+`framework/testing`, `modules/{tenants,users,background_tasks,file_storage}`,
+`host/migrations`, `scripts/pytest_shard.py`, or the workflow itself, skipping
+backend-independent CLI scaffold/tooling, remote, inertia, and script suites on
+PRs); it is not in `pr-checks`. e2e-smoke and perf-guards enable a hardcoded
 `SM_MODULES_ENABLED` JSON list; a new module is not exercised there until added.
 
 ## Detailed rules

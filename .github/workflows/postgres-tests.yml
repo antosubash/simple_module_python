@@ -1,10 +1,13 @@
 name: Postgres tests
 
-# The full Python suite on Postgres (`make test-py-pg`), including the
-# `@pytest.mark.postgres` tests that SQLite cannot run. Sharded across 4
-# runners and parallel under xdist within each runner (one database per worker,
-# every test resets its schema), so it runs nightly, on demand, and on PRs that
-# touch database/tenancy or concurrency-sensitive modules (#508, #599).
+# The Python suite on Postgres (including `@pytest.mark.postgres` tests that
+# SQLite cannot run), sharded across 4 runners via `scripts/pytest_shard.py`
+# and parallel under xdist within each runner (one database per worker, every
+# test resets its schema). Runs nightly and on workflow_dispatch (full suite
+# minus the CSS build test covered by `js-build`), and on PRs touching
+# database/tenancy/concurrency-sensitive modules or the sharder/workflow
+# (#508, #599), excluding backend-independent CLI scaffold/tooling, remote CLI,
+# inertia, and script suites on PRs.
 
 on:
   schedule:
@@ -91,11 +94,13 @@ jobs:
         run: |
           set -o pipefail
           extra_excludes=()
-          # On PRs, skip non-DB suites (CLI, remote CLI, inertia, scripts) that
-          # already run in `pr.yml`; nightly schedule and manual dispatch run all.
+          # On PRs, skip backend-independent suites that already run in `pr.yml`
+          # (keep framework/cli/tests/migrations/ which has @pytest.mark.postgres
+          # tests); nightly schedule and manual dispatch run all.
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             extra_excludes+=(
-              --exclude framework/cli/tests
+              --exclude framework/cli/tests/scaffold
+              --exclude framework/cli/tests/tooling
               --exclude framework/remote/tests
               --exclude framework/inertia/tests
               --exclude scripts/tests

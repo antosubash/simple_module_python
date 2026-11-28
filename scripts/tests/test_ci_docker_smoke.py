@@ -138,21 +138,12 @@ def test_http_requires_exactly_200(monkeypatch):
         smoke.get("http://127.0.0.1/")
 
 
-def test_build_command_uses_gha_cache_when_scope_is_set(monkeypatch):
-    monkeypatch.delenv("DOCKER_BUILD_CACHE_SCOPE", raising=False)
-    assert smoke.build_command() == ["docker", "build", "-t", "sm-ci-smoke", "."]
+def test_should_skip_build_reads_env(monkeypatch):
+    monkeypatch.delenv("CI_DOCKER_SMOKE_SKIP_BUILD", raising=False)
+    assert smoke.should_skip_build() is False
 
-    monkeypatch.setenv("DOCKER_BUILD_CACHE_SCOPE", "docker-smoke")
-    assert smoke.build_command() == [
-        "docker",
-        "buildx",
-        "build",
-        "--load",
-        "--cache-from",
-        "type=gha,scope=docker-smoke",
-        "--cache-to",
-        "type=gha,mode=max,scope=docker-smoke",
-        "-t",
-        "sm-ci-smoke",
-        ".",
-    ]
+    monkeypatch.setenv("CI_DOCKER_SMOKE_SKIP_BUILD", "1")
+    assert smoke.should_skip_build() is True
+
+    monkeypatch.setenv("CI_DOCKER_SMOKE_SKIP_BUILD", "0")
+    assert smoke.should_skip_build() is False

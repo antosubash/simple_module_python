@@ -78,9 +78,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v3
-      - name: Build and smoke-test production image
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: sm-ci-smoke
+          cache-from: type=gha,scope=docker-smoke
+          cache-to: type=gha,mode=max,scope=docker-smoke
+      - name: Smoke-test loaded production image
         env:
-          DOCKER_BUILD_CACHE_SCOPE: docker-smoke
+          CI_DOCKER_SMOKE_SKIP_BUILD: "1"
         run: make ci-docker-smoke
 
   # Consolidated fast Python checks on one runner (~45s total) to avoid paying
@@ -121,8 +128,8 @@ jobs:
       - run: make ci-i18n-fresh
       # The smdev CLI ships the dev host's OpenAPI document; it must match the routes.
       - run: make ci-cli-schema-fresh
-      # The SM0xx diagnostics fail a production boot, so run them against a freshly
-      # migrated throwaway SQLite DB on every PR.
+      # CI gate for the full SM0xx diagnostic suite against a freshly migrated
+      # throwaway SQLite DB on every PR.
       - run: make ci-doctor
 
   docs-build:
@@ -328,11 +335,9 @@ jobs:
       # never in the generic module editor" rule is actually exercised — the
       # server-side half of that is a 409 guard, which is worth CI coverage.
       SM_MODULES_ENABLED: '["Auth","Users","Mail","Dashboard","Permissions","Settings","BackgroundTasks","FileStorage","FeatureFlags","AuditLog","Branding"]'
-      # Every test signs in from scratch, all from 127.0.0.1: the login page,
-      # the login POST and the landing page are anonymous public-route hits,
-      # ~120 a minute for the whole suite — right at the default
-      # ``rate_limit_public`` of 120/minute, so a fast runner 429s whichever
-      # test logs in last. The limiter itself is covered by unit tests.
+      # Remaining UI-login tests and public-route hits all come from 127.0.0.1
+      # and can burst past the default ``rate_limit_public`` of 120/minute on a
+      # fast runner. The limiter itself is covered by unit tests.
       SM_RATE_LIMIT_PUBLIC: 1000/minute
       E2E_BASE_URL: http://localhost:8000
     steps:

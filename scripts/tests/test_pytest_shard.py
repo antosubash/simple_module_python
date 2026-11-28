@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -43,26 +44,37 @@ def test_shards_partition_every_file_disjointly_and_deterministically(tmp_path: 
     assert all(bucket for bucket in first_run)
 
 
-def test_xdist_group_files_stay_in_one_shard(tmp_path: Path) -> None:
+def test_xdist_group_files_stay_in_one_shard_positional_keyword_and_transitive(
+    tmp_path: Path,
+) -> None:
+    # Make the grouped files heavier than the ungrouped file so greedy LPT
+    # placement would split them across buckets if grouping were ignored.
     files = [
         _write_test(
             tmp_path,
             "tests/test_a.py",
-            'import pytest\npytestmark = pytest.mark.xdist_group("shared-stack")\n'
-            + ("a = 1\n" * 50),
+            'import pytest\npytestmark = pytest.mark.xdist_group("g1")\n' + ("a = 1\n" * 200),
         ),
         _write_test(
             tmp_path,
             "tests/test_b.py",
-            'import pytest\npytestmark = pytest.mark.xdist_group("shared-stack")\n'
-            + ("b = 1\n" * 50),
+            'import pytest\npytestmark = [pytest.mark.xdist_group(name="g1"), '
+            'pytest.mark.xdist_group("g2")]\n' + ("b = 1\n" * 200),
         ),
-        _write_test(tmp_path, "tests/test_c.py", "c = 1\n" * 100),
+        _write_test(
+            tmp_path,
+            "tests/test_c.py",
+            'import pytest\npytestmark = pytest.mark.xdist_group(name="g2")\n' + ("c = 1\n" * 200),
+        ),
+        _write_test(tmp_path, "tests/test_other.py", "d = 1\n" * 10),
     ]
     shards = shard.assign_shards(tmp_path, files, total=2)
-    a_shard = next(i for i, bucket in enumerate(shards) if Path("tests/test_a.py") in bucket)
-    b_shard = next(i for i, bucket in enumerate(shards) if Path("tests/test_b.py") in bucket)
-    assert a_shard == b_shard
+    owners = {
+        name: next(i for i, bucket in enumerate(shards) if Path(f"tests/{name}") in bucket)
+        for name in ("test_a.py", "test_b.py", "test_c.py", "test_other.py")
+    }
+    assert owners["test_a.py"] == owners["test_b.py"] == owners["test_c.py"]
+    assert owners["test_other.py"] != owners["test_a.py"]
 
 
 def test_exclude_drops_matching_files_and_directories(tmp_path: Path) -> None:
@@ -79,6 +91,27 @@ def test_exclude_drops_matching_files_and_directories(tmp_path: Path) -> None:
         excludes=("tests/e2e", "tests/test_skip_me.py"),
     )
     assert found == [Path("tests/test_unit.py")]
+
+
+def test_missing_explicit_path_and_empty_discovery_fail_loudly(tmp_path: Path) -> None:
+    (tmp_path / "empty_tests").mkdir()
+    assert (
+        shard.main(["--shard", "1", "--total", "2", "--root", str(tmp_path), "--paths", "missing"])
+        == 2
+    )
+    assert (
+        shard.main(
+            ["--shard", "1", "--total", "2", "--root", str(tmp_path), "--paths", "empty_tests"]
+        )
+        == 2
+    )
+
+
+@pytest.mark.parametrize(("shard_num", "total"), [(0, 2), (3, 2), (1, 0)])
+def test_invalid_shard_bounds_are_rejected(tmp_path: Path, shard_num: int, total: int) -> None:
+    _write_test(tmp_path, "tests/test_only.py", "def test_ok(): pass\n")
+    with pytest.raises(ValueError):
+        shard.select_shard(tmp_path, shard=shard_num, total=total, paths=["tests"])
 
 
 def test_empty_shard_returns_zero_without_invoking_pytest(
@@ -105,6 +138,37 @@ def test_repo_default_shards_are_complete_and_balanced() -> None:
     buckets = shard.assign_shards(REPO_ROOT, all_files, total=4)
     assert sum(len(b) for b in buckets) == len(all_files)
     assert set().union(*buckets) == set(all_files)
-    weights = [sum(shard._file_weight(REPO_ROOT / p) for p in b) for b in buckets]
+    weights = [sum(shard._inspect_file(REPO_ROOT / p)[0] for p in b) for b in buckets]
     # Greedy LPT packing should keep shard weights within 10% of each other.
     assert max(weights) <= min(weights) * 1.10
+
+
+def test_postgres_pr_excludes_keep_every_postgres_marked_file() -> None:
+    pr_excludes = (
+        "tests/e2e",
+        "tests/perf",
+        "tests/benchmarks",
+        "framework/cli/tests/tooling/test_module_css_build.py",
+        "framework/cli/tests/scaffold",
+        "framework/cli/tests/tooling",
+        "framework/remote/tests",
+        "framework/inertia/tests",
+        "scripts/tests",
+    )
+    all_files = set(
+        shard.discover_test_files(
+            REPO_ROOT, excludes=("tests/e2e", "tests/perf", "tests/benchmarks")
+        )
+    )
+    pr_files = set(shard.discover_test_files(REPO_ROOT, excludes=pr_excludes))
+    dropped = all_files - pr_files
+    marker_re = re.compile(
+        r"^\s*(?:@pytest\.mark\.postgres\b|pytestmark\s*=.*pytest\.mark\.postgres\b)",
+        re.MULTILINE,
+    )
+    dropped_pg = [
+        p.as_posix()
+        for p in sorted(dropped)
+        if marker_re.search((REPO_ROOT / p).read_text(encoding="utf-8", errors="ignore"))
+    ]
+    assert not dropped_pg, f"Postgres PR excludes dropped @pytest.mark.postgres files: {dropped_pg}"
