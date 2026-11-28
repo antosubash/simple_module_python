@@ -171,8 +171,14 @@ async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_pre
     async def blank_csp(request):
         return HTMLResponse("ok", headers={"Content-Security-Policy": "   "})
 
+    async def delimiter_only_csp(request):
+        return HTMLResponse("ok", headers={"Content-Security-Policy": " ; , ; "})
+
     async def cached_304(request):
         return PlainTextResponse("", status_code=304)
+
+    async def cached_304_with_xfo(request):
+        return PlainTextResponse("", status_code=304, headers={"X-Frame-Options": "ALLOWALL"})
 
     registry = CspSourceRegistry()
     registry.exempt_prefix("/p/", exempt_frame_options=True)
@@ -181,7 +187,9 @@ async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_pre
             routes=[
                 Route("/p/missing", no_csp_404),
                 Route("/p/blank", blank_csp),
+                Route("/p/delim", delimiter_only_csp),
                 Route("/p/cached", cached_304),
+                Route("/p/cached-xfo", cached_304_with_xfo),
             ]
         ),
         csp_registry=registry,
@@ -190,20 +198,61 @@ async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_pre
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         missing = await client.get("/p/missing")
         blank = await client.get("/p/blank")
+        delim = await client.get("/p/delim")
         not_mod = await client.get("/p/cached")
+        not_mod_xfo = await client.get("/p/cached-xfo")
 
     assert missing.status_code == 404
     assert "script-src 'self' 'nonce-" in missing.headers["content-security-policy"]
     assert missing.headers["x-frame-options"] == "SAMEORIGIN"
 
-    assert any(
-        "script-src 'self' 'nonce-" in v for v in blank.headers.get_list("content-security-policy")
-    )
-    assert blank.headers["x-frame-options"] == "SAMEORIGIN"
+    for empty_resp in (blank, delim):
+        assert any(
+            "script-src 'self' 'nonce-" in v
+            for v in empty_resp.headers.get_list("content-security-policy")
+        )
+        assert empty_resp.headers["x-frame-options"] == "SAMEORIGIN"
 
-    assert not_mod.status_code == 304
-    assert "content-security-policy" not in not_mod.headers
-    assert "x-frame-options" not in not_mod.headers
+    for cached_resp in (not_mod, not_mod_xfo):
+        assert cached_resp.status_code == 304
+        assert "content-security-policy" not in cached_resp.headers
+        assert "x-frame-options" not in cached_resp.headers
+
+
+async def test_iterator_backed_asgi_headers_are_preserved():
+    captured: list[dict] = []
+
+    async def raw_app(scope, receive, send):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": iter(
+                    [
+                        (b"content-type", b"text/html"),
+                        (b"etag", b'"v1"'),
+                        (b"content-security-policy", _SANDBOX_CSP.encode("latin-1")),
+                    ]
+                ),
+            }
+        )
+        await send({"type": "http.response.body", "body": b""})
+
+    async def capture(message: dict) -> None:
+        captured.append(message)
+
+    registry = CspSourceRegistry()
+    registry.exempt_prefix("/p/", exempt_frame_options=True)
+    middleware = SecurityHeadersMiddleware(raw_app, csp_registry=registry)
+    await middleware({"type": "http", "path": "/p/page"}, None, capture)
+
+    headers = dict(captured[0]["headers"])
+    assert headers[b"content-type"] == b"text/html"
+    assert headers[b"etag"] == b'"v1"'
+    assert [v for k, v in captured[0]["headers"] if k.lower() == b"content-security-policy"] == [
+        _SANDBOX_CSP.encode("latin-1")
+    ]
+    assert b"x-frame-options" not in headers
 
 
 async def test_module_register_csp_sources_exempt_prefix_end_to_end(monkeypatch):

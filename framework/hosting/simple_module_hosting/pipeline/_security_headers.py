@@ -34,6 +34,11 @@ _HTTP_NOT_MODIFIED = 304
 _REFERRER_STRICT_ORIGIN = "strict-origin-when-cross-origin"
 
 
+def _has_csp_directive(value: bytes) -> bool:
+    """Return True if a serialized CSP header carries at least one non-empty directive."""
+    return any(part.strip() for part in value.replace(b",", b";").split(b";"))
+
+
 class SecurityHeadersMiddleware:
     """Add security headers to every response.
 
@@ -135,9 +140,11 @@ class SecurityHeadersMiddleware:
         async def send_with_headers(message: Message) -> None:
             if message["type"] == _MSG_RESPONSE_START:
                 is_not_modified = message.get("status") == _HTTP_NOT_MODIFIED
-                incoming = message.get("headers", ())
+                # Materialize once: ASGI headers may be a one-shot iterable.
+                incoming = tuple(message.get("headers", ()))
                 has_response_csp = any(
-                    name.lower() == _HEADER_CSP_BYTES and value.strip() for name, value in incoming
+                    name.lower() == _HEADER_CSP_BYTES and _has_csp_directive(value)
+                    for name, value in incoming
                 )
                 # Only honor a prefix exemption when the response supplies its
                 # own CSP (or on 304, which refreshes a cached 200's headers):
@@ -145,7 +152,11 @@ class SecurityHeadersMiddleware:
                 # keep the host's CSP and framing defaults.
                 exempt_active = exemption is not None and (has_response_csp or is_not_modified)
                 skip_xfo = exempt_active and exemption.exempt_frame_options
-                replace_names = self._always_names if skip_xfo else self._static_names
+                # On a CSP-less 304 under exempt_frame_options, strip any
+                # downstream X-Frame-Options too so the cache keeps the stored
+                # 200's framing policy rather than replacing it.
+                strip_xfo = not skip_xfo or (is_not_modified and not has_response_csp)
+                replace_names = self._static_names if strip_xfo else self._always_names
                 static_headers = self._always_headers if skip_xfo else self._static_headers
                 # Build a fresh list: the app's own list (or tuple) is never mutated.
                 raw = [h for h in incoming if h[0].lower() not in replace_names]
