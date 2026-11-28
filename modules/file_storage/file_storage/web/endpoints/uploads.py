@@ -66,7 +66,8 @@ router = APIRouter(dependencies=[Depends(RequiresPermission(constants.Permission
 async def get_upload_service(
     files: FileStorageService = Depends(get_authorized_file_storage_service),
 ) -> UploadSessionService:
-    return UploadSessionService(files)
+    # Generic upload routes never touch module-owned sessions (#1289).
+    return UploadSessionService(files, allow_module_owned=False)
 
 
 Sessions = Depends(get_upload_service)
