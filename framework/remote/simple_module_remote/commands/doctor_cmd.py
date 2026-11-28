@@ -35,6 +35,9 @@ class _Report:
     def ok(self, name: str, detail: str = "") -> None:
         click.echo(f"ok    {name}" + (f": {sanitize(detail)}" if detail else ""))
 
+    def note(self, name: str, detail: str) -> None:
+        click.echo(f"note  {name}: {sanitize(detail)}")
+
     def fail(self, name: str, detail: str, fix: str) -> None:
         self.failed = True
         click.echo(f"FAIL  {name}: {sanitize(detail)}")
@@ -153,5 +156,7 @@ def doctor(ctx: click.Context) -> None:
         f"{state.schema_source} {state.schema_path} (version {schema_info(state.root)})"
         + (f"; live: {state.schema_note}" if state.schema_note else ""),
     )
+    for hidden in state.hidden_providers:
+        report.note(f"curated {hidden.name} (hidden)", hidden.reason)
     if report.failed:
         ctx.exit(1)

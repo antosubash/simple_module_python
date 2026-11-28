@@ -4,7 +4,7 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from simple_module_remote import build_cli
+from simple_module_remote import CuratedError, build_cli
 from simple_module_remote.generate.tree import TreeError
 
 try:
@@ -26,7 +26,7 @@ def make_cli(**kwargs):
 def main() -> None:
     try:
         cli = make_cli()
-    except (TreeError, OSError, ValueError) as exc:
+    except (CuratedError, TreeError, OSError, ValueError) as exc:
         sys.stderr.write(f"{CLI_NAME}: cannot load the bundled command schema: {exc}\n")
         sys.exit(1)
     cli()

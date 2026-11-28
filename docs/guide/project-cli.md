@@ -183,6 +183,19 @@ Exit codes: `0` success, `1` usage or local error, `2` other 4xx (also a leftove
 3xx), `3` 5xx or
 network failure, `4` HTTP 401/403, `5` HTTP 404, `6` HTTP 409/412.
 
+## Curated commands
+
+Hand-crafted workflows sit alongside the generated commands for `users`, `settings`, and `tenants`. Each curated command is mounted only when its tag and **all** its required token-capable operations exist in the active schema (otherwise it is hidden and `smdev doctor` says why). Where a curated command shares a name with a generated one (such as `tenants invite` or `tenants suspend`), it replaces the top-level command while the generated command remains under `smdev raw <group> <command>`. `--help` shows `Provider: <name>` on every curated command.
+
+- **`users`**: `list [--search] [--role]`, `show <email|id>`, `invite <email> [--role ...] [--name ...]`, `invite-bulk <csv>`, `disable`/`enable`/`unlock <email|id>`, `set-roles <email|id> <role...>`, `reset-link <email|id>`, `sign-ins <email|id>`, `unlink-sign-in <email|id> <link_id>`. Email arguments are resolved to user UUIDs automatically.
+- **`settings`**: `list [module]`, `get <module.key>`, `set <module.key> <value>`, `unset <module.key>`, `export [module] [--out FILE]`, `import FILE [--dry-run]`, `diff --from ENV --to ENV [module]`.
+  - `export` moves non-secret DB overrides between environments: fields marked `is_secret` by the server are omitted, `--out` writes a `0600` file atomically, and exporting to a terminal prints a warning to stderr.
+  - `import` refuses any value equal to the secret mask (`••••••••`), skips modules with a dedicated settings page (such as `branding`) with a note, applies one module at a time, stops on the first failure reporting what was already applied, and ends with a "Set manually" list of secrets and skipped modules.
+  - `diff` compares two environments' non-secret exports.
+- **`tenants`**: `list [--search] [--mine]`, `show <slug|id>`, `create <name> [--slug ...]`, `members <slug|id>`, `invite <slug|id> <email> [--role ...]`, `remove-member <slug|id> <email|id>`, `set-role <slug|id> <email|id> <role>`, `suspend`/`reactivate <slug|id>`.
+
+All mutating curated commands honour `--dry-run` and protected-environment confirmation (`--yes` or typing the environment name).
+
 ## Protected environments
 
 `--protected` makes a mutating call (or an operation marked `x-cli-confirm`)

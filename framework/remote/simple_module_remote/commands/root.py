@@ -25,6 +25,12 @@ from simple_module_remote.commands.schema_source import (
     peek_root_flags,
 )
 from simple_module_remote.config.credentials import KeyringBackend
+from simple_module_remote.curated import (
+    CuratedProvider,
+    apply_curated_providers,
+    builtin_providers,
+    load_providers,
+)
 from simple_module_remote.generate.tree import build_groups
 from simple_module_remote.schema.loader import load_schema
 
@@ -41,18 +47,22 @@ class _RootGroup(click.Group):
     """Reports every usage error with exit code 1; installs the generated groups per run."""
 
     bundled: SchemaChoice
+    providers: tuple[CuratedProvider, ...] = ()
     _generated: tuple[str, ...] = ()
 
-    def install(self, groups: list[click.Group]) -> None:
-        """Replace the generated groups (top level and under ``raw``) with ``groups``."""
+    def install(self, groups: list[click.Group], schema: dict, state: AppState) -> None:
+        """Replace the generated groups (top level with curated overlays, pure under ``raw``)."""
         for name in self._generated:
             self.commands.pop(name, None)
+        top_groups, hidden = apply_curated_providers(groups, schema, self.providers, state)
+        state.hidden_providers = hidden
         raw = click.Group(RAW_GROUP, help="Generated commands, mirrored under raw.")
-        for group in groups:
+        for group in top_groups:
             self.add_command(group)
+        for group in groups:
             raw.add_command(group)
         self.add_command(raw)
-        self._generated = (*(g.name for g in groups if g.name), RAW_GROUP)
+        self._generated = (*(g.name for g in top_groups if g.name), RAW_GROUP)
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         state = ctx.obj
@@ -70,7 +80,7 @@ class _RootGroup(click.Group):
             state.preselected = (
                 (flags.env, *choice.selected) if choice.selected is not None else None
             )
-            self.install(choice.groups)
+            self.install(choice.groups, choice.root, state)
             builtin = flags.command in {cmd.name for cmd in BUILTINS}
             if choice.error and flags.command is not None and not builtin:
                 raise CliError(choice.error)
@@ -141,6 +151,7 @@ def build_cli(
     """
     schema = load_schema(schema_path)
     groups = build_groups(schema, operation_command)
+    providers = tuple(load_providers(defaults_path, builtins=builtin_providers()))
     state = AppState(
         cli=name,
         version=version,
@@ -180,7 +191,8 @@ def build_cli(
     )
     root.context_settings = {"obj": state}
     root.bundled = SchemaChoice(SCHEMA_BUNDLED, schema_path, schema, groups)
+    root.providers = providers
     for builtin in BUILTINS:
         root.add_command(builtin)
-    root.install(groups)
+    root.install(groups, schema, state)
     return root

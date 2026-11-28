@@ -8,7 +8,7 @@ from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 import httpx
@@ -35,6 +35,9 @@ from simple_module_remote.generate.operations import Operation
 from simple_module_remote.http.client import ApiClient
 from simple_module_remote.http.errors import EXIT_USAGE, REDIRECT_MIN, ApiError, UnsafePathError
 from simple_module_remote.schema.cache import CacheMeta
+
+if TYPE_CHECKING:
+    from simple_module_remote.curated.provider import HiddenProvider
 
 __all__ = [
     "SCHEMA_BUNDLED",
@@ -81,6 +84,7 @@ class AppState:
     # schema was chosen for it, so requests in this invocation must use the same one.
     preselected: tuple[str | None, Environment, bool] | None = None
     flag_tenant: str | None = None
+    hidden_providers: list[HiddenProvider] = field(default_factory=list)
     _store: CredentialStore | None = None
     _tokens: dict[tuple[str, str | None, str], ResolvedToken] = field(default_factory=dict)
 
