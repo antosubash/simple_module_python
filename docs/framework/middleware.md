@@ -53,6 +53,8 @@ InertiaLayoutData
   ↓
 RateLimit                   (429 for anonymous public-route traffic)
   ↓
+<after_rate_limit module middleware>
+  ↓
 Setup                       (first-run wizard takes precedence over maintenance)
   ↓
 Maintenance
@@ -296,6 +298,7 @@ def register_middleware(self, app):
 | `before_session` | Inside SecurityHeaders, immediately outside Session | Correlation ID and body protection; transport work that must precede session loading. No session, user, tenant or locale yet. |
 | `default` (default) | Inside InertiaMiddleware, outside Tenant | Session; existing auth and module middleware. User availability depends on dependency order within this tier. |
 | `after_tenant` / `after="tenant"` | Inside Tenant **and Locale**, before InertiaLayoutData | Session, resolved user, `request.state.tenant_id`, tenant ContextVar and `request.state.locale`. Layout permissions/shared props have not resolved yet. |
+| `after_rate_limit` | Inside RateLimit, before Setup | Everything from `after_tenant` plus layout data, after rate-limit enforcement. Signed-in traffic is unlimited by default, so configure `rate_limit_authenticated` or a matching route rule via `register_rate_limits` to bound database-backed guards (such as demo write predicates). |
 
 When Tenant is disabled, `after_tenant` still runs inside Locale; it does not
 create a tenant context. A resolved tenant may be `None`, including anonymous

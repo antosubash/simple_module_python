@@ -425,15 +425,65 @@ meant something by switching it on).
   demo, say).
 - **Refuses writes** while `demo_read_only` is on.
   `DemoReadOnlyMiddleware` rejects every unsafe HTTP method from either demo
-  session with `403 {"detail": "DEMO_READ_ONLY"}`, except signing out and the
+  session with `403 {"detail": "DEMO_READ_ONLY"}`, except signing out, the
   demo sign-in routes themselves — switching between the two accounts is the
-  point of having two, so it must not require a sign-out. Inertia requests get
-  the protocol's `409` + `X-Inertia-Location` instead, so a blocked save
-  re-renders the page rather than throwing up an error modal.
+  point of having two, so it must not require a sign-out — and any route or
+  predicate explicitly registered on the demo write allowlist (below). Inertia
+  requests get the protocol's `409` + `X-Inertia-Location` instead, so a
+  blocked save re-renders the page rather than throwing up an error modal.
 - **Says so.** `DemoBanner` renders a standing bar in every app shell, driven
   by the `demo` shared prop. It is **per session**, not per install — you,
   signed in to your own account on the same instance, do not see it, and your
   writes are not touched.
+
+### Allowing specific writes in a read-only demo
+
+Hosts or modules that want an interactive sandbox (for example, letting
+visitors annotate one sandbox campaign while admin and settings stay read-only)
+can register opt-in rules via `users.contracts` inside `customize(app)` or any
+module lifecycle hook that runs after `UsersModule.register_settings`:
+
+```python
+from users.contracts import allow_demo_write, allow_demo_write_predicate
+
+
+def customize(app):
+    # Static method + full-path regex against the app-relative route path.
+    # Use "*" to allow every unsafe method on the matching path.
+    allow_demo_write(app, "POST", r"/api/sandbox/demo-[0-9]+")
+
+    # Sync or async predicate(request, principal) -> bool.
+    # Runs after authentication, TenantMiddleware (when enabled), and
+    # RateLimitMiddleware, with request.path_params and
+    # request.state.demo_route_path populated for the matched route.
+    async def allow_sandbox_campaign(request, principal) -> bool:
+        return (
+            request.method == "POST"
+            and request.state.demo_route_path == "/api/campaigns/sandbox/annotate"
+            and request.path_params.get("slug") == "sandbox"
+        )
+
+    allow_demo_write_predicate(app, allow_sandbox_campaign)
+```
+
+Allowlist rules use `Pattern.fullmatch` against the app-relative route path
+(with dot-segment traversal paths always rejected). Route regex rules and
+predicates compose as a union (OR): a matching route regex permits the write
+before predicates run, so do not register a broad regex on a path you want to
+narrow with a predicate. Predicates receive a metadata-only `Request` (method,
+headers, query parameters, matched `request.path_params`, and
+`request.state.demo_route_path`, without an ASGI receive channel — do not call
+`await request.body()` or `await request.json()`). When `multi_tenant` or
+`default_tenant` is enabled, `TenantMiddleware` has also bound
+`current_tenant_id` and `request.state.tenant_id`; use
+`getattr(request.state, "tenant_id", None)` in predicates that must run on both
+single-tenant and multi-tenant hosts (and if you mount a separate ASGI sub-app
+with its own tenant middleware, enforce tenant-scoped demo policy inside that
+sub-app). Signed-in demo requests are unlimited by default, so configure
+`rate_limit_authenticated` or a route rule via `register_rate_limits` if your
+predicate queries the database. Allowing a write only lifts the demo read-only
+refusal — normal authentication, role, and permission checks still apply to the
+request.
 
 ### `demo_read_only = false`
 
