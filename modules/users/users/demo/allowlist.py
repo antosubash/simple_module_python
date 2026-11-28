@@ -14,14 +14,15 @@ import inspect
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from starlette.routing import get_route_path
+from starlette.requests import Request
+from starlette.routing import Match, get_route_path
 
 if TYPE_CHECKING:
     from auth.contracts.schemas import UserContext
     from fastapi import FastAPI
-    from starlette.requests import Request
+    from starlette.types import Scope
 
 DemoWritePredicate = Callable[["Request", "UserContext"], bool | Awaitable[bool]]
 
@@ -98,3 +99,78 @@ def allow_demo_write(app: FastAPI, method: str, pattern: str | re.Pattern[str]) 
 def allow_demo_write_predicate(app: FastAPI, predicate: DemoWritePredicate) -> None:
     """Allow demo writes when ``predicate(request, principal)`` returns truthy."""
     _allowlist_for(app).add_predicate(predicate)
+
+
+def _isolated_probe_scope(scope: Scope, child_scope: Scope | None = None) -> Scope:
+    probe: Scope = dict(scope)
+    if "fastapi" in scope and isinstance(scope["fastapi"], dict):
+        probe["fastapi"] = dict(scope["fastapi"])
+    if child_scope:
+        for key, value in child_scope.items():
+            if key == "fastapi" and isinstance(value, dict):
+                probe["fastapi"] = {**probe.get("fastapi", {}), **value}
+            else:
+                probe[key] = value
+    return probe
+
+
+def _descend_mount(route: Any, probe_scope: Scope) -> tuple[dict[str, Any], Any] | None:
+    mounted_routes = getattr(route, "routes", None)
+    if not mounted_routes:
+        mounted_app = getattr(route, "app", None)
+        mounted_routes = getattr(getattr(mounted_app, "router", None), "routes", None)
+    if not mounted_routes:
+        return None
+    inner_params, inner_route = _match_routes(mounted_routes, probe_scope)
+    merged_params = {**probe_scope.get("path_params", {}), **inner_params}
+    return merged_params, inner_route if inner_route is not None else route
+
+
+def _match_routes(routes: Any, scope: Scope) -> tuple[dict[str, Any], Any]:
+    for route in routes:
+        probe = _isolated_probe_scope(scope)
+        included_match = getattr(route, "_match", None)
+        if callable(included_match):
+            match, child_scope, matched_route, route_context = included_match(probe)
+            if match != Match.FULL:
+                continue
+            next_probe = _isolated_probe_scope(probe, child_scope)
+            if callable(getattr(matched_route, "_match", None)):
+                return _match_routes((matched_route,), next_probe)
+            mounted = _descend_mount(matched_route, next_probe)
+            if mounted is not None:
+                return mounted
+            params = dict(next_probe.get("path_params") or {})
+            return params, route_context or matched_route
+
+        match, child_scope = route.matches(probe)
+        if match != Match.FULL:
+            continue
+        next_probe = _isolated_probe_scope(probe, child_scope)
+        mounted = _descend_mount(route, next_probe)
+        if mounted is not None:
+            return mounted
+        return dict(next_probe.get("path_params") or {}), route
+    return {}, None
+
+
+def match_route(scope: Scope) -> tuple[dict[str, Any], Any]:
+    """Match FastAPI's router on an isolated copy of ``scope``."""
+    app = scope.get("app")
+    routes = getattr(getattr(app, "router", None), "routes", None)
+    if not routes:
+        return {}, None
+    return _match_routes(routes, scope)
+
+
+def build_predicate_request(scope: Scope, *, path_params: dict[str, Any] | None = None) -> Request:
+    """Build a metadata-only Request carrying matched path params and route path."""
+    if path_params is None:
+        path_params, _ = match_route(scope)
+    predicate_scope: Scope = dict(scope)
+    predicate_scope["path_params"] = path_params
+    predicate_scope["state"] = {
+        **scope.get("state", {}),
+        "demo_route_path": get_route_path(scope),
+    }
+    return Request(predicate_scope)

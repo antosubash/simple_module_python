@@ -458,7 +458,8 @@ def customize(app):
     # request.state.demo_route_path populated for the matched route.
     async def allow_sandbox_campaign(request, principal) -> bool:
         return (
-            request.state.demo_route_path == "/api/campaigns/sandbox/annotate"
+            request.method == "POST"
+            and request.state.demo_route_path == "/api/campaigns/sandbox/annotate"
             and request.path_params.get("slug") == "sandbox"
         )
 

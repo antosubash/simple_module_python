@@ -127,3 +127,114 @@ async def test_rate_limit_runs_before_demo_write_predicates(demo_app, demo_clien
     assert r3.status_code == 429
     # The third request hit the rate limiter before the predicate ran.
     assert calls == 2
+
+
+async def test_custom_api_route_matcher_and_method_gating(demo_app, demo_client):
+    from fastapi.routing import APIRoute
+    from starlette.routing import Match
+
+    class _HeaderGatedRoute(APIRoute):
+        def matches(self, scope):
+            headers = dict(scope.get("headers") or ())
+            if headers.get(b"x-mode") != b"v2":
+                return Match.NONE, {}
+            return super().matches(scope)
+
+    router_v2 = APIRouter(route_class=_HeaderGatedRoute)
+
+    @router_v2.post("/api/items/{slug}")
+    async def create_v2(slug: str):
+        return {"route": "v2", "slug": slug}
+
+    router_fallback = APIRouter()
+
+    @router_fallback.post("/api/items/{workspace}")
+    async def create_fallback(workspace: str):
+        return {"route": "fallback", "workspace": workspace}
+
+    @router_fallback.delete("/api/items/{workspace}")
+    async def delete_fallback(workspace: str):
+        return {"deleted": workspace}
+
+    demo_app.include_router(router_v2)
+    demo_app.include_router(router_fallback)
+
+    allow_demo_write_predicate(
+        demo_app,
+        lambda request, principal: (
+            request.method == "POST" and request.path_params.get("workspace") == "sandbox"
+        ),
+    )
+    await demo_client.post(f"/api/users/auth/demo/{ADMIN_ROLE_NAME}")
+
+    # Without X-Mode: v2, FastAPI selects router_fallback ({workspace}) — allowed.
+    ok = await demo_client.post("/api/items/sandbox")
+    assert ok.status_code == 200
+    assert ok.json() == {"route": "fallback", "workspace": "sandbox"}
+
+    # With X-Mode: v2, FastAPI selects router_v2 ({slug}), so workspace is absent — refused.
+    denied_v2 = await demo_client.post("/api/items/sandbox", headers={"X-Mode": "v2"})
+    assert denied_v2.status_code == 403
+    assert denied_v2.json()["detail"] == DEMO_READ_ONLY_DETAIL
+
+    # A second unsafe method (DELETE) on the same path stays blocked.
+    denied_delete = await demo_client.delete("/api/items/sandbox")
+    assert denied_delete.status_code == 403
+    assert denied_delete.json()["detail"] == DEMO_READ_ONLY_DETAIL
+
+
+async def test_mounted_subapp_route_params_reach_predicate(demo_app, demo_client):
+    from fastapi import FastAPI
+
+    sub_app = FastAPI()
+
+    @sub_app.post("/campaigns/{slug}/annotate")
+    async def annotate(slug: str):
+        return {"mounted": True, "slug": slug}
+
+    demo_app.mount("/sub", sub_app)
+    allow_demo_write_predicate(
+        demo_app,
+        lambda request, principal: (
+            request.method == "POST" and request.path_params.get("slug") == "sandbox"
+        ),
+    )
+    await demo_client.post(f"/api/users/auth/demo/{ADMIN_ROLE_NAME}")
+
+    ok = await demo_client.post("/sub/campaigns/sandbox/annotate")
+    assert ok.status_code == 200
+    assert ok.json() == {"mounted": True, "slug": "sandbox"}
+
+    denied = await demo_client.post("/sub/campaigns/live/annotate")
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == DEMO_READ_ONLY_DETAIL
+
+
+async def test_demo_pat_on_public_non_token_route_is_refused(demo_app, demo_client):
+    @demo_app.post("/api/public-write/{slug}")
+    async def public_write(slug: str):
+        return {"slug": slug}
+
+    demo_app.state.public_routes.add_prefix("/api/public-write/")
+    allow_demo_write_predicate(demo_app, lambda request, principal: True)
+
+    settings = demo_app.state.users.settings
+    settings.demo_admin_password = "DemoPass1!"
+    await ensure_demo_users(demo_app)
+    user_id = demo_app.state.users.demo_user_ids[0]
+    async with demo_app.state.sm.db.session_factory() as db:
+        _, pat = await ApiTokenService(db).create(
+            kind=TokenKind.PERSONAL,
+            name="demo public-write PAT",
+            scopes=["users.manage", "api_tokens.use"],
+            expires_in_days=1,
+            max_lifetime_days=30,
+            owner_user_id=user_id,
+        )
+        await db.commit()
+
+    res = await demo_client.post(
+        "/api/public-write/sandbox", headers={"Authorization": f"Bearer {pat}"}
+    )
+    assert res.status_code == 403
+    assert res.json()["detail"] == DEMO_READ_ONLY_DETAIL

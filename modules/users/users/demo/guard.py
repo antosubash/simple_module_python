@@ -26,15 +26,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from simple_module_hosting.auth.token_guard import is_token_principal, route_admits_tokens
 from simple_module_hosting.frontend.inertia_deps import is_inertia_request
 from simple_module_hosting.pipeline.redirects import safe_referer_or_root
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.routing import Match, get_route_path
+from starlette.routing import get_route_path
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from users.core.constants import SESSION_USER_ID_KEY
 from users.demo import SESSION_DEMO_KEY
+from users.demo.allowlist import build_predicate_request, match_route
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -87,72 +89,6 @@ def is_read_only_demo(app: FastAPI, user_id: str | UUID) -> bool:
     )
 
 
-def _match_effective_context(ctx: Any, route_path: str, method: str) -> dict[str, Any] | None:
-    path_regex = getattr(ctx, "path_regex", None)
-    if path_regex is None:
-        return None
-    matched = path_regex.match(route_path)
-    if matched is None:
-        return None
-    methods = getattr(ctx, "methods", None)
-    if methods is not None and method not in methods:
-        return None
-    convertors = getattr(ctx, "param_convertors", None) or {}
-    return {
-        key: convertors[key].convert(val) if key in convertors else val
-        for key, val in matched.groupdict().items()
-    }
-
-
-def _match_candidates(candidates: Any, route_path: str, method: str) -> dict[str, Any] | None:
-    for candidate in candidates:
-        nested = getattr(candidate, "effective_candidates", None)
-        if callable(nested):
-            resolved = _match_candidates(nested(), route_path, method)
-            if resolved is not None:
-                return resolved
-            continue
-        resolved = _match_effective_context(candidate, route_path, method)
-        if resolved is not None:
-            return resolved
-    return None
-
-
-def _match_route_params(scope: Scope) -> dict[str, Any]:
-    """Match FastAPI's router on ``scope`` without mutating it, returning path params."""
-    app = scope.get("app")
-    routes = getattr(getattr(app, "router", None), "routes", None)
-    if not routes:
-        return {}
-    route_path = get_route_path(scope)
-    method = scope.get("method", "GET")
-    for route in routes:
-        match, child_scope = route.matches(scope)
-        if match != Match.FULL:
-            continue
-        params = child_scope.get("path_params")
-        if params:
-            return dict(params)
-        effective_candidates = getattr(route, "effective_candidates", None)
-        if callable(effective_candidates):
-            resolved = _match_candidates(effective_candidates(), route_path, method)
-            if resolved is not None:
-                return resolved
-        return {}
-    return {}
-
-
-def _build_predicate_request(scope: Scope) -> Request:
-    """Build a read-only Request carrying matched path params and app-relative route path."""
-    predicate_scope: Scope = dict(scope)
-    predicate_scope["path_params"] = _match_route_params(scope)
-    predicate_scope["state"] = {
-        **scope.get("state", {}),
-        "demo_route_path": get_route_path(scope),
-    }
-    return Request(predicate_scope)
-
-
 async def demo_principal_refusal(request: Request) -> Response | None:
     """Auth's post-resolution guard, including fallback principal resolvers."""
     if _write_is_allowed(request.scope):
@@ -165,7 +101,7 @@ async def demo_principal_refusal(request: Request) -> Response | None:
         if allowlist.has_predicate_middleware:
             request.scope.setdefault("state", {})[_DEMO_DEFERRED_KEY] = True
             return None
-        predicate_request = _build_predicate_request(request.scope)
+        predicate_request = build_predicate_request(request.scope)
         if await allowlist.allows_principal(predicate_request, request.state.user):
             return None
     return _refusal(request.scope)
@@ -282,15 +218,26 @@ class DemoWritePredicateMiddleware:
             return
         state_dict[_DEMO_DEFERRED_REACHED_KEY] = True
 
-        user = scope.get("state", {}).get("user")
+        user = state_dict.get("user")
         state = getattr(scope["app"].state, "users", None)
         allowlist = getattr(state, "demo_write_allowlist", None)
-        if (
-            user is not None
-            and allowlist is not None
-            and await allowlist.allows_principal(_build_predicate_request(scope), user)
-        ):
-            await self.app(scope, receive, send)
-            return
+        if user is not None and allowlist is not None:
+            path_params, matched_route = match_route(scope)
+            # On a public route that does not admit API tokens, token_route_guard
+            # would demote a demo PAT to anonymous and re-resolve the tenant after
+            # this middleware runs; never approve a write whose principal/tenant
+            # will change before handler dispatch.
+            if (
+                is_token_principal(user)
+                and state_dict.get("auth_public")
+                and matched_route is not None
+                and not route_admits_tokens(matched_route)
+            ):
+                await _refusal(scope)(scope, receive, send)
+                return
+            predicate_request = build_predicate_request(scope, path_params=path_params)
+            if await allowlist.allows_principal(predicate_request, user):
+                await self.app(scope, receive, send)
+                return
 
         await _refusal(scope)(scope, receive, send)
