@@ -21,7 +21,12 @@ export function simpleModule({ root }: { root: string }): Plugin[] {
       config(userConfig) {
         const userAlias = userConfig.resolve?.alias;
         const hasHostAlias = Array.isArray(userAlias)
-          ? userAlias.some((entry) => entry.find === '#host' || entry.find === '#host/')
+          ? userAlias.some(
+              (entry) =>
+                entry.find === '#host' ||
+                entry.find === '#host/' ||
+                (entry.find instanceof RegExp && entry.find.test('#host/')),
+            )
           : Boolean(
               userAlias &&
                 typeof userAlias === 'object' &&

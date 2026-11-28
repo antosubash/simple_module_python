@@ -84,7 +84,12 @@ def test_wheel_defaults_resolve_dependencies_from_host(tmp_path):
 
 
 def test_host_jsonc_extends_and_base_url_paths_are_preserved(tmp_path):
+    from simple_module_hosting.frontend._tsconfig_paths import strip_jsonc
     from simple_module_hosting.frontend.module_tsconfig import write_module_tsconfigs
+
+    # Quoted punctuation must survive trailing-comma stripping intact.
+    parsed = json.loads(strip_jsonc('{"paths": {"alias,}/*": ["./folder,]/*",],},}'))
+    assert parsed == {"paths": {"alias,}/*": ["./folder,]/*"]}}
 
     package = tmp_path / "site-packages" / "orders"
     package.mkdir(parents=True)
@@ -96,13 +101,18 @@ def test_host_jsonc_extends_and_base_url_paths_are_preserved(tmp_path):
         "  /* block comment */\n"
         '  "compilerOptions": {\n'
         '    "baseUrl": "./client_app/src", // inline comment\n'
-        '    "paths": {\n'
-        '      "@/*": ["./*"],\n'
-        "    },\n"
+        '    "paths": { "#host/*": ["./client_app/alt/*"] },\n'
         "  },\n"
         "}\n"
     )
-    (output / "tsconfig.json").write_text('{"extends": "../tsconfig.base.json",}\n')
+    (tmp_path / "host" / "tsconfig.override.json").write_text(
+        '{"compilerOptions": {"paths": {"@/*": ["./*"],}}}\n'
+    )
+    # Array extends: later override replaces earlier paths (dropping #host/*),
+    # while inheriting baseUrl from base.json.
+    (output / "tsconfig.json").write_text(
+        '{"extends": ["../tsconfig.base.json", "../tsconfig.override.json"],}\n'
+    )
 
     (config,) = write_module_tsconfigs([_asset(package)], output)
     data = json.loads(config.read_text())

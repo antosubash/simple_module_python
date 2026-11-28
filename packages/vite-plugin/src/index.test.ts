@@ -70,4 +70,18 @@ it('preserves an explicit app #host alias instead of shadowing it', async () => 
   );
   const hostAliases = config.resolve.alias.filter((entry) => entry.find === '#host');
   expect(hostAliases).toEqual([{ find: '#host', replacement: customHostSrc }]);
+
+  const regexAlias = { find: /^#host\//, replacement: `${customHostSrc}/` };
+  const regexConfig = await resolveConfig(
+    {
+      root,
+      configFile: false,
+      envDir: false,
+      resolve: { alias: [regexAlias] },
+      plugins: simpleModule({ root }),
+    },
+    'build',
+  );
+  expect(regexConfig.resolve.alias.some((entry) => entry.find === '#host')).toBe(false);
+  expect(regexConfig.resolve.alias).toContainEqual(regexAlias);
 });

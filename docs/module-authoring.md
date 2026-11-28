@@ -614,8 +614,11 @@ import { AppShell } from '#host/layout/AppShell';
   `smpy gen` and `smpy host typecheck` inject `#host/*` into the generated
   module tsconfigs automatically (while preserving any existing host `paths`).
   If a module provides its own authored `tsconfig.json` (which overrides the
-  generated config), have it `extends` the host's `tsconfig.json` or declare
-  `"#host/*"` in its own `compilerOptions.paths`.
+  generated config), ensure the host's `tsconfig.json` declares
+  `"#host/*": ["./*"]` and extend it — or, if the module defines its own
+  `compilerOptions.paths` (which replaces inherited `paths` in TypeScript),
+  include `"#host/*": ["../../host/client_app/*"]` (relative to the module
+  config) alongside the module's other path mappings.
 
 If you are publishing a reusable module intended for multiple hosts with
 different directory layouts, prefer an explicit npm package contract instead:
