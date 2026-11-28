@@ -138,12 +138,28 @@ def test_http_requires_exactly_200(monkeypatch):
         smoke.get("http://127.0.0.1/")
 
 
-def test_should_skip_build_reads_env(monkeypatch):
-    monkeypatch.delenv("CI_DOCKER_SMOKE_SKIP_BUILD", raising=False)
-    assert smoke.should_skip_build() is False
+@pytest.mark.parametrize(("skip_env", "expect_build"), [(None, True), ("1", False)])
+def test_main_honors_skip_build_env(monkeypatch, skip_env, expect_build):
+    if skip_env is None:
+        monkeypatch.delenv("CI_DOCKER_SMOKE_SKIP_BUILD", raising=False)
+    else:
+        monkeypatch.setenv("CI_DOCKER_SMOKE_SKIP_BUILD", skip_env)
 
-    monkeypatch.setenv("CI_DOCKER_SMOKE_SKIP_BUILD", "1")
-    assert smoke.should_skip_build() is True
+    commands: list[list[str]] = []
 
-    monkeypatch.setenv("CI_DOCKER_SMOKE_SKIP_BUILD", "0")
-    assert smoke.should_skip_build() is False
+    def docker(args, **kwargs):
+        commands.append(args)
+        stdout = "127.0.0.1:49153\n" if args[1] == "port" else "container-id\n"
+        return subprocess.CompletedProcess(args, 0, stdout)
+
+    def fake_get(url: str, *, follow_redirects: bool = False, asset: bool = False) -> str:
+        if url.endswith("/"):
+            return '<script src="/static/dist/assets/app.js"></script>'
+        return "ok"
+
+    monkeypatch.setattr(smoke.subprocess, "run", docker)
+    monkeypatch.setattr(smoke, "get", fake_get)
+    assert smoke.main() == 0
+    assert any(cmd[1] == "build" for cmd in commands) is expect_build
+    run_cmd = next(cmd for cmd in commands if cmd[1] == "run")
+    assert run_cmd[-1] == "sm-ci-smoke"

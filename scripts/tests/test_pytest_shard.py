@@ -143,18 +143,19 @@ def test_repo_default_shards_are_complete_and_balanced() -> None:
     assert max(weights) <= min(weights) * 1.10
 
 
-def test_postgres_pr_excludes_keep_every_postgres_marked_file() -> None:
-    pr_excludes = (
-        "tests/e2e",
-        "tests/perf",
-        "tests/benchmarks",
-        "framework/cli/tests/tooling/test_module_css_build.py",
-        "framework/cli/tests/scaffold",
-        "framework/cli/tests/tooling",
-        "framework/remote/tests",
-        "framework/inertia/tests",
-        "scripts/tests",
+def test_overlapping_and_dotdot_paths_deduplicate_canonically(tmp_path: Path) -> None:
+    _write_test(tmp_path, "tests/e2e/test_shell_ui.py", "def test_ok(): pass\n")
+    found = shard.discover_test_files(
+        tmp_path,
+        paths=["tests/e2e/test_shell_ui.py", "tests/e2e/../e2e/test_shell_ui.py"],
     )
+    assert found == [Path("tests/e2e/test_shell_ui.py")]
+
+
+def test_postgres_pr_excludes_keep_every_postgres_marked_file() -> None:
+    wf_text = (REPO_ROOT / ".github/workflows/postgres-tests.yml").read_text(encoding="utf-8")
+    pr_excludes = tuple(re.findall(r"--exclude\s+([^\s\"']+)", wf_text))
+    assert pr_excludes, "expected --exclude flags in .github/workflows/postgres-tests.yml"
     all_files = set(
         shard.discover_test_files(
             REPO_ROOT, excludes=("tests/e2e", "tests/perf", "tests/benchmarks")

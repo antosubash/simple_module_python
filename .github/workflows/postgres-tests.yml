@@ -2,8 +2,8 @@ name: Postgres tests
 
 # The Python suite on Postgres (including `@pytest.mark.postgres` tests that
 # SQLite cannot run), sharded across 4 runners via `scripts/pytest_shard.py`
-# and parallel under xdist within each runner (one database per worker, every
-# test resets its schema). Runs nightly and on workflow_dispatch (full suite
+# and parallel under xdist within each runner (one isolated database per worker
+# with per-test table cleanup). Runs nightly and on workflow_dispatch (full suite
 # minus the CSS build test covered by `js-build`), and on PRs touching
 # database/tenancy/concurrency-sensitive modules or the sharder/workflow
 # (#508, #599), excluding backend-independent CLI scaffold/tooling, remote CLI,

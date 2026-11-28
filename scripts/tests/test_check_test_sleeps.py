@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from check_test_sleeps import check, find_unmarked_sleeps, is_test_file
+from scripts.check_test_sleeps import check, find_unmarked_sleeps, is_test_file
 
 
 def test_flags_nonzero_sleep():

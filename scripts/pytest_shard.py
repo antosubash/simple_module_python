@@ -44,23 +44,24 @@ def discover_test_files(
     excludes: tuple[str, ...] = (),
 ) -> list[Path]:
     """Return sorted repo-relative test file paths from pyproject testpaths or ``paths``."""
+    resolved_root = root.resolve()
     explicit = paths is not None
     if paths:
         search_roots = paths
     else:
-        pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+        pyproject = tomllib.loads((resolved_root / "pyproject.toml").read_text(encoding="utf-8"))
         search_roots = pyproject["tool"]["pytest"]["ini_options"]["testpaths"]
 
     normalized_excludes = tuple(prefix.rstrip("/") for prefix in excludes if prefix.rstrip("/"))
     found: set[Path] = set()
     for raw in search_roots:
-        target = root / raw
+        target = (resolved_root / raw).resolve()
         if not target.exists():
             if explicit:
                 raise FileNotFoundError(f"explicit test path does not exist: {raw}")
             continue
         if target.is_file() and _is_test_file(target):
-            rel = target.relative_to(root)
+            rel = target.relative_to(resolved_root)
             if not _is_excluded(rel.as_posix(), normalized_excludes):
                 found.add(rel)
             continue
@@ -69,7 +70,7 @@ def discover_test_files(
         for candidate in target.rglob("*.py"):
             if not _is_test_file(candidate):
                 continue
-            rel = candidate.relative_to(root)
+            rel = candidate.resolve().relative_to(resolved_root)
             if not _is_excluded(rel.as_posix(), normalized_excludes):
                 found.add(rel)
     if not found:
