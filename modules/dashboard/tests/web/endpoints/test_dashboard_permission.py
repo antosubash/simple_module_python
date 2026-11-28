@@ -8,7 +8,7 @@ stats therefore need ``dashboard.view``, which only the platform ``admin``
 from __future__ import annotations
 
 import pytest
-from dashboard.core.constants import PERM_VIEW
+from dashboard.core.constants import Permissions
 from dashboard.web.stats import invalidate_stats_cache
 from simple_module_core.access.tenancy import TenantRole, tenant_role
 
@@ -25,15 +25,15 @@ def _clear_stats_cache():
 
 def test_permission_is_registered_and_mapped_to_no_tenant_role(app):
     registry = app.state.sm.permissions
-    assert registry.has(PERM_VIEW)
+    assert registry.has(Permissions.VIEW)
     for role in TenantRole:
-        assert PERM_VIEW not in registry.role_map[tenant_role(role)]
+        assert Permissions.VIEW not in registry.role_map[tenant_role(role)]
 
 
 def test_user_role_is_not_mapped_when_multi_tenant(app):
     """Every tenant member holds ``user``; mapping it would leak the counts."""
     assert app.state.sm.settings.multi_tenant
-    assert PERM_VIEW not in app.state.sm.permissions.role_map.get("user", [])
+    assert Permissions.VIEW not in app.state.sm.permissions.role_map.get("user", [])
 
 
 async def test_anonymous_is_refused(client):
@@ -46,7 +46,7 @@ async def test_tenant_member_is_forbidden(tenant_client, role):
     async with tenant_client(role) as m:
         resp = await m.client.get(_STATS)
     assert resp.status_code == 403
-    assert PERM_VIEW in resp.json()["detail"]
+    assert Permissions.VIEW in resp.json()["detail"]
 
 
 async def test_admin_sees_the_stats(authenticated_client):

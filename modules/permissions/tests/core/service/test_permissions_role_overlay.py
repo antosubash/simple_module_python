@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import httpx
 from fastapi import FastAPI
-from permissions.core.constants import PERM_VIEW
+from permissions.core.constants import Permissions
 from simple_module_core.access.permissions import PermissionRegistry
 
 
@@ -33,11 +33,11 @@ async def test_saving_a_role_keeps_its_code_mapped_grants(
             db.add(Role(id=USER_ROLE_ID, name=USER_ROLE_NAME, description="Standard user"))
             await db.commit()
 
-    for keys in ([PERM_VIEW], []):
+    for keys in ([Permissions.VIEW], []):
         resp = await authenticated_client.put(
             f"/api/permissions/roles/{USER_ROLE_ID}", json={"permissions": keys}
         )
         assert resp.status_code == 200
         granted = set(registry.role_map[USER_ROLE_NAME])
         assert "zz_demo.code_granted" in granted
-        assert (PERM_VIEW in granted) == bool(keys)
+        assert (Permissions.VIEW in granted) == bool(keys)

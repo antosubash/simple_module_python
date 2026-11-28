@@ -1,4 +1,4 @@
-"""Tests for `smpy package-update`."""
+"""Tests for package update planning and the update command."""
 
 from __future__ import annotations
 
@@ -174,6 +174,6 @@ def test_missing_pyproject_exits_nonzero(tmp_path: Path, fake_pypi) -> None:
 
 
 def test_cli_command_registered() -> None:
-    result = CliRunner().invoke(app, ["package-update", "--help"])
+    result = CliRunner().invoke(app, ["update", "--help"])
     assert result.exit_code == 0
-    assert "package-update" in result.output or "Update all simple_module" in result.output
+    assert "--dry-run" in result.output

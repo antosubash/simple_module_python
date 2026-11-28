@@ -26,7 +26,7 @@ uv run smpy create-host bare-host            # scaffold a bare host (no opiniona
 Built-in commands: `uv run smpy new`, `uv run smpy create-host`, `uv run smpy create-module`, `uv run smpy update`, and `uv run smpy skills {list,add,update}`.
 
 `uv run smpy update` handles PyPI and git pins, syncs lockfiles and generates the
-frontend. `package-update` remains a deprecated alias until 0.0.50. Creating a
+frontend. Creating a
 module inside an app workspace also wires and installs it; then use
 `uv run smpy migrations new <module> -m "init"`, review, `make migrate` and restart.
 

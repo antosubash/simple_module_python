@@ -10,7 +10,7 @@ from __future__ import annotations
 import httpx
 import pytest
 from _api_tokens_support import admin_pat  # ty: ignore[import-not-found]
-from feature_flags.core.constants import PERM_FEATURE_FLAGS_VIEW
+from feature_flags.core.constants import Permissions
 from simple_module_core.access.permissions import PermissionRegistry
 from simple_module_hosting.auth.host_permissions import HostPermissions
 from simple_module_hosting.auth.meta_openapi import META_OPENAPI_PATH
@@ -41,7 +41,7 @@ async def test_anonymous_refused_even_with_openapi_public(app):
 
 
 async def test_pat_without_permission_refused(app):
-    token = await admin_pat(app, [PERM_FEATURE_FLAGS_VIEW])
+    token = await admin_pat(app, [Permissions.VIEW])
     async with _client(app, Authorization=f"Bearer {token}") as c:
         assert (await c.get(META_OPENAPI_PATH)).status_code == 403
 

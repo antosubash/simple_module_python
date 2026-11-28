@@ -7,7 +7,8 @@ import uuid
 import httpx
 import pytest
 from fastapi import FastAPI
-from permissions.core.constants import PERM_MANAGE, PERM_VIEW, PERMISSION_GROUP
+from permissions.core.constants import PERMISSION_GROUP
+from permissions.core.constants import Permissions as PermissionsPermissions
 from permissions.core.service import PermissionService
 from permissions.module import PermissionsModule
 from simple_module_core.access.permissions import PermissionRegistry
@@ -22,8 +23,8 @@ class TestModuleHook:
     def test_declares_view_and_manage(self):
         reg = PermissionRegistry()
         PermissionsModule().register_permissions(reg)
-        assert PERM_VIEW in reg.all_permissions
-        assert PERM_MANAGE in reg.all_permissions
+        assert PermissionsPermissions.VIEW in reg.all_permissions
+        assert PermissionsPermissions.MANAGE in reg.all_permissions
 
 
 # ── PermissionService ──────────────────────────────────────────
@@ -33,7 +34,7 @@ class TestModuleHook:
 def registry() -> PermissionRegistry:
     reg = PermissionRegistry()
     reg.add_group("Products", ["products.view", "products.create"])
-    reg.add_group(PERMISSION_GROUP, [PERM_VIEW, PERM_MANAGE])
+    reg.add_group(PERMISSION_GROUP, [PermissionsPermissions.VIEW, PermissionsPermissions.MANAGE])
     return reg
 
 
@@ -239,15 +240,15 @@ class TestPermissionsAPI:
 
         resp = await authenticated_client.put(
             f"/api/permissions/roles/{USER_ROLE_ID}",
-            json={"permissions": [PERM_VIEW]},
+            json={"permissions": [PermissionsPermissions.VIEW]},
         )
         assert resp.status_code == 200
-        assert resp.json()["permissions"] == [PERM_VIEW]
+        assert resp.json()["permissions"] == [PermissionsPermissions.VIEW]
         assert resp.json()["role"]["name"] == "user"
 
         fetch = await authenticated_client.get(f"/api/permissions/roles/{USER_ROLE_ID}")
         assert fetch.status_code == 200
-        assert fetch.json()["permissions"] == [PERM_VIEW]
+        assert fetch.json()["permissions"] == [PermissionsPermissions.VIEW]
 
     async def test_put_missing_role_returns_404(self, authenticated_client: httpx.AsyncClient):
         resp = await authenticated_client.put(
@@ -275,14 +276,14 @@ class TestPermissionsAPI:
 
         resp = await authenticated_client.put(
             f"/api/permissions/users/{user_id}",
-            json={"permissions": [PERM_VIEW]},
+            json={"permissions": [PermissionsPermissions.VIEW]},
         )
         assert resp.status_code == 200
-        assert resp.json()["direct"] == [PERM_VIEW]
+        assert resp.json()["direct"] == [PermissionsPermissions.VIEW]
 
         fetch = await authenticated_client.get(f"/api/permissions/users/{user_id}")
         assert fetch.status_code == 200
-        assert fetch.json()["direct"] == [PERM_VIEW]
+        assert fetch.json()["direct"] == [PermissionsPermissions.VIEW]
 
     async def test_list_requires_auth(self, client: httpx.AsyncClient):
         # Unauthenticated API requests are redirected to the login page

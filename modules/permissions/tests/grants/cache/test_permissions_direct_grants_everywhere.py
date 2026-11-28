@@ -13,7 +13,7 @@ import uuid
 import httpx
 import pytest
 from fastapi import FastAPI
-from feature_flags.core.constants import PERM_FEATURE_FLAGS_VIEW, VIEW_PREFIX
+from feature_flags.core.constants import VIEW_PREFIX, Permissions
 from permissions.grants.source import clear_grants_cache
 from simple_module_test import forge_session_cookie, inertia_headers
 
@@ -65,7 +65,7 @@ async def test_grant_and_revoke_take_effect_on_framework_guarded_route(
         assert (await user.get(_GUARDED)).status_code == 403
 
         granted = await authenticated_client.put(
-            f"/api/permissions/users/{user_id}", json={"permissions": [PERM_FEATURE_FLAGS_VIEW]}
+            f"/api/permissions/users/{user_id}", json={"permissions": [Permissions.VIEW]}
         )
         assert granted.status_code == 200
         assert (await user.get(_GUARDED)).status_code == 200
@@ -82,9 +82,9 @@ async def test_grant_reaches_inertia_auth_permissions(
 ):
     user_id = await _seed_roleless_user(app)
     await authenticated_client.put(
-        f"/api/permissions/users/{user_id}", json={"permissions": [PERM_FEATURE_FLAGS_VIEW]}
+        f"/api/permissions/users/{user_id}", json={"permissions": [Permissions.VIEW]}
     )
     async with _client_for(app, user_id) as user:
         resp = await user.get(f"{VIEW_PREFIX}/", headers={"X-Inertia": "true"})
     assert resp.status_code == 200
-    assert PERM_FEATURE_FLAGS_VIEW in resp.json()["props"]["auth"]["permissions"]
+    assert Permissions.VIEW in resp.json()["props"]["auth"]["permissions"]

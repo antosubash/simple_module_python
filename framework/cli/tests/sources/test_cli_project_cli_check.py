@@ -62,7 +62,7 @@ def test_a_mismatch_warns_once(tmp_path: Path, capsys, command) -> None:
     assert "uv run smpy" in err
 
 
-@pytest.mark.parametrize("command", ["new", "update", "package-update"])
+@pytest.mark.parametrize("command", ["new", "update"])
 def test_version_changing_commands_do_not_warn(tmp_path: Path, capsys, command) -> None:
     root = _app(tmp_path / "demo", root_dev=["simple_module_cli==0.0.46"])
     warn_if_not_the_apps_cli(command, "0.0.45", root)

@@ -7,7 +7,6 @@ from typing import Final
 
 from auth.contracts.tokens import PAT_PREFIX, SERVICE_KEY_PREFIX
 from simple_module_core.access.permissions import PermissionCatalogue
-from simple_module_core.runtime.deprecation import deprecate
 
 MODULE_NAME: Final = "ApiTokens"
 MODULE_PACKAGE: Final = "api_tokens"
@@ -52,11 +51,6 @@ class Permissions(PermissionCatalogue, group=PERM_GROUP, label_key="api_tokens.p
     MANAGE = "api_tokens.manage"
 
 
-deprecate(
-    "api_tokens PERM_* constants", remove_in="0.0.50", use="api_tokens.core.constants.Permissions"
-)
-PERM_USE: Final = Permissions.USE
-PERM_MANAGE: Final = Permissions.MANAGE
 USER_ROLE: Final = "user"
 
 # Roles a service key may never hold: ``admin`` would be the wildcard on a

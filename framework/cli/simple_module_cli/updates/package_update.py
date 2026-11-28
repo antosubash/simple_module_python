@@ -1,4 +1,4 @@
-"""Plan source-aware Python and npm pin updates; keep the deprecated CLI alias.
+"""Plan source-aware Python and npm pin updates.
 
 Manifest planning is separate from installation so dry runs and tests need no
 package manager. The command surface and installation flow live in update_cmd.
@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Annotated
 
 import tomlkit
 import typer
@@ -28,7 +27,7 @@ from simple_module_cli.updates.package_update_deps import (
 from simple_module_cli.updates.package_update_git import plan_git
 from simple_module_cli.updates.package_update_npm import load_manifests, plan_npm
 
-__all__ = ["package_update", "run_update"]
+__all__ = ["run_update"]
 
 
 _CORE = "simple-module-core"
@@ -191,45 +190,3 @@ def run_update(
 
     _print_summary(all_changes, all_skips, dry_run)
     return relock
-
-
-def package_update(
-    path: Annotated[
-        Path,
-        typer.Option("--path", help="Project root or pyproject.toml. Defaults to cwd."),
-    ] = Path(),
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help="Show planned changes without writing."),
-    ] = False,
-    include_pre: Annotated[
-        bool,
-        typer.Option("--include-pre", help="Include pre-release versions."),
-    ] = False,
-    loosen: Annotated[
-        bool,
-        typer.Option(
-            "--loosen",
-            help="Rewrite Python constraints to `>=<latest>` instead of keeping their operator.",
-        ),
-    ] = False,
-) -> None:
-    """Deprecated alias for update (removed in 0.0.50)."""
-    from simple_module_cli.commands.update_cmd import run_update as update
-
-    try:
-        from simple_module_core.runtime.deprecation import deprecate
-    except ImportError:
-        import warnings
-
-        warnings.warn(
-            "smpy package-update is deprecated; removed in 0.0.50; use uv run smpy update",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-    else:
-        deprecate("smpy package-update", remove_in="0.0.50", use="uv run smpy update").warn()
-    typer.echo(
-        "Deprecated: use `uv run smpy update` (package-update is removed in 0.0.50).", err=True
-    )
-    update(path, dry_run=dry_run, include_pre=include_pre, loosen=loosen)

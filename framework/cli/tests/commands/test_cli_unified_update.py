@@ -74,22 +74,10 @@ def test_update_stops_at_failed_install_step(tmp_path, fake_pypi, fail_at, capsy
     assert "failed" in capsys.readouterr().err
 
 
-def test_alias_warns_and_forwards_options(tmp_path, fake_pypi, monkeypatch):
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "app"\nversion = "0"\ndependencies = ["simple_module_core==0.0.46"]\n'
-    )
-    monkeypatch.setattr(
-        "simple_module_cli.updates.package_update.default_fetcher",
-        fake_pypi({"simple_module_core": "0.0.47"}),
-    )
-    before = (tmp_path / "pyproject.toml").read_bytes()
-    with pytest.warns(DeprecationWarning, match="0.0.50"):
-        result = CliRunner().invoke(
-            app, ["package-update", "--path", str(tmp_path), "--dry-run", "--loosen"]
-        )
-    assert result.exit_code == 0, result.output
-    assert "simple_module_core>=0.0.47" in result.output
-    assert (tmp_path / "pyproject.toml").read_bytes() == before
+def test_package_update_alias_is_removed():
+    result = CliRunner().invoke(app, ["package-update", "--help"])
+    assert result.exit_code == 2
+    assert "No such command" in result.output
 
 
 @pytest.mark.parametrize("only", [None, "simple-module-blog"])
