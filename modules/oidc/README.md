@@ -67,7 +67,8 @@ SM_OIDC_ROLES_CLAIM_PATH=realm_access.roles
 
 `SM_OIDC_ROLES_CLAIM_PATH` seeds the roles claim path. Because `role_mapping`
 defaults to `{}` so no shared-IdP role grants app privileges until mapped,
-seed `oidc.role_mapping` before the first admin signs in (for example,
+seed `oidc.role_mapping` after `make migrate` and before the first admin signs in
+(with `simple_module_settings` installed:
 `SM_OIDC_ROLE_MAPPING='{"admin":"admin","user":"user"}' uv run smpy settings import-from-env --prefix SM_OIDC_ROLE_MAPPING`).
 A value saved in the Settings UI later wins.
 

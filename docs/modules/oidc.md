@@ -58,14 +58,17 @@ SM_OIDC_ROLES_CLAIM_PATH=realm_access.roles
 `SM_OIDC_ROLES_CLAIM_PATH` seeds the roles claim path. Because `role_mapping`
 defaults to `{}` (no external role grants privileges until mapped), also seed
 `oidc.role_mapping` before the first admin signs in so they can reach the
-Settings UI — for example, after `make migrate`:
+Settings UI — for example, with `simple_module_settings` installed and after
+`make migrate`:
 
 ```bash
 SM_OIDC_ROLE_MAPPING='{"admin":"admin","user":"user"}' \
   uv run smpy settings import-from-env --prefix SM_OIDC_ROLE_MAPPING
 ```
 
-A value saved in the Settings UI later wins over the seeded value.
+(Without `simple_module_settings`, seed the `oidc.role_mapping` JSON row in
+`settings_setting` from your host bootstrap script.) A value saved in the
+Settings UI later wins over the seeded value.
 
 Here `<app>` includes the application's scheme and host, and `<server>` is the
 Keycloak server (including any deployment prefix). Discovery is exactly
@@ -281,10 +284,11 @@ state (browser Back after signing in, or a second tab whose login another tab
 finished) sends a signed-in user on to `login_redirect_url` and answers anyone
 else with 419, the framework's "expired, sign in again" page. `/oidc/logged-out`
 likewise sends a signed-in visitor on to `login_redirect_url`. Entra support
-is single-tenant only. The directory lists only users who have signed in,
-reads cached names/emails and returns unknown roles (`None`), rather than
-claiming no roles. Activity statistics count last login; account creation dates
-are unknown. No remote IdP account listing is performed.
+is single-tenant only. The directory lists users who have signed in or been
+pre-created via `ensure_oidc_user`, reads cached names/emails and returns
+unknown roles (`None`), rather than claiming no roles. Activity statistics
+count recorded logins (`last_login_at`); account creation dates are unknown.
+No remote IdP account listing is performed.
 
 ## Shared protocol implementation
 

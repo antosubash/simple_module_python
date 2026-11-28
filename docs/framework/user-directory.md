@@ -63,7 +63,7 @@ The active auth provider installs its directory in `register_settings` with
 |---|---|---|
 | `users` | `users.core.directory.UsersDirectory` | every local account, roles via `users_user_role`, all three stats |
 | `keycloak` | `keycloak.identity.directory.KeycloakDirectory` | users who have signed in at least once (`keycloak_user_cache`); roles `None`; `created_this_month` `None`; `entity_type` `None` |
-| `oidc` | `oidc.identity.directory.OidcDirectory` | users who have signed in (`oidc_user_cache`); roles and creation stats unknown |
+| `oidc` | `oidc.identity.directory.OidcDirectory` | users who have signed in or been pre-created via `ensure_oidc_user` (`oidc_user_cache`); activity counts reflect recorded logins; roles and creation stats unknown |
 | none | `NullUserDirectory` | nobody; every stat `None`; `match_ids` `None` |
 
 A new provider implements the four methods and `entity_type`, and registers
