@@ -11,7 +11,18 @@ import {
 export const PART_CONCURRENCY = 4;
 const MAX_ATTEMPTS = 4;
 const BACKOFF_MS = 500;
-const BASE = '/api/file-storage/uploads';
+const DEFAULT_BASE = '/api/file-storage/uploads';
+
+function normalizeBase(base?: string): string {
+  const raw = (base ?? DEFAULT_BASE).trim();
+  if (!raw) return DEFAULT_BASE;
+  return raw.replace(/\/+$/, '');
+}
+
+/** Keep legacy storage keys for the default endpoint; scope custom endpoints by base. */
+function storageScope(base: string): string | undefined {
+  return base === DEFAULT_BASE ? undefined : base;
+}
 
 export interface RemotePart {
   no: number;
@@ -34,6 +45,8 @@ export interface RunOptions {
   signal: AbortSignal;
   /** Milliseconds before retry 1; doubles each time. Tests pass 0. */
   backoffMs?: number;
+  /** Base URL for the upload session endpoints. Defaults to `/api/file-storage/uploads`. */
+  base?: string;
 }
 
 /**
@@ -55,32 +68,35 @@ async function call<T>(method: string, url: string, json?: unknown): Promise<T> 
 }
 
 /** The stored session for this file, if the server still has it open. */
-export async function findSession(file: File): Promise<RemoteSession | null> {
-  const id = loadSessionId(file);
+export async function findSession(file: File, base?: string): Promise<RemoteSession | null> {
+  const normalized = normalizeBase(base);
+  const scope = storageScope(normalized);
+  const id = loadSessionId(file, scope);
   if (!id) return null;
   try {
-    const session = await call<RemoteSession>('GET', `${BASE}/${id}`);
+    const session = await call<RemoteSession>('GET', `${normalized}/${id}`);
     if (session.status === 'active' && session.total_size === file.size) return session;
   } catch (error) {
     // A network blip says nothing about the session; keep the id for next time.
     if (error instanceof UploadFailedError && error.status === undefined) return null;
   }
-  clearSessionId(file);
+  clearSessionId(file, scope);
   return null;
 }
 
 /** Abort the server session and forget it; best effort. */
-export async function discardSession(file: File, id: string): Promise<void> {
-  clearSessionId(file);
+export async function discardSession(file: File, id: string, base?: string): Promise<void> {
+  const normalized = normalizeBase(base);
+  clearSessionId(file, storageScope(normalized));
   try {
-    await call('DELETE', `${BASE}/${id}`);
+    await call('DELETE', `${normalized}/${id}`);
   } catch {
     // The reaper collects it at expiry.
   }
 }
 
-function createSession(file: File): Promise<RemoteSession> {
-  return call<RemoteSession>('POST', BASE, {
+function createSession(file: File, base: string): Promise<RemoteSession> {
+  return call<RemoteSession>('POST', base, {
     filename: file.name,
     content_type: file.type || 'application/octet-stream',
     total_size: file.size,
@@ -155,14 +171,16 @@ export async function runResumable(
   options: RunOptions,
   existing?: RemoteSession | null,
 ): Promise<void> {
-  const session = existing ?? (await createSession(file));
+  const base = normalizeBase(options.base);
+  const scope = storageScope(base);
+  const session = existing ?? (await createSession(file, base));
   if (options.signal.aborted) {
     // Cancelled while the create was in flight: the cancel found no session id
     // to discard, so this is the only place that can release it.
-    if (!existing) await discardSession(file, session.id);
+    if (!existing) await discardSession(file, session.id, base);
     throw new UploadAbortedError();
   }
-  saveSessionId(file, session.id);
+  saveSessionId(file, session.id, scope);
 
   const etags = new Map<number, string>(session.parts.map((p) => [p.no, p.etag]));
   const sent = new Map<number, number>(
@@ -192,7 +210,7 @@ export async function runResumable(
       try {
         const { urls } = await call<{ urls: Record<string, string> }>(
           'POST',
-          `${BASE}/${session.id}/part-urls`,
+          `${base}/${session.id}/part-urls`,
           { parts: [n] },
         );
         const etag = await putBlob(urls[String(n)], blob, inner.signal, (loaded) => {
@@ -218,7 +236,7 @@ export async function runResumable(
 
   try {
     await Promise.all(Array.from({ length: PART_CONCURRENCY }, worker));
-    await call('POST', `${BASE}/${session.id}/complete`, {
+    await call('POST', `${base}/${session.id}/complete`, {
       parts: [...etags].filter(([, etag]) => etag).map(([n, etag]) => ({ n, etag })),
     });
   } catch (error) {
@@ -229,5 +247,5 @@ export async function runResumable(
   } finally {
     options.signal.removeEventListener('abort', forward);
   }
-  clearSessionId(file);
+  clearSessionId(file, scope);
 }
