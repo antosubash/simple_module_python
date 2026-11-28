@@ -69,6 +69,7 @@ async def oidc_app(httpx_mock, request):
         "client_id": _AUDIENCE,
         "client_secret": "secret",
         "api_audience": "api",
+        "role_mapping": {"admin": "admin", "user": "user"},
     }
     config.update(getattr(request, "param", {}))
     oidc_settings = OidcSettings(**config)
