@@ -45,6 +45,7 @@ DEMO_READ_ONLY_DETAIL = "DEMO_READ_ONLY"
 #: Internal ASGI scope state marker set when an early guard defers a demo
 #: write to :class:`DemoWritePredicateMiddleware` after tenant resolution.
 _DEMO_DEFERRED_KEY = "_users_demo_write_deferred"
+_DEMO_DEFERRED_REACHED_KEY = "_users_demo_write_deferred_reached"
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 
@@ -86,16 +87,45 @@ def is_read_only_demo(app: FastAPI, user_id: str | UUID) -> bool:
     )
 
 
+def _match_effective_context(ctx: Any, route_path: str, method: str) -> dict[str, Any] | None:
+    path_regex = getattr(ctx, "path_regex", None)
+    if path_regex is None:
+        return None
+    matched = path_regex.match(route_path)
+    if matched is None:
+        return None
+    methods = getattr(ctx, "methods", None)
+    if methods is not None and method not in methods:
+        return None
+    convertors = getattr(ctx, "param_convertors", None) or {}
+    return {
+        key: convertors[key].convert(val) if key in convertors else val
+        for key, val in matched.groupdict().items()
+    }
+
+
 def _match_route_params(scope: Scope) -> dict[str, Any]:
     """Match FastAPI's router on ``scope`` without mutating it, returning path params."""
     app = scope.get("app")
     routes = getattr(getattr(app, "router", None), "routes", None)
     if not routes:
         return {}
+    route_path = get_route_path(scope)
+    method = scope.get("method", "GET")
     for route in routes:
         match, child_scope = route.matches(scope)
-        if match == Match.FULL:
-            return dict(child_scope.get("path_params", {}))
+        if match != Match.FULL:
+            continue
+        params = child_scope.get("path_params")
+        if params:
+            return dict(params)
+        effective_candidates = getattr(route, "effective_candidates", None)
+        if callable(effective_candidates):
+            for ctx in effective_candidates():
+                resolved = _match_effective_context(ctx, route_path, method)
+                if resolved is not None:
+                    return resolved
+        return {}
     return {}
 
 
@@ -191,15 +221,35 @@ class DemoReadOnlyMiddleware:
 
         # When resource/principal predicates are registered, carry the demo
         # classification forward so ``DemoWritePredicateMiddleware`` evaluates
-        # predicates after Auth and TenantMiddleware have run.
+        # predicates after Auth and TenantMiddleware have run. If Auth short-
+        # circuits an expired demo session before the deferred middleware runs,
+        # keep the demo-specific refusal response.
         allowlist = getattr(state, "demo_write_allowlist", None)
         if (
             allowlist is not None
             and allowlist.has_predicates
             and allowlist.has_predicate_middleware
         ):
-            scope.setdefault("state", {})[_DEMO_DEFERRED_KEY] = True
-            await self.app(scope, receive, send)
+            state_dict = scope.setdefault("state", {})
+            state_dict[_DEMO_DEFERRED_KEY] = True
+            state_dict[_DEMO_DEFERRED_REACHED_KEY] = False
+            replaced = False
+
+            async def _send_or_refuse(message: Any) -> None:
+                nonlocal replaced
+                if (
+                    message["type"] == "http.response.start"
+                    and not state_dict.get(_DEMO_DEFERRED_REACHED_KEY)
+                    and state_dict.get("user") is None
+                ):
+                    replaced = True
+                    await _refusal(scope)(scope, receive, send)
+                    return
+                if replaced:
+                    return
+                await send(message)
+
+            await self.app(scope, receive, _send_or_refuse)
             return
 
         await _refusal(scope)(scope, receive, send)
@@ -212,9 +262,11 @@ class DemoWritePredicateMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not scope.get("state", {}).get(_DEMO_DEFERRED_KEY):
+        state_dict = scope.get("state") or {}
+        if scope["type"] != "http" or not state_dict.get(_DEMO_DEFERRED_KEY):
             await self.app(scope, receive, send)
             return
+        state_dict[_DEMO_DEFERRED_REACHED_KEY] = True
 
         user = scope.get("state", {}).get("user")
         state = getattr(scope["app"].state, "users", None)

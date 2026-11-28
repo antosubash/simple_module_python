@@ -57,9 +57,15 @@ async def test_wildcard_method_route_allowlist(demo_app, demo_client):
 
 
 async def test_async_predicate_receives_route_params_and_app_relative_path(demo_app, demo_client):
-    @demo_app.post("/api/campaigns/{slug}/annotate")
+    from fastapi import APIRouter
+
+    router = APIRouter(prefix="/api/campaigns")
+
+    @router.post("/{slug}/annotate")
     async def annotate(slug: str):
         return {"slug": slug}
+
+    demo_app.include_router(router)
 
     seen: list[tuple[str, str | None, str]] = []
 
@@ -149,6 +155,16 @@ async def test_lapsed_and_stamp_only_demo_sessions_cannot_hit_public_post_with_p
     expired = await demo_client.post("/api/public/ping")
     assert expired.status_code == 403
     assert expired.json()["detail"] == DEMO_READ_ONLY_DETAIL
+
+    # Expired demo session on a protected write also keeps the demo refusal.
+    await demo_client.post(f"/api/users/auth/demo/{USER_ROLE_NAME}")
+    async with demo_app.state.sm.db.session_factory() as session:
+        await session.execute(update(User).values(session_version=100))
+        await session.commit()
+    clear_session_version_cache()
+    protected_expired = await demo_client.patch("/api/users/me", json={"full_name": "Owned"})
+    assert protected_expired.status_code == 403
+    assert protected_expired.json()["detail"] == DEMO_READ_ONLY_DETAIL
 
     # 2. Stamp-only session (no user_id in session, only the demo stamp).
     @demo_app.get("/api/public/stamp-only")

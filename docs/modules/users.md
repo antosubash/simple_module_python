@@ -466,7 +466,11 @@ def customize(app):
 ```
 
 Allowlist rules use `Pattern.fullmatch` against the app-relative route path
-(with dot-segment traversal paths always rejected). Allowing a write only lifts
+(with dot-segment traversal paths always rejected). Predicates receive a
+metadata-only `Request` (method, headers, query parameters, matched
+`request.path_params`, `request.state.demo_route_path`, and
+`request.state.tenant_id`, without an ASGI receive channel — do not call
+`await request.body()` or `await request.json()`). Allowing a write only lifts
 the demo read-only refusal — normal authentication, role, and permission checks
 still apply to the request.
 
