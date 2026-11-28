@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import signal
 import subprocess
@@ -48,9 +49,29 @@ def get(url: str, *, follow_redirects: bool = False, asset: bool = False) -> str
         return body.decode("utf-8")
 
 
+def build_command() -> list[str]:
+    """Return the docker build command, using BuildKit GHA cache when configured."""
+    scope = os.environ.get("DOCKER_BUILD_CACHE_SCOPE", "").strip()
+    if scope:
+        return [
+            "docker",
+            "buildx",
+            "build",
+            "--load",
+            "--cache-from",
+            f"type=gha,scope={scope}",
+            "--cache-to",
+            f"type=gha,mode=max,scope={scope}",
+            "-t",
+            "sm-ci-smoke",
+            ".",
+        ]
+    return ["docker", "build", "-t", "sm-ci-smoke", "."]
+
+
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
-    subprocess.run(["docker", "build", "-t", "sm-ci-smoke", "."], cwd=root, check=True)
+    subprocess.run(build_command(), cwd=root, check=True)
     container = f"sm-ci-smoke-{uuid4().hex}"
     passed = False
     try:

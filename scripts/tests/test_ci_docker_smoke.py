@@ -136,3 +136,23 @@ def test_http_requires_exactly_200(monkeypatch):
     monkeypatch.setattr(HTTPHandler, "http_open", lambda *args: response)
     with pytest.raises(RuntimeError, match="201"):
         smoke.get("http://127.0.0.1/")
+
+
+def test_build_command_uses_gha_cache_when_scope_is_set(monkeypatch):
+    monkeypatch.delenv("DOCKER_BUILD_CACHE_SCOPE", raising=False)
+    assert smoke.build_command() == ["docker", "build", "-t", "sm-ci-smoke", "."]
+
+    monkeypatch.setenv("DOCKER_BUILD_CACHE_SCOPE", "docker-smoke")
+    assert smoke.build_command() == [
+        "docker",
+        "buildx",
+        "build",
+        "--load",
+        "--cache-from",
+        "type=gha,scope=docker-smoke",
+        "--cache-to",
+        "type=gha,mode=max,scope=docker-smoke",
+        "-t",
+        "sm-ci-smoke",
+        ".",
+    ]

@@ -1,10 +1,10 @@
 name: Postgres tests
 
 # The full Python suite on Postgres (`make test-py-pg`), including the
-# `@pytest.mark.postgres` tests that SQLite cannot run. Parallel under xdist,
-# one database per worker (every test resets its schema), but still slower than
-# SQLite, so it is not part of the PR aggregate: it runs nightly, on demand, and
-# on PRs that touch database/tenancy or concurrency-sensitive modules (#508, #599).
+# `@pytest.mark.postgres` tests that SQLite cannot run. Sharded across 4
+# runners and parallel under xdist within each runner (one database per worker,
+# every test resets its schema), so it runs nightly, on demand, and on PRs that
+# touch database/tenancy or concurrency-sensitive modules (#508, #599).
 
 on:
   schedule:
@@ -20,6 +20,7 @@ on:
       - "modules/background_tasks/**"
       - "modules/file_storage/**"
       - "host/migrations/**"
+      - "scripts/pytest_shard.py"
       - ".github/workflows/postgres-tests.yml"
 
 concurrency:
@@ -41,9 +42,13 @@ env:
 
 jobs:
   python-tests-pg:
-    name: Python tests (Postgres)
+    name: Python tests (Postgres ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:16-alpine
@@ -81,4 +86,21 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
       - run: npm ci
-      - run: make test-py-pg
+      - name: Run Postgres test shard ${{ matrix.shard }}/4
+        shell: bash
+        run: |
+          set -o pipefail
+          uv run python scripts/pytest_shard.py \
+            --shard "${{ matrix.shard }}" \
+            --total 4 \
+            --exclude tests/e2e \
+            --exclude tests/perf \
+            --exclude tests/benchmarks \
+            --exclude framework/cli/tests/tooling/test_module_css_build.py \
+            -- -n 4 --dist loadgroup 2>&1 | tee pytest.log
+      - name: Record suite time
+        if: always()
+        shell: bash
+        run: |
+          echo "### Python tests (Postgres shard ${{ matrix.shard }}/4)" >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^=+ .*(passed|failed|error).* in [0-9.]+s' pytest.log | tail -n 1 >> "$GITHUB_STEP_SUMMARY" || true

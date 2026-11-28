@@ -106,15 +106,17 @@ Run what CI runs, in this order; a red push costs a review cycle.
    Changelog; cite issue numbers and migration revision ids; mark behaviour
    changes).
 
-CI (`.github/workflows/pr.yml`, aggregate job `pr-checks`): python-lint (the
-`make lint` checks above that are not JS), docs-build (`make ci-docs-build`,
-the VitePress site), python-typecheck, python-tests (Redis service), js-tests,
-js-lint (`biome ci --error-on-warnings`, plus the untranslated check),
-js-typecheck (plus `make ci-api-types-fresh`), js-build (`make ci-css-build`),
-migrations-roundtrip-pg, doctor (`make ci-doctor`: migrate a throwaway SQLite
-DB, `alembic check`, then `make doctor`), e2e-smoke, perf-guards,
-file-size-check, package-build, docker-smoke (`make ci-docker-smoke`: build and
-boot the production image, check health and a rendered asset; path-filtered on PRs).
+CI (`.github/workflows/pr.yml`, aggregate job `pr-checks`): python-checks (the
+`make lint` Python checks plus `make ci-doctor`, which migrates a throwaway
+SQLite DB, runs `alembic check` and `make doctor`), docs-build
+(`make ci-docs-build`, the VitePress site), python-tests (4 sharded runners
+with Redis service via `scripts/pytest_shard.py`), js-tests, js-checks
+(`biome ci --error-on-warnings`, untranslated check, `make ci-api-types-fresh`
+and `make ci-js-typecheck`), js-build (`make ci-css-build`),
+migrations-roundtrip-pg, e2e-smoke (2 sharded runners), perf-guards,
+package-build, docker-smoke (`make ci-docker-smoke` with BuildKit GHA cache;
+build and boot the production image, check health and a rendered asset;
+path-filtered on PRs).
 CI calls the same `make ci-*` targets as
 `make lint` (`make ci-check-ci-parity` enforces it), with
 `UV_SYNC_FLAGS=--locked` so a stale `uv.lock` fails: commit `uv.lock` whenever a
