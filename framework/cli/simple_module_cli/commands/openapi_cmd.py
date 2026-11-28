@@ -12,8 +12,10 @@ host's environment (run via ``uv run smpy openapi export``).
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -64,18 +66,109 @@ def _build_app(project_root: Path) -> Any:
     return create_app(merge_host_settings(strict=False, warn_unavailable=warn))
 
 
+def _load_app_from_spec(spec: str, project_root: Path) -> Any:
+    """Import ``module:factory`` (or ``module:app``) offline without touching a DB."""
+    if ":" not in spec:
+        typer.echo(
+            f"error: invalid --app value {spec!r}; "
+            "expected 'module:factory' (e.g. host.main:create_app).",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    module_name, attr_name = spec.split(":", 1)
+    module_name, attr_name = module_name.strip(), attr_name.strip()
+    if not module_name or not attr_name:
+        typer.echo(
+            f"error: invalid --app value {spec!r}; "
+            "expected 'module:factory' (e.g. host.main:create_app).",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+    try:
+        from simple_module_hosting.boot.host import offline_app_build
+    except ImportError:
+        typer.echo(
+            "error: simple_module_hosting is not installed — run this from a host "
+            "project (`uv run smpy openapi ...`).",
+            err=True,
+        )
+        raise typer.Exit(code=1) from None
+
+    root_str = str(project_root.resolve())
+    added_path = root_str not in sys.path
+    if added_path:
+        sys.path.insert(0, root_str)
+    prev_cwd = Path.cwd()
+    try:
+        with offline_app_build():
+            try:
+                mod = importlib.import_module(module_name)
+            except Exception as exc:
+                typer.echo(f"error: could not import {module_name!r}: {exc}", err=True)
+                raise typer.Exit(code=1) from None
+            if not hasattr(mod, attr_name):
+                typer.echo(
+                    f"error: module {module_name!r} has no attribute {attr_name!r}.",
+                    err=True,
+                )
+                raise typer.Exit(code=1)
+            target = getattr(mod, attr_name)
+            if hasattr(target, "openapi"):
+                app = target
+            elif callable(target):
+                try:
+                    app = target()
+                except Exception as exc:
+                    typer.echo(f"error: calling {spec!r} failed: {exc}", err=True)
+                    raise typer.Exit(code=1) from None
+            else:
+                typer.echo(
+                    f"error: {spec!r} is neither a FastAPI app nor a callable factory.",
+                    err=True,
+                )
+                raise typer.Exit(code=1)
+    finally:
+        os.chdir(prev_cwd)
+        if added_path and root_str in sys.path:
+            sys.path.remove(root_str)
+
+    if not hasattr(app, "openapi"):
+        typer.echo(f"error: {spec!r} did not return a FastAPI application.", err=True)
+        raise typer.Exit(code=1)
+    return app
+
+
 @openapi_app.command("export")
 def export(
     out: Annotated[Path, typer.Option("--out", help="File to write.")] = Path("openapi.json"),
     module: _ModuleOption = None,
+    app_factory: Annotated[
+        str | None,
+        typer.Option(
+            "--app",
+            help=(
+                "Import path 'module:factory' (or 'module:app') to export the real host "
+                "app offline, including host routers and customize."
+            ),
+        ),
+    ] = None,
 ) -> None:
     """Write the host's OpenAPI document (``/api/**`` only) to ``--out``."""
-    schema = _build_app(_project_root()).openapi()
+    out_path = out.resolve()
+    project_root = _project_root()
+    host_app = (
+        _load_app_from_spec(app_factory, project_root) if app_factory else _build_app(project_root)
+    )
+    schema = host_app.openapi()
+    paths = schema.get("paths")
+    if isinstance(paths, dict) and any(not p.startswith("/api/") for p in paths):
+        schema = {**schema, "paths": {p: v for p, v in paths.items() if p.startswith("/api/")}}
     if module:
         schema = filter_operations(schema, module)
 
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(schema, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(schema, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     typer.echo(f"wrote {out} ({len(schema.get('paths', {}))} paths)")
 
 

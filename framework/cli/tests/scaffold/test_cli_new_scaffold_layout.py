@@ -70,8 +70,10 @@ def test_sm_new_default_wires_workspace_in_pyproject(tmp_path: Path) -> None:
         ["new", "demo", "--yes", "--db", "sqlite", "--no-install", "--dest", str(target)],
     )
     workspace_pyproject = (target / "pyproject.toml").read_text()
-    assert "[tool.uv.workspace]" in workspace_pyproject
-    assert 'members = ["host", "modules/*"]' in workspace_pyproject
+    ws_data = tomllib.loads(workspace_pyproject)
+    assert ws_data["tool"]["uv"]["workspace"]["members"] == ["host", "modules/*", "cli"]
+    assert "demo-cli" in ws_data["project"]["dependencies"]
+    assert ws_data["tool"]["uv"]["sources"]["demo-cli"] == {"workspace": True}
 
     host_pyproject = (target / "host" / "pyproject.toml").read_text()
     assert "simple_module_hello" in host_pyproject
