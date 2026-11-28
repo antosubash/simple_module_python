@@ -1,4 +1,5 @@
 import { configureI18n, keys } from '@simple-module-py/i18n';
+import { setCsrfToken } from '@simple-module-py/ui/lib/csrf-token';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -43,6 +44,7 @@ const baseProps = {
 describe('ApiTokens/DeviceApprove', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setCsrfToken('csrf-test-token');
   });
 
   it('renders code lookup form when no request is loaded', () => {
@@ -80,7 +82,35 @@ describe('ApiTokens/DeviceApprove', () => {
         scopes: ['api_tokens.use', 'feature_flags.view'],
         expires_in_days: 90,
       }),
-      expect.any(Object),
+      expect.objectContaining({
+        headers: { 'X-CSRF-Token': 'csrf-test-token' },
+      }),
+    );
+  });
+
+  it('submits deny with the session CSRF header', () => {
+    render(
+      <DeviceApprove
+        {...baseProps}
+        code="ABCD-2345"
+        request_info={{
+          id: 'req-1',
+          user_code: 'ABCD-2345',
+          client_name: 'smdev',
+          hostname: 'laptop',
+          tenant_hint: 'acme',
+          expires_at: '2026-12-01T00:00:00Z',
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: d.deny }));
+    expect(post).toHaveBeenCalledWith(
+      '/api-tokens/device/deny',
+      { user_code: 'ABCD-2345', request_id: 'req-1' },
+      expect.objectContaining({
+        headers: { 'X-CSRF-Token': 'csrf-test-token' },
+      }),
     );
   });
 

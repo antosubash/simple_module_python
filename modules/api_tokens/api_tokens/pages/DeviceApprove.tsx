@@ -15,6 +15,7 @@ import { Input } from '@simple-module-py/ui/components/ui/input';
 import { Label } from '@simple-module-py/ui/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@simple-module-py/ui/components/ui/native-select';
 import { AuthenticatedLayout } from '@simple-module-py/ui/layouts/AuthenticatedLayout';
+import { currentCsrfToken } from '@simple-module-py/ui/lib/csrf-token';
 import { AlertCircle, CheckCircle2, ShieldAlert, Terminal } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
 
@@ -76,7 +77,10 @@ function DeviceApprove(props: DeviceApproveProps) {
         scopes: chosenScopes,
         expires_in_days: expiryDays,
       },
-      { onFinish: () => setBusy(false) },
+      {
+        headers: { 'X-CSRF-Token': currentCsrfToken() ?? '' },
+        onFinish: () => setBusy(false),
+      },
     );
   }
 
@@ -89,7 +93,10 @@ function DeviceApprove(props: DeviceApproveProps) {
         user_code: props.request_info.user_code,
         request_id: props.request_info.id,
       },
-      { onFinish: () => setBusy(false) },
+      {
+        headers: { 'X-CSRF-Token': currentCsrfToken() ?? '' },
+        onFinish: () => setBusy(false),
+      },
     );
   }
 
