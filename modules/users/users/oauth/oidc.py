@@ -10,18 +10,41 @@ from __future__ import annotations
 
 import secrets
 from collections.abc import Collection
-from typing import Any
+from typing import Any, get_args
+from urllib.parse import urlsplit
 
 import httpx
 from auth.oidc_common.jwks import JWKSCache
 from httpx_oauth.clients.openid import OpenIDConfigurationError
-from httpx_oauth.oauth2 import BaseOAuth2
+from httpx_oauth.oauth2 import BaseOAuth2, OAuth2ClientAuthMethod
 
 from users.oauth.identity import OAuthIdentity, text_or_none
 from users.oauth.microsoft import IdTokenError
 
 _SCOPES = ["openid", "profile", "email"]
 _REQUIRED_DISCOVERY_KEYS = ("issuer", "authorization_endpoint", "token_endpoint", "jwks_uri")
+_WELL_KNOWN_SUFFIX = "/.well-known/openid-configuration"
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _allowed_url(url: str) -> bool:
+    """HTTPS, or plain HTTP to loopback only, with no embedded credentials or templates."""
+    parts = urlsplit(url)
+    if not parts.hostname or parts.username or parts.password or "{" in url:
+        return False
+    return parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in _LOOPBACK_HOSTS)
+
+
+def _select_auth_method(
+    doc: dict[str, Any], key: str, default: OAuth2ClientAuthMethod = "client_secret_basic"
+) -> OAuth2ClientAuthMethod:
+    raw = doc.get(key)
+    supported = get_args(OAuth2ClientAuthMethod)
+    if isinstance(raw, list):
+        for method in raw:
+            if method in supported:
+                return method
+    return default
 
 
 class GenericOidc(BaseOAuth2[dict[str, Any]]):
@@ -42,20 +65,33 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
         self.openid_configuration = doc
         self.issuer: str = doc["issuer"]
         self.jwks_uri: str = doc["jwks_uri"]
+        userinfo = doc.get("userinfo_endpoint")
         self.userinfo_endpoint: str | None = (
-            doc["userinfo_endpoint"]
-            if isinstance(doc.get("userinfo_endpoint"), str) and doc["userinfo_endpoint"]
-            else None
+            userinfo if isinstance(userinfo, str) and _allowed_url(userinfo) else None
         )
+        revocation = doc.get("revocation_endpoint")
+        revocation_endpoint = (
+            revocation if isinstance(revocation, str) and _allowed_url(revocation) else None
+        )
+        refresh_supported = "refresh_token" in doc.get("grant_types_supported", [])
         self._jwks = JWKSCache(self.jwks_uri, issuer=self.issuer, audience=client_id)
         super().__init__(
             client_id,
             client_secret,
             authorize_endpoint=doc["authorization_endpoint"],
             access_token_endpoint=doc["token_endpoint"],
-            refresh_token_endpoint=doc["token_endpoint"],
+            refresh_token_endpoint=doc["token_endpoint"] if refresh_supported else None,
+            revoke_token_endpoint=revocation_endpoint,
             name=name,
             base_scopes=base_scopes or list(_SCOPES),
+            token_endpoint_auth_method=_select_auth_method(
+                doc, "token_endpoint_auth_methods_supported"
+            ),
+            revocation_endpoint_auth_method=(
+                _select_auth_method(doc, "revocation_endpoint_auth_methods_supported")
+                if revocation_endpoint
+                else None
+            ),
         )
 
     async def identity(
@@ -140,7 +176,11 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
 
 
 def _fetch_discovery(url: str) -> dict[str, Any]:
-    """Fetch and validate an OIDC discovery document synchronously (off-loop via OidcDiscovery)."""
+    """Fetch and validate an OIDC discovery document (OIDC Discovery 1.0 §4.3)."""
+    if not _allowed_url(url):
+        raise OpenIDConfigurationError(
+            "OIDC discovery URL must use HTTPS (or loopback HTTP in development)"
+        )
     try:
         with httpx.Client(timeout=10.0) as client:
             response = client.get(url)
@@ -149,7 +189,15 @@ def _fetch_discovery(url: str) -> dict[str, Any]:
     except (httpx.HTTPError, ValueError) as exc:
         raise OpenIDConfigurationError(str(exc)) from exc
     if not isinstance(doc, dict) or not all(
-        isinstance(doc.get(key), str) and doc[key].strip() for key in _REQUIRED_DISCOVERY_KEYS
+        isinstance(doc.get(key), str) and _allowed_url(doc[key]) for key in _REQUIRED_DISCOVERY_KEYS
     ):
-        raise OpenIDConfigurationError("OIDC discovery document missing required endpoints")
+        raise OpenIDConfigurationError("OIDC discovery document missing valid HTTPS endpoints")
+    # OIDC Discovery 1.0 §4.3: issuer must match the configured discovery URL's issuer prefix.
+    stripped = url.split("?", 1)[0].split("#", 1)[0]
+    if stripped.endswith(_WELL_KNOWN_SUFFIX):
+        expected_issuer = stripped[: -len(_WELL_KNOWN_SUFFIX)].rstrip("/")
+        if doc["issuer"].rstrip("/") != expected_issuer:
+            raise OpenIDConfigurationError(
+                f"OIDC discovery issuer {doc['issuer']!r} does not match discovery URL"
+            )
     return doc

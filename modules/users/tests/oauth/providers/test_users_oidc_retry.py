@@ -198,14 +198,24 @@ async def test_settings_reload_resets_backoff_and_can_disable_provider(httpx_moc
 
 def test_boot_warning_redacts_credentials_query_and_exception(httpx_mock, caplog):
     app = _app()
+    # A credentialed URL is refused locally before any HTTP call and still redacted in logs.
     app.state.users.settings.oauth_oidc_discovery_url = (
         "https://operator:url-password@idp.example/.well-known/openid-configuration"
         "?token=query-secret#fragment-secret"
     )
+    _build_oauth_clients(app)
+    assert DISCOVERY_URL in caplog.text
+    for secret in ("url-password", "query-secret", "fragment-secret"):
+        assert secret not in caplog.text
+
+    caplog.clear()
+    app.state.users.settings.oauth_oidc_discovery_url = (
+        "https://idp.example/.well-known/openid-configuration?token=query-secret#fragment-secret"
+    )
     httpx_mock.add_exception(httpx.ConnectError("private-secret"))
     _build_oauth_clients(app)
     assert DISCOVERY_URL in caplog.text
-    for secret in ("url-password", "query-secret", "fragment-secret", "private-secret"):
+    for secret in ("query-secret", "fragment-secret", "private-secret"):
         assert secret not in caplog.text
 
 

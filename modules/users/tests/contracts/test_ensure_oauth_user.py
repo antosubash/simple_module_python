@@ -127,3 +127,41 @@ async def test_record_profile_backfills_null_email_from_verified_idp_claim(db_se
         await db_session.execute(select(OAuthAccount).where(col(OAuthAccount.user_id) == uid))
     ).scalar_one()
     assert link.issuer == "https://idp.example"
+
+
+async def test_ensure_oauth_user_validates_inputs_and_handles_backfill_conflict(db_session):
+    import pytest
+
+    with pytest.raises(ValueError, match="invalid email"):
+        await ensure_oauth_user(db_session, "oidc", "bad-email-sub", email="not-an-email")
+
+    with pytest.raises(ValueError, match="oauth_name"):
+        await ensure_oauth_user(db_session, "", "sub-1")
+
+    uid = await ensure_oauth_user(db_session, "oidc", "unscoped-sub", email=None)
+    await db_session.commit()
+    user = await db_session.get(User, uid)
+    assert user is not None
+
+    other = User(email="taken@example.com", is_active=True, is_verified=True)
+    db_session.add(other)
+    await db_session.commit()
+
+    await record_profile(
+        db_session,
+        user,
+        "oidc",
+        OAuthIdentity(
+            account_id="unscoped-sub",
+            email="taken@example.com",
+            email_verified=True,
+            subject="unscoped-sub",
+            issuer="https://idp.example",
+        ),
+        created=False,
+        sync_name=False,
+    )
+    await db_session.commit()
+    assert user.email is None
+
+    assert await ensure_oauth_user(db_session, "oidc", "unscoped-sub") == uid

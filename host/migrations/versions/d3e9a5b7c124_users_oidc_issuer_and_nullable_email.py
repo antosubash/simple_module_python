@@ -76,6 +76,14 @@ def downgrade() -> None:
                 f"Cannot downgrade d3e9a5b7c124 while {dup_oauth} (oauth_name, account_id) "
                 "identity collision(s) span multiple issuers."
             )
+        bound_issuers = bind.execute(
+            sa.text(f"SELECT count(*) FROM {_OAUTH_TABLE} WHERE issuer != ''")
+        ).scalar_one()
+        if bound_issuers:
+            raise RuntimeError(
+                f"Cannot downgrade d3e9a5b7c124 while {bound_issuers} OAuth link(s) "
+                "carry issuer bindings."
+            )
 
     op.drop_index(_EMAIL_LOWER_INDEX, table_name=_USER_TABLE, if_exists=True)
     op.drop_index(op.f("ix_users_user_email"), table_name=_USER_TABLE, if_exists=True)

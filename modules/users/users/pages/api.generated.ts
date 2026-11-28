@@ -900,11 +900,8 @@ export interface components {
         };
         /** UserDetailsUpdate */
         UserDetailsUpdate: {
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
+            /** Email */
+            email?: string | null;
             /** Full Name */
             full_name?: string | null;
         };

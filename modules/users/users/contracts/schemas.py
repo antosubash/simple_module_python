@@ -132,7 +132,7 @@ class UserAdminCreate(SQLModel):
 
 
 class UserDetailsUpdate(SQLModel):
-    email: EmailStr
+    email: EmailStr | None = None
     full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
 
 

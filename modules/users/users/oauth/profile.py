@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import col
 
 from users.models import OAuthAccount, User
@@ -63,15 +64,21 @@ async def record_profile(
         link.extra = identity.extra or None
         link.last_sign_in_at = datetime.now(UTC)
     if user.email is None and identity.email and identity.email_verified:
-        normalized = identity.email.strip().lower()
-        taken = await session.scalar(
-            select(User.id)
-            .where(func.lower(col(User.email)) == normalized, col(User.id) != user.id)
-            .limit(1)
-        )
-        if taken is None:
-            user.email = normalized
-            user.is_verified = True
+        normalized = _clip(identity.email.lower(), _LINK_TEXT_MAX)
+        if normalized:
+            try:
+                async with session.begin_nested():
+                    res = await session.execute(
+                        update(User)
+                        .where(col(User.id) == user.id, col(User.email).is_(None))
+                        .values(email=normalized, is_verified=True)
+                    )
+                    if (res.rowcount or 0) == 1:
+                        user.email = normalized
+                        user.is_verified = True
+            except IntegrityError:
+                # Another account already owns this email: keep signing in without overwriting.
+                pass
     name = _clip(identity.display_name, _FULL_NAME_MAX)
     if name and (sync_name or (created and not user.full_name)) and user.full_name != name:
         user.full_name = name

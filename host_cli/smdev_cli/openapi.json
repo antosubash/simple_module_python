@@ -11575,8 +11575,15 @@
       "UserDetailsUpdate": {
         "properties": {
           "email": {
-            "type": "string",
-            "format": "email",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "email"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Email"
           },
           "full_name": {
@@ -11593,9 +11600,6 @@
           }
         },
         "type": "object",
-        "required": [
-          "email"
-        ],
         "title": "UserDetailsUpdate"
       },
       "UserInvite": {
