@@ -17,6 +17,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Added
 
 - OIDC: `oidc.contracts.ensure_oidc_user(session, issuer, subject, *, email=None, full_name=None, user_id=None) -> UUID` idempotently reserves a stable framework UUID for an `(issuer, subject)` pair before the user's first OIDC sign-in (#1218).
+- Users: `users.contracts.allow_demo_write(app, method, pattern)` and `users.contracts.allow_demo_write_predicate(app, predicate)` let hosts and modules allow demo accounts to write to specific routes or resources while keeping the rest of the instance read-only; `auth` `principal_guards` now accept async callables as well as sync ones (#1216).
 - Hosting / Core: `CspSourceRegistry.exempt_prefix(prefix, *, exempt_frame_options=False)` lets a module take ownership of the `Content-Security-Policy` (and optionally `X-Frame-Options`) for a route prefix such as `/p/`, while `SecurityHeadersMiddleware` keeps `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and HSTS enforced (#1284).
 
 ### Changed

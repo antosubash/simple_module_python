@@ -30,6 +30,7 @@ from simple_module_hosting.frontend.inertia_deps import is_inertia_request
 from simple_module_hosting.pipeline.redirects import safe_referer_or_root
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+from starlette.routing import get_route_path
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from users.core.constants import SESSION_USER_ID_KEY
@@ -61,11 +62,16 @@ _ALLOWED_PREFIXES = ("/api/users/auth/demo/",)
 
 
 def _write_is_allowed(scope: Scope) -> bool:
-    return (
-        scope.get("method", "GET") in _SAFE_METHODS
-        or scope["path"] in _ALLOWED_PATHS
-        or scope["path"].startswith(_ALLOWED_PREFIXES)
-    )
+    method = scope.get("method", "GET")
+    if method in _SAFE_METHODS:
+        return True
+    route_path = get_route_path(scope)
+    if route_path in _ALLOWED_PATHS or route_path.startswith(_ALLOWED_PREFIXES):
+        return True
+    app = scope.get("app")
+    state = getattr(getattr(app, "state", None), "users", None)
+    allowlist = getattr(state, "demo_write_allowlist", None)
+    return allowlist is not None and allowlist.matches_route(method, route_path)
 
 
 def is_read_only_demo(app: FastAPI, user_id: str | UUID) -> bool:
@@ -76,13 +82,16 @@ def is_read_only_demo(app: FastAPI, user_id: str | UUID) -> bool:
     )
 
 
-def demo_principal_refusal(request: Request) -> Response | None:
+async def demo_principal_refusal(request: Request) -> Response | None:
     """Auth's post-resolution guard, including fallback principal resolvers."""
-    if not _write_is_allowed(request.scope) and is_read_only_demo(
-        request.app, request.state.user.id
-    ):
-        return _refusal(request.scope)
-    return None
+    if _write_is_allowed(request.scope):
+        return None
+    if not is_read_only_demo(request.app, request.state.user.id):
+        return None
+    allowlist = getattr(getattr(request.app.state, "users", None), "demo_write_allowlist", None)
+    if allowlist is not None and await allowlist.allows_principal(request, request.state.user):
+        return None
+    return _refusal(request.scope)
 
 
 def is_demo_session(scope: Scope, demo_user_ids) -> bool:
@@ -143,6 +152,13 @@ class DemoReadOnlyMiddleware:
             return
 
         if not is_demo_session(scope, getattr(state, "demo_user_ids", ())):
+            await self.app(scope, receive, send)
+            return
+
+        # When resource/principal predicates are registered, defer refusal to
+        # ``demo_principal_refusal`` so the predicate receives the resolved principal.
+        allowlist = getattr(state, "demo_write_allowlist", None)
+        if allowlist is not None and allowlist.has_predicates:
             await self.app(scope, receive, send)
             return
 
