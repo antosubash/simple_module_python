@@ -7,6 +7,7 @@ this field?" questions live together and are testable without a FastAPI app.
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any, Literal, get_args, get_origin
 
@@ -87,7 +88,7 @@ def choices_for(info) -> list[str] | None:
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def numeric_bounds_for(info) -> dict[str, int | float]:

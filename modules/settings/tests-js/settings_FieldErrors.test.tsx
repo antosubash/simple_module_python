@@ -196,4 +196,6 @@ test('clientFieldError checks min, max, exclusive bounds, integer and nullable',
   expect(
     clientFieldError({ ...field, type: 'float', input_type: 'float', exclusive_max: 1 }, 1),
   ).toBeDefined();
+  expect(clientFieldError({ ...base, nullable: true }, Number.NaN)).toBeDefined();
+  expect(clientFieldError({ ...base, is_secret: true }, '1234')).toBeUndefined();
 });

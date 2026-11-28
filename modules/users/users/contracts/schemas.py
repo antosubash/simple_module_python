@@ -21,11 +21,11 @@ MAX_INVITE_MESSAGE_LENGTH = 1000
 paragraph of context, short enough that it cannot be used to stuff arbitrary
 content into outbound mail."""
 
-MAX_FULL_NAME_LENGTH = 200
+MAX_FULL_NAME_LENGTH = 255
 """Ceiling on a user's display name across profile, invite and admin forms.
 
-Matches the frontend ``maxLength`` and stays below the ``VARCHAR(255)`` column
-limit so oversized inputs fail cleanly with 422 instead of a database error."""
+Matches the ``VARCHAR(255)`` column on ``users_user.full_name`` so oversized
+inputs fail cleanly with 422 instead of a database truncation error."""
 
 USER_STATES = ("active", "unverified", "invited", "disabled")
 """What a row in the users table *is*, as one word.

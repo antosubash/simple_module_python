@@ -89,7 +89,8 @@ export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
                   if (fullNameError) setFullNameError(null);
                 }}
                 placeholder={t(keys.users.common.name_placeholder)}
-                maxLength={200}
+                maxLength={255}
+                disabled={saving}
                 aria-invalid={!!fullNameError}
                 aria-describedby={fullNameError ? nameErrorId : undefined}
                 className="max-lg:min-h-11"

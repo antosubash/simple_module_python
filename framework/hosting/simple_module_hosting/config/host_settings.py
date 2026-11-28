@@ -198,10 +198,10 @@ class HostSettings(BaseSettings):
     """Serve ``/api/openapi.json`` outside development, anonymously. Off by default:
     the schema lists every endpoint, so exposing it is an operator decision."""
 
-    db_pool_size: int = Field(default=10, ge=1, le=1000, json_schema_extra=_RESTART_DB)
-    db_max_overflow: int = Field(default=20, ge=0, le=1000, json_schema_extra=_RESTART_DB)
+    db_pool_size: int = Field(default=10, ge=0, le=1000, json_schema_extra=_RESTART_DB)
+    db_max_overflow: int = Field(default=20, ge=-1, le=1000, json_schema_extra=_RESTART_DB)
     db_pool_pre_ping: bool = Field(default=True, json_schema_extra=_RESTART_DB)
-    db_pool_recycle: int = Field(default=1800, ge=0, le=86400, json_schema_extra=_RESTART_DB)
+    db_pool_recycle: int = Field(default=1800, ge=-1, le=86400, json_schema_extra=_RESTART_DB)
     db_pool_timeout: int = Field(default=30, ge=1, le=3600, json_schema_extra=_RESTART_DB)
     """Seconds a request waits for a pooled connection before failing."""
     db_connect_timeout: int = Field(default=10, ge=1, le=3600, json_schema_extra=_RESTART_DB)

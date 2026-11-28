@@ -61,7 +61,7 @@ function Manage(page: ManageProps) {
   const [busy, setBusy] = useState(false);
   const changes = countBrandingChanges(form, baseline);
   const locked = !canManage || busy;
-  const appNameValid = form.appName.trim().length > 0;
+  const appNameValid = form.appName.replace(/^[\s\u0085]+|[\s\u0085]+$/g, '').length > 0;
   const colorValid = isValidColor(form.color);
   const accent = normalizeHex(form.color) ?? DEFAULT_SWATCH;
 

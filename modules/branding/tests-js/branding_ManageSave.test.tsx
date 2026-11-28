@@ -77,6 +77,9 @@ describe('branding Manage publish', () => {
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByRole('alert')).toHaveTextContent(keys.branding.manage.app_name_required);
 
+    fireEvent.change(input, { target: { value: '\u0085' } });
+    expect(publishBtn).toBeDisabled();
+
     fireEvent.change(input, { target: { value: 'Globex' } });
     expect(publishBtn).toBeEnabled();
     expect(input).toHaveAttribute('aria-invalid', 'false');

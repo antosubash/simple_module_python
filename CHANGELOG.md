@@ -20,7 +20,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
-- Users: enforce `MAX_FULL_NAME_LENGTH = 200` on `full_name` across user input schemas (`SelfProfileUpdate`, `UserUpdate`, `UserCreate`, `UserInvite`, `UserAdminCreate`, `UserDetailsUpdate`, `AcceptInviteRequest`) so oversized names return 422 instead of a database error, surface inline field errors on `ProfileDetailsCard`, match `maxLength={200}` on admin user edit `DetailsCard`, and pluralize the Add people email chip counter (`1 address` vs `N addresses`) (#1282, #1283).
+- Users: enforce `MAX_FULL_NAME_LENGTH = 255` on `full_name` across user input schemas (`SelfProfileUpdate`, `UserUpdate`, `UserCreate`, `UserInvite`, `UserAdminCreate`, `UserDetailsUpdate`, `AcceptInviteRequest`) so oversized names return 422 instead of a database truncation error, surface inline field errors on `ProfileDetailsCard`, and pluralize the Add people email chip counter (`1 address` vs `N addresses`) (#1282, #1283).
 - Branding: validate non-empty `app_name` client-side on `/admin/branding` with an inline alert and disabled Publish button (#1283).
 - Settings: extract pydantic numeric bounds (`ge`/`le`/`gt`/`lt`) into module settings metadata, wire HTML `min`/`max` and client-side range validation with Save disabled on invalid values, and add upper/lower bounds on host and background-tasks database pool settings (#1283).
 

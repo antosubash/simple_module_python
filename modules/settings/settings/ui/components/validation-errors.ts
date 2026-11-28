@@ -85,6 +85,7 @@ export function splitValidationErrors(
 }
 
 export function clientFieldError(field: SettingsFieldMeta, value: unknown): string | undefined {
+  if (field.is_secret || field.control || field.choices?.length) return undefined;
   const kind = field.input_type ?? field.type;
   if (kind !== 'int' && kind !== 'float') return undefined;
   const k = keys.settings.validation;
