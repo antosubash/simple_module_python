@@ -86,7 +86,7 @@ def test_db_package_requires_sqlmodel_with_utcdatetime():
 
     pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
     deps = tomllib.loads(pyproject.read_text())["project"]["dependencies"]
-    sqlmodel_reqs = [Requirement(d) for d in deps if Requirement(d).name == "sqlmodel"]
+    sqlmodel_reqs = [req for raw in deps if (req := Requirement(raw)).name == "sqlmodel"]
     assert len(sqlmodel_reqs) == 1
     spec = sqlmodel_reqs[0].specifier
     assert Version("0.0.44") not in spec

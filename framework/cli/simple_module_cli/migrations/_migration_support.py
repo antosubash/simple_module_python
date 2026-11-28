@@ -32,6 +32,7 @@ def resolve_project_root(*, fallback: Path | None = None) -> Path:
             if (
                 root.name == "host"
                 and depth < _PROJECT_WALK_LIMIT
+                and root != home
                 and parent != home
                 and not parent.stat().st_mode & 0o002
                 and any(
@@ -45,6 +46,8 @@ def resolve_project_root(*, fallback: Path | None = None) -> Path:
             return root
         if package_root is None and (root / "pyproject.toml").is_file():
             package_root = root
+        if root == home:
+            break
     return package_root or fallback or cwd
 
 

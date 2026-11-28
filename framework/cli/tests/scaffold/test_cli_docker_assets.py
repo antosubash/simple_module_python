@@ -218,6 +218,8 @@ def test_dockerfile_runs_gen_pages_before_frontend_build(tmp_path: Path) -> None
     # Plural `heads` — singular errors once a second module ships its own
     # migration branch label.
     assert "alembic upgrade heads" in dockerfile
+    runtime_stage = dockerfile.split("AS runtime", 1)[1]
+    assert "SM_PROJECT_ROOT=/app" in runtime_stage
 
 
 def test_flat_mode_gets_flat_dockerfile_variant(tmp_path: Path) -> None:
@@ -226,16 +228,10 @@ def test_flat_mode_gets_flat_dockerfile_variant(tmp_path: Path) -> None:
     dockerfile = (target / "docker" / "host.Dockerfile").read_text()
     assert "flat-layout" in dockerfile
     assert "cd host" not in dockerfile
-    assert "SM_PROJECT_ROOT=/app" in dockerfile
+    runtime_stage = dockerfile.split("AS runtime", 1)[1]
+    assert "SM_PROJECT_ROOT=/app" in runtime_stage
     assert (target / "docker-compose.yml").is_file()
     assert (target / ".dockerignore").is_file()
-
-
-def test_workspace_dockerfile_pins_sm_project_root(tmp_path: Path) -> None:
-    target = tmp_path / "demo"
-    _create(target)
-    dockerfile = (target / "docker" / "host.Dockerfile").read_text()
-    assert "SM_PROJECT_ROOT=/app" in dockerfile
 
 
 def test_makefile_gets_docker_targets(tmp_path: Path) -> None:

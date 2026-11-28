@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from simple_module_core.migrations.support import resolve_project_root
+from simple_module_core.migrations.support import resolve_alembic_ini, resolve_project_root
 
 
 def test_resolve_project_root_finds_markers_when_cwd_is_home(monkeypatch, tmp_path: Path) -> None:
@@ -41,6 +41,8 @@ def test_resolve_project_root_finds_flat_alembic_when_cwd_is_home(
 def test_resolve_project_root_falls_back_when_cwd_is_home_without_markers(
     monkeypatch, tmp_path: Path
 ) -> None:
+    """When cwd == $HOME has no markers, discovery must not cross above $HOME."""
+    (tmp_path / "alembic.ini").touch()
     home_dir = tmp_path / "home"
     home_dir.mkdir()
     fallback = tmp_path / "fallback"
@@ -51,6 +53,7 @@ def test_resolve_project_root_falls_back_when_cwd_is_home_without_markers(
     monkeypatch.chdir(home_dir)
 
     assert resolve_project_root(fallback=fallback) == fallback
+    assert resolve_alembic_ini() is None
 
 
 def test_resolve_project_root_does_not_walk_up_into_home(monkeypatch, tmp_path: Path) -> None:
