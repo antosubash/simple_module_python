@@ -165,28 +165,33 @@ async def test_exempt_prefix_uses_app_relative_route_path_with_root_path():
 
 
 async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_preserves_304():
-    def _resp(status: int = 200, headers: dict[str, str] | None = None):
-        return HTMLResponse("ok", status_code=status, headers=headers)
+    def _resp(status: int = 200, csp: str | None = None):
+        hdrs = {"Content-Security-Policy": csp} if csp is not None else None
+        return HTMLResponse("ok", status_code=status, headers=hdrs)
 
     registry = CspSourceRegistry()
     registry.exempt_prefix("/p/", exempt_frame_options=True)
+    bad_csps = {
+        "blank": "   ",
+        "delim": " ; , ; ",
+        "unknown": "default_src 'none'",
+        "bare-tt": "require-trusted-types-for",
+    }
     app = SecurityHeadersMiddleware(
         Starlette(
             routes=[
                 Route("/p/missing", lambda _r: _resp(404)),
-                Route("/p/blank", lambda _r: _resp(headers={"Content-Security-Policy": "   "})),
-                Route("/p/delim", lambda _r: _resp(headers={"Content-Security-Policy": " ; , ; "})),
-                Route(
-                    "/p/unknown",
-                    lambda _r: _resp(headers={"Content-Security-Policy": "default_src 'none'"}),
-                ),
+                *[Route(f"/p/{k}", lambda _r, v=v: _resp(csp=v)) for k, v in bad_csps.items()],
                 Route("/p/cached", lambda _r: PlainTextResponse("", status_code=304)),
                 Route(
                     "/p/cached-xfo",
                     lambda _r: PlainTextResponse(
                         "",
                         status_code=304,
-                        headers={"X-Frame-Options": "ALLOWALL", "Content-Security-Policy": " ; "},
+                        headers={
+                            "X-Frame-Options": "ALLOWALL",
+                            "Content-Security-Policy": "require-trusted-types-for",
+                        },
                     ),
                 ),
             ]
@@ -196,9 +201,7 @@ async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_pre
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         missing = await client.get("/p/missing")
-        blank = await client.get("/p/blank")
-        delim = await client.get("/p/delim")
-        unknown = await client.get("/p/unknown")
+        bad_resps = [await client.get(f"/p/{k}") for k in bad_csps]
         not_mod = await client.get("/p/cached")
         not_mod_xfo = await client.get("/p/cached-xfo")
 
@@ -206,7 +209,7 @@ async def test_exempt_prefix_keeps_host_headers_when_response_has_no_csp_and_pre
     assert "script-src 'self' 'nonce-" in missing.headers["content-security-policy"]
     assert missing.headers["x-frame-options"] == "SAMEORIGIN"
 
-    for empty_resp in (blank, delim, unknown):
+    for empty_resp in bad_resps:
         assert any(
             "script-src 'self' 'nonce-" in v
             for v in empty_resp.headers.get_list("content-security-policy")

@@ -34,7 +34,8 @@ _HTTP_NOT_MODIFIED = 304
 _REFERRER_STRICT_ORIGIN = "strict-origin-when-cross-origin"
 
 
-_ENFORCING_CSP_DIRECTIVES = frozenset(
+_VALUELESS_CSP_DIRECTIVES = frozenset({b"sandbox", b"upgrade-insecure-requests"})
+_VALUED_CSP_DIRECTIVES = frozenset(
     {
         b"default-src",
         b"script-src",
@@ -55,9 +56,6 @@ _ENFORCING_CSP_DIRECTIVES = frozenset(
         b"base-uri",
         b"form-action",
         b"frame-ancestors",
-        b"sandbox",
-        b"upgrade-insecure-requests",
-        b"require-trusted-types-for",
         b"trusted-types",
         b"fenced-frame-src",
     }
@@ -68,7 +66,16 @@ def _has_csp_directive(value: bytes) -> bool:
     """Return True if a serialized CSP header carries a recognized enforcing directive."""
     for part in value.replace(b",", b";").split(b";"):
         tokens = part.split()
-        if tokens and tokens[0].lower() in _ENFORCING_CSP_DIRECTIVES:
+        if not tokens:
+            continue
+        name = tokens[0].lower()
+        if name in _VALUELESS_CSP_DIRECTIVES:
+            return True
+        if name in _VALUED_CSP_DIRECTIVES and len(tokens) >= 2:
+            return True
+        if name == b"require-trusted-types-for" and any(
+            t.lower() == b"'script'" for t in tokens[1:]
+        ):
             return True
     return False
 
