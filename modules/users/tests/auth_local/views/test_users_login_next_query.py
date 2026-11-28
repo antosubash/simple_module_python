@@ -144,3 +144,10 @@ async def test_failed_render_does_not_consume_clear_history_flag():
         await inertia.render("Error", {})
     assert inertia.cleared is True
     assert session.get(SESSION_CLEAR_HISTORY_KEY) is True
+
+
+async def test_clear_history_key_is_preserved_across_sign_in(users_app):
+    from simple_module_hosting.frontend.inertia_deps import SESSION_CLEAR_HISTORY_KEY
+    from simple_module_hosting.pipeline.session import sign_in_preserved_keys
+
+    assert SESSION_CLEAR_HISTORY_KEY in sign_in_preserved_keys(users_app)
