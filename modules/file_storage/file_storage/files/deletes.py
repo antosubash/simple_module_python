@@ -123,7 +123,7 @@ class FileStorageDeletes:
                     select(StoredFile)
                     .where(col(StoredFile.id) == row.id)
                     .with_for_update()
-                    .execution_options(include_deleted=True)
+                    .execution_options(include_deleted=True, populate_existing=True)
                 )
             ).scalar_one_or_none()
             if locked is None or locked.is_deleted:

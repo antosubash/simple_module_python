@@ -26,6 +26,8 @@ def downgrade() -> None:
             "no active upload sessions have owner_module set."
         )
     bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        bind.execute(sa.text(f"LOCK TABLE {_TABLE} IN ACCESS EXCLUSIVE MODE"))
     active_tagged = bind.execute(
         sa.text(
             "SELECT count(*) FROM file_storage_upload_session "

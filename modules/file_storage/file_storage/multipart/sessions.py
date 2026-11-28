@@ -230,7 +230,10 @@ class UploadSessionService(UploadGuards):
         await self._lock_quota()
         await self._lock(session)
         if session.status == constants.UploadStatus.COMPLETED and session.file_id:
-            existing = await self.files.get(session.file_id)
+            try:
+                existing = await self.files.get(session.file_id)
+            except StoredFileNotFoundError as exc:
+                raise UploadNotFoundError(str(session.id)) from exc
             return StoredFileOut.model_validate(queries.to_out_dict(existing)), False
         await self._require_open(session)
         check_owner_module_upload(
@@ -249,7 +252,7 @@ class UploadSessionService(UploadGuards):
         if missing or mismatched or set(held) - set(wanted):
             raise PartsMismatchError(missing, sorted(set(mismatched)))
 
-        authorized_id = await authorize_session_publish(self.files, session)
+        authorized = await authorize_session_publish(self.files, session)
         await backend.complete_multipart(
             session.key, session.backend_upload_id, [held[n] for n in wanted]
         )
@@ -270,18 +273,20 @@ class UploadSessionService(UploadGuards):
             raise
 
         try:
-            row = StoredFile(
-                id=authorized_id if authorized_id is not None else uuid.uuid4(),
-                tenant_id=session.tenant_id,
-                key=session.key,
-                filename=session.filename,
-                content_type=session.content_type,
-                size_bytes=info.size,
-                backend=self.files.backend.backend_id,
-                checksum_sha256=None,
-                public=session.public,
-                owner_module=session.owner_module,
-            )
+            row_kwargs: dict = {
+                "tenant_id": session.tenant_id,
+                "key": session.key,
+                "filename": session.filename,
+                "content_type": session.content_type,
+                "size_bytes": info.size,
+                "backend": self.files.backend.backend_id,
+                "checksum_sha256": None,
+                "public": session.public,
+                "owner_module": session.owner_module,
+            }
+            if authorized is not None:
+                row_kwargs["id"], row_kwargs["created_at"] = authorized
+            row = StoredFile(**row_kwargs)
             self.db.add(row)
             await self.db.flush()
             await self.db.refresh(row)
