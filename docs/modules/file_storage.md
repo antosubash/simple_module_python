@@ -171,9 +171,10 @@ resumable multipart uploads, #1285), or `file_storage.contracts.store_path(...,
 owner_module=...)` (for worker jobs, #1277). This tag is deliberately absent
 from the generic upload and PATCH request schemas: a client cannot choose or
 remove a module's policy. Migration `f999a1b2c3d4` adds the nullable column on `file_storage_stored_file`
-and migration `c2d8f4a91e30` adds it on `file_storage_upload_session`; existing
-rows remain untagged and retain uploader / `file_storage.manage` access,
-including the uploader's ability to publish.
+and migration `c2d8f4a91e30` adds it on `file_storage_upload_session`. Existing
+untagged `StoredFile` rows retain uploader / `file_storage.manage` access
+(including the uploader's ability to publish), whereas `UploadSession` lookup
+always remains scoped to the session's original uploader (`created_by`).
 
 Registration lives in `simple_module_core.access.file_access`, which imports no storage
 module. Register once from `register_settings(app)`; the registry belongs to that
@@ -233,9 +234,10 @@ registry-backed service refuses `public=True` for a never-publishable or unknown
 tag before writing bytes. A service constructed directly should receive the
 app's registry via `policies=file_access_policies(app)` when publishing tagged
 uploads. Uploads with a tag may be stored privately before its policy is loaded;
-generic routes hide them until the matching policy is registered. Services
-constructed with `principal=` also check the publish action on tagged public
-uploads and compensate the backend write if authorization fails.
+generic routes hide them until the matching policy is registered. Services constructed with `principal=` also check `ACTION_PUBLISH` on tagged
+public uploads: one-shot uploads compensate the backend write on denial, while
+resumable multipart `complete()` checks `ACTION_PUBLISH` before assembling the
+parts so staged parts remain intact for an authorized retry.
 
 Policies implement the existing `ResourcePolicy` protocol and receive the
 request's resolved `ResourcePrincipal` (including token scope limits). Their

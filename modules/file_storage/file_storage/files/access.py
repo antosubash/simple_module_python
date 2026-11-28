@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from simple_module_core.access.file_access import (
@@ -76,12 +77,22 @@ def check_owner_module_upload(
         raise PermissionDenied("resource:publish")
 
 
-async def authorize_session_publish(files: Any, session: Any) -> None:
-    """Authorize ``ACTION_PUBLISH`` in a rolled-back savepoint before consuming parts."""
+async def authorize_session_publish(files: Any, session: Any) -> uuid.UUID | None:
+    """Authorize ``ACTION_PUBLISH`` in a rolled-back savepoint before consuming parts.
+
+    Returns the pre-allocated ``StoredFile.id`` so completion persists the exact
+    UUID the policy approved. Translates an invisible-row lookup into
+    ``UploadNotFoundError`` so HTTP completion returns 404 rather than 500.
+    """
     if not (session.public and session.owner_module is not None and files.access is not None):
-        return
+        return None
+    from file_storage.files.service import StoredFileNotFoundError
+    from file_storage.multipart.support import UploadNotFoundError
+
+    file_id = uuid.uuid4()
     async with files.db.begin_nested() as sp:
         probe = StoredFile(
+            id=file_id,
             tenant_id=session.tenant_id,
             key=session.key,
             filename=session.filename,
@@ -96,5 +107,8 @@ async def authorize_session_publish(files: Any, session: Any) -> None:
         await files.db.flush()
         try:
             await files.get(probe.id, action=ACTION_PUBLISH)
+        except StoredFileNotFoundError as exc:
+            raise UploadNotFoundError(str(session.id)) from exc
         finally:
             await sp.rollback()
+    return file_id

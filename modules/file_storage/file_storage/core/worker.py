@@ -24,7 +24,7 @@ from simple_module_db.engine.callbacks import register_on_commit
 from starlette.datastructures import Headers
 
 from file_storage.backends.guard import require_backend
-from file_storage.contracts import FileDeleted, FileUploaded, NotSupportedError, StoredFileOut
+from file_storage.contracts import FileUploaded, NotSupportedError, StoredFileOut
 from file_storage.core.scope import owning_tenant
 from file_storage.core.worker_support import backend_and_settings
 from file_storage.files.downloads import presigned_download_url
@@ -197,10 +197,6 @@ def delete_file(file_id: UUID) -> None:
         async with independent_session(factory) as db:
             service = FileStorageService(db, backend, settings)
             row = await service.delete(file_id, drop_object=False)
-            register_on_commit(db, partial(service.drop_object, row))
-            register_on_commit(
-                db,
-                partial(bus.publish, FileDeleted(file_id=row.id, key=row.key)),
-            )
+            service.register_delete_callbacks(bus, row)
 
     run_on_worker_loop(delete)

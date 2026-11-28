@@ -54,3 +54,18 @@ def test_upload_session_owner_module_migration_downgrade_guard(tmp_path: Path) -
         cols = [c["name"] for c in sa.inspect(conn).get_columns("file_storage_upload_session")]
         assert "owner_module" not in cols
     engine.dispose()
+
+
+def test_upload_session_owner_module_migration_refuses_offline_downgrade() -> None:
+    mig_path = (
+        Path(__file__).resolve().parents[5]
+        / "host/migrations/versions/c2d8f4a91e30_file_storage_upload_session_owner_module.py"
+    )
+    spec = importlib.util.spec_from_file_location("upload_session_owner_mig_offline", mig_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    ctx = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True})
+    with Operations.context(ctx), pytest.raises(RuntimeError, match="Offline downgrade"):
+        mod.downgrade()

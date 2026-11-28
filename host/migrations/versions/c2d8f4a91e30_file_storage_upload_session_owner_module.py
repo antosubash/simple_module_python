@@ -20,6 +20,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_context().as_sql:
+        raise RuntimeError(
+            "Offline downgrade of c2d8f4a91e30 is not supported; run online to verify "
+            "no active upload sessions have owner_module set."
+        )
     bind = op.get_bind()
     active_tagged = bind.execute(
         sa.text(

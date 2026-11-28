@@ -236,7 +236,6 @@ class UploadSessionService(UploadGuards):
         check_owner_module_upload(
             session.owner_module, public=session.public, policies=self.files.policies
         )
-        await authorize_session_publish(self.files, session)
 
         backend = self.backend
         held = {p.no: p for p in await self.parts(session)}
@@ -250,6 +249,7 @@ class UploadSessionService(UploadGuards):
         if missing or mismatched or set(held) - set(wanted):
             raise PartsMismatchError(missing, sorted(set(mismatched)))
 
+        authorized_id = await authorize_session_publish(self.files, session)
         await backend.complete_multipart(
             session.key, session.backend_upload_id, [held[n] for n in wanted]
         )
@@ -271,6 +271,7 @@ class UploadSessionService(UploadGuards):
 
         try:
             row = StoredFile(
+                id=authorized_id if authorized_id is not None else uuid.uuid4(),
                 tenant_id=session.tenant_id,
                 key=session.key,
                 filename=session.filename,
