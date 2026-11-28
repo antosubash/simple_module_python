@@ -187,8 +187,10 @@
   "invite_fields": {
     "label": "E-Mail-Adressen",
     "chip_placeholder": "Liste einfügen oder Adresse eingeben und Enter drücken…",
-    "counter": "{count} Adressen · {invalid} ungültig",
-    "counter_clean": "{count} Adressen",
+    "counter_one": "{count} Adresse · {invalid} ungültig",
+    "counter_other": "{count} Adressen · {invalid} ungültig",
+    "counter_clean_one": "{count} Adresse",
+    "counter_clean_other": "{count} Adressen",
     "remove_chip": "{email} entfernen",
     "roles_label": "Rollen für alle Personen dieser Gruppe",
     "message_label": "Nachricht (optional)",

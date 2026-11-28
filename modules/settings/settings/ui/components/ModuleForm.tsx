@@ -10,7 +10,7 @@ import type { FieldMeta } from './FieldInput';
 import { ModuleFieldRow } from './ModuleFieldRow';
 import { SaveBar } from './SaveBar';
 import { TestConnectionButton } from './TestConnectionButton';
-import { splitValidationErrors } from './validation-errors';
+import { splitValidationErrors, validateModuleFields } from './validation-errors';
 
 export type ModuleView = {
   module_name: string;
@@ -88,6 +88,11 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
   }, [m.fields, values, baseline]);
 
   const dirty = modifiedFields.size > 0;
+  const clientErrors = useMemo(
+    () => validateModuleFields(m.fields, values, modifiedFields),
+    [m.fields, values, modifiedFields],
+  );
+  const hasClientErrors = Object.keys(clientErrors).length > 0;
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   const groups = useMemo(() => groupFields(m.fields), [m.fields]);
@@ -107,7 +112,7 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
   }
 
   async function onSave() {
-    if (submitting.current || !dirty) return;
+    if (submitting.current || !dirty || hasClientErrors) return;
     submitting.current = true;
     setBusy(true);
     setSaved(false);
@@ -124,9 +129,7 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
     if (!result.ok) {
       handleFailure(result);
     } else {
-      // Keeping the form mounted lets the confirmation remain visible instead
-      // of being discarded by an immediate Inertia reload.
-      // A saved secret goes back to its mask: the typed value leaves the form.
+      // Keep form mounted so the confirmation stays visible; remask saved secrets.
       const masked = Object.fromEntries(
         m.fields.filter((f) => f.is_secret && f.name in changed).map((f) => [f.name, '••••••••']),
       );
@@ -172,9 +175,7 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
       ...prev,
       values: { ...prev.values, [name]: prev.baseline[name] },
     }));
-    // Take the field's live value from the reload itself: when the page never
-    // reloaded after a save, the fresh props equal the old ones and the
-    // [initial] effect does not fire, leaving the reverted value on screen.
+    // Read the reverted value from the reload in case initial props match.
     router.reload({
       only: ['modules'],
       onSuccess: (page) => {
@@ -235,9 +236,7 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
         </div>
       )}
 
-      {/* No inner scroller: the cards grow and the page scrolls, which is one
-          scrollbar for the screen instead of nested ones. The scroll margin
-          keeps a field tabbed into view clear of the sticky save bar. */}
+      {/* No inner scroller; scroll-mb keeps focused fields clear of SaveBar. */}
       <div ref={fieldsRef} className="flex flex-col gap-5 [&_*]:scroll-mb-28">
         {groups.map(([group, fields]) => (
           <Card
@@ -265,7 +264,7 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
                   modified={modifiedFields.has(f.name)}
                   // Cancel must not restore a stale secret mask during a save.
                   disabled={busy && f.is_secret}
-                  error={errors[f.name]}
+                  error={errors[f.name] ?? clientErrors[f.name]}
                   onReset={() => onReset(f.name)}
                   onChange={(name, v) => {
                     setSaved(false);
@@ -290,6 +289,7 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
         unsaved={modifiedFields.size}
         busy={busy}
         saved={saved}
+        invalid={hasClientErrors}
         onSave={onSave}
         onDiscard={onDiscard}
       />

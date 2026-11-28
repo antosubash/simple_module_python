@@ -84,3 +84,23 @@ def choices_for(info) -> list[str] | None:
         if match:
             return match.group(1).split("|")
     return None
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def numeric_bounds_for(info) -> dict[str, int | float]:
+    """Extract numeric ``ge``/``gt``/``le``/``lt`` bounds from pydantic field metadata."""
+    bounds: dict[str, int | float] = {}
+    for constraint in info.metadata:
+        for attr, key in (
+            ("ge", "min"),
+            ("gt", "exclusive_min"),
+            ("le", "max"),
+            ("lt", "exclusive_max"),
+        ):
+            val = getattr(constraint, attr, None)
+            if _is_number(val):
+                bounds[key] = val
+    return bounds

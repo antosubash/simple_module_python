@@ -590,6 +590,7 @@ export const keys = {
   branding: {
     manage: {
       app_name_label: 'branding.manage.app_name_label',
+      app_name_required: 'branding.manage.app_name_required',
       banner_label: 'branding.manage.banner_label',
       banner_placeholder: 'branding.manage.banner_placeholder',
       banner_severity_danger: 'branding.manage.banner_severity_danger',
@@ -2327,6 +2328,10 @@ export const keys = {
       chip_placeholder: 'users.invite_fields.chip_placeholder',
       counter: 'users.invite_fields.counter',
       counter_clean: 'users.invite_fields.counter_clean',
+      counter_clean_one: 'users.invite_fields.counter_clean_one',
+      counter_clean_other: 'users.invite_fields.counter_clean_other',
+      counter_one: 'users.invite_fields.counter_one',
+      counter_other: 'users.invite_fields.counter_other',
       label: 'users.invite_fields.label',
       message_label: 'users.invite_fields.message_label',
       message_placeholder: 'users.invite_fields.message_placeholder',

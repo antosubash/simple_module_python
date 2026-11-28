@@ -21,6 +21,12 @@ MAX_INVITE_MESSAGE_LENGTH = 1000
 paragraph of context, short enough that it cannot be used to stuff arbitrary
 content into outbound mail."""
 
+MAX_FULL_NAME_LENGTH = 200
+"""Ceiling on a user's display name across profile, invite and admin forms.
+
+Matches the frontend ``maxLength`` and stays below the ``VARCHAR(255)`` column
+limit so oversized inputs fail cleanly with 422 instead of a database error."""
+
 USER_STATES = ("active", "unverified", "invited", "disabled")
 """What a row in the users table *is*, as one word.
 
@@ -57,19 +63,19 @@ class UserCreate(CreateUpdateDictModel, SQLModel):
     is_active: bool | None = True
     is_superuser: bool | None = False
     is_verified: bool | None = False
-    full_name: str | None = None
+    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
 
 
 class UserUpdate(CreateUpdateDictModel, SQLModel):
     password: str | None = None
     email: EmailStr | None = None
-    full_name: str | None = None
+    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
 
 
 # Admin + invite + self profile
 class UserInvite(SQLModel):
     email: EmailStr
-    full_name: str | None = None
+    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
     role_names: list[str] = []
 
 
@@ -121,13 +127,13 @@ class BulkInviteResponse(SQLModel):
 class UserAdminCreate(SQLModel):
     email: EmailStr
     password: str
-    full_name: str | None = None
+    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
     role_names: list[str] = []
 
 
 class UserDetailsUpdate(SQLModel):
     email: EmailStr
-    full_name: str | None = None
+    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
 
 
 class UserListItem(SQLModel):
@@ -180,7 +186,7 @@ class LoginRequest(SQLModel):
 class AcceptInviteRequest(SQLModel):
     token: str
     password: str
-    full_name: str | None = None
+    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
     """What the invitee calls themselves. Optional because an admin may have
     filled it in when minting the invite, in which case the form pre-fills and
     a blank submit must not wipe it."""
@@ -191,7 +197,7 @@ class PasswordResetLink(SQLModel):
 
 
 class SelfProfileUpdate(SQLModel):
-    full_name: str | None = None
+    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
 
 
 class SelfPasswordChange(SQLModel):

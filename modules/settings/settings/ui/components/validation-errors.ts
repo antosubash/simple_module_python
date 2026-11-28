@@ -5,6 +5,7 @@
 // field -- is surfaced at form level so a 422 is never swallowed.
 
 import { keys, type TranslationKey, t } from '@simple-module-py/i18n';
+import type { SettingsFieldMeta } from '@simple-module-py/ui/extensions';
 
 export interface ValidationDetail {
   loc?: (string | number)[];
@@ -79,6 +80,48 @@ export function splitValidationErrors(
     } else {
       out.form.push(loc.length ? `${loc.join('.')}: ${msg}` : msg);
     }
+  }
+  return out;
+}
+
+export function clientFieldError(field: SettingsFieldMeta, value: unknown): string | undefined {
+  const kind = field.input_type ?? field.type;
+  if (kind !== 'int' && kind !== 'float') return undefined;
+  const k = keys.settings.validation;
+  if (value === null || value === undefined || value === '') {
+    return field.nullable ? undefined : t(k.required);
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return t(kind === 'int' ? k.integer : k.number);
+  }
+  if (kind === 'int' && !Number.isInteger(value)) {
+    return t(k.integer);
+  }
+  if (field.min != null && value < field.min) {
+    return t(k.greater_than_equal, { limit: field.min });
+  }
+  if (field.exclusive_min != null && value <= field.exclusive_min) {
+    return t(k.greater_than, { limit: field.exclusive_min });
+  }
+  if (field.max != null && value > field.max) {
+    return t(k.less_than_equal, { limit: field.max });
+  }
+  if (field.exclusive_max != null && value >= field.exclusive_max) {
+    return t(k.less_than, { limit: field.exclusive_max });
+  }
+  return undefined;
+}
+
+export function validateModuleFields(
+  fields: readonly SettingsFieldMeta[],
+  values: Record<string, unknown>,
+  modified: ReadonlySet<string>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const field of fields) {
+    if (!modified.has(field.name)) continue;
+    const msg = clientFieldError(field, values[field.name]);
+    if (msg) out[field.name] = msg;
   }
   return out;
 }

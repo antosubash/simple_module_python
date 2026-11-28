@@ -53,6 +53,7 @@ export function DetailsCard({
               id="edit-full-name"
               type="text"
               value={fullName}
+              maxLength={200}
               onChange={(e) => onFullNameChange(e.target.value)}
               placeholder={t(keys.users.details_card.name_placeholder)}
             />

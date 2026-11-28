@@ -11,10 +11,12 @@ _RESTART = {"requires_restart": True, "group": "Database"}
 class WorkerDatabaseSettings(BaseSettings):
     """Inherited by BackgroundTasksSettings with its SM_BG_TASKS_ env prefix."""
 
-    db_pool_size: int = Field(default=2, ge=1, json_schema_extra=_RESTART)
-    db_max_overflow: int = Field(default=3, ge=0, json_schema_extra=_RESTART)
-    db_recycle: int = Field(default=1800, ge=0, json_schema_extra=_RESTART)
-    db_statement_timeout_ms: int | None = Field(default=None, ge=0, json_schema_extra=_RESTART)
+    db_pool_size: int = Field(default=2, ge=1, le=1000, json_schema_extra=_RESTART)
+    db_max_overflow: int = Field(default=3, ge=0, le=1000, json_schema_extra=_RESTART)
+    db_recycle: int = Field(default=1800, ge=0, le=86400, json_schema_extra=_RESTART)
+    db_statement_timeout_ms: int | None = Field(
+        default=None, ge=0, le=3_600_000, json_schema_extra=_RESTART
+    )
 
 
 def worker_database_options(host: Any, worker: WorkerDatabaseSettings) -> dict[str, int]:

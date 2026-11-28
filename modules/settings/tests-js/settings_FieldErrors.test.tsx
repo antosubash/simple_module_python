@@ -5,6 +5,7 @@ import { expect, test, vi } from 'vitest';
 import type { FieldMeta } from '../settings/ui/components/FieldInput';
 import { ModuleFieldRow } from '../settings/ui/components/ModuleFieldRow';
 import { ModuleForm } from '../settings/ui/components/ModuleForm';
+import { clientFieldError } from '../settings/ui/components/validation-errors';
 
 vi.mock('@inertiajs/react', () => ({ router: { reload: vi.fn() } }));
 configureI18n({ locale: 'en', messages: { 'settings.modules_form.invalid_json': 'Invalid JSON' } });
@@ -135,4 +136,64 @@ test('a rejected save focuses the first invalid field and editing clears its err
   expect(control).not.toHaveAttribute('aria-invalid', 'true');
   expect(screen.queryByText('Out of range')).not.toBeInTheDocument();
   vi.unstubAllGlobals();
+});
+
+test('validates numeric bounds client-side and disables Save until in range', () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  const poolField: FieldMeta = {
+    ...field,
+    name: 'db_pool_size',
+    type: 'int',
+    input_type: 'int',
+    value: 2,
+    default: 2,
+    min: 1,
+    max: 1000,
+  };
+  render(
+    <ModuleForm
+      module={{
+        package: 'test',
+        module_name: 'Test',
+        env_prefix: 'SM_TEST_',
+        class_name: 'TestSettings',
+        fields: [poolField],
+      }}
+    />,
+  );
+  const input = screen.getByRole('spinbutton');
+  expect(input).toHaveAttribute('min', '1');
+  expect(input).toHaveAttribute('max', '1000');
+
+  fireEvent.change(input, { target: { value: '999999' } });
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByRole('alert')).toBeInTheDocument();
+  const saveBtn = screen.getByRole('button', { name: /save/i });
+  expect(saveBtn).toBeDisabled();
+  fireEvent.click(saveBtn);
+  expect(fetchMock).not.toHaveBeenCalled();
+
+  fireEvent.change(input, { target: { value: '10' } });
+  expect(input).not.toHaveAttribute('aria-invalid', 'true');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(saveBtn).toBeEnabled();
+  vi.unstubAllGlobals();
+});
+
+test('clientFieldError checks min, max, exclusive bounds, integer and nullable', () => {
+  const base: FieldMeta = { ...field, type: 'int', input_type: 'int', min: 1, max: 10 };
+  expect(clientFieldError(base, 1)).toBeUndefined();
+  expect(clientFieldError(base, 10)).toBeUndefined();
+  expect(clientFieldError(base, 0)).toBeDefined();
+  expect(clientFieldError(base, 11)).toBeDefined();
+  expect(clientFieldError(base, 2.5)).toBeDefined();
+  expect(clientFieldError(base, null)).toBeDefined();
+  expect(clientFieldError({ ...base, nullable: true }, null)).toBeUndefined();
+  expect(
+    clientFieldError({ ...field, type: 'float', input_type: 'float', exclusive_min: 0 }, 0),
+  ).toBeDefined();
+  expect(
+    clientFieldError({ ...field, type: 'float', input_type: 'float', exclusive_max: 1 }, 1),
+  ).toBeDefined();
 });

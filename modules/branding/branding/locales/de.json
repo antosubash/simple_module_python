@@ -8,6 +8,7 @@
     "publish": "Branding veröffentlichen",
     "publishing": "Wird veröffentlicht…",
     "app_name_label": "App-Name",
+    "app_name_required": "Geben Sie einen App-Namen ein.",
     "primary_color_label": "Primärfarbe",
     "primary_color_invalid": "Geben Sie eine Hex-Farbe wie #0f766e oder #0fe ein.",
     "design_pack_label": "Designpaket",

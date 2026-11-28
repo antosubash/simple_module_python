@@ -61,6 +61,11 @@ export interface SettingsFieldMeta {
   title?: string | null;
   /** The env var supplying the value, only when that exact variable is set. */
   env_source_var?: string | null;
+  /** Numeric schema bounds extracted from pydantic Field(ge/le/gt/lt). */
+  min?: number | null;
+  max?: number | null;
+  exclusive_min?: number | null;
+  exclusive_max?: number | null;
 }
 
 export interface SettingsFieldRendererProps {

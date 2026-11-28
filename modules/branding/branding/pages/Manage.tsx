@@ -61,6 +61,7 @@ function Manage(page: ManageProps) {
   const [busy, setBusy] = useState(false);
   const changes = countBrandingChanges(form, baseline);
   const locked = !canManage || busy;
+  const appNameValid = form.appName.trim().length > 0;
   const colorValid = isValidColor(form.color);
   const accent = normalizeHex(form.color) ?? DEFAULT_SWATCH;
 
@@ -142,7 +143,7 @@ function Manage(page: ManageProps) {
             <Button
               size="sm"
               className="max-lg:min-h-11"
-              disabled={locked || changes === 0 || !colorValid}
+              disabled={locked || changes === 0 || !colorValid || !appNameValid}
               onClick={publish}
             >
               {busy ? t(keys.branding.manage.publishing) : t(keys.branding.manage.publish)}
@@ -166,8 +167,15 @@ function Manage(page: ManageProps) {
                     value={form.appName}
                     maxLength={MAX_APP_NAME}
                     disabled={locked}
+                    aria-invalid={!appNameValid}
+                    aria-describedby={appNameValid ? undefined : 'app_name_error'}
                     onChange={(e) => set({ appName: e.target.value })}
                   />
+                  {appNameValid ? null : (
+                    <p id="app_name_error" role="alert" className="text-xs text-destructive">
+                      {t(keys.branding.manage.app_name_required)}
+                    </p>
+                  )}
                 </div>
                 <ColorField
                   value={form.color}

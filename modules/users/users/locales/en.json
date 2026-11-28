@@ -187,8 +187,10 @@
   "invite_fields": {
     "label": "Email addresses",
     "chip_placeholder": "Paste a list, or type and press Enter…",
-    "counter": "{count} addresses · {invalid} invalid",
-    "counter_clean": "{count} addresses",
+    "counter_one": "{count} address · {invalid} invalid",
+    "counter_other": "{count} addresses · {invalid} invalid",
+    "counter_clean_one": "{count} address",
+    "counter_clean_other": "{count} addresses",
     "remove_chip": "Remove {email}",
     "roles_label": "Roles for everyone in this batch",
     "message_label": "Message (optional)",

@@ -137,6 +137,12 @@ export function FieldInput({
   }
 
   if (kind === 'int' || kind === 'float') {
+    const minAttr =
+      field.min ??
+      (kind === 'int' && field.exclusive_min != null ? field.exclusive_min + 1 : undefined);
+    const maxAttr =
+      field.max ??
+      (kind === 'int' && field.exclusive_max != null ? field.exclusive_max - 1 : undefined);
     return (
       <Input
         id={id}
@@ -144,6 +150,8 @@ export function FieldInput({
         aria-invalid={invalid}
         type="number"
         step={kind === 'int' ? '1' : 'any'}
+        min={minAttr}
+        max={maxAttr}
         value={String(value ?? '')}
         onChange={(e) =>
           onChange(field.name, e.target.value === '' ? null : Number(e.target.value))

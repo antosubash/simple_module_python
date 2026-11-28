@@ -5,6 +5,7 @@ type Props = {
   unsaved: number;
   busy: boolean;
   saved: boolean;
+  invalid?: boolean;
   onSave: () => void;
   onDiscard: () => void;
 };
@@ -17,7 +18,7 @@ type Props = {
  * screens the bar appears only while there is something to say; on phones it
  * stays, since that is where the thumb looks for the form's action.
  */
-export function SaveBar({ unsaved, busy, saved, onSave, onDiscard }: Props) {
+export function SaveBar({ unsaved, busy, saved, invalid = false, onSave, onDiscard }: Props) {
   const { t } = useT();
   const dirty = unsaved > 0;
   return (
@@ -50,7 +51,12 @@ export function SaveBar({ unsaved, busy, saved, onSave, onDiscard }: Props) {
           {t(keys.settings.modules_form.discard)}
         </Button>
       )}
-      <Button type="button" disabled={!dirty || busy} onClick={onSave} className="min-h-11">
+      <Button
+        type="button"
+        disabled={!dirty || busy || invalid}
+        onClick={onSave}
+        className="min-h-11"
+      >
         {busy ? t(keys.settings.modules_form.saving) : t(keys.settings.modules_form.save)}
       </Button>
     </div>
