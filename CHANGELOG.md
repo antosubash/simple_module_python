@@ -45,6 +45,8 @@ All notable changes to this project are documented in this file. The format is b
 - Branding: validate non-empty `app_name` client-side on `/admin/branding` with an inline alert and disabled Publish button (#1283).
 - Settings: extract pydantic numeric bounds (`ge`/`le`/`gt`/`lt`) into module settings metadata, wire HTML `min`/`max` and client-side range validation with Save disabled on invalid values, and add upper/lower bounds on host and background-tasks database pool settings (#1283).
 - UI: `InlineBanner` warning tone descriptions now use full-opacity `text-amber-800` instead of `text-amber-800/80` in light mode to meet WCAG AA color contrast (#1301).
+- Hosting: `SM012` no longer warns when a module's `register_settings(app)` only registers a file access policy for the module via `register_file_access_policy(...)` (#1296).
+- Testing / CLI: set `asyncio_default_fixture_loop_scope = "function"` in root `pyproject.toml` and `smpy new` workspace/host `pyproject.toml` templates to silence `pytest-asyncio`'s `PytestDeprecationWarning` (#1291).
 
 ## [0.0.50] — 2026-11-28
 

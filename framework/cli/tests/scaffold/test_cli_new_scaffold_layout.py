@@ -215,6 +215,13 @@ def test_sm_new_root_pyproject_has_dev_tooling_and_config(tmp_path: Path) -> Non
     # simple_module_test is pinned to the framework version, not the broken range.
     assert any(d.startswith("simple_module_test==") for d in dev)
     assert data["tool"]["pytest"]["ini_options"]["asyncio_mode"] == "auto"
+    assert data["tool"]["pytest"]["ini_options"]["asyncio_default_fixture_loop_scope"] == "function"
+    host_data = tomllib.loads((target / "host" / "pyproject.toml").read_text())
+    assert host_data["tool"]["pytest"]["ini_options"]["asyncio_mode"] == "auto"
+    assert (
+        host_data["tool"]["pytest"]["ini_options"]["asyncio_default_fixture_loop_scope"]
+        == "function"
+    )
     assert data["tool"]["ruff"]["line-length"] == 100
     assert data["tool"]["ty"]["rules"]["missing-attribute"] == "ignore"
     assert data["tool"]["ty"]["rules"]["missing-union-attribute"] == "ignore"

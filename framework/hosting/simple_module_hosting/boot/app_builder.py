@@ -58,6 +58,7 @@ from simple_module_hosting.config._secret_key import assert_not_placeholder
 from simple_module_hosting.config._settings_registration import (
     check_settings_registration,
     register_host_settings,
+    run_register_settings,
 )
 from simple_module_hosting.config.host_settings import HostSettings
 from simple_module_hosting.config.settings import Settings
@@ -174,8 +175,7 @@ def create_app(
     app = build_fastapi_app(settings, lifespan)
 
     # ── Phase 4: Module settings ───────────────────────────
-    for mod in modules:
-        mod.register_settings(app)
+    run_register_settings(app, modules)
 
     register_host_settings(app)
     app.state.host.settings = HostSettings.model_validate(settings.model_dump())
