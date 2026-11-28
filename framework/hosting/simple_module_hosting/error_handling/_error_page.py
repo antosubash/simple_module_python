@@ -117,6 +117,8 @@ async def render_error_page(
             shared = {}
         if shared:
             inertia.share(**shared)
+        if getattr(request.state, "user", None) is not None:
+            inertia.encrypt_history()
         # The correlation id is the only handle a user has on their own failed
         # request — without it a support report is just "it broke". It is already
         # on every log line for this request, so quoting it back makes the page

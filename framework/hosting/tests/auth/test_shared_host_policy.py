@@ -25,7 +25,7 @@ def test_login_destination_uses_host_and_falls_back_without_dashboard(provider):
     )
     assert login_redirect_url(app, provider) == "/"
     app.state.sm.view_prefixes = {provider: "/auth", "Other": "/o"}
-    assert login_redirect_url(app, provider) == "/o/"
+    assert login_redirect_url(app, provider) == "/"
     app.state.host.settings = HostSettings(login_redirect_url="/custom/")
     assert login_redirect_url(app, provider) == "/custom/"
 

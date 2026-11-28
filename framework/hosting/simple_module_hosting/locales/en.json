@@ -110,6 +110,15 @@
         "label": "Page after sign-in",
         "help": "Where users land after signing in. Must be a path on this site, such as /dashboard."
       },
+      "expose_required_permission": {
+        "label": "Show missing permission on 403",
+        "help": "Controls whether 403 responses and error pages name the required permission string.",
+        "choices": {
+          "always": "Always",
+          "admin_only": "Admin routes only",
+          "never": "Never"
+        }
+      },
       "auth_provider": {
         "label": "Authentication provider",
         "help": "Which sign-in module is active when several are installed, for example users or keycloak."

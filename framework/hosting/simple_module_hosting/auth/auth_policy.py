@@ -19,13 +19,11 @@ def session_cookie_is_secure(settings: Settings) -> bool:
 
 
 def login_redirect_url(app: FastAPI, provider: str) -> str:
-    """Resolve the live host destination, avoiding an absent Dashboard."""
+    """Resolve the live host destination, falling back to ``/`` when Dashboard is absent."""
+    del provider
     destination = app.state.host.settings.login_redirect_url
     if destination != DEFAULT_LOGIN_REDIRECT_URL:
         return destination
     if any(m.meta.name == _DASHBOARD_MODULE for m in app.state.sm.modules):
         return destination
-    prefix = next(
-        (prefix for name, prefix in app.state.sm.view_prefixes.items() if name != provider), None
-    )
-    return "/" if prefix is None else f"{prefix.rstrip('/')}/"
+    return "/"

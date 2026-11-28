@@ -23,6 +23,8 @@ async def get_inertia(request: Request) -> Inertia:
     shared = await resolve_inertia_shared(request)
     if shared:
         inertia.share(**shared)
+    if getattr(request.state, "user", None) is not None:
+        inertia.encrypt_history()
 
     return inertia
 

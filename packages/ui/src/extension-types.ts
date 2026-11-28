@@ -23,9 +23,15 @@ export interface SlotContribution<P> {
   fallback?: ReactNode;
 }
 
+export type ShellLayoutComponent = ComponentType<{ children: ReactNode }>;
+
 export interface LayoutComponents {
   UserMenu: ComponentType<ComponentProps<typeof SidebarUserMenu>>;
   Topbar: ComponentType<ComponentProps<typeof AppTopbar>>;
+  /** App shell for signed-in non-admin pages (Profile, non-admin ErrorPage). */
+  AppLayout?: ShellLayoutComponent;
+  /** Optional dedicated error-page shell overriding ErrorShell's built-in selection. */
+  ErrorLayout?: ShellLayoutComponent;
 }
 
 export type FieldType = 'bool' | 'int' | 'float' | 'string' | 'json';

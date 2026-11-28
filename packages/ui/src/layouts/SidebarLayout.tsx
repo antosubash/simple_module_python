@@ -55,7 +55,7 @@ function SidebarShell({ children, menuKey, theme, headerSlot, footerNavSlot }: S
   const { auth, menus, branding } = page.props;
   const homeUrl = useHomeUrl();
   const currentUrl = page.url;
-  const appName = branding?.appName ?? theme.mobileTitleLabel;
+  const appName = branding?.appName || theme.mobileTitleLabel;
   const logoUrl = branding?.logoUrl ?? null;
   const footerLinks = branding?.footerLinks;
   // The sidebar and mobile bar are near-black whatever the theme, so they take
@@ -220,14 +220,14 @@ function SidebarShell({ children, menuKey, theme, headerSlot, footerNavSlot }: S
         </aside>
 
         {/* Main content */}
-        <main className="flex min-h-screen flex-col lg:ml-64">
+        <main className="flex min-h-screen min-w-0 flex-col overflow-x-clip lg:ml-64">
           <Topbar
             navItems={paletteItems}
             accountItems={menus?.userDropdown ?? NO_ITEMS}
             currentUrl={currentUrl}
             activeMenuItem={active}
           />
-          <div id="main" tabIndex={-1} className="flex-1 outline-none">
+          <div id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
             {children}
           </div>
           <BrandingFooter

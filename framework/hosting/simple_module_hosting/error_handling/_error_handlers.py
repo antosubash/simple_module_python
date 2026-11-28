@@ -7,12 +7,14 @@ import logging
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from simple_module_core.access.permission_denied import PermissionDenied
+from simple_module_core.access.permission_denied import PERMISSION_DENIED_PREFIX, PermissionDenied
+from simple_module_core.modules.app_state import get_host_services
 from simple_module_core.runtime.exceptions import NotFoundError
 from simple_module_inertia import errors_from_validation, is_inertia_request
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
+from starlette.routing import get_route_path
 
 from simple_module_hosting.error_handling._error_negotiation import _wants_json
 from simple_module_hosting.error_handling._error_page import render_error_page
@@ -26,15 +28,33 @@ _INERTIA_ERROR_STATUSES = frozenset({401, 403, 404, 413, 419, 422, 429, 500, 503
 _FORM_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
+def _should_expose_permission(request: Request) -> bool:
+    host = get_host_services(request.app)
+    mode = getattr(getattr(host, "settings", None), "expose_required_permission", "always")
+    if mode == "never":
+        return False
+    if mode == "admin_only":
+        route_path = get_route_path(request.scope)
+        return route_path == "/admin" or route_path.startswith("/admin/")
+    return True
+
+
 async def http_exception_handler(request: Request, exc: HTTPException) -> Response:
     # Preserve exception headers (WWW-Authenticate, Retry-After, ...) the way
     # FastAPI's stock handler does — on the rendered page as well as the JSON
     # body, since both answer with the same status.
     headers = getattr(exc, "headers", None)
     detail = sanitize_error_payload(exc.detail)
+    required: str | None = None
+    if isinstance(exc, PermissionDenied):
+        if _should_expose_permission(request):
+            required = exc.permission
+        elif isinstance(detail, str) and detail.startswith(PERMISSION_DENIED_PREFIX):
+            # Redact the default "Permission required: <perm>" detail so the
+            # permission string never leaks into JSON or HTML props.
+            detail = "Forbidden"
     if exc.status_code in _INERTIA_ERROR_STATUSES and not _wants_json(request):
         message = str(detail) if detail else ""
-        required = exc.permission if isinstance(exc, PermissionDenied) else None
         return await render_error_page(request, exc.status_code, message, headers, required)
     return JSONResponse(
         status_code=exc.status_code,

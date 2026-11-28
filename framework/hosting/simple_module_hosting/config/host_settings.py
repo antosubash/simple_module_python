@@ -116,7 +116,18 @@ class HostSettings(BaseSettings):
     """
 
     login_redirect_url: str = DEFAULT_LOGIN_REDIRECT_URL
-    """Post-login destination for all providers; an absent Dashboard falls back to a view."""
+    """Post-login destination for all providers; an absent Dashboard falls back to ``/``."""
+
+    expose_required_permission: Literal["always", "admin_only", "never"] = Field(
+        default="always",
+        json_schema_extra={"group": "Security"},
+    )
+    """When to include the missing permission name in 403 responses and error pages.
+
+    ``always`` keeps the existing behaviour, ``admin_only`` omits it outside
+    ``/admin`` routes so end-user error pages do not disclose internal
+    permission strings, and ``never`` omits it everywhere.
+    """
 
     @field_validator("login_redirect_url")
     @classmethod

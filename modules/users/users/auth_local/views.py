@@ -89,6 +89,9 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
                         "password": resolved[password_key],
                     }
                 )
+    query_next = safe_next_or_none(request.query_params.get("next"))
+    if query_next is not None:
+        request.session[SESSION_NEXT_KEY] = query_next
     response = await inertia.render(
         _PAGE_LOGIN,
         {
@@ -113,12 +116,11 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
             },
             # Clear previously received credentials even on a partial reload.
             "dev_accounts": always(dev_accounts),
-            # Where AuthMiddleware bounced them from, when it bounced them.
-            # Read, not popped: a reload of the login page must not silently
-            # downgrade the deep link to the default landing page. The POST
-            # handler clears it once login actually succeeds.
+            # Explicit ``?next=`` wins over a stashed AuthMiddleware target.
+            # Read, not popped, so reloading the login page keeps the deep link.
             "login_redirect_url": (
-                safe_next_or_none(request.session.get(SESSION_NEXT_KEY))
+                query_next
+                or safe_next_or_none(request.session.get(SESSION_NEXT_KEY))
                 # The host owns the default for every auth provider.
                 or login_redirect_url(request.app, "Users")
             ),
