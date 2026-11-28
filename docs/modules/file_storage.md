@@ -166,11 +166,15 @@ Serving rules:
 ### Module-private files (#999)
 
 A module can set `owner_module` through `FileStorageService.upload(...,
-owner_module=...)`. This tag is deliberately absent from the generic upload and
-PATCH request schemas: a client cannot choose or remove a module's policy.
-Migration `f999a1b2c3d4` adds the nullable column on the `file_storage` branch;
-existing rows remain untagged and retain uploader / `file_storage.manage` access,
-including the uploader's ability to publish.
+owner_module=...)`, `UploadSessionService.create(..., owner_module=...)` (for
+resumable multipart uploads, #1285), or `file_storage.contracts.store_path(...,
+owner_module=...)` (for worker jobs, #1277). This tag is deliberately absent
+from the generic upload and PATCH request schemas: a client cannot choose or
+remove a module's policy. Migration `f999a1b2c3d4` adds the nullable column on `file_storage_stored_file`
+and migration `c2d8f4a91e30` adds it on `file_storage_upload_session`. Existing
+untagged `StoredFile` rows retain uploader / `file_storage.manage` access
+(including the uploader's ability to publish), whereas `UploadSession` lookup
+always remains scoped to the session's original uploader (`created_by`).
 
 Registration lives in `simple_module_core.access.file_access`, which imports no storage
 module. Register once from `register_settings(app)`; the registry belongs to that
@@ -230,9 +234,10 @@ registry-backed service refuses `public=True` for a never-publishable or unknown
 tag before writing bytes. A service constructed directly should receive the
 app's registry via `policies=file_access_policies(app)` when publishing tagged
 uploads. Uploads with a tag may be stored privately before its policy is loaded;
-generic routes hide them until the matching policy is registered. Services
-constructed with `principal=` also check the publish action on tagged public
-uploads and compensate the backend write if authorization fails.
+generic routes hide them until the matching policy is registered. Services constructed with `principal=` also check `ACTION_PUBLISH` on tagged
+public uploads: one-shot uploads compensate the backend write on denial, while
+resumable multipart `complete()` checks `ACTION_PUBLISH` before assembling the
+parts so staged parts remain intact for an authorized retry.
 
 Policies implement the existing `ResourcePolicy` protocol and receive the
 request's resolved `ResourcePrincipal` (including token scope limits). Their
@@ -443,35 +448,45 @@ deliberate platform-wide sweep.
 ## Synchronous worker API
 
 Install the `[tasks]` extra and configure the background-tasks worker normally.
-`file_storage.contracts` lazily exports `store_path`, `open_local`, and
-`presigned_url` for synchronous task bodies (#708):
+`file_storage.contracts` lazily exports `store_path`, `open_local`,
+`presigned_url`, and `delete_file` for synchronous task bodies (#708, #1277):
 
 ```python
 from simple_module_db import tenant_context
-from file_storage.contracts import open_local, presigned_url, store_path
+from file_storage.contracts import delete_file, open_local, presigned_url, store_path
 
 with tenant_context(tenant_id):
-    stored = store_path("output.tif", content_type="image/tiff")
+    stored = store_path("output.tif", content_type="image/tiff", owner_module="my_module")
     with open_local(stored.id) as local_path:
         process_raster(local_path)
     url = presigned_url(stored.id, ttl_seconds=300)  # S3-compatible backends
+    delete_file(stored.id)
 ```
 
 `store_path(source, *, filename=None, content_type="application/octet-stream",
-public=False)` accepts a string/path-like path or binary stream and returns
-`StoredFileOut`. Paths default to their basename; streams use their `name`
-basename or require an explicit filename. Streams are read from their current
-position and remain open. The API reuses MIME, size, quota and SHA-256 checks,
-with an independent transaction. It returns after commit and publishes
-`FileUploaded` on the worker event bus only after a successful commit. Flush or
-commit failures attempt to delete the uploaded object; an uncertain commit
-outcome is checked in a fresh session first. If that check cannot reach the DB,
-the object is preserved for reconciliation. Cleanup failures are logged without
-replacing the original error. Settings are hydrated from the DB
-through the existing worker cache (normally refreshed within 30 seconds), and
-calls reuse the worker thread's event loop and pooled engine.
+public=False, owner_module=None)` accepts a string/path-like path or binary
+stream and returns `StoredFileOut`. Paths default to their basename; streams use
+their `name` basename or require an explicit filename. Streams are read from
+their current position and remain open. The API reuses MIME, size, quota,
+`owner_module`, and SHA-256 checks, with an independent transaction. Because
+workers do not load the web app's `FileAccessPolicyRegistry`, tagged worker
+uploads (`owner_module=...`) only support `public=False`; passing `public=True`
+with `owner_module` fails closed with `PermissionDenied`. It returns after
+commit and publishes `FileUploaded` on the worker event bus only after a
+successful commit. Flush or commit failures attempt to delete the uploaded
+object; an uncertain commit outcome is checked in a fresh session first. If that
+check cannot reach the DB, the object is preserved for reconciliation. Cleanup
+failures are logged without replacing the original error. Settings are hydrated
+from the DB through the existing worker cache (normally refreshed within 30
+seconds), and calls reuse the worker thread's event loop and pooled engine.
 
-All three operations inherit the caller's tenant context. A strict multi-tenant
+`delete_file(file_id)` durably soft-deletes the `StoredFile` row in an
+independent transaction and then runs best-effort post-commit cleanup to remove
+the backend object and cached thumbnails (retaining objects on backend mismatch
+and logging cleanup failures) before publishing `FileDeleted` on the worker
+event bus. Missing and cross-tenant IDs raise `StoredFileNotFoundError`.
+
+All four operations inherit the caller's tenant context. A strict multi-tenant
 install refuses unscoped access; missing and cross-tenant IDs behave alike.
 Reads reload metadata by ID and refuse a file recorded against another backend.
 `open_local(file_id)` closes the metadata transaction before downloading, yields

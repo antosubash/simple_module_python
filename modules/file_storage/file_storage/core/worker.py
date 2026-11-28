@@ -40,6 +40,7 @@ def store_path(
     filename: str | None = None,
     content_type: str = "application/octet-stream",
     public: bool = False,
+    owner_module: str | None = None,
 ) -> StoredFileOut:
     """Store a path or the remaining bytes of a caller-owned stream.
 
@@ -69,7 +70,7 @@ def store_path(
                         size=_remaining_size(handle),
                         headers=Headers({"content-type": content_type}),
                     )
-                    out = await service.upload(upload, public=public)
+                    out = await service.upload(upload, public=public, owner_module=owner_module)
                 register_on_commit(db, mark_committed)
                 register_on_commit(
                     db,
@@ -180,3 +181,22 @@ def presigned_url(file_id: UUID, *, ttl_seconds: int | None = None) -> str:
         raise NotSupportedError("The configured backend cannot presign downloads")
     ttl = settings.s3_presign_ttl_seconds if ttl_seconds is None else ttl_seconds
     return run_on_worker_loop(lambda: presigned_download_url(backend, row, ttl, attachment=True))
+
+
+def delete_file(file_id: UUID) -> None:
+    """Soft-delete a file row and drop its backend object and thumbnails.
+
+    Runs in an independent transaction; the backend object is removed and
+    ``FileDeleted`` is published only after the DB commit succeeds.
+    """
+    backend, settings = backend_and_settings()
+    factory = worker_session_factory()
+    bus = worker_bus()
+
+    async def delete() -> None:
+        async with independent_session(factory) as db:
+            service = FileStorageService(db, backend, settings)
+            row = await service.delete(file_id, drop_object=False)
+            service.register_delete_callbacks(bus, row)
+
+    run_on_worker_loop(delete)
