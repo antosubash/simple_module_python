@@ -4,13 +4,11 @@ import asyncio
 
 from simple_module_core.diagnostics import Diagnostic, DiagnosticLevel
 from simple_module_core.settings.settings_hydrate import build_settings
-from simple_module_core.settings.stored_settings import construct_leniently
 from simple_module_db.engine.session import init_db
 from simple_module_db.queries.stored_settings import get_overrides, settings_table_exists
 from simple_module_db.schema.migration_state import database_exists
-from simple_module_hosting.config._preapp_config import apply_host_overrides
 from simple_module_hosting.config.host_settings import HostSettings
-from simple_module_hosting.pipeline.public_urls import public_origin
+from simple_module_hosting.pipeline.public_urls import has_usable_host_allowlist, public_origin
 from sqlalchemy.exc import SQLAlchemyError
 
 from users.core.settings import UsersSettings
@@ -38,9 +36,9 @@ def account_email_diagnostics(database_url: str, module_name: str) -> list[Diagn
         # The database checks report connectivity separately; the origin is unknown.
         return []
     # Lenient like boot: a stale stored row is dropped, not fatal to Doctor.
-    host = construct_leniently(HostSettings, apply_host_overrides(host_rows))
+    host = build_settings(HostSettings, host_rows, lenient=True)
     users = build_settings(UsersSettings, users_rows, lenient=True)
-    if public_origin(host, users.base_url) or host.forwarded_host_allowlist:
+    if public_origin(host, users.base_url) or has_usable_host_allowlist(host):
         return []
     return [
         Diagnostic(

@@ -18,13 +18,12 @@ from users.core.constants import ADMIN_ROLE_NAME, PUBLIC_PATH_PREFIXES, USER_ROL
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+    from simple_module_core.diagnostics import Diagnostic
     from simple_module_core.eventing.events import EventBus
     from simple_module_core.eventing.invalidation import InvalidationBus
     from simple_module_core.migrations.data_compatibility import DataCompatibilityIssue
 
 _MODULE_DEPENDENCY_AUTH = "Auth"
-# Sorted after Settings for its SettingsReloaded event. Registering this
-# module's settings no longer needs it: the framework owns that registry (#500).
 _MODULE_DEPENDENCY_SETTINGS = "Settings"
 
 # Menu URLs
@@ -64,7 +63,7 @@ class UsersModule(ModuleBase):
 
         registry.directory = UsersDirectory()
 
-    def doctor_diagnostics(self, database_url: str):
+    def doctor_diagnostics(self, database_url: str) -> list[Diagnostic]:
         from users.core.diagnostics import account_email_diagnostics
 
         return account_email_diagnostics(database_url, self.meta.name)
@@ -92,8 +91,7 @@ class UsersModule(ModuleBase):
 
         app.state.auth.auth_provider = UsersAuthProvider()
 
-        # Other modules read accounts through the directory, never
-        # ``users.models`` (GH #501).
+        # Other modules read accounts through the directory, never users.models (#501).
         from simple_module_core.access.role_directory import set_role_directory
         from simple_module_core.access.user_directory import set_user_directory
 
@@ -103,9 +101,7 @@ class UsersModule(ModuleBase):
         set_user_directory(app, directory)
         set_role_directory(app, directory)
 
-        # The public shell renders a "Sign up" link only when signup is open —
-        # /users/register 404s otherwise. Registered here (not in the view
-        # layer) so it is set before the first request is served.
+        # Registered here so signup visibility is set before the first request.
         from simple_module_hosting.frontend.shared_props import register_inertia_shared_provider
 
         from users.web.shared_props import users_shared_props
@@ -194,9 +190,6 @@ class UsersModule(ModuleBase):
         registry.add(build_admin_step())
 
     def register_audit_links(self, registry: AuditLinkRegistry) -> None:
-        # Built in users.core.audit: the link now carries a batch resolver that
-        # names each row (full_name, or the email while an invite is
-        # outstanding), which is a query and does not belong in a hook file.
         from users.core.audit import build_user_audit_link, linked_user_audit_links
 
         registry.register(build_user_audit_link(_URL_USERS_ADMIN))
@@ -291,12 +284,7 @@ class UsersModule(ModuleBase):
         return await check_data_compatibility(db)
 
     async def on_startup(self, app: FastAPI) -> None:
-        """Build the mailer, limiters, OAuth clients and the seeded admin.
-
-        The body lives in ``users.core.startup``: every step reads a DB-hydrated
-        setting, so it must run after the lifespan's hydration, and keeping it
-        out of this file keeps that boundary visible.
-        """
+        """Build the mailer, limiters, OAuth clients and seeded admin."""
         from users.core.startup import run_startup
 
         await run_startup(self, app)
