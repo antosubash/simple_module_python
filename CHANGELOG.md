@@ -51,6 +51,10 @@ All notable changes to this project are documented in this file. The format is b
 - File storage / Background tasks: non-eager `enqueue_after_commit` publishes (including multipart upload checksum scheduling) now offload off the event loop with a bounded timeout, `retry=False`, and `max_retries=0` so an unreachable or stalled broker logs a warning instead of hanging upload completion or blocking the event loop (#1288).
 - File storage: generic `/api/file-storage/uploads/{id}*` routes now refuse module-owned upload sessions (`owner_module` set) with 404 so only the owning module can resume, upload parts for, complete, or abort them (#1289).
 
+### Security
+
+- **Behaviour change:** `ForwardedHostMiddleware` no longer widens a `trusted_proxy` CIDR that has host bits set (`10.0.0.5/24` used to trust all of `10.0.0.0/24`). Such an entry now trusts no peer, matching uvicorn's `ProxyHeadersMiddleware`, and boot logs a WARNING naming the intended network. Write the network address (`10.0.0.0/24`) instead.
+
 ## [0.0.50] — 2026-11-28
 
 ### Added
