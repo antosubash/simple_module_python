@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass, field
 from importlib.resources import files
 
+from simple_module_cli.updates._import_scope import ScopeWalker
+
 _DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+")
 
 
@@ -63,9 +65,11 @@ class _Edits:
         return self.lines[lineno - 1] + col
 
     def span(self, node: ast.AST) -> tuple[int, int]:
-        start = self.offset(node.lineno, node.col_offset)
-        end = self.offset(node.end_lineno, node.end_col_offset)
-        return start, end
+        assert node.lineno is not None and node.col_offset is not None
+        assert node.end_lineno is not None and node.end_col_offset is not None
+        return self.offset(node.lineno, node.col_offset), self.offset(
+            node.end_lineno, node.end_col_offset
+        )
 
     def text(self, start: int, end: int) -> str:
         return self.data[start:end].decode("utf-8")
@@ -84,15 +88,6 @@ class _Edits:
         return out.decode("utf-8")
 
 
-def _dotted(node: ast.AST) -> str | None:
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        base = _dotted(node.value)
-        return f"{base}.{node.attr}" if base else None
-    return None
-
-
 def _alias_text(alias: ast.alias) -> str:
     return f"{alias.name} as {alias.asname}" if alias.asname else alias.name
 
@@ -105,7 +100,9 @@ def _stands_alone(edits: _Edits, start: int, end: int) -> bool:
     return not edits.data[line_start:start].strip() and (not tail or tail.startswith(b"#"))
 
 
-def _rewrite_import(node: ast.Import, edits: _Edits, renames, result, bare: dict) -> None:
+def _rewrite_import(
+    node: ast.Import, edits: _Edits, renames: dict[str, str], result: Rewrite
+) -> None:
     for alias in node.names:
         new = resolve(alias.name, renames)
         if new is None:
@@ -116,11 +113,11 @@ def _rewrite_import(node: ast.Import, edits: _Edits, renames, result, bare: dict
             continue
         edits.add(start, start + len(alias.name), new)
         result.changes.append(f"line {node.lineno}: {alias.name} -> {new}")
-        if alias.asname is None:
-            bare[alias.name] = new
 
 
-def _rewrite_from(node: ast.ImportFrom, edits: _Edits, renames, result) -> None:
+def _rewrite_from(
+    node: ast.ImportFrom, edits: _Edits, renames: dict[str, str], result: Rewrite
+) -> None:
     if node.level or node.module is None:
         return
     start, end = edits.span(node)
@@ -140,22 +137,31 @@ def _rewrite_from(node: ast.ImportFrom, edits: _Edits, renames, result) -> None:
     if not _stands_alone(edits, start, end):
         result.manual.append(f"line {node.lineno}: from {node.module} import ...")
         return
-    kept = [_alias_text(a) for a, new in moved if new is None]
-    statements = [f"from {node.module} import {', '.join(kept)}"] if kept else []
+    statements: list[str] = []
+    kept_run: list[str] = []
     for alias, new in moved:
         if new is None:
+            kept_run.append(_alias_text(alias))
             continue
+        if kept_run:
+            statements.append(f"from {node.module} import {', '.join(kept_run)}")
+            kept_run = []
         parent, leaf = new.rsplit(".", 1)
         bound = alias.asname or alias.name
         statements.append(
             f"from {parent} import {leaf}" + ("" if bound == leaf else f" as {bound}")
         )
         result.changes.append(f"line {node.lineno}: {node.module}.{alias.name} -> {new}")
-    indent = " " * node.col_offset
+    if kept_run:
+        statements.append(f"from {node.module} import {', '.join(kept_run)}")
+    line_start = edits.data.rfind(b"\n", 0, start) + 1
+    indent = edits.text(line_start, start)
     edits.add(start, end, f"\n{indent}".join(statements))
 
 
-def _rewrite_string(node: ast.Constant, edits: _Edits, renames, result) -> None:
+def _rewrite_string(
+    node: ast.Constant, edits: _Edits, renames: dict[str, str], result: Rewrite
+) -> None:
     value = node.value
     if not isinstance(value, str) or not _DOTTED.fullmatch(value):
         return
@@ -172,7 +178,7 @@ def _rewrite_string(node: ast.Constant, edits: _Edits, renames, result) -> None:
 
 
 def rewrite_source(source: str, renames: dict[str, str]) -> Rewrite:
-    """Rewrite deprecated imports, bare-import attribute chains and dotted strings."""
+    """Rewrite deprecated imports, bare-import attribute chains and import strings."""
     result = Rewrite(source)
     try:
         tree = ast.parse(source)
@@ -180,19 +186,21 @@ def rewrite_source(source: str, renames: dict[str, str]) -> Rewrite:
         result.manual.append(f"not parsed: {exc.msg} (line {exc.lineno})")
         return result
     edits = _Edits(source)
-    bare: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            _rewrite_import(node, edits, renames, result, bare)
-        elif isinstance(node, ast.ImportFrom):
-            _rewrite_from(node, edits, renames, result)
-        elif isinstance(node, ast.Constant):
-            _rewrite_string(node, edits, renames, result)
-    if bare:
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute) and (old := _dotted(node)) in bare:
-                edits.add(*edits.span(node), bare[old])
-                result.changes.append(f"line {node.lineno}: {old} -> {bare[old]}")
+
+    def _on_attr(node: ast.Attribute, old: str, new: str, ambiguous: bool) -> None:
+        if ambiguous:
+            result.manual.append(f"line {node.lineno}: ambiguous attribute {old}")
+            return
+        edits.add(*edits.span(node), new)
+        result.changes.append(f"line {node.lineno}: {old} -> {new}")
+
+    ScopeWalker(
+        resolve_fn=lambda name: resolve(name, renames),
+        on_import=lambda node: _rewrite_import(node, edits, renames, result),
+        on_from=lambda node: _rewrite_from(node, edits, renames, result),
+        on_string=lambda node: _rewrite_string(node, edits, renames, result),
+        on_attr=_on_attr,
+    ).visit(tree)
     if result.changes:
         result.source = edits.apply()
     return result

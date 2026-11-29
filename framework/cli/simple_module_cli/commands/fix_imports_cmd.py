@@ -34,7 +34,11 @@ def fix_imports(
         typer.Argument(help="Files or directories to rewrite. Defaults to the current directory."),
     ] = None,
     check: Annotated[
-        bool, typer.Option("--check", help="Write nothing; exit 1 if any file would change.")
+        bool,
+        typer.Option(
+            "--check",
+            help="Write nothing; exit 1 if any file would change or needs manual review.",
+        ),
     ] = False,
     diff: Annotated[
         bool, typer.Option("--diff", help="Print a unified diff instead of writing.")
@@ -75,5 +79,5 @@ def fix_imports(
         typer.echo(f"{file}: {len(result.changes)} rewrite(s)")
     verb = "would change" if (check or diff) else "changed"
     typer.echo(f"{changed_files} file(s) {verb}; {manual_total} need manual review.")
-    if check and changed_files:
+    if check and (changed_files or manual_total):
         raise typer.Exit(1)

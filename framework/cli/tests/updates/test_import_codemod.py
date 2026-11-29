@@ -80,9 +80,98 @@ def test_from_package_import_module_is_split_and_aliased() -> None:
     )
 
 
-def test_dotted_strings_are_rewritten() -> None:
-    out = _rewrite('patch("simple_module_core.cors.CorsRegistry")\nx = "simple_module_core"\n')
-    assert out == 'patch("simple_module_core.web.cors.CorsRegistry")\nx = "simple_module_core"\n'
+def test_dotted_strings_are_rewritten_only_in_import_consumers() -> None:
+    source = textwrap.dedent(
+        """\
+        patch("simple_module_core.cors.CorsRegistry")
+        unittest.mock.patch(target="simple_module_core.cors.CorsPolicy")
+        importlib.import_module("simple_module_db.deps")
+        monkeypatch.setattr("simple_module_db.deps.get_db", fake)
+        event_key = "simple_module_core.cors.changed"
+        x = "simple_module_core"
+        """
+    )
+    out = rewrite_source(source, RENAMES).source
+    assert out == textwrap.dedent(
+        """\
+        patch("simple_module_core.web.cors.CorsRegistry")
+        unittest.mock.patch(target="simple_module_core.web.cors.CorsPolicy")
+        importlib.import_module("simple_module_db.engine.deps")
+        monkeypatch.setattr("simple_module_db.engine.deps.get_db", fake)
+        event_key = "simple_module_core.cors.changed"
+        x = "simple_module_core"
+        """
+    )
+
+
+def test_parameter_shadowing_does_not_rewrite_attribute() -> None:
+    source = textwrap.dedent(
+        """\
+        import simple_module_core.cors
+
+        def f(simple_module_core, default=simple_module_core.cors.CorsPolicy):
+            return simple_module_core.cors
+        """
+    )
+    result = rewrite_source(source, RENAMES)
+    assert not result.manual
+    assert result.source == textwrap.dedent(
+        """\
+        import simple_module_core.web.cors
+
+        def f(simple_module_core, default=simple_module_core.web.cors.CorsPolicy):
+            return simple_module_core.cors
+        """
+    )
+
+
+def test_same_scope_and_global_reassignment_report_ambiguous_attribute() -> None:
+    reassigned = textwrap.dedent(
+        """\
+        import simple_module_core.cors
+
+        simple_module_core = object()
+        x = simple_module_core.cors
+        """
+    )
+    result = rewrite_source(reassigned, RENAMES)
+    assert "x = simple_module_core.cors" in result.source
+    assert any("ambiguous attribute simple_module_core.cors" in note for note in result.manual)
+
+    global_reassigned = textwrap.dedent(
+        """\
+        import simple_module_core.cors
+
+        def reset():
+            global simple_module_core
+            simple_module_core = None
+
+        x = simple_module_core.cors
+        """
+    )
+    g_result = rewrite_source(global_reassigned, RENAMES)
+    assert "x = simple_module_core.cors" in g_result.source
+    assert any("ambiguous attribute simple_module_core.cors" in note for note in g_result.manual)
+
+
+def test_tab_indented_split_import_preserves_tabs_and_compiles() -> None:
+    source = "def f():\n\tfrom simple_module_core import Services, cors\n"
+    result = rewrite_source(source, RENAMES)
+    assert result.source == (
+        "def f():\n"
+        "\tfrom simple_module_core import Services\n"
+        "\tfrom simple_module_core.web import cors\n"
+    )
+    compile(result.source, "<test>", "exec")
+
+
+def test_split_from_import_preserves_source_order_for_repeated_alias() -> None:
+    source = "from simple_module_core import cors as x, Services as x\n"
+    result = rewrite_source(source, RENAMES)
+    assert result.source == (
+        "from simple_module_core.web import cors as x\n"
+        "from simple_module_core import Services as x\n"
+    )
 
 
 def test_unsafe_statements_are_reported_not_rewritten() -> None:
@@ -130,3 +219,13 @@ def test_cli_check_diff_and_write(tmp_path: Path) -> None:
         "from simple_module_core.web.cors import CorsRegistry\n"
     )
     assert runner.invoke(app, ["fix-imports", "--check", str(app_dir)]).exit_code == 0
+
+
+def test_cli_check_fails_on_manual_only_file(tmp_path: Path) -> None:
+    target = tmp_path / "manual.py"
+    target.write_text("import os; from simple_module_core import cors\n", encoding="utf-8")
+    runner = CliRunner()
+
+    checked = runner.invoke(app, ["fix-imports", "--check", str(target)])
+    assert checked.exit_code == 1
+    assert "0 file(s) would change; 1 need manual review." in checked.output

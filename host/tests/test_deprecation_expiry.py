@@ -132,7 +132,43 @@ _RENAMES_JSON = _REPO_ROOT / "framework/cli/simple_module_cli/updates/import_ren
 
 def test_fix_imports_table_matches_layout_shims() -> None:
     shipped = json.loads(_RENAMES_JSON.read_text(encoding="utf-8"))["renames"]
-    assert shipped == layout_renames(), "run: uv run python scripts/gen_import_renames.py"
+    live = layout_renames()
+    stale = {old: expected for old, expected in live.items() if shipped.get(old) != expected}
+    assert not stale, "run: uv run python scripts/gen_import_renames.py"
+    for old, entry in shipped.items():
+        assert isinstance(entry.get("new"), str) and entry["new"], f"invalid new path for {old}"
+        assert isinstance(entry.get("remove_in"), str) and entry["remove_in"], (
+            f"invalid remove_in for {old}"
+        )
+
+
+def test_gen_import_renames_preserves_removed_shims() -> None:
+    import sys
+
+    scripts_dir = str(_REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    merge_renames = importlib.import_module("gen_import_renames").merge_renames
+
+    existing = {
+        "simple_module_core.cors": {"new": "simple_module_core.web.cors", "remove_in": "0.0.55"},
+        "simple_module_core.events": {
+            "new": "simple_module_core.eventing.events",
+            "remove_in": "0.0.55",
+        },
+    }
+    live_after_removal = {
+        "simple_module_core.events": {
+            "new": "simple_module_core.eventing.events",
+            "remove_in": "0.0.56",
+        },
+    }
+    merged = merge_renames(existing, live_after_removal)
+    assert merged["simple_module_core.cors"] == {
+        "new": "simple_module_core.web.cors",
+        "remove_in": "0.0.55",
+    }
+    assert merged["simple_module_core.events"]["remove_in"] == "0.0.56"
 
 
 def test_every_known_shim_is_registered() -> None:

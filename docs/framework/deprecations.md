@@ -26,8 +26,10 @@ Non-Python fallbacks are registered explicitly by the test.
 Layout aliases also feed `smpy fix-imports`, which rewrites old import paths in an
 app (`docs/guide/upgrading.md`). Its table is frozen into
 `framework/cli/simple_module_cli/updates/import_renames.json` so the CLI keeps no
-dependency on core; after adding, moving or removing a layout shim run
-`uv run python scripts/gen_import_renames.py` (the expiry test fails while it is stale).
+dependency on core; after adding or updating a layout shim run
+`uv run python scripts/gen_import_renames.py` (the expiry test fails while live
+entries are stale; historical entries are preserved when shims are deleted so
+`smpy fix-imports` keeps working after removal).
 
 ## Removed early (#989)
 
