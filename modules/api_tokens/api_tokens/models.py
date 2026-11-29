@@ -20,7 +20,20 @@ from simple_module_db.models.types import AwareDateTime
 from sqlalchemy import Index
 from sqlmodel import Field
 
-from api_tokens.core.constants import IX_TOKEN_HASH, NAME_MAX_LENGTH, TABLE_TOKEN, TokenKind
+from api_tokens.core.constants import (
+    DEVICE_CLIENT_NAME_MAX,
+    DEVICE_HOSTNAME_MAX,
+    DEVICE_POLL_INTERVAL_SECONDS,
+    DEVICE_TENANT_HINT_MAX,
+    IX_DEVICE_CODE_HASH,
+    IX_DEVICE_USER_CODE_HASH,
+    IX_TOKEN_HASH,
+    NAME_MAX_LENGTH,
+    TABLE_DEVICE_REQUEST,
+    TABLE_TOKEN,
+    DeviceRequestStatus,
+    TokenKind,
+)
 
 Base = create_module_base("api_tokens")
 
@@ -56,3 +69,35 @@ class ApiToken(Base, AuditMixin, MultiTenantMixin, table=True):  # ty: ignore[un
     expires_at: datetime = Field(sa_type=AwareDateTime())
     last_used_at: datetime | None = Field(default=None, sa_type=AwareDateTime())
     revoked_at: datetime | None = Field(default=None, sa_type=AwareDateTime())
+
+
+class DeviceAuthRequest(Base, AuditMixin, table=True):  # ty: ignore[unsupported-base]
+    """Pending or completed RFC 8628 device authorization request for CLI login."""
+
+    __tablename__ = TABLE_DEVICE_REQUEST
+    __audit_exclude_fields__: ClassVar[set[str]] = {
+        "device_code_hash",
+        "user_code_hash",
+        "sealed_token",
+        "last_polled_at",
+    }
+    __table_args__ = (
+        Index(IX_DEVICE_CODE_HASH, "device_code_hash", unique=True),
+        Index(IX_DEVICE_USER_CODE_HASH, "user_code_hash", unique=True),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    device_code_hash: str = Field(max_length=64)
+    user_code_hash: str = Field(max_length=64)
+    client_name: str = Field(max_length=DEVICE_CLIENT_NAME_MAX)
+    hostname: str = Field(max_length=DEVICE_HOSTNAME_MAX)
+    tenant_hint: str | None = Field(default=None, max_length=DEVICE_TENANT_HINT_MAX)
+    status: str = Field(max_length=16, default=DeviceRequestStatus.PENDING)
+    user_id: uuid.UUID | None = Field(default=None, sa_type=GUID, index=True)
+    tenant_id: str | None = Field(default=None, max_length=50)
+    token_id: uuid.UUID | None = Field(default=None)
+    sealed_token: str | None = Field(default=None, sa_type=sa.Text())
+    failed_attempts: int = Field(default=0)
+    interval_seconds: int = Field(default=DEVICE_POLL_INTERVAL_SECONDS)
+    last_polled_at: datetime | None = Field(default=None, sa_type=AwareDateTime())
+    expires_at: datetime = Field(sa_type=AwareDateTime(), index=True)

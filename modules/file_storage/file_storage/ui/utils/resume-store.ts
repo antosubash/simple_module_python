@@ -11,29 +11,33 @@
 
 const PREFIX = 'file_storage.upload.';
 
-export function resumeKey(file: Pick<File, 'name' | 'size' | 'lastModified'>): string {
-  return `${PREFIX}${file.name}:${file.size}:${file.lastModified}`;
+export function resumeKey(
+  file: Pick<File, 'name' | 'size' | 'lastModified'>,
+  base?: string,
+): string {
+  const scope = base ? `${base}:` : '';
+  return `${PREFIX}${scope}${file.name}:${file.size}:${file.lastModified}`;
 }
 
-export function loadSessionId(file: File): string | null {
+export function loadSessionId(file: File, base?: string): string | null {
   try {
-    return window.localStorage.getItem(resumeKey(file));
+    return window.localStorage.getItem(resumeKey(file, base));
   } catch {
     return null;
   }
 }
 
-export function saveSessionId(file: File, sessionId: string): void {
+export function saveSessionId(file: File, sessionId: string, base?: string): void {
   try {
-    window.localStorage.setItem(resumeKey(file), sessionId);
+    window.localStorage.setItem(resumeKey(file, base), sessionId);
   } catch {
     // Without storage the upload still works; it just cannot be resumed.
   }
 }
 
-export function clearSessionId(file: File): void {
+export function clearSessionId(file: File, base?: string): void {
   try {
-    window.localStorage.removeItem(resumeKey(file));
+    window.localStorage.removeItem(resumeKey(file, base));
   } catch {
     // Nothing to clear.
   }

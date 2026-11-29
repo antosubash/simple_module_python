@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveConfig } from 'vite';
+import { build, resolveConfig } from 'vite';
 import { afterEach, expect, it } from 'vitest';
 import { simpleModule } from './index';
 
@@ -71,7 +71,58 @@ it.each([true, false])(
     for (const source of ['./relative', '/absolute', '\0virtual', 'virtual:test']) {
       expect(await invoke(source, `${wheel}/pages/Widget.tsx`)).toBeNull();
     }
+    fs.mkdirSync(path.join(root, 'layout'), { recursive: true });
+    const appShell = path.join(root, 'layout', 'AppShell.tsx');
+    fs.writeFileSync(appShell, 'export const AppShell = () => null;');
+    expect(await invoke('#host/layout/AppShell', `${wheel}/pages/Widget.tsx`)).toBe(appShell);
     expect(await invoke('host-dep', `${wheel}_extra/editor/Widget.tsx`)).toBeNull();
     expect(await invoke('missing-dep', `${wheel}/pages/Widget.tsx`)).toBeNull();
   },
 );
+
+it('bundles a wheel module page that imports a host component via #host/*', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'smpy-build-host-'));
+  dirs.push(root);
+  const wheel = path.join(root, 'external/widget');
+  fs.mkdirSync(path.join(wheel, 'pages'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'layout'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'layout/AppShell.ts'),
+    'export const shellMarker = "HOST_SHELL_BUNDLE_OK";\n',
+  );
+  fs.writeFileSync(
+    path.join(wheel, 'pages/Browse.ts'),
+    'import { shellMarker } from "#host/layout/AppShell";\nexport const out = shellMarker;\n',
+  );
+  fs.writeFileSync(
+    path.join(root, 'entry.ts'),
+    `export { out } from ${JSON.stringify(path.join(wheel, 'pages/Browse.ts'))};\n`,
+  );
+  fs.writeFileSync(
+    path.join(root, 'modules.manifest.json'),
+    JSON.stringify({ Widget: `${wheel}/pages/` }),
+  );
+  fs.writeFileSync(
+    path.join(root, 'modules.assets.json'),
+    JSON.stringify({ Widget: { package_name: 'widget', package: wheel } }),
+  );
+
+  const output = await build({
+    root,
+    configFile: false,
+    envDir: false,
+    logLevel: 'silent',
+    plugins: simpleModule({ root }),
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: path.join(root, 'entry.ts'), formats: ['es'] },
+    },
+  });
+  const chunks = Array.isArray(output) ? output : [output];
+  const code = chunks
+    .flatMap((item) => ('output' in item ? item.output : []))
+    .map((chunk) => ('code' in chunk ? chunk.code : ''))
+    .join('\n');
+  expect(code).toContain('HOST_SHELL_BUNDLE_OK');
+});

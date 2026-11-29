@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from simple_module_core.access.permissions import PermissionRegistry
     from simple_module_core.eventing.events import EventBus
     from simple_module_core.web.audit_links import AuditLinkRegistry
+    from simple_module_core.web.public_routes import PublicRouteRegistry
 
 
 class ApiTokensModule(ModuleBase):
@@ -65,11 +66,19 @@ class ApiTokensModule(ModuleBase):
     def register_routes(self, api_router: APIRouter, view_router: APIRouter) -> None:
         from api_tokens.web.endpoints.admin_api import router as admin_api
         from api_tokens.web.endpoints.api import router as api
+        from api_tokens.web.endpoints.device_api import router as device_api
+        from api_tokens.web.endpoints.device_views import router as device_views
         from api_tokens.web.endpoints.views import router as views
 
         api_router.include_router(api)
         api_router.include_router(admin_api)
+        api_router.include_router(device_api)
         view_router.include_router(views)
+        view_router.include_router(device_views)
+
+    def register_public_routes(self, registry: PublicRouteRegistry) -> None:
+        registry.add_exact(c.DEVICE_START_API_PATH, methods={"POST"})
+        registry.add_exact(c.DEVICE_TOKEN_API_PATH, methods={"POST"})
 
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(

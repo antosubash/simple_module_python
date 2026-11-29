@@ -25,6 +25,19 @@ def _allowlist(entries: tuple[str, ...]) -> HostAllowlist:
     return HostAllowlist(entries)
 
 
+def _proxy_declared_http(request: Request) -> bool:
+    """Require an explicit single-value ``X-Forwarded-Proto: http`` from a trusted proxy.
+
+    A missing or comma-separated header leaves ``scope["scheme"]`` at the
+    backend's plain-HTTP transport scheme; accepting that would silently
+    downgrade TLS-terminated links to plaintext HTTP.
+    """
+    if not request.scope.get(TRUSTED_PROXY_SCOPE_KEY):
+        return False
+    values = request.headers.getlist("x-forwarded-proto")
+    return len(values) == 1 and values[0].strip().lower() == "http"
+
+
 def trusted_request_origin(request: Request) -> str | None:
     """Accept an allowlisted HTTP(S) authority from the resolved request scope."""
     settings = getattr(get_host_services(request.app), "settings", None)
@@ -46,8 +59,6 @@ def trusted_request_origin(request: Request) -> str | None:
     if parsed is None:
         return None
     host, port = parsed
-    if scheme == "http" and not (
-        request.scope.get(TRUSTED_PROXY_SCOPE_KEY) or _is_loopback(host.strip("[]"))
-    ):
+    if scheme == "http" and not (_proxy_declared_http(request) or _is_loopback(host.strip("[]"))):
         return None
     return f"{scheme}://{host}" if port is None else f"{scheme}://{host}:{port}"

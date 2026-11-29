@@ -69,6 +69,7 @@ class SiteLockModule(ModuleBase):
 - Cross-module reads are discouraged by convention (no enforcement) — go through the registry or event bus instead.
 - The state attribute key is the lowercase package name or the lowercased `meta.name` — the diagnostics check accepts either. For module package `auth` with `meta.name="Auth"`, `app.state.auth` works either way.
 - If you override `register_settings` and don't add anything to `app.state.<module>`, `SM012` fires at dev boot.
+- Label every settings field for the admin editor in `locales/<lang>.json` under `settings_form` (`title`, `description`, `groups.<slug>`, `fields.<name>.{label,help,choices.<value>}`); without it a label falls back to `Field(title=...)`, then a humanised name, and help to the Python `description` (`docs/framework/settings.md` § Labels and help in the settings editor).
 
 ### 4. Framework must not import from plugins
 
@@ -135,6 +136,15 @@ Build a `MailMessage(to, subject, text)` and send it with `current_mail_sender()
 
 Which module holds the accounts depends on the auth provider (`users`, `oidc` or `keycloak`). To name, look up, search or count users, use `get_user_directory(app)` from `simple_module_core.access.user_directory`: `get_many(db, ids, with_roles=...)`, `search(db, term, limit=...)`, `match_ids(term)` (a subquery) and `stats(db, active_window=...)`. Name a user with `DirectoryUser.label`. `roles is None` means the provider does not know them (Keycloak) — refuse anything that needs roles rather than treating the user as role-less. Importing `users.models` from another module silently queries an empty table under Keycloak.
 
+For name-only substring search, use `search(db, term, limit=20, match_email=False)`;
+filters apply before the limit, and nameless users do not match through email.
+Blank terms still list users. Built-in directories also support `find_by_email(db, email)`
+for case-insensitive exact lookup, including inactive accounts. For an unknown provider,
+check `isinstance(directory, EmailLookupUserDirectory)` (from the same core module)
+before calling it, or use `search(db, email, limit=1, exact_email=True)`.
+Third-party providers must accept `match_email` to support name-only search.
+See `docs/framework/user-directory.md` for the full contract.
+
 For role catalogs and membership, use `get_role_directory(app)` from
 `simple_module_core.access.role_directory`: `list_roles(db)` returns name/label/description
 and an optional local UUID; `user_roles(db, user_id)` returns names or `None`
@@ -155,6 +165,18 @@ Follow `file_storage`: map errors in endpoints or install HTTP handlers through
 headers and translation keys when migrating; translate at the request boundary.
 Endpoint-level `HTTPException` for pure request validation is fine. Inertia
 forms may catch domain errors to report field errors or redirect.
+
+### 14. Every non-GET view route names its API equivalent
+
+Pages refuse API tokens, so a form action must have a token-reachable `/api`
+twin. Add `Depends(api_equivalent("PUT", "/api/<module>/{item_id}"))` (method and
+path template exactly as registered; one per scope the view acts on; each target
+needs a permission gate at least as strict as the view's) or exactly one
+`Depends(api_exempt(EXEMPT_LOGOUT))` (also `EXEMPT_AUTH_FLOW`,
+`EXEMPT_SELF_ACCOUNT`, `EXEMPT_TOKEN_MANAGEMENT`, `EXEMPT_SETUP`,
+`EXEMPT_LOCALE`) from `simple_module_hosting.auth.api_equivalent`. Missing API
+route? Add it under the same permissions and service. Check an app with
+`view_route_offenders(app)`.
 
 ## Related skills
 

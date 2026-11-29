@@ -37,6 +37,8 @@ def serialize(views: list[ModuleSettingsView]) -> list[dict[str, Any]]:
                     "env_var": f.env_var,
                     "value": jsonable_encoder(f.value),
                     "default": jsonable_encoder(f.default),
+                    "title": f.title,
+                    "env_source_var": f.env_source_var,
                     "description": f.description,
                     "is_secret": f.is_secret,
                     "type": f.type,
@@ -52,6 +54,10 @@ def serialize(views: list[ModuleSettingsView]) -> list[dict[str, Any]]:
                     "input_type": f.input_type or f.type,
                     "nullable": f.nullable,
                     "control": f.control,
+                    "min": f.bounds.get("min"),
+                    "max": f.bounds.get("max"),
+                    "exclusive_min": f.bounds.get("exclusive_min"),
+                    "exclusive_max": f.bounds.get("exclusive_max"),
                 }
                 for f in v.fields
             ],

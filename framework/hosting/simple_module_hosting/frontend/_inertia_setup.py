@@ -39,8 +39,8 @@ def branding_head(request: Request) -> dict:
     (duck-typed, never imported) so the ``<title>``, ``theme-color`` and
     favicon are already branded *before* React hydrates — otherwise the browser
     paints the default favicon and only swaps on hydration, a visible flicker on
-    every full page load. Degrades to the framework default when branding isn't
-    installed.
+    every full page load. Without branding, uses the resolved host API title,
+    then the framework default.
 
     The favicon URL is read from the module rather than assembled here: branding
     owns its route shape, and framework code must not reach into a plugin
@@ -56,7 +56,10 @@ def branding_head(request: Request) -> dict:
         request.app
     )
     settings = getattr(services, "settings", None)
-    app_name = getattr(settings, "app_name", "") or _DEFAULT_APP_NAME
+    host = getattr(get_host_services(request.app), "settings", None)
+    app_name = (
+        getattr(settings, "app_name", "") or getattr(host, "api_title", "") or _DEFAULT_APP_NAME
+    )
     accent = getattr(settings, "primary_color", "") or ""
     favicon_url = getattr(services, "favicon_url", None) or default_favicon_data_uri(
         app_name, accent
@@ -168,5 +171,9 @@ def setup_inertia(
         use_flash_errors=True,
         site=site_info,
     )
+    from simple_module_hosting.frontend.inertia_deps import SESSION_CLEAR_HISTORY_KEY
+    from simple_module_hosting.pipeline.session import preserve_across_sign_in
+
+    preserve_across_sign_in(app, SESSION_CLEAR_HISTORY_KEY)
     app.state.inertia_dependency = inertia_dependency_factory(inertia_config)
     return inertia_config

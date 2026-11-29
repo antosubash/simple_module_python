@@ -29,7 +29,13 @@ from users.core.constants import (
 from users.core.exceptions import ExternalUserNoPasswordError
 from users.core.password_hashing import PASSWORD_HELPER, PasswordHashingMixin
 from users.core.token_secrets import TokenSecretsMixin
-from users.mailer import Mailer, request_mail_options
+from users.mailer import (
+    Mailer,
+    bind_mail_origin,
+    current_mail_origin,
+    request_mail_options,
+    verify_mail_options,
+)
 from users.models import User
 
 if TYPE_CHECKING:
@@ -76,7 +82,7 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
             raise exceptions.InvalidPasswordException(
                 reason="Password must be at least 8 characters, not counting spaces"
             )
-        if password.lower() in user.email.lower():
+        if user.email and password.lower() in user.email.lower():
             raise exceptions.InvalidPasswordException(reason="Password cannot contain your email")
         if password.isdigit():
             raise exceptions.InvalidPasswordException(reason="Password cannot be all numbers")
@@ -155,7 +161,13 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
         # Kicks off on_after_request_verify, which sends the email
         if request is None:
             # Admin invites also send verification mail; neither may precede the commit.
-            register_on_commit(self.user_db.session, lambda: self.request_verify(user, request))
+            deferred_origin = current_mail_origin()
+
+            async def _send_deferred_verify() -> None:
+                with bind_mail_origin(deferred_origin):
+                    await self.request_verify(user, None)
+
+            register_on_commit(self.user_db.session, _send_deferred_verify)
         else:
             await self.request_verify(user, request)
 
@@ -169,25 +181,22 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
         if request is None:
             return
         await request.app.state.sm.event_bus.publish(
-            UserRegistered(user_id=user.id, email=user.email)
+            UserRegistered(user_id=user.id, email=user.email or "")
         )
 
     async def on_after_forgot_password(
         self, user: User, token: str, request: Request | None = None
     ) -> None:
-        await self.mailer.send_password_reset(
-            user.email, token, **request_mail_options(self.mailer, request)
-        )
+        if user.email:
+            await self.mailer.send_password_reset(
+                user.email, token, **request_mail_options(self.mailer, request)
+            )
 
     async def on_after_reset_password(self, user: User, request: Request | None = None) -> None:
         """Lift a login lockout (GH #530): proving control of the mailbox is the way out.
 
-        Credentials were already revoked in the reset's own commit (#686, see
-        ``ResetRevocationMixin``).
-
-        Through ``user_db.update`` — an ORM write — so the audit log records the
-        unlock, as it does an admin's. The per-IP throttle keys are left alone:
-        they are keyed by source address, which this request does not know.
+        Credentials were already revoked in the reset's own commit (#686).
+        Through ``user_db.update`` so the audit log records the unlock.
         """
         if user.locked_until is None and not user.failed_login_count:
             return
@@ -198,9 +207,10 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
     async def on_after_request_verify(
         self, user: User, token: str, request: Request | None = None
     ) -> None:
-        await self.mailer.send_verification(
-            user.email, token, **request_mail_options(self.mailer, request)
-        )
+        if user.email:
+            await self.mailer.send_verification(
+                user.email, token, **verify_mail_options(self.mailer, request)
+            )
 
     async def on_after_login(
         self, user: User, request: Request | None = None, response=None
@@ -241,18 +251,9 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
     def mint_invite_token(self, user: User, invited_by: str | None = None) -> str:
         """Mint a verify-audience JWT without firing on_after_request_verify.
 
-        The one place these are minted — the bulk form, the resend action and
-        plain verification all come through here — because the accept-invite
-        card reads ``invited_by`` and ``exp`` straight off the token. A second
-        mint site that forgot the claim would produce links that work but say
-        "you have been invited" by nobody, which is the failure the claim
-        exists to fix. ``request_verify()`` couples minting with sending; this
-        decouples them, which is what the admin flows need.
-
-        ``invited_by`` is the inviter's display name, not their id: it is only
-        ever shown, and a token that outlives the inviter's account should
-        still read sensibly. Omitted for a plain verification link, where
-        nobody invited anyone.
+        Shared by bulk invite, resend and plain verification so the accept-invite
+        card always reads ``invited_by`` (display name, omitted for plain
+        verification) and ``exp`` off the token. Decouples minting from sending.
         """
         token_data: dict[str, object] = {
             "sub": str(user.id),

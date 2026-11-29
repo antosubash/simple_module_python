@@ -1,7 +1,6 @@
 """Stable identifiers for the feature_flags module."""
 
 from simple_module_core.access.permissions import PermissionCatalogue
-from simple_module_core.runtime.deprecation import deprecate
 
 # Shown as a heading in the role editor, so it follows the same sentence case
 # as the menu label and the page title rather than reading "Feature Flags"
@@ -14,15 +13,6 @@ class Permissions(
 ):
     VIEW = "feature_flags.view"
     MANAGE = "feature_flags.manage"
-
-
-deprecate(
-    "feature_flags PERM_* constants",
-    remove_in="0.0.50",
-    use="feature_flags.core.constants.Permissions",
-)
-PERM_FEATURE_FLAGS_VIEW = Permissions.VIEW
-PERM_FEATURE_FLAGS_MANAGE = Permissions.MANAGE
 
 
 # Prefix is load-bearing on SQLite, which has no per-module schemas.

@@ -7,7 +7,7 @@ Each module stores a services dataclass on ``app.state.<package>`` whose
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import FastAPI
@@ -33,7 +33,12 @@ from simple_module_core.settings.settings_hydrate import (
 
 from settings.core.env_vars import env_prefix_for
 from settings.core.service import SettingService
-from settings.module_settings._field_meta import choices_for, env_readable_var, resolve_default
+from settings.module_settings._field_meta import (
+    choices_for,
+    env_readable_var,
+    numeric_bounds_for,
+    resolve_default,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,11 +75,7 @@ class ModuleSettingField:
     "env fallback" for a class that will never look at the environment.
     """
     env_value: str | None = None
-    """The env var's current contents, masked for secrets, or ``None``.
-
-    Only populated when the field is genuinely env-readable *and* set — it is
-    the fallback the panel shows, not a second copy of the live value.
-    """
+    """Env var's current contents (masked for secrets) when env-readable and set."""
     choices: list[str] | None = None
     """Closed set of accepted values, or ``None`` when the field is free text."""
     input_type: str = ""
@@ -83,6 +84,12 @@ class ModuleSettingField:
     """``None`` is a valid value; the editor sends it for an empty input."""
     control: str | None = None
     """Optional frontend renderer registered under this name."""
+    title: str | None = None
+    """``Field(title=...)``: the label when no ``settings_form`` locale key exists."""
+    env_source_var: str | None = None
+    """Env var supplying the value when that exact variable is set."""
+    bounds: dict[str, int | float] = field(default_factory=dict)
+    """Numeric schema bounds (``min``, ``max``, ``exclusive_min``, ``exclusive_max``)."""
 
     @property
     def source(self) -> str:
@@ -192,6 +199,15 @@ def _field_view(
         input_type=input_type,
         nullable=nullable,
         control=control if isinstance(control := extra.get("control"), str) else None,
+        title=info.title or None,
+        # An aliased field may be read under another name, so only the
+        # conventional name is ever claimed, and only when nothing renames it.
+        env_source_var=(
+            live_env_var
+            if raw_env is not None and not (info.alias or info.validation_alias)
+            else None
+        ),
+        bounds=numeric_bounds_for(info),
     )
 
 

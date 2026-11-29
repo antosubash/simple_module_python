@@ -20,9 +20,7 @@ from fastapi import UploadFile
 from simple_module_core.access.file_access import (
     ACTION_PUBLISH,
     FileAccessPolicyRegistry,
-    validate_owner_module,
 )
-from simple_module_core.access.permission_denied import PermissionDenied
 from simple_module_core.access.resources import ACTION_VIEW, ResourcePrincipal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,7 +31,7 @@ from file_storage.contracts.schemas import StoredFileOut
 from file_storage.core import constants
 from file_storage.core.scope import PLATFORM_TENANT_ID, owning_tenant, platform_scope
 from file_storage.files import queries
-from file_storage.files.access import FileAccess
+from file_storage.files.access import FileAccess, check_owner_module_upload
 from file_storage.files.deletes import FileStorageDeletes
 from file_storage.files.downloads import (
     Download,
@@ -111,11 +109,7 @@ class FileStorageService(FileStoragePublic, FileStorageReads, FileStorageDeletes
         settled first: the key is prefixed with it, and a strict install with
         no tenant must fail before an object is written, not after.
         """
-        if owner_module is not None:
-            validate_owner_module(owner_module)
-            entry = self.policies.get(owner_module)
-            if public and (entry is None or not entry.publishable):
-                raise PermissionDenied("resource:publish")
+        check_owner_module_upload(owner_module, public=public, policies=self.policies)
         content_type = upload.content_type or "application/octet-stream"
         self._check_content_type(content_type)
         tenant_id = owning_tenant(self.db, platform=platform)
@@ -168,9 +162,7 @@ class FileStorageService(FileStoragePublic, FileStorageReads, FileStorageDeletes
                 await self.db.flush()
                 await self.db.refresh(row)
                 if public and owner_module is not None and self.access is not None:
-                    stmt = select(StoredFile).where(col(StoredFile.id) == row.id)
-                    if await self.access.load(self.db, stmt, ACTION_PUBLISH) is None:
-                        raise StoredFileNotFoundError(str(row.id))
+                    await self.get(row.id, platform=platform, action=ACTION_PUBLISH)
         except BaseException:
             try:
                 await self.backend.delete(key)

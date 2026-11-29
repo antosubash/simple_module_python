@@ -9,6 +9,7 @@ import), or consciously move its date.
 from __future__ import annotations
 
 import importlib
+import json
 import warnings
 from importlib.metadata import version
 from pathlib import Path
@@ -23,36 +24,14 @@ from simple_module_test.app.layout import is_layout_shim
 
 # Modules whose import registers a deprecation (shim modules and call-site shims).
 _SHIM_MODULES: tuple[str, ...] = (
+    "auth.contracts.events",
     "simple_module_core.modules._auth_providers",
-    "users.core.token_secrets",
-    "api_tokens.core.constants",
-    "audit_log.core.constants",
-    "background_tasks.core.constants",
-    "branding.core.constants",
-    "dashboard.core.constants",
-    "feature_flags.core.constants",
-    "permissions.core.constants",
-    "settings.core.constants",
-    "sharing.core.constants",
-    "users.core.constants",
     "background_tasks.core.invalidation_channel",
 )
 _EXPECTED = {
+    "auth.contracts.events.session_logout_event(request)",
     "ModuleBase._is_auth_provider",
     "global Redis invalidation channel bridge",
-    "SM_USERS_RESET_PASSWORD_TOKEN_SECRET",
-    "SM_USERS_VERIFICATION_TOKEN_SECRET",
-    "smpy package-update",
-    "api_tokens PERM_* constants",
-    "audit_log PERM_* constants",
-    "background_tasks PERM_* constants",
-    "branding PERM_* constants",
-    "dashboard PERM_* constants",
-    "feature_flags PERM_* constants",
-    "permissions PERM_* constants",
-    "settings PERM_* constants",
-    "sharing PERM_* constants",
-    "users PERM_* constants",
 }
 
 
@@ -131,13 +110,65 @@ def _register_all() -> None:
         warnings.simplefilter("ignore", DeprecationWarning)
         for name in (*_SHIM_MODULES, *_layout_shims()):
             importlib.import_module(name)
-    # CLI alias registers on use so the standalone scaffolder needs no core dependency (#984).
-    deprecate("smpy package-update", remove_in="0.0.50", use="uv run smpy update")
     deprecate(
         "simple_module_inertia.response",
-        remove_in="0.0.52",
+        remove_in="0.0.55",
         use="simple_module_inertia.protocol.response",
     )
+
+
+def layout_renames() -> dict[str, dict[str, str]]:
+    """The ``smpy fix-imports`` table: every layout shim's old path -> new path."""
+    _register_all()
+    by_name = {d.name: d for d in registered_deprecations()}
+    shims = sorted(set(_layout_shims()))
+    return {
+        old: {"new": by_name[old].use or "", "remove_in": by_name[old].remove_in} for old in shims
+    }
+
+
+_RENAMES_JSON = _REPO_ROOT / "framework/cli/simple_module_cli/updates/import_renames.json"
+
+
+def test_fix_imports_table_matches_layout_shims() -> None:
+    shipped = json.loads(_RENAMES_JSON.read_text(encoding="utf-8"))["renames"]
+    live = layout_renames()
+    stale = {old: expected for old, expected in live.items() if shipped.get(old) != expected}
+    assert not stale, "run: uv run python scripts/gen_import_renames.py"
+    for old, entry in shipped.items():
+        assert isinstance(entry.get("new"), str) and entry["new"], f"invalid new path for {old}"
+        assert isinstance(entry.get("remove_in"), str) and entry["remove_in"], (
+            f"invalid remove_in for {old}"
+        )
+
+
+def test_gen_import_renames_preserves_removed_shims() -> None:
+    import sys
+
+    scripts_dir = str(_REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    merge_renames = importlib.import_module("gen_import_renames").merge_renames
+
+    existing = {
+        "simple_module_core.cors": {"new": "simple_module_core.web.cors", "remove_in": "0.0.55"},
+        "simple_module_core.events": {
+            "new": "simple_module_core.eventing.events",
+            "remove_in": "0.0.55",
+        },
+    }
+    live_after_removal = {
+        "simple_module_core.events": {
+            "new": "simple_module_core.eventing.events",
+            "remove_in": "0.0.56",
+        },
+    }
+    merged = merge_renames(existing, live_after_removal)
+    assert merged["simple_module_core.cors"] == {
+        "new": "simple_module_core.web.cors",
+        "remove_in": "0.0.55",
+    }
+    assert merged["simple_module_core.events"]["remove_in"] == "0.0.56"
 
 
 def test_every_known_shim_is_registered() -> None:

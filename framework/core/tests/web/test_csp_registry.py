@@ -11,7 +11,12 @@ from __future__ import annotations
 
 import pytest
 from simple_module_core import ModuleBase, ModuleMeta
-from simple_module_core.web.csp import CspSourceError, CspSourceRegistry, is_valid_source
+from simple_module_core.web.csp import (
+    CspPrefixExemption,
+    CspSourceError,
+    CspSourceRegistry,
+    is_valid_source,
+)
 
 _POLICY = (
     "default-src 'self'; "
@@ -180,3 +185,53 @@ def test_source_must_be_printable_ascii(source) -> None:
     assert not is_valid_source("img-src", source)
     with pytest.raises(CspSourceError):
         CspSourceRegistry().add("img-src", source)
+
+
+class TestExemptPrefixes:
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "",
+            "/",
+            "p/",
+            "/p/../q",
+            "/p/./q",
+            "/p?a=1",
+            "/p#frag",
+            "/p//q",
+            "/p\\q",
+            "/p /q",
+            "/p\n/q",
+        ],
+    )
+    def test_invalid_prefixes_rejected(self, bad: str) -> None:
+        with pytest.raises(CspSourceError):
+            CspSourceRegistry().exempt_prefix(bad)
+
+    def test_trailing_slash_prefix_matches_children_only(self) -> None:
+        reg = CspSourceRegistry()
+        reg.exempt_prefix("/p/")
+        assert reg.exempt_prefixes == (CspPrefixExemption("/p/", False),)
+        assert reg.exemption_for("/p/123") == CspPrefixExemption("/p/", False)
+        assert reg.exemption_for("/p/123/index.html") == CspPrefixExemption("/p/", False)
+        assert reg.exemption_for("/p/") == CspPrefixExemption("/p/", False)
+        assert reg.exemption_for("/p") is None
+        assert reg.exemption_for("/public") is None
+        assert reg.exemption_for("/p/../admin") is None
+        assert reg.exemption_for("/p//admin") is None
+
+    def test_bare_prefix_matches_segment_boundary(self) -> None:
+        reg = CspSourceRegistry()
+        reg.exempt_prefix("/p", exempt_frame_options=True)
+        assert reg.exemption_for("/p") == CspPrefixExemption("/p", True)
+        assert reg.exemption_for("/p/") == CspPrefixExemption("/p", True)
+        assert reg.exemption_for("/p/123") == CspPrefixExemption("/p", True)
+        assert reg.exemption_for("/public") is None
+        assert reg.exemption_for("/p/../admin") is None
+
+    def test_duplicate_prefix_merges_exempt_frame_options(self) -> None:
+        reg = CspSourceRegistry()
+        reg.exempt_prefix("/p/")
+        reg.exempt_prefix("/p/", exempt_frame_options=True)
+        assert reg.exempt_prefixes == (CspPrefixExemption("/p/", True),)
+        assert reg.exemption_for("/p/1") == CspPrefixExemption("/p/", True)

@@ -4,21 +4,29 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from simple_module_cli.commands._new_setup import (
+    alembic_argv as _alembic_argv,  # noqa: F401
+)
+from simple_module_cli.commands._new_setup import (
+    bootstrap_initial_migration,
+    echo_next_steps,
+    run_post_scaffold_install,
+)
 from simple_module_cli.commands.add_cmd import run_add
-from simple_module_cli.migrations._migration_support import NO_ALEMBIC_CONFIG, resolve_alembic_ini
 from simple_module_cli.scaffold.app_project import create_app_project
 from simple_module_cli.scaffold.case import (
     InvalidScaffoldNameError,
     to_kebab_case,
+    to_snake_case,
     validate_scaffold_name,
 )
+from simple_module_cli.scaffold.cli_assets import validate_cli_name
 from simple_module_cli.scaffold.wizard import run_wizard
 from simple_module_cli.sources._version_check import warn_if_outdated
 from simple_module_cli.sources.catalog import PRESETS, expand_deps
@@ -26,27 +34,9 @@ from simple_module_cli.sources.pins import resolve_framework_version
 
 __all__ = ["new_project"]
 
-_ALEMBIC = ("uv", "run", "alembic")
 
-
-def _alembic_argv(target: Path, host_dir: Path) -> list[str]:
-    """Alembic argv to run **from the project root** (``target``).
-
-    Never from ``host/``. ``find_env_file`` and the relative-sqlite anchoring
-    in ``BootstrapSettings`` now make the resolved database cwd-independent,
-    so this is no longer what stands between the scaffold and GH #262 — but
-    the bootstrap should still run where ``make migrate`` and the app run.
-    Matching cwds keeps every relative path in the scaffold (the ini, the
-    ``.env`` walk's starting point, the sqlite file) meaning one thing.
-
-    In the flat ``create-host`` layout the host *is* the project root, so the
-    ini path collapses to ``alembic.ini``.
-    """
-    ini = resolve_alembic_ini(target)
-    if ini is None:
-        raise typer.BadParameter(NO_ALEMBIC_CONFIG)
-    alembic = _ALEMBIC if host_dir == target else ("uv", "run", "--project", "host", "alembic")
-    return [*alembic, "-c", str(ini.relative_to(target))]
+def _bootstrap_initial_migration(target: Path, host_dir: Path, alembic: list[str]) -> bool:
+    return bootstrap_initial_migration(target, host_dir, alembic, run_proc=subprocess.run)
 
 
 class Db(StrEnum):
@@ -106,6 +96,20 @@ def new_project(
             ),
         ),
     ] = False,
+    include_cli: Annotated[
+        bool,
+        typer.Option(
+            "--cli/--no-cli",
+            help="Scaffold a project CLI under cli/ and include simple_module_api_tokens.",
+        ),
+    ] = True,
+    cli_name: Annotated[
+        str | None,
+        typer.Option(
+            "--cli-name",
+            help="Override the project CLI command name (defaults to the app slug).",
+        ),
+    ] = None,
     git_module: Annotated[
         list[str] | None,
         typer.Option(
@@ -117,6 +121,8 @@ def new_project(
     """Scaffold a new SimpleModule app, optionally with background jobs."""
     try:
         validate_scaffold_name(name)
+        if include_cli:
+            validate_cli_name(cli_name if cli_name is not None else name)
     except InvalidScaffoldNameError as exc:
         typer.echo(f"ERROR: {exc}", err=True)
         raise typer.Exit(code=1) from exc
@@ -150,6 +156,8 @@ def new_project(
 
     if tenancy_final:
         resolved, _ = expand_deps([*resolved, "tenants"])
+    if include_cli:
+        resolved, _ = expand_deps([*resolved, "api_tokens"])
 
     try:
         host_dir, preserved = create_app_project(
@@ -159,13 +167,13 @@ def new_project(
             tenancy=tenancy_final,
             selected=resolved,
             flat=flat,
+            include_cli=include_cli,
+            cli_name=cli_name,
         )
     except FileExistsError as exc:
         typer.echo(f"ERROR: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 
-    # Git-sourced modules land in the host pyproject before the install
-    # phase below, so its single `uv sync` covers them too.
     for spec in [*(git_module or []), *wizard_git]:
         run_add(
             spec,
@@ -185,113 +193,25 @@ def new_project(
             rel = path.relative_to(target) if path.is_relative_to(target) else path
             typer.echo(f"  {rel}")
     typer.echo("\nGenerated secrets were written to .env (gitignored), not .env.example.")
+
+    resolved_cli_name = to_kebab_case(cli_name or name) if include_cli else None
+    resolved_cli_pkg = f"{to_snake_case(resolved_cli_name)}_cli" if resolved_cli_name else None
     manual_setup = [
         "make install",
         'uv run smpy migrations new initial -m "initial schema"',
         "make migrate",
     ]
     if no_install:
-        _echo_next_steps(target, manual_setup, resolved)
+        echo_next_steps(target, manual_setup, resolved, cli_name=resolved_cli_name, flat=flat)
         return
 
-    typer.echo("\nInstalling dependencies...")
-    # What `make install` runs: a workspace syncs every member, not just the root.
-    uv_sync = ["uv", "sync"] if flat else ["uv", "sync", "--all-packages"]
-    for cmd in (uv_sync, ["npm", "install"]):
-        if shutil.which(cmd[0]) is None:
-            typer.echo(
-                f"WARNING: '{cmd[0]}' not found on PATH; skipping `{' '.join(cmd)}`. "
-                "Install it and finish setup manually.",
-                err=True,
-            )
-            _echo_next_steps(target, manual_setup, resolved)
-            return
-        run = _sync_retrying_with_refresh if cmd is uv_sync else _run_quietly
-        if not run(cmd, target):
-            _echo_next_steps(target, manual_setup, resolved)
-            if cmd is uv_sync:
-                typer.echo(
-                    f"`{' '.join(cmd)}` was already retried with --refresh. If uv still cannot "
-                    "find this release's packages, PyPI may not list them yet: wait a few "
-                    "minutes, then run `make install`."
-                )
-            return
-
-    alembic = _alembic_argv(target, host_dir)
-    typer.echo("Creating the database...")
-    if not _bootstrap_initial_migration(target, host_dir, alembic):
-        _echo_next_steps(target, manual_setup[1:], resolved)
-        return
-    # `heads` (plural) applies every per-module branch head; `head` (singular)
-    # errors once a second module ships its own migration branch label.
-    if not _run_quietly([*alembic, "upgrade", "heads"], target):
-        # The revision exists now; regenerating it would create a duplicate.
-        _echo_next_steps(target, manual_setup[2:], resolved)
-        return
-    typer.echo("\nSetup complete.")
-    _echo_next_steps(target, [], resolved)
-
-
-def _sync_retrying_with_refresh(cmd: list[str], cwd: Path) -> bool:
-    """``uv sync``, retried once with ``--refresh`` when it fails (GH #932).
-
-    The pins are this CLI's own version, so they are published; right after a
-    release uv's cached index may still predate them.
-    """
-    if _run_quietly(cmd, cwd, report=False):
-        return True
-    typer.echo("uv's cached PyPI index may predate this release; retrying with --refresh...")
-    return _run_quietly([*cmd, "--refresh"], cwd)
-
-
-def _run_quietly(cmd: list[str], cwd: Path, *, report: bool = True) -> bool:
-    """Run a setup step, showing its output only when it fails (GH #917).
-
-    ``report=False`` keeps a failure silent, for a caller that retries.
-    """
-    try:
-        result = subprocess.run(
-            cmd, cwd=cwd, check=False, capture_output=True, text=True, errors="replace"
-        )
-    except OSError as exc:  # the executable is missing
-        if report:
-            typer.echo(
-                f"WARNING: {' '.join(cmd)} could not run ({exc}); finish setup manually.", err=True
-            )
-        return False
-    if result.returncode == 0:
-        return True
-    if not report:
-        return False
-    typer.echo(f"{result.stdout}{result.stderr}", err=True)
-    typer.echo(
-        f"WARNING: {' '.join(cmd)} failed (exit {result.returncode}); finish setup manually.",
-        err=True,
+    run_post_scaffold_install(
+        target,
+        host_dir,
+        flat=flat,
+        resolved=resolved,
+        cli_name=resolved_cli_name,
+        cli_package=resolved_cli_pkg,
+        which=shutil.which,
+        run_proc=subprocess.run,
     )
-    return False
-
-
-def _echo_next_steps(target: Path, setup: list[str], resolved: Sequence[str]) -> None:
-    typer.echo("\nNext steps:")
-    typer.echo(f"  cd {target}")
-    for step in [*setup, "make dev"]:
-        typer.echo(f"  {step}")
-    typer.echo("  make docker-up   # or run the full stack in containers")
-    if "background_tasks" in resolved:
-        typer.echo("  docker compose up -d redis worker beat   # background jobs")
-
-
-def _bootstrap_initial_migration(target: Path, host_dir: Path, alembic: list[str]) -> bool:
-    """Autogenerate the baseline migration if the scaffold ships none.
-
-    Without a real revision, ``alembic upgrade head`` is a silent no-op
-    against an empty schema — the bundled modules' tables never exist.
-
-    Runs from ``target`` (the project root) — see :func:`_alembic_argv`.
-    Returns False when the autogenerate failed.
-    """
-    versions_dir = host_dir / "migrations" / "versions"
-    if any(p.name != "__init__.py" for p in versions_dir.glob("*.py")):
-        return True
-    rev = [*alembic, "revision", "--autogenerate", "-m", "initial schema"]
-    return _run_quietly([*rev, "--branch-label", "initial"], target)

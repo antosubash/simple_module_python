@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 from _sharing_support import NOTE_TYPE, SharingTestNote, create_note_table, register_note_type
-from sharing.core.constants import PERM_SHARE
+from sharing.core.constants import Permissions
 from sharing.core.policy import share_exists_for
 from simple_module_core.access.resources import ACTION_SHARE, ACTION_VIEW, ResourceType
 from simple_module_core.access.tenancy import TenantRole
@@ -177,7 +177,7 @@ async def test_custom_manager_uses_api_but_still_needs_permission(app, tenant_cl
         # Removing the API permission must refuse even an active resource manager.
         registry = app.state.sm.permissions
         denied_map = {
-            role: [key for key in keys if key != PERM_SHARE]
+            role: [key for key in keys if key != Permissions.SHARE]
             for role, keys in registry.role_map.items()
         }
         monkeypatch.setattr(type(registry), "role_map", property(lambda self: denied_map))

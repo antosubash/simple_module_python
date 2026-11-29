@@ -2,6 +2,7 @@ import { usePage } from '@inertiajs/react';
 import { createContext, type ReactNode, useContext } from 'react';
 import { AdminLayout } from '../layouts/AdminLayout';
 import { AuthenticatedLayout } from '../layouts/AuthenticatedLayout';
+import { useLayoutComponents } from '../layouts/LayoutComponentsProvider';
 import type { SharedProps } from '../types';
 
 /** `/admin` or anything under `/admin/` — not `/administer`. */
@@ -21,24 +22,34 @@ export const useInAdminShell = () => useContext(InShell);
  */
 export function ErrorShell({ children }: { children: ReactNode }) {
   const page = usePage();
+  const { AppLayout, ErrorLayout } = useLayoutComponents();
   const props = page.props as Partial<SharedProps>;
+  if (ErrorLayout) {
+    return (
+      <InShell.Provider value>
+        <ErrorLayout>{children}</ErrorLayout>
+      </InShell.Provider>
+    );
+  }
   const inShell =
     isAdminPath(page.url) &&
     Boolean(props.auth?.isAuthenticated) &&
     Array.isArray(props.menus?.adminSidebar) &&
     props.menus.adminSidebar.length > 0;
   // Outside /admin, a signed-in viewer's error page (404, 403, 5xx alike) keeps
-  // the app layout too (#575), consistent with the admin shell. Needs a menu:
-  // without shared props there is nothing to render, and an anonymous visitor
-  // has no app to stay in.
+  // the app layout too (#575), consistent with the admin shell. Needs a menu
+  // for the default AuthenticatedLayout; a custom host AppLayout may render
+  // its own navigation even when menus are empty (#1253).
   const inAppShell =
     !isAdminPath(page.url) &&
     Boolean(props.auth?.isAuthenticated) &&
-    (props.menus?.sidebar?.length ?? 0) + (props.menus?.adminSidebar?.length ?? 0) > 0;
+    (Boolean(AppLayout) ||
+      (props.menus?.sidebar?.length ?? 0) + (props.menus?.adminSidebar?.length ?? 0) > 0);
   if (inAppShell) {
+    const Shell = AppLayout ?? AuthenticatedLayout;
     return (
       <InShell.Provider value>
-        <AuthenticatedLayout>{children}</AuthenticatedLayout>
+        <Shell>{children}</Shell>
       </InShell.Provider>
     );
   }

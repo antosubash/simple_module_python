@@ -118,6 +118,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/api_tokens/device/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Device Start
+         * @description Start a device authorization request and return codes for the CLI.
+         */
+        post: operations["api_tokens_device_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/api_tokens/device/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Device Token
+         * @description Poll for an approved PAT; returns RFC 8628 errors or the token once.
+         */
+        post: operations["api_tokens_device_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -130,6 +170,61 @@ export interface components {
             /** Token */
             token: string;
             item: components["schemas"]["TokenView"];
+        };
+        /**
+         * DeviceStartRequest
+         * @description Initiate an RFC 8628 device authorization flow for a CLI.
+         */
+        DeviceStartRequest: {
+            /** Client Name */
+            client_name: string;
+            /** Hostname */
+            hostname: string;
+            /** Tenant */
+            tenant?: string | null;
+        };
+        /**
+         * DeviceStartResponse
+         * @description Response from ``POST /api/api_tokens/device/start``.
+         */
+        DeviceStartResponse: {
+            /** Device Code */
+            device_code: string;
+            /** User Code */
+            user_code: string;
+            /** Verification Uri */
+            verification_uri: string;
+            /** Expires In */
+            expires_in: number;
+            /** Interval */
+            interval: number;
+        };
+        /**
+         * DeviceTokenRequest
+         * @description Poll ``POST /api/api_tokens/device/token`` for an approved token.
+         */
+        DeviceTokenRequest: {
+            /** Device Code */
+            device_code: string;
+        };
+        /**
+         * DeviceTokenResponse
+         * @description One-time token delivery from ``POST /api/api_tokens/device/token``.
+         */
+        DeviceTokenResponse: {
+            /** Access Token */
+            access_token: string;
+            /**
+             * Token Type
+             * @default bearer
+             */
+            token_type: string;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Tenant Id */
+            tenant_id?: string | null;
+            /** Tenant Slug */
+            tenant_slug?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -434,6 +529,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TokenView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_tokens_device_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceStartResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_tokens_device_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceTokenResponse"];
                 };
             };
             /** @description Validation Error */
