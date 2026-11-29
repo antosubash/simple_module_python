@@ -65,9 +65,12 @@ SM_OIDC_CLIENT_SECRET=<client-secret>
 SM_OIDC_ROLES_CLAIM_PATH=realm_access.roles
 ```
 
-`SM_OIDC_ROLES_CLAIM_PATH` seeds the roles path so the first Keycloak admin is
-mapped to `admin` on first sign-in (the Settings UI that edits it needs an
-admin). A value saved in the UI later wins.
+`SM_OIDC_ROLES_CLAIM_PATH` seeds the roles claim path. Because `role_mapping`
+defaults to `{}` so no shared-IdP role grants app privileges until mapped,
+seed `oidc.role_mapping` after `make migrate` and before the first admin signs in
+(with `simple_module_settings` installed:
+`SM_OIDC_ROLE_MAPPING='{"admin":"admin","user":"user"}' uv run smpy settings import-from-env --prefix SM_OIDC_ROLE_MAPPING`).
+A value saved in the Settings UI later wins.
 
 Here `<app>` includes the application's scheme and host, and `<server>` is the
 Keycloak server (including any deployment prefix). Discovery is exactly
@@ -110,7 +113,7 @@ The `entra` preset derives the discovery URL
 (`https://login.microsoftonline.com/{tenant_id}/v2.0/.well-known/openid-configuration`),
 validates the **id_token**, keys the user cache on **(issuer, `oid`)**, and
 maps Entra **app roles** (the `roles` claim) to application roles via
-`role_mapping` (default: `admin` and `user` map 1:1). Assign app roles in
+`role_mapping` (default: `{}` — configure explicit mappings before the first admin signs in). Assign app roles in
 *Entra → App registrations → App roles* and *Enterprise applications → Users and groups*.
 
 ## Any other OIDC provider
@@ -134,7 +137,7 @@ SM_OIDC_CLIENT_SECRET=<client-secret>
 | `SM_OIDC_TENANT_ID` | — | Used by templated presets (Entra) to derive the discovery URL. |
 | `SM_OIDC_CLIENT_ID` | — | OAuth client id. |
 | `SM_OIDC_CLIENT_SECRET` | — | OAuth client secret. |
-| `SM_OIDC_ROLES_CLAIM_PATH` | preset | Seeds `roles_claim_path`, so the first admin can sign in before the Settings UI is reachable. |
+| `SM_OIDC_ROLES_CLAIM_PATH` | preset | Seeds `roles_claim_path`; combine with seeding `oidc.role_mapping` via `smpy settings import-from-env` before the first admin signs in. |
 
 Only the six environment variables above bootstrap process wiring, secrets and the first admin's roles path.
 These variables seed defaults; explicit DB values can override them.
@@ -153,7 +156,7 @@ and tenant-claim trust read the live settings state.
 | `username_claim` / `name_claim` | `preferred_username` / `name` | Display name with fallback. |
 | `email_claim` | `email` | Display email; only generic OIDC literal `email_verified=true` attests ownership. Entra never attests it. |
 | `roles_claim_path` | `roles` for Entra, otherwise empty | Dotted claim path to role list. |
-| `role_mapping` | admin/user map to themselves | External roles to application roles; `tenant:*` roles are filtered on login and restored sessions. |
+| `role_mapping` | `{}` (empty) | External roles to application roles; no IdP role grants app privileges until mapped, and `tenant:*` roles are filtered on login and restored sessions. |
 | `jwks_cache_ttl_seconds` | 3600 | Last-good signing keys retained on outage; unknown keys share a 30-second fetch cooldown. |
 
 ## Login, sessions and logout

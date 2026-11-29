@@ -1,5 +1,6 @@
 import { configureI18n, keys } from '@simple-module-py/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ShareDialog } from '../sharing/ui';
 
@@ -104,4 +105,172 @@ it('keeps pending grants visible through dismissal attempts and reopening', asyn
   fireEvent.click(trigger);
   expect(await screen.findByText('Friend')).toBeVisible();
   expect(screen.queryByText(keys.sharing.dialog.none)).toBeNull();
+});
+
+it('notifies onOpenChange in uncontrolled mode with the default trigger', async () => {
+  const onOpenChange = vi.fn();
+  render(<ShareDialog resourceType="notes.note" resourceId="note" onOpenChange={onOpenChange} />);
+
+  fireEvent.click(screen.getByRole('button', { name: keys.sharing.dialog.button }));
+  const dialog = await screen.findByRole('dialog');
+  expect(onOpenChange).toHaveBeenCalledWith(true);
+
+  await waitFor(() =>
+    expect(within(dialog).getByText(keys.sharing.dialog.none)).toBeInTheDocument(),
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: keys.sharing.dialog.close }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(onOpenChange).toHaveBeenLastCalledWith(false);
+});
+
+it('supports controlled open/onOpenChange and loads shares on false -> true transition', async () => {
+  held = true;
+  const onOpenChange = vi.fn();
+  const { rerender } = render(
+    <ShareDialog
+      resourceType="notes.note"
+      resourceId="note"
+      open={false}
+      onOpenChange={onOpenChange}
+      trigger={null}
+    />,
+  );
+
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: keys.sharing.dialog.button })).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+
+  rerender(
+    <ShareDialog
+      resourceType="notes.note"
+      resourceId="note"
+      open={true}
+      onOpenChange={onOpenChange}
+      trigger={null}
+    />,
+  );
+
+  const dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByText('Friend')).toBeVisible();
+
+  fireEvent.click(within(dialog).getByRole('button', { name: keys.sharing.dialog.close }));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  // Controlled: stays open until parent updates `open`.
+  expect(screen.getByRole('dialog')).toBeVisible();
+
+  rerender(
+    <ShareDialog
+      resourceType="notes.note"
+      resourceId="note"
+      open={false}
+      onOpenChange={onOpenChange}
+      trigger={null}
+    />,
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('blocks controlled onOpenChange(false) while a grant is pending', async () => {
+  let finish!: () => void;
+  mutationGate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const onOpenChange = vi.fn();
+  render(
+    <ShareDialog
+      resourceType="notes.note"
+      resourceId="note"
+      open={true}
+      onOpenChange={onOpenChange}
+      trigger={null}
+    />,
+  );
+
+  const dialog = await screen.findByRole('dialog');
+  await waitFor(() => expect(within(dialog).getByText(keys.sharing.dialog.none)).toBeVisible());
+  fireEvent.change(within(dialog).getByLabelText(keys.sharing.dialog.search_label), {
+    target: { value: 'friend' },
+  });
+  fireEvent.click(await within(dialog).findByRole('button', { name: keys.sharing.dialog.grant }));
+
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+  finish();
+  await waitFor(() =>
+    expect(within(dialog).getByRole('button', { name: keys.sharing.dialog.close })).toBeEnabled(),
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: keys.sharing.dialog.close }));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
+it('renders a custom trigger element without nesting buttons and opens the dialog', async () => {
+  render(
+    <ShareDialog
+      resourceType="notes.note"
+      resourceId="note"
+      trigger={<button type="button">Manage access</button>}
+    />,
+  );
+
+  expect(screen.queryByRole('button', { name: keys.sharing.dialog.button })).toBeNull();
+  const trigger = screen.getByRole('button', { name: 'Manage access' });
+  expect(trigger.querySelector('button')).toBeNull();
+
+  fireEvent.click(trigger);
+  expect(await screen.findByRole('dialog')).toBeVisible();
+});
+
+it('wraps plain-text and non-interactive custom triggers in a native button', async () => {
+  const { rerender } = render(
+    <ShareDialog resourceType="notes.note" resourceId="note" trigger="Share item" />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Share item' }));
+  expect(await screen.findByRole('dialog')).toBeVisible();
+
+  rerender(
+    <ShareDialog
+      resourceType="notes.note"
+      resourceId="note-2"
+      trigger={<span>Share via span</span>}
+    />,
+  );
+  const button = screen.getByRole('button', { name: 'Share via span' });
+  expect(button.tagName).toBe('BUTTON');
+  fireEvent.click(button);
+  expect(await screen.findByRole('dialog')).toBeVisible();
+});
+
+it('restores focus to the external control when closing a triggerless dialog with Escape', async () => {
+  function Host() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Row share action
+        </button>
+        <ShareDialog
+          resourceType="notes.note"
+          resourceId="note"
+          open={open}
+          onOpenChange={setOpen}
+          trigger={null}
+        />
+      </>
+    );
+  }
+
+  render(<Host />);
+  const external = screen.getByRole('button', { name: 'Row share action' });
+  external.focus();
+  expect(external).toHaveFocus();
+  fireEvent.click(external);
+
+  const dialog = await screen.findByRole('dialog');
+  await waitFor(() => expect(within(dialog).getByText(keys.sharing.dialog.none)).toBeVisible());
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(external).toHaveFocus();
 });

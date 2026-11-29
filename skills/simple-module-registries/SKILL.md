@@ -121,10 +121,10 @@ class OrdersModule(ModuleBase):
 
 Catalogue members are strings used by guards and registration alike. Optional
 member labels appear in the role editor; `label_key` translates the group.
-Existing `PERM_*` constants, `add_group`, `add` and custom hooks stay supported.
+Module-defined `PERM_*` constants, `add_group`, `add` and custom hooks stay supported.
 No catalogue declaration grants a role or guards a route. Built-in modules use
-`Permissions` from their `core.constants`; file_storage retains `Permission`.
-Imported legacy `PERM_*` aliases are deprecated for removal in 0.0.50 (#1037).
+`Permissions` from their `core.constants` (their legacy `PERM_*` aliases were removed
+in 0.0.50); file_storage retains `Permission`.
 
 Read role catalogs with `get_role_directory(app)` from `simple_module_core.access.role_directory`,
 not provider tables. Its `editable` flag gates local assignment controls, while

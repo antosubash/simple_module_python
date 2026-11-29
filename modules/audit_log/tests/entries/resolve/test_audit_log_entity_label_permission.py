@@ -26,13 +26,13 @@ import pytest
 from _audit_log_support import browse as _browse
 from _audit_log_support import entity_of as _entity
 from _audit_log_support import seed_entry as _seed_entry
-from audit_log.core.constants import PERM_VIEW
+from audit_log.core.constants import Permissions
 from audit_log.entries.resolve import resolve_entity_labels
 from simple_module_core.web.audit_links import AuditLink, AuditLinkRegistry
 from simple_module_db.queries.stored_settings import Setting
 from simple_module_test import forge_session_cookie, inertia_headers
 from sqlalchemy.ext.asyncio import AsyncSession
-from users.core.constants import PERM_USERS_MANAGE
+from users.core.constants import Permissions as UsersPermissions
 from users.models import User
 
 EXPORT_URL = "/api/audit_log/export.csv"
@@ -95,7 +95,7 @@ async def _reader(app, *, permissions: list[str], email: str) -> AsyncIterator[h
 @pytest.fixture
 async def auditor(app) -> AsyncIterator[httpx.AsyncClient]:
     """Holds ``audit_log.view`` and nothing else — the role in the report."""
-    async for client in _reader(app, permissions=[PERM_VIEW], email="auditor@example.com"):
+    async for client in _reader(app, permissions=[Permissions.VIEW], email="auditor@example.com"):
         yield client
 
 
@@ -104,7 +104,7 @@ async def auditor_who_manages_users(app) -> AsyncIterator[httpx.AsyncClient]:
     """Holds both grants, so the names are theirs to see."""
     async for client in _reader(
         app,
-        permissions=[PERM_VIEW, PERM_USERS_MANAGE],
+        permissions=[Permissions.VIEW, UsersPermissions.MANAGE],
         email="user-admin@example.com",
     ):
         yield client

@@ -24,9 +24,19 @@ DB-backed (`MailSettings`, package `mail`), hot-reloaded without a restart.
 | `smtp_port` | `587` | |
 | `smtp_username` | `""` | blank means no authentication |
 | `smtp_password` | `""` | masked in the settings UI |
-| `smtp_from` | `no-reply@localhost` | |
+| `smtp_from` | `no-reply@localhost` | One mailbox: `sender@example.com` or `Example Team <sender@example.com>`; required, stored with surrounding whitespace trimmed |
 | `smtp_tls` | `true` | enables TLS using `smtp_tls_mode`; `false` disables both implicit TLS and STARTTLS regardless of the mode |
 | `smtp_tls_mode` | `auto` | `auto`: implicit TLS on port 465 and mandatory STARTTLS elsewhere; `starttls`: mandatory STARTTLS on any port; `implicit`: implicit TLS on any port, including custom or mapped ports such as 1465 |
+
+`smtp_from` accepts one mailbox with a local part and domain, including the
+default localhost address and quoted display names. Blank values, address lists,
+groups, malformed mailboxes and ASCII control characters (including CR/LF) are rejected
+on save with a field-level 422 error. The address is limited to 254 characters
+(the conventional mailbox limit), and the full value to 320 characters to leave
+room for a display name while bounding the setting. Limits apply after trimming.
+Previously stored invalid values are logged and ignored during hydration, using
+`no-reply@localhost` while preserving other settings and leaving the stored rows
+untouched. Saving the default sender clears its override (#1239).
 
 Both delivery and **Test connection** use the same TLS mode. For an implicit-TLS
 server mapped to port 1465, keep `smtp_tls=true` and select `smtp_tls_mode=implicit`.
@@ -35,6 +45,28 @@ versions used implicit TLS on every port when `smtp_tls=true`; those custom-port
 deployments must now select `implicit` explicitly (#1099).
 
 Earlier versions kept these under `users` (`users.mailer`, `users.smtp_*`). A data migration renames the stored keys to `mail.backend` and `mail.smtp_*`; an existing `mail.*` row wins, and the downgrade reverses it.
+
+### SMTP destination policy
+
+Both delivery and **Test connection** resolve the configured host and refuse the
+entire destination if **any** DNS answer is link-local (`169.254.0.0/16` or
+`fe80::/10`), unspecified (`0.0.0.0` or `::`), multicast, reserved or broadcast
+(with the NAT64 exception below).
+The metadata addresses `fd00:ec2::254` (AWS), `100.100.100.200` (Alibaba Cloud),
+and `192.0.0.192` (Oracle Classic) are also explicitly refused; the link-local
+rule covers `169.254.169.254`. IPv4-mapped IPv6 addresses follow the same rules,
+as do the IPv4 endpoints embedded in 6to4 and Teredo addresses. NAT64 addresses
+under `64:ff9b::/96` are checked against their embedded IPv4 destination rather
+than IPv6's broad reserved classification, allowing translated public relays.
+Loopback, private IPv4 and IPv6 ULA addresses remain allowed for local Mailpit
+and internal relays. There is no policy override setting.
+
+SMTP connects to a vetted IP without resolving the host again, while TLS SNI
+and certificate verification continue to use the configured hostname. A refused
+destination appears as a failed **Test connection** diagnostic and is logged
+without message contents or credentials (#1228).
+DNS resolution and all TCP connection attempts share a 15-second timeout;
+SMTP handshakes and commands retain their separate per-operation timeouts.
 
 ## Custom transports
 

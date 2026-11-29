@@ -7,7 +7,6 @@ from typing import Final
 
 from auth.contracts.tokens import PAT_PREFIX, SERVICE_KEY_PREFIX
 from simple_module_core.access.permissions import PermissionCatalogue
-from simple_module_core.runtime.deprecation import deprecate
 
 MODULE_NAME: Final = "ApiTokens"
 MODULE_PACKAGE: Final = "api_tokens"
@@ -37,8 +36,28 @@ DISPLAY_PREFIX_LENGTH: Final = 8
 # Prefix is load-bearing on SQLite, which has no per-module schemas.
 TABLE_TOKEN: Final = "api_tokens_token"
 IX_TOKEN_HASH: Final = "ix_api_tokens_token_hash_tenant"
+TABLE_DEVICE_REQUEST: Final = "api_tokens_device_request"
+IX_DEVICE_CODE_HASH: Final = "ix_api_tokens_device_request_device_code_hash"
+IX_DEVICE_USER_CODE_HASH: Final = "ix_api_tokens_device_request_user_code_hash"
 NAME_MAX_LENGTH: Final = 100
 MAX_SCOPES: Final = 200
+
+
+class DeviceRequestStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    DENIED = "denied"
+    CONSUMED = "consumed"
+
+
+DEVICE_CODE_EXPIRES_SECONDS: Final = 600
+DEVICE_POLL_INTERVAL_SECONDS: Final = 5
+DEVICE_SLOW_DOWN_INCREMENT_SECONDS: Final = 5
+DEVICE_MAX_FAILED_ATTEMPTS: Final = 5
+DEVICE_DEFAULT_EXPIRY_DAYS: Final = 90
+DEVICE_CLIENT_NAME_MAX: Final = 100
+DEVICE_HOSTNAME_MAX: Final = 255
+DEVICE_TENANT_HINT_MAX: Final = 100
 
 # How stale ``last_used_at`` may get before a request rewrites it. Bounds
 # the write load to one conditional UPDATE per token per window.
@@ -52,11 +71,6 @@ class Permissions(PermissionCatalogue, group=PERM_GROUP, label_key="api_tokens.p
     MANAGE = "api_tokens.manage"
 
 
-deprecate(
-    "api_tokens PERM_* constants", remove_in="0.0.50", use="api_tokens.core.constants.Permissions"
-)
-PERM_USE: Final = Permissions.USE
-PERM_MANAGE: Final = Permissions.MANAGE
 USER_ROLE: Final = "user"
 
 # Roles a service key may never hold: ``admin`` would be the wildcard on a
@@ -69,9 +83,13 @@ ADMIN_VIEW_PREFIX: Final = "/admin/api-tokens"
 # Trailing slash: both index routes are registered at "/" under their prefix.
 USER_URL: Final = f"{VIEW_PREFIX}/"
 ADMIN_URL: Final = f"{ADMIN_VIEW_PREFIX}/"
+DEVICE_VIEW_URL: Final = f"{VIEW_PREFIX}/device"
+DEVICE_START_API_PATH: Final = f"{API_PREFIX}/device/start"
+DEVICE_TOKEN_API_PATH: Final = f"{API_PREFIX}/device/token"
 
 PAGE_INDEX: Final = "ApiTokens/Index"
 PAGE_ADMIN: Final = "ApiTokens/Admin"
+PAGE_DEVICE_APPROVE: Final = "ApiTokens/DeviceApprove"
 
 MENU_LABEL: Final = "API tokens"
 MENU_LABEL_KEY: Final = "api_tokens.nav.api_tokens"

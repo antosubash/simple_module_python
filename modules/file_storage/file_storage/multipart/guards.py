@@ -126,11 +126,12 @@ class UploadGuards(StorageQuota):
         if not owner:
             return 0
         cutoff = datetime.now(UTC) - timedelta(days=self.settings.upload_session_retention_days)
-        result = await self.db.execute(
-            delete(UploadSession).where(
-                UploadSession.created_by == owner,
-                col(UploadSession.status) != constants.UploadStatus.ACTIVE,
-                col(UploadSession.expires_at) < cutoff,
-            )
+        stmt = delete(UploadSession).where(
+            UploadSession.created_by == owner,
+            col(UploadSession.status) != constants.UploadStatus.ACTIVE,
+            col(UploadSession.expires_at) < cutoff,
         )
+        if not getattr(self, "_allow_module_owned", True):
+            stmt = stmt.where(col(UploadSession.owner_module).is_(None))
+        result = await self.db.execute(stmt)
         return result.rowcount or 0

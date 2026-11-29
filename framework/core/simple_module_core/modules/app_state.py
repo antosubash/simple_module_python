@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from simple_module_inertia import Inertia
     from starlette.requests import Request
 
-    from simple_module_core.access.tenancy import TenantExists, TenantMembers
+    from simple_module_core.access.tenancy import TenantExists, TenantMembers, TenantSlug
     from simple_module_core.modules.module import ModuleBase
     from simple_module_core.modules.services import Services
     from simple_module_core.web.body_limits import BodyLimitRegistry
@@ -167,12 +167,28 @@ def get_tenant_exists(app: Any) -> TenantExists | None:
     return getattr(app.state, "tenant_exists", None)
 
 
+def get_tenant_slug(app: Any) -> TenantSlug | None:
+    """The tenants module installs the tenant-slug lookup callback.
+
+    Returns None when absent.
+    """
+    return getattr(app.state, "tenant_slug", None)
+
+
 def get_tenant_members(app: Any) -> TenantMembers | None:
     """The tenants module installs the membership lookup callback.
 
     Returns None when absent.
     """
     return getattr(app.state, "tenant_members", None)
+
+
+def get_user_tenants(app: Any) -> Any:
+    """The tenants module installs the active-memberships lookup for a user.
+
+    Returns None when absent.
+    """
+    return getattr(app.state, "user_tenants", None)
 
 
 def get_inertia_dependency(app: Any) -> Callable[..., Inertia] | None:

@@ -31,7 +31,7 @@ from simple_module_hosting.pipeline.public_urls import trusted_request_origin
             False,
             "https://[::ffff:192.0.2.10]",
         ),
-        ("http", "app.example:8000", ["app.example"], True, "http://app.example:8000"),
+        ("http", "app.example:8000", ["app.example"], True, None),
         ("ws", "app.example", ["app.example"], True, None),
     ],
 )
@@ -46,6 +46,37 @@ def test_trusted_request_origin(scheme, authority, allowlist, trusted_peer, expe
             "path": "/irrelevant",
             "query_string": b"label=\xff",
             "headers": [(b"host", authority.encode())],
+            TRUSTED_PROXY_SCOPE_KEY: trusted_peer,
+        }
+    )
+    assert trusted_request_origin(request) == expected
+
+
+@pytest.mark.parametrize(
+    ("proto_headers", "trusted_peer", "expected"),
+    [
+        ([(b"x-forwarded-proto", b"http")], True, "http://app.example:8000"),
+        ([(b"x-forwarded-proto", b"HTTP")], True, "http://app.example:8000"),
+        ([], True, None),
+        ([(b"x-forwarded-proto", b"https, http")], True, None),
+        ([(b"x-forwarded-proto", b"https"), (b"x-forwarded-proto", b"http")], True, None),
+        ([(b"x-forwarded-proto", b"http")], False, None),
+    ],
+)
+def test_proxied_http_requires_explicit_single_forwarded_proto(
+    proto_headers, trusted_peer, expected
+):
+    app = FastAPI()
+    app.state.host = SimpleNamespace(
+        settings=HostSettings(forwarded_host_allowlist=["app.example"])
+    )
+    request = Request(
+        {
+            "type": "http",
+            "app": app,
+            "scheme": "http",
+            "path": "/",
+            "headers": [(b"host", b"app.example:8000"), *proto_headers],
             TRUSTED_PROXY_SCOPE_KEY: trusted_peer,
         }
     )

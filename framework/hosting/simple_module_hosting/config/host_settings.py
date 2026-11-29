@@ -116,7 +116,18 @@ class HostSettings(BaseSettings):
     """
 
     login_redirect_url: str = DEFAULT_LOGIN_REDIRECT_URL
-    """Post-login destination for all providers; an absent Dashboard falls back to a view."""
+    """Post-login destination for all providers; an absent Dashboard falls back to ``/``."""
+
+    expose_required_permission: Literal["always", "admin_only", "never"] = Field(
+        default="always",
+        json_schema_extra={"group": "Security"},
+    )
+    """When to include the missing permission name in 403 responses and error pages.
+
+    ``always`` keeps the existing behaviour, ``admin_only`` omits it outside
+    ``/admin`` routes so end-user error pages do not disclose internal
+    permission strings, and ``never`` omits it everywhere.
+    """
 
     @field_validator("login_redirect_url")
     @classmethod
@@ -198,17 +209,23 @@ class HostSettings(BaseSettings):
     """Serve ``/api/openapi.json`` outside development, anonymously. Off by default:
     the schema lists every endpoint, so exposing it is an operator decision."""
 
-    db_pool_size: int = Field(default=10, json_schema_extra=_RESTART_DB)
-    db_max_overflow: int = Field(default=20, json_schema_extra=_RESTART_DB)
+    db_pool_size: int = Field(default=10, ge=0, le=1000, json_schema_extra=_RESTART_DB)
+    db_max_overflow: int = Field(default=20, ge=-1, le=1000, json_schema_extra=_RESTART_DB)
     db_pool_pre_ping: bool = Field(default=True, json_schema_extra=_RESTART_DB)
-    db_pool_recycle: int = Field(default=1800, json_schema_extra=_RESTART_DB)
-    db_pool_timeout: int = Field(default=30, ge=1, json_schema_extra=_RESTART_DB)
+    db_pool_recycle: int = Field(
+        default=1800, ge=-1, le=2_147_483_647, json_schema_extra=_RESTART_DB
+    )
+    db_pool_timeout: int = Field(default=30, ge=1, le=86400, json_schema_extra=_RESTART_DB)
     """Seconds a request waits for a pooled connection before failing."""
-    db_connect_timeout: int = Field(default=10, ge=1, json_schema_extra=_RESTART_DB)
+    db_connect_timeout: int = Field(default=10, ge=1, le=86400, json_schema_extra=_RESTART_DB)
     """Seconds to wait for a new connection to open (Postgres drivers only)."""
-    db_statement_timeout_ms: int = Field(default=0, ge=0, json_schema_extra=_RESTART_DB)
+    db_statement_timeout_ms: int = Field(
+        default=0, ge=0, le=2_147_483_647, json_schema_extra=_RESTART_DB
+    )
     """Postgres ``statement_timeout`` in milliseconds; ``0`` disables."""
-    db_idle_in_tx_timeout_ms: int = Field(default=0, ge=0, json_schema_extra=_RESTART_DB)
+    db_idle_in_tx_timeout_ms: int = Field(
+        default=0, ge=0, le=2_147_483_647, json_schema_extra=_RESTART_DB
+    )
     """Postgres ``idle_in_transaction_session_timeout`` in ms; ``0`` disables."""
 
     @field_validator("public_base_url", mode="after")

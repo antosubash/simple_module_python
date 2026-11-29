@@ -74,7 +74,11 @@ closes its route too, not just its button.
 Both accounts are seeded (and reconciled) at boot and on every settings
 reload, and while `demo_read_only` is on, `DemoReadOnlyMiddleware` refuses
 every unsafe HTTP method from either demo session — everyone else on the
-instance is unaffected. A standing banner tells the visitor they are in a demo.
+instance is unaffected. Hosts or modules that want a writable sandbox can
+register opt-in route regexes (`allow_demo_write`) or sync/async predicates
+(`allow_demo_write_predicate`) from `users.contracts` in `customize(app)`;
+normal authorization still applies. A standing banner tells the visitor they
+are in a demo.
 
 Full detail, including the `demo_read_only = false` warning, is in
 [docs/modules/users.md](../../docs/modules/users.md#demo-mode-hosting-a-showcase-instance).

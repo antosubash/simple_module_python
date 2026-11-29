@@ -14,6 +14,7 @@ from simple_module_core.web.menu import MenuItem, MenuRegistry, MenuSection
 from simple_module_core.web.public_routes import PublicRouteRegistry
 from simple_module_core.web.setup_steps import SetupRegistry
 
+from users.core import constants
 from users.core.constants import ADMIN_ROLE_NAME, PUBLIC_PATH_PREFIXES, USER_ROLE_NAME, Permissions
 
 if TYPE_CHECKING:
@@ -26,16 +27,6 @@ _MODULE_DEPENDENCY_AUTH = "Auth"
 # Sorted after Settings for its SettingsReloaded event. Registering this
 # module's settings no longer needs it: the framework owns that registry (#500).
 _MODULE_DEPENDENCY_SETTINGS = "Settings"
-
-# Menu URLs
-_URL_USERS_ADMIN = "/admin/users/"
-_URL_USERS_ME = "/users/me"
-_URL_USERS_LOGOUT = "/users/logout"
-
-# Menu icons
-_ICON_USERS = "users"
-_ICON_USER = "user"
-_ICON_LOG_OUT = "log-out"
 
 
 class UsersModule(ModuleBase):
@@ -166,10 +157,18 @@ class UsersModule(ModuleBase):
 
     def register_middleware(self, app: FastAPI) -> None:
         """Guard demo sessions early and resolved demo identities after auth."""
-        from users.demo.guard import DemoReadOnlyMiddleware, demo_principal_refusal
+        from simple_module_hosting import add_middleware
 
+        from users.demo.guard import (
+            DemoReadOnlyMiddleware,
+            DemoWritePredicateMiddleware,
+            demo_principal_refusal,
+        )
+
+        app.state.users.demo_write_allowlist.has_predicate_middleware = True
         app.state.auth.principal_guards.append(demo_principal_refusal)
         app.add_middleware(DemoReadOnlyMiddleware)
+        add_middleware(app, DemoWritePredicateMiddleware, stage="after_rate_limit")
 
     def register_public_routes(self, registry: PublicRouteRegistry) -> None:
         for prefix in PUBLIC_PATH_PREFIXES:
@@ -189,9 +188,11 @@ class UsersModule(ModuleBase):
         # Built in users.core.audit: the link now carries a batch resolver that
         # names each row (full_name, or the email while an invite is
         # outstanding), which is a query and does not belong in a hook file.
-        from users.core.audit import build_user_audit_link
+        from users.core.audit import build_user_audit_link, linked_user_audit_links
 
-        registry.register(build_user_audit_link(_URL_USERS_ADMIN))
+        registry.register(build_user_audit_link(constants.MENU_URL_USERS_ADMIN))
+        for link in linked_user_audit_links():
+            registry.register(link)
 
     def register_menu_items(self, registry: MenuRegistry) -> None:
         # Admin-only user management
@@ -199,8 +200,8 @@ class UsersModule(ModuleBase):
             MenuItem(
                 label="Users",
                 label_key="users.nav.users",
-                url=_URL_USERS_ADMIN,
-                icon=_ICON_USERS,
+                url=constants.MENU_URL_USERS_ADMIN,
+                icon=constants.MENU_ICON_USERS,
                 order=100,
                 roles=[ADMIN_ROLE_NAME],
             )
@@ -210,8 +211,8 @@ class UsersModule(ModuleBase):
             MenuItem(
                 label="Profile",
                 label_key="users.nav.profile",
-                url=_URL_USERS_ME,
-                icon=_ICON_USER,
+                url=constants.MENU_URL_USERS_ME,
+                icon=constants.MENU_ICON_USER,
                 order=990,
                 section=MenuSection.USER_DROPDOWN,
             )
@@ -220,8 +221,8 @@ class UsersModule(ModuleBase):
             MenuItem(
                 label="Logout",
                 label_key="users.nav.logout",
-                url=_URL_USERS_LOGOUT,
-                icon=_ICON_LOG_OUT,
+                url=constants.MENU_URL_USERS_LOGOUT,
+                icon=constants.MENU_ICON_LOG_OUT,
                 order=999,
                 section=MenuSection.USER_DROPDOWN,
                 method="post",

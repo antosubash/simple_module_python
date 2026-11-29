@@ -1,4 +1,4 @@
-"""Constraint rewriting for `smpy package-update` — GH #284.
+"""Constraint rewriting for `smpy update` — GH #284.
 
 Split from `test_cli_package_update.py` (which covers file walking, workspace
 members and the PyPI lookup) to keep both under the 300-line cap.
@@ -17,7 +17,7 @@ from simple_module_cli.updates import package_update as pu
 
 
 def test_exact_pins_stay_exact(tmp_path: Path, fake_pypi, write_pyproject) -> None:
-    """The #284 regression: `package-update` bumped versions *and* pin style."""
+    """The #284 regression: `update` bumped versions *and* pin style."""
     pyproject = tmp_path / "pyproject.toml"
     write_pyproject(pyproject, "simple_module_core==0.0.32", "simple_module_db===0.0.32")
 
@@ -222,7 +222,7 @@ class TestNeverDowngrades:
 
     The workspace bumps its own pins ahead of the release (every module here
     pins `simple_module_core==<next>` before that version is published), so a
-    `package-update` run in that window must not rewrite the pin backwards —
+    `update` run in that window must not rewrite the pin backwards —
     with exact pins preserved, `==0.0.33` → `==0.0.32` is a real downgrade the
     following `uv sync` would install.
     """

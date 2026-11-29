@@ -40,7 +40,11 @@ async def test_pat_cannot_use_tenant_self_service_routes(app, actor, bearer):
         await join_tenant(app, await create_user(app, other), other, u.tenant_id)
         before = await _memberships(app, u.user_id)
 
-    assert (await bearer("GET", "/api/tenants/", token)).status_code == 403
+    # Listing is token-reachable but pinned to the token's tenant.
+    listed = await bearer("GET", "/api/tenants/", token)
+    assert listed.status_code == 200
+    assert [t["id"] for t in listed.json()] == [u.tenant_id]
+    # Creating needs the platform scope, whatever self-service allows.
     created = await bearer("POST", "/api/tenants/", token, json={"name": "Evil Org"})
     assert created.status_code == 403
     assert created.headers["content-type"].startswith("application/json")
@@ -96,6 +100,7 @@ async def test_service_key_cannot_create_an_organisation(app, actor, bearer):
     app.state.sm.permissions.map_role("user", ["feature_flags.view"])
     token = await _service_key(app, actor, ["feature_flags.view"], ["user"])
     assert (await bearer("POST", "/api/tenants/", token, json={"name": "Svc"})).status_code == 403
+    assert (await bearer("GET", "/api/tenants/", token)).status_code == 200
     me = await bearer("GET", "/users/me", token, headers=INERTIA_HEADERS)
     assert me.status_code == 403  # was a 500: uuid.UUID("svc:…")
 
@@ -120,3 +125,16 @@ async def test_a_broad_service_key_never_causes_a_500(app, actor, bearer):
         if resp.status_code >= 500:
             failures.append((path, resp.status_code))
     assert failures == []
+
+
+async def test_session_only_token_routes_are_exported_as_token_refusing(app):
+    """The OpenAPI ``x-sm-token`` flag (what the CLI reads) matches the runtime refusal."""
+    ops = {
+        (method.upper(), path): op
+        for path, item in app.openapi()["paths"].items()
+        if path.startswith("/api/api_tokens")
+        for method, op in item.items()
+        if isinstance(op, dict) and "x-sm-token" in op
+    }
+    assert ops, "expected api_tokens API operations in the schema"
+    assert not [key for key, op in ops.items() if op["x-sm-token"]], ops

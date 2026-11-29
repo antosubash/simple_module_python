@@ -32,6 +32,7 @@ from simple_module_db.queries.principals import bind_principal_registry
 from simple_module_db.scoping.tenant_cleanup import register_tenant_cleanup
 
 from simple_module_hosting.admin_overview import mount_admin_overview
+from simple_module_hosting.auth.whoami import router as whoami_router
 from simple_module_hosting.boot._app_boot import (
     build_fastapi_app,
     init_database,
@@ -52,11 +53,12 @@ from simple_module_hosting.boot._phase_helpers import (
 from simple_module_hosting.boot._project_root import resolve_project_root as _resolve_project_root
 from simple_module_hosting.boot._registrations import RequestRegistries, run_module_registrations
 from simple_module_hosting.boot.health import router as health_router
-from simple_module_hosting.config._preapp_config import merge_host_settings
+from simple_module_hosting.config._app_name import resolve_app_settings
 from simple_module_hosting.config._secret_key import assert_not_placeholder
 from simple_module_hosting.config._settings_registration import (
     check_settings_registration,
     register_host_settings,
+    run_register_settings,
 )
 from simple_module_hosting.config.host_settings import HostSettings
 from simple_module_hosting.config.settings import Settings
@@ -76,6 +78,7 @@ logger = logging.getLogger(__name__)
 def create_app(
     settings: Settings | None = None,
     *,
+    app_name: str | None = None,
     routers: Iterable[APIRouter] = (),
     database: DatabaseState | Callable[[Settings], DatabaseState] | None = None,
     customize: Callable[[FastAPI], None] | None = None,
@@ -105,16 +108,12 @@ def create_app(
     ``database`` supplies a state or a synchronous factory called once with
     resolved settings. Both are caller-owned: the caller disposes their engines,
     including after startup failure. Only the default engine is lifespan-owned.
+    ``app_name`` defaults the API title and application identity below env/DB values.
     """
     # ── Phase 0: Pre-app config read ───────────────────────
-    # Phases 1 and 8 below consume settings to build the module list, the
-    # i18n registry and the middleware stack. All three are constructed
-    # before the lifespan opens the DB, so the hydration that runs there
-    # cannot reach them — it can only swap what a request handler reads
-    # later. merge_host_settings folds DB-stored host overrides in first,
-    # under anything the environment sets. Without it, DB-backed host
-    # settings are silently inert at boot.
-    settings = settings or merge_host_settings()
+    # Discovery and middleware consume settings before lifespan hydration;
+    # merge env → DB → code defaults now, before building those structures.
+    settings = resolve_app_settings(settings, app_name)
     project_root = _resolve_project_root()
 
     assert_not_placeholder(settings)
@@ -176,8 +175,7 @@ def create_app(
     app = build_fastapi_app(settings, lifespan)
 
     # ── Phase 4: Module settings ───────────────────────────
-    for mod in modules:
-        mod.register_settings(app)
+    run_register_settings(app, modules)
 
     register_host_settings(app)
     app.state.host.settings = HostSettings.model_validate(settings.model_dump())
@@ -252,8 +250,8 @@ def create_app(
     for mod in modules:
         if wire_module_routes(app, mod):
             view_modules.add(mod.meta.name)
-
     app.include_router(health_router)
+    app.include_router(whoami_router)
     app.include_router(i18n_router)  # /i18n/set-locale — LocaleSwitcher posts here
     mount_setup_wizard(app, setup_registry)  # /setup — what SetupMiddleware redirects to
     mount_admin_overview(app)  # /admin — where the sidebar and AdminLayout badge link

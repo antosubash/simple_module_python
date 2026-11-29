@@ -7,6 +7,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { toast } from 'sonner';
 import { PasswordCard } from '../users/auth_local/components/PasswordCard';
+import { ProfileDetailsCard } from '../users/auth_local/components/ProfileDetailsCard';
 import { SessionsCard } from '../users/auth_local/components/SessionsCard';
 import { json, stubFetch } from './users_fixtures';
 
@@ -52,5 +53,35 @@ describe('PasswordCard', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Could not change your password'),
     );
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProfileDetailsCard', () => {
+  it('shows inline field validation error on 422 and clears it when edited', async () => {
+    stubFetch(() =>
+      json(422, {
+        detail: [
+          {
+            loc: ['body', 'full_name'],
+            msg: 'String should have at most 200 characters',
+            type: 'string_too_long',
+          },
+        ],
+      }),
+    );
+    render(
+      <ProfileDetailsCard
+        user={{ id: 'u1', email: 'a@example.com', full_name: 'Alice', is_external: false }}
+      />,
+    );
+    fireEvent.submit(document.querySelector('form') as HTMLFormElement);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('String should have at most 200 characters');
+    const nameInput = screen.getByDisplayValue('Alice');
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+
+    fireEvent.change(nameInput, { target: { value: 'Bob' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(nameInput).toHaveAttribute('aria-invalid', 'false');
   });
 });

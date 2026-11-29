@@ -1,5 +1,9 @@
 import { router } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
+import { Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isPostMenuItem, type MenuItem } from '../types';
+import { NavIcon } from './NavIcon';
 import {
   CommandDialog,
   CommandEmpty,
@@ -7,11 +11,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-} from '@simple-module-py/ui/components/ui/command';
-import { Search } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { isPostMenuItem, type MenuItem } from '../types';
-import { NavIcon } from './NavIcon';
+} from './ui/command';
 
 interface CommandPaletteProps {
   /** Sidebar entries, already filtered to what this user may see. */
@@ -94,11 +94,11 @@ export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) 
       <button
         type="button"
         onClick={() => changeOpen(true)}
-        className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+        className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground max-lg:min-h-11 pointer-coarse:min-h-11"
       >
         <Search className="size-3.5" aria-hidden="true" />
         <span>{t(keys.ui.command_palette.trigger)}</span>
-        <kbd className="ml-1 font-mono text-[10px] tracking-wide opacity-70">⌘K</kbd>
+        <kbd className="ml-1 font-mono text-[10px] max-lg:text-xs tracking-wide opacity-70">⌘K</kbd>
       </button>
 
       <CommandDialog

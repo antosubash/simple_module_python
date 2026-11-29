@@ -100,4 +100,4 @@ To show app-specific tiles, **build your own dashboard page in your module** rat
 
 ## Replacing it
 
-If you want a different post-login landing page, set `host.login_redirect_url` in the [admin settings UI](/modules/settings) (or via `smpy settings import-from-env` from `SM_LOGIN_REDIRECT_URL`) to your route. You can keep the dashboard module installed for the menu entry, or set `SM_MODULES_ENABLED` without `dashboard` to drop it entirely. Every authentication provider auto-detects whether `dashboard` is installed; if not, it redirects to the first other module that exposes view routes (e.g. the GIS module on apps like smpy_gis), falling back to `/` only as a last resort.
+If you want a different post-login landing page, set `host.login_redirect_url` in the [admin settings UI](/modules/settings) (or via `smpy settings import-from-env` from `SM_LOGIN_REDIRECT_URL`) to your route. You can keep the dashboard module installed for the menu entry, or set `SM_MODULES_ENABLED` without `dashboard` to drop it entirely. Every authentication provider auto-detects whether `dashboard` is installed; if not, the default `/dashboard/` destination falls back to `/`.

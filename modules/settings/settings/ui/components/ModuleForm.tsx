@@ -1,14 +1,17 @@
 import { router } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
-import { Button } from '@simple-module-py/ui/components/ui/button';
 import { Card } from '@simple-module-py/ui/components/ui/card';
+import { useExtensions } from '@simple-module-py/ui/extensions';
 import { apiResult } from '@simple-module-py/ui/lib/api';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../pages/api.generated';
+import { useSettingsText } from '../utils/field-text';
+import { groupFields, notEqual } from '../utils/form-state';
 import type { FieldMeta } from './FieldInput';
 import { ModuleFieldRow } from './ModuleFieldRow';
+import { SaveBar } from './SaveBar';
 import { TestConnectionButton } from './TestConnectionButton';
-import { splitValidationErrors } from './validation-errors';
+import { splitValidationErrors, validateModuleFields } from './validation-errors';
 
 export type ModuleView = {
   module_name: string;
@@ -24,18 +27,14 @@ type Props = {
   module: ModuleView;
   /** Names of the health checks this module registered, if any. */
   checks?: string[];
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
-function notEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return false;
-  if (typeof a === 'object' || typeof b === 'object') {
-    return JSON.stringify(a) !== JSON.stringify(b);
-  }
-  return true;
-}
-
-export function ModuleForm({ module: m, checks = [] }: Props) {
+export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
   const { t } = useT();
+  const registry = useExtensions();
+  const text = useSettingsText(m.package);
+  const description = text.description();
   const initial = useMemo(() => {
     const o: Record<string, unknown> = {};
     for (const f of m.fields) o[f.name] = f.value;
@@ -43,11 +42,26 @@ export function ModuleForm({ module: m, checks = [] }: Props) {
   }, [m.fields]);
 
   const [{ values, baseline }, setBuffer] = useState({ values: initial, baseline: initial });
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [saved, setSaved] = useState(false);
   const [savedOverrides, setSavedOverrides] = useState<Record<string, boolean>>({});
   const [formErrors, setFormErrors] = useState<string[]>([]);
+  // Bumped after each successful save so secret editors remount masked.
+  const [savedGeneration, setSavedGeneration] = useState(0);
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusFirstError = useRef(false);
+
+  useEffect(() => {
+    if (!focusFirstError.current) return;
+    focusFirstError.current = false;
+    const invalid = fieldsRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    invalid?.focus();
+    // Centre it so the sticky save bar cannot cover the field or its error.
+    invalid?.scrollIntoView?.({ block: 'center' });
+  }, [errors]);
 
   // Refresh saved values without discarding drafts in other fields (#637).
   useEffect(() => {
@@ -67,27 +81,24 @@ export function ModuleForm({ module: m, checks = [] }: Props) {
 
   const modifiedFields = useMemo(() => {
     const s = new Set<string>();
-    for (const name of Object.keys(values)) {
-      if (notEqual(values[name], baseline[name])) s.add(name);
+    for (const f of m.fields) {
+      // An empty secret draft means "no new value yet", never "store blank".
+      if (f.is_secret && values[f.name] === '') continue;
+      if (notEqual(values[f.name], baseline[f.name])) s.add(f.name);
     }
     return s;
-  }, [values, baseline]);
+  }, [m.fields, values, baseline]);
 
   const dirty = modifiedFields.size > 0;
+  const clientErrors = useMemo(
+    () =>
+      validateModuleFields(m.fields, values, modifiedFields, (c) => !!registry.getFieldRenderer(c)),
+    [m.fields, values, modifiedFields, registry],
+  );
+  const hasClientErrors = Object.keys(clientErrors).length > 0;
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
-  // Grouped only where the module said so. A single "General" heading over
-  // every field of a module that declared no groups is a heading that carries
-  // no information and costs a row of vertical space per module.
-  const groups = useMemo(() => {
-    const g = new Map<string, FieldMeta[]>();
-    for (const f of m.fields) {
-      const key = f.group ?? '';
-      const bucket = g.get(key);
-      if (bucket) bucket.push(f);
-      else g.set(key, [f]);
-    }
-    return [...g.entries()];
-  }, [m.fields]);
+  const groups = useMemo(() => groupFields(m.fields), [m.fields]);
 
   function handleFailure(result: { status?: number; error?: unknown }) {
     if (result.status === 422) {
@@ -95,6 +106,7 @@ export function ModuleForm({ module: m, checks = [] }: Props) {
         (result.error as { detail?: unknown } | null)?.detail,
         m.fields.map((f) => f.name),
       );
+      focusFirstError.current = true;
       setErrors(split.fields);
       setFormErrors(split.form);
     } else {
@@ -103,6 +115,8 @@ export function ModuleForm({ module: m, checks = [] }: Props) {
   }
 
   async function onSave() {
+    if (submitting.current || !dirty || hasClientErrors) return;
+    submitting.current = true;
     setBusy(true);
     setSaved(false);
     setErrors({});
@@ -118,9 +132,15 @@ export function ModuleForm({ module: m, checks = [] }: Props) {
     if (!result.ok) {
       handleFailure(result);
     } else {
-      // Keeping the form mounted lets the confirmation remain visible instead
-      // of being discarded by an immediate Inertia reload.
-      setBuffer((prev) => ({ ...prev, baseline: { ...values } }));
+      // Keep form mounted so the confirmation stays visible; remask saved secrets.
+      const masked = Object.fromEntries(
+        m.fields.filter((f) => f.is_secret && f.name in changed).map((f) => [f.name, '••••••••']),
+      );
+      setBuffer((prev) => ({
+        values: { ...prev.values, ...masked },
+        baseline: { ...values, ...masked },
+      }));
+      setSavedGeneration((n) => n + 1);
       setSavedOverrides((prev) => ({
         ...prev,
         ...Object.fromEntries(
@@ -132,9 +152,12 @@ export function ModuleForm({ module: m, checks = [] }: Props) {
       setSaved(true);
     }
     setBusy(false);
+    submitting.current = false;
   }
 
-  async function onReset(name: string) {
+  async function onReset(name: string): Promise<boolean> {
+    if (submitting.current) return false;
+    submitting.current = true;
     setBusy(true);
     setSaved(false);
     setErrors({});
@@ -147,16 +170,15 @@ export function ModuleForm({ module: m, checks = [] }: Props) {
     if (!result.ok) {
       handleFailure(result);
       setBusy(false);
-      return;
+      submitting.current = false;
+      return false;
     }
     setSavedOverrides((prev) => ({ ...prev, [name]: false }));
     setBuffer((prev) => ({
       ...prev,
       values: { ...prev.values, [name]: prev.baseline[name] },
     }));
-    // Take the field's live value from the reload itself: when the page never
-    // reloaded after a save, the fresh props equal the old ones and the
-    // [initial] effect does not fire, leaving the reverted value on screen.
+    // Read the reverted value from the reload in case initial props match.
     router.reload({
       only: ['modules'],
       onSuccess: (page) => {
@@ -172,37 +194,33 @@ export function ModuleForm({ module: m, checks = [] }: Props) {
       },
     });
     setBusy(false);
+    submitting.current = false;
+    return true;
+  }
+
+  function onDiscard() {
+    setBuffer((prev) => ({ ...prev, values: prev.baseline }));
+    setErrors({});
+    setFormErrors([]);
+    setSaved(false);
+    // Remount masked secret editors and return focus to the module heading.
+    setSavedGeneration((n) => n + 1);
+    heading.current?.focus();
   }
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-4">
-      {/* Outside the card: the heading names the pane, and the deck keeps the
-          card for the fields alone. */}
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 className="font-display text-2xl font-bold tracking-tight">
-            <code className="font-mono text-[22px]">{m.package}</code>{' '}
-            {t(keys.settings.modules.heading_suffix)}
-          </h2>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            {t(keys.settings.modules.description)}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2.5">
-          {saved && (
-            <p role="status" className="text-sm font-medium text-primary-700">
-              {t(keys.settings.modules_form.saved_toast)}
-            </p>
-          )}
-          {dirty && (
-            <p className="text-[13px] text-muted-foreground">
-              {t(keys.settings.modules.unsaved_count, { count: modifiedFields.size })}
-            </p>
-          )}
-          <Button type="button" disabled={!dirty || busy} onClick={onSave} className="min-h-11">
-            {busy ? t(keys.settings.modules_form.saving) : t(keys.settings.modules_form.save)}
-          </Button>
-        </div>
+    <div className="flex min-w-0 flex-1 flex-col gap-5">
+      <header>
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className="font-display text-2xl font-bold tracking-tight focus:outline-none"
+        >
+          {text.title()}
+        </h2>
+        {description && (
+          <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{description}</p>
+        )}
       </header>
 
       {formErrors.length > 0 && (
@@ -219,24 +237,39 @@ export function ModuleForm({ module: m, checks = [] }: Props) {
         </div>
       )}
 
-      <Card className="@container flex min-w-0 flex-1 flex-col gap-4 border-border p-6">
-        {/* No inner scroller: the card grows and the page scrolls, which is
-            one scrollbar for the screen instead of three nested ones. */}
-        <div className="flex flex-col gap-4">
-          {groups.map(([group, fields]) => (
-            <section key={group} className="flex flex-col gap-4">
-              {group && <h3 className="text-sm font-semibold text-muted-foreground">{group}</h3>}
+      {/* No inner scroller; scroll-mb keeps focused fields clear of SaveBar. */}
+      <div ref={fieldsRef} className="flex flex-col gap-5 [&_*]:scroll-mb-28">
+        {groups.map(([group, fields]) => (
+          <Card
+            key={group}
+            role="group"
+            aria-label={group ? text.group(group) : undefined}
+            className="@container gap-0 overflow-hidden border-border p-0"
+          >
+            {group && (
+              <h3 className="border-b border-border px-4 py-3 text-sm font-semibold text-muted-foreground @lg:px-6">
+                {text.group(group)}
+              </h3>
+            )}
+            <div className="divide-y divide-border/70">
               {fields.map((f) => (
                 <ModuleFieldRow
-                  key={f.name}
-                  field={{ ...f, db_override: savedOverrides[f.name] ?? f.db_override }}
+                  key={f.is_secret ? `${f.name}:${savedGeneration}` : f.name}
+                  field={{
+                    ...f,
+                    value: baseline[f.name],
+                    db_override: savedOverrides[f.name] ?? f.db_override,
+                  }}
                   package={m.package}
                   value={values[f.name]}
                   modified={modifiedFields.has(f.name)}
-                  error={errors[f.name]}
+                  // Cancel must not restore a stale secret mask during a save.
+                  disabled={busy && f.is_secret}
+                  error={errors[f.name] ?? clientErrors[f.name]}
                   onReset={() => onReset(f.name)}
                   onChange={(name, v) => {
                     setSaved(false);
+                    setErrors((prev) => (prev[name] ? { ...prev, [name]: undefined } : prev));
                     setBuffer((prev) => ({
                       ...prev,
                       values: { ...prev.values, [name]: v },
@@ -244,16 +277,23 @@ export function ModuleForm({ module: m, checks = [] }: Props) {
                   }}
                 />
               ))}
-            </section>
-          ))}
-        </div>
+            </div>
+          </Card>
+        ))}
+      </div>
 
-        {checks.length > 0 && (
-          <div className="mt-auto border-t pt-4">
-            <TestConnectionButton pkg={m.package} checks={checks} />
-          </div>
-        )}
-      </Card>
+      {checks.length > 0 && (
+        <TestConnectionButton pkg={m.package} checks={checks} title={text.title()} />
+      )}
+
+      <SaveBar
+        unsaved={modifiedFields.size}
+        busy={busy}
+        saved={saved}
+        invalid={hasClientErrors}
+        onSave={onSave}
+        onDiscard={onDiscard}
+      />
     </div>
   );
 }

@@ -15,6 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from users.demo.allowlist import DemoWriteAllowlist
+
 if TYPE_CHECKING:
     import uuid
 
@@ -43,3 +45,5 @@ class UsersState:
     # boot (and on every settings reload) so ``DemoReadOnlyMiddleware`` can
     # recognise a demo session without a database read per request.
     demo_user_ids: tuple[uuid.UUID, ...] = ()
+    # Opt-in write rules and predicates for interactive demo sandboxes (#1216).
+    demo_write_allowlist: DemoWriteAllowlist = field(default_factory=DemoWriteAllowlist)
