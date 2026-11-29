@@ -1,9 +1,9 @@
 ---
 name: simple-module-doctor
-description: Use when interpreting a simple_module_python diagnostic code (SM001–SM034) printed at boot or by the diagnostics runner — what the code means, whether it's blocking, and the concrete fix. Triggers on any "SMnnn" code in logs, "InvalidModuleError", "module silently doesn't load", or "production failed boot".
+description: Use when interpreting a simple_module_python diagnostic code (SM001–SM036) printed at boot or by the diagnostics runner — what the code means, whether it's blocking, and the concrete fix. Triggers on any "SMnnn" code in logs, "InvalidModuleError", "module silently doesn't load", or "production failed boot".
 ---
 
-# simple_module_python: diagnostics (SM001–SM034)
+# simple_module_python: diagnostics (SM001–SM036)
 
 `make doctor` forwards to `uv run smpy doctor`: it discovers modules **strictly**, runs the diagnostics, prints findings to stderr (`✓ No issues found: N modules checked` when clean), and exits `1` if any ERROR-level finding was reported.
 
@@ -46,6 +46,8 @@ You can also call `run_diagnostics(...)` from `simple_module_core` programmatica
 | **SM032** | ERROR (boot, every environment) | A `spa_mounts()` prefix overlaps a module route/admin prefix, static mount, framework path or another SPA mount, shadowing routes | Pick a prefix nothing else uses |
 | **SM033** | ERROR or WARNING | A module data compatibility check found a missing semantic upgrade; unreadable DBs warn, nonexistent SQLite files skip, and never-migrated installs defer checks. Errors refuse boot outside development | Follow the module's remediation; review any `smpy migrations prepare` revision and apply `upgrade heads` |
 | **SM034** | WARNING | An AST scan finds `subscribe_durable(...)` without `name=` in module package source (excluding tests); renaming the handler strands outbox rows using its old import path | Pass `name=` with a constant from `constants.py` whose value is the current default handler name |
+| **SM035** | WARNING (Doctor only) | `make doctor` finds that `Users` is active and `users.base_url`, `host.public_base_url` and `host.forwarded_host_allowlist` are all empty, so account emails have no link origin | Set `users.base_url` or `host.public_base_url`, or configure `host.forwarded_host_allowlist` (sends without a request require a configured origin) |
+| **SM036** | ERROR (Doctor only) | A module's `doctor_diagnostics(database_url)` hook raised or returned invalid findings; Doctor continues with the remaining modules and exits `1` | Check the failing module's `doctor_diagnostics` hook and deployment configuration |
 
 `SM002`, `SM005`, `SM006` don't exist in the implementation — they're reserved/retired and never emitted. The hosting checks `SM012` (settings registration) and `SM031` (route guards) need the built app and appear only at **dev boot**, not via `make doctor`; `SM025` also needs the app but warns in every environment. `SM032` enforces SPA prefixes at boot in every environment, and `SM033` checks data compatibility both at boot and through Doctor.
 

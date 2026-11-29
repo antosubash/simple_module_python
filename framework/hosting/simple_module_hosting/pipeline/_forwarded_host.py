@@ -117,6 +117,9 @@ class HostAllowlist:
             host, port = parsed
             (self._suffixes if wildcard else self._exact).append((host, port))
 
+    def __bool__(self) -> bool:
+        return bool(self._exact or self._suffixes)
+
     def allows(self, host: str, port: str | None) -> bool:
         def port_ok(allowed: str | None) -> bool:
             return allowed is None or allowed == port

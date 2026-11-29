@@ -12,12 +12,19 @@ from simple_module_hosting.config.host_settings import HostSettings
 from simple_module_hosting.pipeline._forwarded_host import TRUSTED_PROXY_SCOPE_KEY, HostAllowlist
 from simple_module_hosting.pipeline._insecure_transport import _is_loopback
 
-__all__ = ["public_origin", "trusted_request_origin"]
+__all__ = ["has_usable_host_allowlist", "public_origin", "trusted_request_origin"]
 
 
 def public_origin(settings: HostSettings | None, override: str = "") -> str:
     """Explicit module origin → host origin → relative links (fresh installs)."""
     return (override.strip() or (settings.public_base_url if settings else "")).rstrip("/")
+
+
+def has_usable_host_allowlist(settings: HostSettings | None) -> bool:
+    """Return True when ``forwarded_host_allowlist`` has at least one valid host pattern."""
+    if not settings or not settings.forwarded_host_allowlist:
+        return False
+    return bool(_allowlist(tuple(settings.forwarded_host_allowlist)))
 
 
 @lru_cache(maxsize=16)
