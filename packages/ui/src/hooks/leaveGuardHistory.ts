@@ -1,3 +1,9 @@
+import {
+  type ApproveTraversal,
+  getNavigationApi,
+  observeNavigationApi,
+} from './leaveGuardNavigationApi';
+
 // Quiet period before correcting a return that queued user traversals overtook.
 const SETTLE_MS = 50;
 const POSITION = '__simpleModuleLeaveGuard';
@@ -7,16 +13,15 @@ const POSITION = '__simpleModuleLeaveGuard';
 const newGroup = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 type NavigationWindow = Window & { navigation?: { currentEntry?: { index: number } } };
-type Approve = (canCancel: boolean) => boolean;
-const guards = new Set<{ approve: Approve }>();
+const guards = new Set<{ approve: ApproveTraversal }>();
 let stopTracking: (() => void) | undefined;
 
 /** Track while mounted, including clean renders, so later dirty traversals can return exactly. */
-export function trackLeaveGuardHistory(approve: Approve) {
+export function trackLeaveGuardHistory(approve: ApproveTraversal) {
   const registration = { approve };
-  // All guards share coordinates and one capture listener, regardless of unmount order.
-  stopTracking ??= observeHistory((canCancel) =>
-    [...guards].every((guard) => guard.approve(canCancel)),
+  // All guards share coordinates and one listener, regardless of unmount order.
+  stopTracking ??= observeHistory((canCancel, targetUrl) =>
+    [...guards].every((guard) => guard.approve(canCancel, targetUrl)),
   );
   guards.add(registration);
   return () => {
@@ -28,7 +33,13 @@ export function trackLeaveGuardHistory(approve: Approve) {
   };
 }
 
-function observeHistory(approve: Approve) {
+function observeHistory(approve: ApproveTraversal) {
+  const nav = getNavigationApi();
+  if (nav) return observeNavigationApi(nav, approve);
+  return observeHistoryPopstate(approve);
+}
+
+function observeHistoryPopstate(approve: ApproveTraversal) {
   const history = window.history;
   const push = history.pushState;
   const replace = history.replaceState;
@@ -170,7 +181,11 @@ function observeHistory(approve: Approve) {
       event.stopImmediatePropagation();
     }
     const delta = index !== undefined && target !== undefined ? index - target : 0;
-    if (!approve(!hashOnly && delta !== 0) && index !== undefined && target !== undefined) {
+    if (
+      !approve(!hashOnly && delta !== 0, url.href) &&
+      index !== undefined &&
+      target !== undefined
+    ) {
       // Capture precedes Inertia's bubble listener. Neither it nor the return
       // traversal may restore a page or scroll over the live unsaved form.
       event.stopImmediatePropagation();

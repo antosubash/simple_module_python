@@ -81,3 +81,84 @@ export function installHistory() {
     },
   };
 }
+
+export type NavigateEventInit = {
+  navigationType: 'push' | 'replace' | 'reload' | 'traverse';
+  cancelable?: boolean;
+  hashChange?: boolean;
+  destinationUrl: string;
+};
+
+export function createNavigateEvent(init: NavigateEventInit) {
+  const event = new Event('navigate', { cancelable: init.cancelable ?? true });
+  Object.defineProperties(event, {
+    navigationType: { value: init.navigationType },
+    hashChange: { value: init.hashChange ?? false },
+    destination: { value: { url: new URL(init.destinationUrl, window.location.href).href } },
+  });
+  return event;
+}
+
+export function installNavigationApi(options?: { cancelableTraverse?: boolean }) {
+  const target = new EventTarget();
+  const base = installHistory();
+  const rawGo = vi.mocked(window.history.go).getMockImplementation();
+  let navIndex = 0;
+  let cancelable = options?.cancelableTraverse ?? true;
+
+  const nav = {
+    get currentEntry() {
+      return { index: navIndex, url: window.location.href };
+    },
+    addEventListener: vi.fn(target.addEventListener.bind(target)),
+    removeEventListener: vi.fn(target.removeEventListener.bind(target)),
+    dispatchEvent: target.dispatchEvent.bind(target),
+  };
+  vi.stubGlobal('navigation', nav);
+
+  const origPush = vi.mocked(window.history.pushState).getMockImplementation();
+  vi.mocked(window.history.pushState).mockImplementation((state, title, url) => {
+    origPush?.(state, title, url);
+    navIndex = base.position;
+  });
+  const goWithNavigate = (delta = 0) => {
+    queueMicrotask(() => {
+      const targetPos = base.position + delta;
+      if (!delta || targetPos < 0 || targetPos >= base.entries.length) return;
+      const destUrl = base.entries[targetPos].url;
+      const from = new URL(window.location.href);
+      const to = new URL(destUrl);
+      const hashChange =
+        to.href !== from.href &&
+        to.origin === from.origin &&
+        to.pathname === from.pathname &&
+        to.search === from.search;
+      const event = createNavigateEvent({
+        navigationType: 'traverse',
+        cancelable,
+        hashChange,
+        destinationUrl: destUrl,
+      });
+      const allowed = nav.dispatchEvent(event);
+      if (!allowed) return;
+      navIndex = targetPos;
+      rawGo?.(delta);
+    });
+  };
+  vi.mocked(window.history.go).mockImplementation(goWithNavigate);
+  vi.mocked(window.history.back).mockImplementation(() => goWithNavigate(-1));
+  vi.mocked(window.history.forward).mockImplementation(() => goWithNavigate(1));
+
+  return {
+    base,
+    nav,
+    setCancelable(value: boolean) {
+      cancelable = value;
+    },
+    dispatch(init: NavigateEventInit) {
+      const event = createNavigateEvent(init);
+      nav.dispatchEvent(event);
+      return event;
+    },
+  };
+}

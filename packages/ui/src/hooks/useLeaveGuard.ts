@@ -33,14 +33,16 @@ export function useLeaveGuard(
   const latest = useRef({ dirty, message, saving });
   latest.current = { dirty, message, saving };
   const approvedHistoryUrl = useRef<string | undefined>(undefined);
+  const approvedUnload = useRef(false);
   useEffect(
     () =>
-      trackLeaveGuardHistory((canCancel) => {
+      trackLeaveGuardHistory((canCancel, targetUrl) => {
         approvedHistoryUrl.current = undefined;
+        approvedUnload.current = false;
         const { dirty, message, saving } = latest.current;
         if (!canCancel || !dirty || saving.current) return true;
         if (!window.confirm(message)) return false;
-        approvedHistoryUrl.current = window.location.href;
+        approvedHistoryUrl.current = targetUrl;
         return true;
       }),
     [],
@@ -49,19 +51,26 @@ export function useLeaveGuard(
     if (!dirty) return;
     const clearApproval = () => {
       approvedHistoryUrl.current = undefined;
+      approvedUnload.current = false;
     };
-    const updates = ['inertia:navigate', 'inertia:clientVisit'];
+    const updates = ['inertia:navigate', 'inertia:clientVisit', 'inertia:finish'];
     for (const event of updates) document.addEventListener(event, clearApproval);
     // Suppress native scroll restoration on the rejected and return traversals.
     if (dirtyGuards++ === 0) {
       originalScrollRestoration = window.history.scrollRestoration;
       window.history.scrollRestoration = 'manual';
     }
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    const warn = (event: BeforeUnloadEvent) => {
+      if (approvedUnload.current) return;
+      event.preventDefault();
+    };
     window.addEventListener('beforeunload', warn);
     const stopListening = router.on('before', ({ detail: { visit } }) => {
       const approvedUrl = approvedHistoryUrl.current;
-      if (!visit.prefetch) approvedHistoryUrl.current = undefined;
+      if (!visit.prefetch) {
+        approvedHistoryUrl.current = undefined;
+        approvedUnload.current = false;
+      }
       if (visit.prefetch || saving.current || allowVisit?.(visit)) return true;
       // Inertia refetches invalid/old history entries after the popstate approval.
       const recoveringHistory =
@@ -71,7 +80,12 @@ export function useLeaveGuard(
         visit.replace &&
         visit.preserveState === true &&
         visit.preserveScroll === true;
-      return recoveringHistory || window.confirm(message);
+      if (recoveringHistory) {
+        // Carry approval through a 409 X-Inertia-Location hard reload until inertia:finish.
+        approvedUnload.current = true;
+        return true;
+      }
+      return window.confirm(message);
     });
     return () => {
       clearApproval();
