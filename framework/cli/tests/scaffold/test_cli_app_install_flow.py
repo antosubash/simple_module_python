@@ -27,10 +27,13 @@ def test_root_project_installs_the_host_through_a_workspace_source(tmp_path) -> 
     target, _ = _new_app(tmp_path)
     root = tomllib.loads((target / "pyproject.toml").read_text(encoding="utf-8"))
     host = tomllib.loads((target / "host" / "pyproject.toml").read_text(encoding="utf-8"))
+    cli = tomllib.loads((target / "cli" / "pyproject.toml").read_text(encoding="utf-8"))
     host_name = host["project"]["name"]
+    cli_name = cli["project"]["name"]
 
-    assert root["project"]["dependencies"] == [host_name]
+    assert root["project"]["dependencies"] == [host_name, cli_name]
     assert root["tool"]["uv"]["sources"][host_name] == {"workspace": True}
+    assert root["tool"]["uv"]["sources"][cli_name] == {"workspace": True}
 
 
 def test_no_install_next_steps_use_make_install(tmp_path) -> None:

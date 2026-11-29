@@ -2,6 +2,9 @@ import { Link } from '@inertiajs/react';
 import { activeLocale, keys, useT } from '@simple-module-py/i18n';
 import { SectionTitle } from '@simple-module-py/ui/components/SectionTitle';
 import { Card, CardContent } from '@simple-module-py/ui/components/ui/card';
+import { TOUCH_TARGET_CLASS } from '@simple-module-py/ui/lib/utils';
+
+const HISTORY_LINK_CLASS = `inline-flex items-center ${TOUCH_TARGET_CLASS} text-primary-700 hover:text-primary-800 dark:text-primary-400`;
 
 export interface ActivityEntry {
   at: string;
@@ -42,14 +45,14 @@ function stamp(iso: string): string {
  * `null` otherwise, and an absent card is the honest rendering of a
  * deployment that records nothing. Filtered by actor rather than by subject:
  * an admin looking at an account wants to know what its owner did, not what
- * was done to them.
+ * was done to them. The footer links separately to actor history and account changes.
  */
 export function RecentActivityCard({ entries, userId }: Props) {
   const { t } = useT();
   return (
     <Card className="border-border">
       <CardContent className="flex h-full flex-col pt-5">
-        <SectionTitle>{t(keys.users.recent_activity.title)}</SectionTitle>
+        <SectionTitle as="h2">{t(keys.users.recent_activity.title)}</SectionTitle>
         {entries.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t(keys.users.recent_activity.empty)}</p>
         ) : (
@@ -61,7 +64,7 @@ export function RecentActivityCard({ entries, userId }: Props) {
                 </span>
                 <Link
                   href={entry.href}
-                  className="flex-1 hover:text-primary-700 dark:hover:text-primary-400"
+                  className={`flex-1 inline-flex items-center ${TOUCH_TARGET_CLASS} hover:text-primary-700 dark:hover:text-primary-400`}
                 >
                   {entry.summary}
                 </Link>
@@ -69,12 +72,20 @@ export function RecentActivityCard({ entries, userId }: Props) {
             ))}
           </ul>
         )}
-        <Link
-          href={`/admin/audit-log/?user_id=${userId}`}
-          className="mt-auto pt-4 text-sm font-medium text-primary-700 hover:text-primary-800 dark:text-primary-400"
-        >
-          {t(keys.users.recent_activity.see_all)}
-        </Link>
+        <div className="mt-auto flex flex-col items-start gap-2 pt-4 text-sm font-medium">
+          <Link
+            href={`/admin/audit-log/?user_id=${encodeURIComponent(userId)}`}
+            className={HISTORY_LINK_CLASS}
+          >
+            {t(keys.users.recent_activity.activity_by_user)}
+          </Link>
+          <Link
+            href={`/admin/audit-log/?target_user_id=${encodeURIComponent(userId)}`}
+            className={HISTORY_LINK_CLASS}
+          >
+            {t(keys.users.recent_activity.account_changes)}
+          </Link>
+        </div>
       </CardContent>
     </Card>
   );

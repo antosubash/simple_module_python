@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import httpx
 from fastapi import FastAPI
-from permissions.core.constants import PERM_VIEW
+from permissions.core.constants import Permissions
 
 
 class TestRolePermissionsAPI:
@@ -21,7 +21,7 @@ class TestRolePermissionsAPI:
 
         seeded = await authenticated_client.put(
             f"/api/permissions/roles/{USER_ROLE_ID}",
-            json={"permissions": [PERM_VIEW]},
+            json={"permissions": [Permissions.VIEW]},
         )
         assert seeded.status_code == 200
 
@@ -30,7 +30,7 @@ class TestRolePermissionsAPI:
 
         unchanged = await authenticated_client.get(f"/api/permissions/roles/{USER_ROLE_ID}")
         assert unchanged.status_code == 200
-        assert unchanged.json()["permissions"] == [PERM_VIEW]
+        assert unchanged.json()["permissions"] == [Permissions.VIEW]
 
         cleared = await authenticated_client.put(
             f"/api/permissions/roles/{USER_ROLE_ID}",

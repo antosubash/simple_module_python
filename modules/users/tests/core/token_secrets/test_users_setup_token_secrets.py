@@ -26,12 +26,11 @@ from users.models import User
 async def test_setup_tokens_survive_restart_and_workers_converge(
     tmp_path, monkeypatch, explicit_root
 ):
-    for env in (
-        "SM_SECRET_KEY",
-        "SM_USERS_RESET_PASSWORD_TOKEN_SECRET",
-        "SM_USERS_VERIFICATION_TOKEN_SECRET",
-    ):
-        monkeypatch.delenv(env, raising=False)
+    monkeypatch.delenv("SM_SECRET_KEY", raising=False)
+    reset_override = "old-override-reset-key-32-bytes"
+    verify_override = "old-override-verify-key-32-bytes"
+    monkeypatch.setenv("SM_USERS_RESET_PASSWORD_TOKEN_SECRET", reset_override)
+    monkeypatch.setenv("SM_USERS_VERIFICATION_TOKEN_SECRET", verify_override)
     if explicit_root:
         monkeypatch.setenv("SM_SECRET_KEY", "explicit-root")
     (tmp_path / "templates").mkdir()
@@ -122,6 +121,8 @@ async def test_setup_tokens_survive_restart_and_workers_converge(
             assert root != before
             assert stored == (root,)
         expected = resolve_token_secrets(root)
+        assert manager.reset_password_token_secret != reset_override
+        assert manager.verification_token_secret != verify_override
         assert manager.reset_password_token_secret == expected.reset_password_token_secret
         assert manager.verification_token_secret == expected.verification_token_secret
         user = User(id=uuid.uuid4(), email="owner@example.com", hashed_password="unused")

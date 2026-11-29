@@ -10,6 +10,7 @@ export type {
   MenuIcon,
   SettingsFieldMeta,
   SettingsFieldRendererProps,
+  ShellLayoutComponent,
   SlotContribution,
 } from './extension-types';
 export { slots } from './extension-types';

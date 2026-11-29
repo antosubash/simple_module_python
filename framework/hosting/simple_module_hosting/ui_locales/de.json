@@ -1,4 +1,7 @@
 {
+  "actions": {
+    "close": "Schließen"
+  },
   "errors": {
     "generic_title": "Etwas ist schiefgelaufen",
     "generic_description": "Auf der Seite ist ein unerwarteter Fehler aufgetreten. Laden Sie sie neu oder kehren Sie zur Startseite zurück.",
@@ -6,7 +9,10 @@
     "go_home_button": "Zur Startseite"
   },
   "nav": {
-    "admin": "Administration"
+    "admin": "Administration",
+    "sidebar": "Bereichsnavigation",
+    "footer": "Fußzeilenlinks",
+    "breadcrumb": "Brotkrümelnavigation"
   },
   "switcher": {
     "label": "Sprache ändern",

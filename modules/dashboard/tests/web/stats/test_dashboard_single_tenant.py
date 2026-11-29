@@ -9,7 +9,7 @@ dashboard still renders for everyone as the post-login landing page.
 from __future__ import annotations
 
 import pytest
-from dashboard.core.constants import PERM_VIEW
+from dashboard.core.constants import Permissions
 from dashboard.web.stats import invalidate_stats_cache
 from simple_module_hosting.config.settings import Settings
 from simple_module_test.web.tenant_client import session_client
@@ -31,7 +31,7 @@ def settings(settings: Settings) -> Settings:
 
 
 def test_user_role_is_not_mapped_to_dashboard_view(app):
-    assert PERM_VIEW not in app.state.sm.permissions.role_map.get("user", [])
+    assert Permissions.VIEW not in app.state.sm.permissions.role_map.get("user", [])
 
 
 async def _plain_user(app) -> str:

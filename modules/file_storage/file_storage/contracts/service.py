@@ -12,9 +12,20 @@ download vs proxied stream) without inspecting backend identity.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
+
+
+@dataclass(frozen=True)
+class PutItem:
+    """One object to persist in :meth:`StorageBackend.put_many`."""
+
+    key: str
+    data: bytes | AsyncIterator[bytes]
+    content_type: str = "application/octet-stream"
+    size: int | None = None
 
 
 class StorageError(Exception):
@@ -85,6 +96,56 @@ class StorageBackend(Protocol):
 
     async def delete(self, key: str) -> None:
         """Remove the object at ``key``. No-op if absent."""
+
+    async def put_many(
+        self,
+        items: Iterable[PutItem],
+        *,
+        max_concurrency: int = 16,
+    ) -> None:
+        """Persist multiple objects, reusing backend connections where possible."""
+        if max_concurrency < 1:
+            raise ValueError("max_concurrency must be at least 1")
+        batch = list(items)
+        if not batch:
+            return
+        sem = asyncio.Semaphore(max_concurrency)
+
+        async def _one_chunk(data: bytes) -> AsyncIterator[bytes]:
+            if data:
+                yield data
+
+        async def _put_one(item: PutItem) -> None:
+            async with sem:
+                if isinstance(item.data, bytes):
+                    await self.put(
+                        item.key,
+                        _one_chunk(item.data),
+                        content_type=item.content_type,
+                        size=len(item.data),
+                    )
+                else:
+                    await self.put(
+                        item.key,
+                        item.data,
+                        content_type=item.content_type,
+                        size=0 if item.size is None else item.size,
+                    )
+
+        tasks = [asyncio.create_task(_put_one(item)) for item in batch]
+        try:
+            await asyncio.gather(*tasks)
+        except BaseException:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+
+    async def delete_many(self, keys: Iterable[str]) -> None:
+        """Remove all objects in ``keys``. Missing keys are a no-op."""
+        for key in keys:
+            await self.delete(key)
 
     async def exists(self, key: str) -> bool:
         """Return whether an object exists at ``key``."""

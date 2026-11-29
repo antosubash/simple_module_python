@@ -78,13 +78,9 @@ def _translation_keys(page: Page) -> set[str]:
 
 
 @pytest.mark.parametrize(("label", "path"), _PAGES, ids=[p[1] for p in _PAGES])
-def test_page_renders_no_raw_i18n_keys(
-    page: Page, e2e_username: str, e2e_password: str, label: str, path: str
-) -> None:
+def test_page_renders_no_raw_i18n_keys(authenticated_page: Page, label: str, path: str) -> None:
     """Every sidebar page renders resolved translations, not raw keys."""
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
-
+    page = authenticated_page
     page.goto(path)
     page.wait_for_load_state("networkidle")
 

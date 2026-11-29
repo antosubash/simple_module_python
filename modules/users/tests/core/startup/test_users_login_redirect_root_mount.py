@@ -34,5 +34,5 @@ async def test_login_redirect_fallback_prefers_root_mounted_module(users_app):
 
 @pytest.mark.anyio
 async def test_login_redirect_fallback_skips_api_only_module(users_app):
-    """An API-only module also has view_prefix == "" but is not in the map."""
-    assert _fallback_url(users_app, {"Users": "/users", "Other": "/o"}) == "/o/"
+    """Without Dashboard, fallback is always ``/`` instead of a sibling module prefix (#1232)."""
+    assert _fallback_url(users_app, {"Users": "/users", "Other": "/o"}) == "/"

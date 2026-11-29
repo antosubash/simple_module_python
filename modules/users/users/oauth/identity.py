@@ -22,6 +22,7 @@ class OAuthIdentity:
     email: str | None
     email_verified: bool
     subject: str | None = None
+    issuer: str | None = None
     username: str | None = None
     display_name: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)

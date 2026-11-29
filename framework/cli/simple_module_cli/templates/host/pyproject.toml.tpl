@@ -28,6 +28,7 @@ package = false
 # in a flat scaffold this host dir *is* the project root.
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "e2e: end-to-end tests requiring a live browser",
 ]

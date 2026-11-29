@@ -8,8 +8,10 @@ configureI18n({
   messages: {
     'users.invite_fields.chip_placeholder': 'Paste a list, or type and press Enter…',
     'users.invite_fields.remove_chip': 'Remove {email}',
-    'users.invite_fields.counter': '{count} addresses · {invalid} invalid',
-    'users.invite_fields.counter_clean': '{count} addresses',
+    'users.invite_fields.counter_one': '{count} address · {invalid} invalid',
+    'users.invite_fields.counter_other': '{count} addresses · {invalid} invalid',
+    'users.invite_fields.counter_clean_one': '{count} address',
+    'users.invite_fields.counter_clean_other': '{count} addresses',
   },
 });
 
@@ -57,7 +59,12 @@ describe('EmailChipInput', () => {
 
   test('the counter drops the invalid clause when every address is fine', () => {
     render(<EmailChipInput value={['rob@example.com']} onChange={vi.fn()} />);
-    expect(screen.getByText('1 addresses')).toBeInTheDocument();
+    expect(screen.getByText('1 address')).toBeInTheDocument();
+  });
+
+  test('the counter uses singular form for 1 invalid address', () => {
+    render(<EmailChipInput value={['not-an-email']} onChange={vi.fn()} />);
+    expect(screen.getByText('1 address · 1 invalid')).toBeInTheDocument();
   });
 
   test('pasting splits on commas and whitespace', () => {

@@ -14,7 +14,19 @@ from pathlib import Path
 from simple_module_core import get_module_package_name
 
 from simple_module_hosting.frontend._generated_files import _write_if_changed
+from simple_module_hosting.frontend._tsconfig_paths import (
+    effective_tsconfig_paths,
+    host_tsconfig_chain,
+)
 from simple_module_hosting.frontend.assets import ModuleAssets
+
+__all__ = [
+    "check_local_coverage",
+    "expected_module_tsconfig_outputs",
+    "host_tsconfig_chain",
+    "run_typecheck",
+    "write_module_tsconfigs",
+]
 
 
 def _link(target: Path, path: Path) -> None:
@@ -42,6 +54,37 @@ def _has_typescript(package: Path) -> bool:
     return any(package.rglob("*.tsx")) or any(package.rglob("*.ts"))
 
 
+def _authored_override(asset: ModuleAssets) -> Path | None:
+    package = asset.package_dir
+    project = package.parents[asset.package_name.count(".")]
+    candidates = [package / "tsconfig.json"]
+    if (project / "pyproject.toml").is_file():
+        candidates.append(project / "tsconfig.json")
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def expected_module_tsconfig_outputs(
+    assets: Sequence[ModuleAssets], output_dir: Path
+) -> list[Path]:
+    """Return the generated `.module-tsconfig/<pkg>.json` paths for *assets*."""
+    generated = output_dir.resolve() / ".module-tsconfig"
+    return [
+        generated / f"{asset.package_name}.json"
+        for asset in assets
+        if _authored_override(asset) is None and _has_typescript(asset.package_dir)
+    ]
+
+
+def _module_compiler_options(output_dir: Path) -> dict[str, object]:
+    """Compiler options for generated module tsconfigs, ensuring ``#host/*`` resolves."""
+    options: dict[str, object] = {"preserveSymlinks": True}
+    effective_paths, has_host = effective_tsconfig_paths(output_dir / "tsconfig.json")
+    if not has_host:
+        effective_paths["#host/*"] = [f"{output_dir.as_posix()}/*"]
+        options["paths"] = effective_paths
+    return options
+
+
 def check_local_coverage(assets: Sequence[ModuleAssets], repo_root: Path) -> None:
     """Refuse to silently skip an uninstalled workspace module with frontend sources."""
     packages = {asset.package_dir.resolve() for asset in assets}
@@ -52,7 +95,6 @@ def check_local_coverage(assets: Sequence[ModuleAssets], repo_root: Path) -> Non
             project.parent.joinpath(*get_module_package_name(value.split(":")[0]).split("."))
             for value in entries.values()
         ]
-        # A missing entry point must not hide an ordinary module directory either.
         if not roots:
             roots.append(project.parent / project.parent.name)
         for package in set(roots):
@@ -78,7 +120,6 @@ def write_module_tsconfigs(assets: Sequence[ModuleAssets], output_dir: Path) -> 
                 raise ValueError(f"Invalid module npm name: {asset.npm_name!r}")
             aliases[asset.npm_name] = asset.package_dir
     alias_dir = generated / "node_modules"
-    # Remove only links owned by this generator; never traverse a module target.
     if alias_dir.is_dir():
         for link in [*alias_dir.glob("*"), *alias_dir.glob("@*/*")]:
             if (link.is_symlink() or link.is_junction()) and link.relative_to(
@@ -87,17 +128,13 @@ def write_module_tsconfigs(assets: Sequence[ModuleAssets], output_dir: Path) -> 
                 link.rmdir() if link.is_junction() else link.unlink()
     for name, target in aliases.items():
         _link(target, alias_dir / name)
+    compiler_options = _module_compiler_options(output_dir)
     for asset in assets:
-        package = asset.package_dir
-        # Namespace packages can be several directories below their owning project.
-        project = package.parents[asset.package_name.count(".")]
-        candidates = [package / "tsconfig.json"]
-        if (project / "pyproject.toml").is_file():
-            candidates.append(project / "tsconfig.json")
-        override = next((path for path in candidates if path.is_file()), None)
+        override = _authored_override(asset)
         if override is not None:
             configs.append(override)
             continue
+        package = asset.package_dir
         if not _has_typescript(package):
             continue
         linked = (
@@ -106,7 +143,7 @@ def write_module_tsconfigs(assets: Sequence[ModuleAssets], output_dir: Path) -> 
         _link(package, linked)
         config = {
             "extends": str(output_dir / "tsconfig.json"),
-            "compilerOptions": {"preserveSymlinks": True},
+            "compilerOptions": compiler_options,
             "include": [str(linked / "**/*.ts"), str(linked / "**/*.tsx")],
             "exclude": [
                 str(linked / "**/node_modules/**"),

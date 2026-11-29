@@ -29,6 +29,11 @@ The `uv run smpy` command is provided by `simple_module_cli` (installed as a dep
 
 The fastest way from zero to a working app. It calls `create-host` under the hood, then installs and wires up the modules you pick.
 
+Generated hosts pass the project name as `build_host_app(..., app_name="my_app")`.
+Edit that argument in the generated entry point to change the default API title,
+branding, page titles and account-email name; environment and DB overrides still
+win. See `docs/framework/settings.md` for precedence and reset behavior.
+
 App names must be **lowercase** with a single separator style (`my_app`, `my-app`, or `myapp`) — `uv run smpy new` rejects mixed case / spaces / mixed separators up front (`MyApp`, `foo_bar-baz` error out). `create-host` and `create-module` are lenient and accept any case.
 
 ```bash
@@ -138,8 +143,7 @@ sources refresh their locked SHA, and immutable revisions stay pinned. Workspace
 path and URL sources stay unchanged. After editing manifests, the command runs
 `uv sync` (`--all-packages` at a workspace root), `npm install` where the frontend
 lives, then `uv run smpy gen`. Python-only apps skip frontend steps. A failed step stops
-the command; fix it and rerun. `uv run smpy package-update` is a deprecated alias, removed
-in 0.0.50. `--dry-run` neither writes nor installs.
+the command. Fix the error and rerun. `--dry-run` neither writes nor installs.
 
 ## `uv run smpy migrations prepare` — framework data upgrades
 
@@ -240,6 +244,22 @@ uv run smpy users create-admin -e admin@example.com -p hunter2 --full-name "Admi
 | `--force` | Update the password if the admin already exists; without it, the command exits if the email is taken |
 
 Don't bake `--password` literals into a script you commit; use a secrets store and pass via shell expansion.
+
+## The project CLI (`smdev`)
+
+A host can ship its own CLI over its REST API, generated from a bundled OpenAPI schema by `simple_module_remote` (`build_cli(name, schema_path, defaults_path)`). The dev host's is `uv run smdev`:
+
+```bash
+uv run smdev env add local --url http://localhost:8000
+printf '%s\n' "$PAT" | uv run smdev --env local login --token-stdin
+uv run smdev whoami
+uv run smdev users admin-list-users -o json
+uv run smdev users admin-update-user <id> --set email=a@b.c --set full_name=Ada --dry-run
+```
+
+Only operations a personal access token may call (`x-sm-token`) exist as commands. In CI set `SMDEV_ENV` and `SMDEV_TOKEN`. After an API change run `make cli-schema` and commit `host_cli/smdev_cli/openapi.json`. See `docs/guide/project-cli.md`.
+
+`smdev schema sync` caches the environment's own OpenAPI (needs `host.openapi.read`) so commands match the running server; `--schema live|bundled` chooses the source, and `schema status` shows which is in use. What each credential kind (platform-admin PAT, tenant-admin PAT, service key) may call is in the "Credential matrix" section of `docs/guide/project-cli.md`.
 
 ## Pitfalls
 

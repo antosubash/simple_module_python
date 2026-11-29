@@ -100,13 +100,13 @@ async def test_permission_holder_without_the_admin_role_is_admitted(app) -> None
     This account can open ``/admin/settings/`` on its ``settings.view`` grant,
     so refusing it the overview that links there is self-contradictory.
     """
-    from settings.core.constants import PERM_VIEW
+    from settings.core.constants import Permissions
 
     client = await _client_for(
         app,
         email="settings-only@example.com",
         roles=["settings-reader"],
-        permissions=[PERM_VIEW],
+        permissions=[Permissions.VIEW],
     )
     async with client:
         resp = await client.get("/admin", follow_redirects=False)

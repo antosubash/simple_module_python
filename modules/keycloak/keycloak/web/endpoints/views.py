@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import logging
 
+from auth.oidc_common.logout import logout_event_for
 from auth.oidc_common.renewal_outcomes import forget_outcomes
 from fastapi import APIRouter, Depends, Request
+from simple_module_hosting.auth.api_equivalent import EXEMPT_LOGOUT, api_exempt
 from simple_module_hosting.auth.csrf import require_browser_origin
 from simple_module_hosting.frontend.inertia_deps import InertiaDep, is_inertia_request
 from simple_module_inertia.protocol.response import location
+from starlette.background import BackgroundTask
 from starlette.responses import RedirectResponse, Response
 
+from keycloak.identity.provider import KeycloakAuthProvider
 from keycloak.identity.renewal import _KEYS
 from keycloak.identity.tokens import SESSION_REFRESH_TOKEN_KEY, open_refresh_token
 
@@ -51,11 +55,15 @@ async def logged_out_page(inertia: InertiaDep):
     return await inertia.render(_PAGE_LOGGED_OUT)
 
 
-@router.post("/logout", dependencies=[Depends(require_browser_origin)])
+@router.post(
+    "/logout",
+    dependencies=[Depends(require_browser_origin), Depends(api_exempt(EXEMPT_LOGOUT))],
+)
 async def logout(request: Request) -> Response:
     from keycloak.identity.oidc import OIDCClient
 
     s = request.app.state.keycloak.settings
+    event = await logout_event_for(request, KeycloakAuthProvider)
     refresh_token = open_refresh_token(request.app, request.session.get(SESSION_REFRESH_TOKEN_KEY))
     await forget_outcomes(request.app, _KEYS, request.session)
     request.session.clear()
@@ -81,5 +89,9 @@ async def logout(request: Request) -> Response:
     if is_inertia_request(request.scope):
         # An Inertia XHR cannot follow a redirect to the IdP (CSP connect-src);
         # 409 + X-Inertia-Location makes the client do a full-page visit.
-        return location(logout_url)
-    return RedirectResponse(logout_url, status_code=303)
+        response = location(logout_url)
+    else:
+        response = RedirectResponse(logout_url, status_code=303)
+    if event is not None:
+        response.background = BackgroundTask(request.app.state.sm.event_bus.publish, event)
+    return response

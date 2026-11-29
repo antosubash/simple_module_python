@@ -188,6 +188,7 @@ export const keys = {
       description: 'users.index.description',
       next: 'users.index.next',
       previous: 'users.index.previous',
+      search_label: 'users.index.search_label',
       search_placeholder: 'users.index.search_placeholder',
       showing_range: 'users.index.showing_range',
       stat_active: 'users.index.stat_active',
@@ -203,6 +204,10 @@ export const keys = {
       chip_placeholder: 'users.invite_fields.chip_placeholder',
       counter: 'users.invite_fields.counter',
       counter_clean: 'users.invite_fields.counter_clean',
+      counter_clean_one: 'users.invite_fields.counter_clean_one',
+      counter_clean_other: 'users.invite_fields.counter_clean_other',
+      counter_one: 'users.invite_fields.counter_one',
+      counter_other: 'users.invite_fields.counter_other',
       label: 'users.invite_fields.label',
       message_label: 'users.invite_fields.message_label',
       message_placeholder: 'users.invite_fields.message_placeholder',
@@ -224,8 +229,15 @@ export const keys = {
       toast_copied: 'users.invite_results.toast_copied',
     },
     linked_sign_ins: {
+      confirm_body: 'users.linked_sign_ins.confirm_body',
+      confirm_title: 'users.linked_sign_ins.confirm_title',
+      duplicates: 'users.linked_sign_ins.duplicates',
+      last_link_warning: 'users.linked_sign_ins.last_link_warning',
       last_sign_in: 'users.linked_sign_ins.last_sign_in',
       never: 'users.linked_sign_ins.never',
+      remove: 'users.linked_sign_ins.remove',
+      remove_failed: 'users.linked_sign_ins.remove_failed',
+      removed: 'users.linked_sign_ins.removed',
       subject: 'users.linked_sign_ins.subject',
       title: 'users.linked_sign_ins.title',
     },
@@ -254,6 +266,7 @@ export const keys = {
       no_account: 'users.login.no_account',
       no_account_invite_only: 'users.login.no_account_invite_only',
       no_account_suffix: 'users.login.no_account_suffix',
+      oauth_account_linked_elsewhere: 'users.login.oauth_account_linked_elsewhere',
       oauth_account_not_verified: 'users.login.oauth_account_not_verified',
       oauth_signin_failed: 'users.login.oauth_signin_failed',
       oauth_signup_disabled: 'users.login.oauth_signup_disabled',
@@ -324,8 +337,9 @@ export const keys = {
       toast_updated: 'users.profile.toast_updated',
     },
     recent_activity: {
+      account_changes: 'users.recent_activity.account_changes',
+      activity_by_user: 'users.recent_activity.activity_by_user',
       empty: 'users.recent_activity.empty',
-      see_all: 'users.recent_activity.see_all',
       summary: {
         changed_count: 'users.recent_activity.summary.changed_count',
         changed_count_one: 'users.recent_activity.summary.changed_count_one',
@@ -389,6 +403,205 @@ export const keys = {
       member_count_other: 'users.roles_tab.member_count_other',
       no_description: 'users.roles_tab.no_description',
       system_badge: 'users.roles_tab.system_badge',
+    },
+    settings_form: {
+      description: 'users.settings_form.description',
+      fields: {
+        allow_signup: {
+          help: 'users.settings_form.fields.allow_signup.help',
+          label: 'users.settings_form.fields.allow_signup.label',
+        },
+        auth_rate_limit_attempts: {
+          help: 'users.settings_form.fields.auth_rate_limit_attempts.help',
+          label: 'users.settings_form.fields.auth_rate_limit_attempts.label',
+        },
+        auth_rate_limit_window_seconds: {
+          help: 'users.settings_form.fields.auth_rate_limit_window_seconds.help',
+          label: 'users.settings_form.fields.auth_rate_limit_window_seconds.label',
+        },
+        base_url: {
+          help: 'users.settings_form.fields.base_url.help',
+          label: 'users.settings_form.fields.base_url.label',
+        },
+        bearer_token_lifetime_seconds: {
+          help: 'users.settings_form.fields.bearer_token_lifetime_seconds.help',
+          label: 'users.settings_form.fields.bearer_token_lifetime_seconds.label',
+        },
+        cookie_max_age_seconds: {
+          help: 'users.settings_form.fields.cookie_max_age_seconds.help',
+          label: 'users.settings_form.fields.cookie_max_age_seconds.label',
+        },
+        cookie_name: {
+          help: 'users.settings_form.fields.cookie_name.help',
+          label: 'users.settings_form.fields.cookie_name.label',
+        },
+        cookie_samesite: {
+          choices: {
+            lax: 'users.settings_form.fields.cookie_samesite.choices.lax',
+            none: 'users.settings_form.fields.cookie_samesite.choices.none',
+            strict: 'users.settings_form.fields.cookie_samesite.choices.strict',
+          },
+          help: 'users.settings_form.fields.cookie_samesite.help',
+          label: 'users.settings_form.fields.cookie_samesite.label',
+        },
+        demo_admin_email: {
+          help: 'users.settings_form.fields.demo_admin_email.help',
+          label: 'users.settings_form.fields.demo_admin_email.label',
+        },
+        demo_admin_password: {
+          help: 'users.settings_form.fields.demo_admin_password.help',
+          label: 'users.settings_form.fields.demo_admin_password.label',
+        },
+        demo_mode: {
+          help: 'users.settings_form.fields.demo_mode.help',
+          label: 'users.settings_form.fields.demo_mode.label',
+        },
+        demo_read_only: {
+          help: 'users.settings_form.fields.demo_read_only.help',
+          label: 'users.settings_form.fields.demo_read_only.label',
+        },
+        demo_user_email: {
+          help: 'users.settings_form.fields.demo_user_email.help',
+          label: 'users.settings_form.fields.demo_user_email.label',
+        },
+        demo_user_password: {
+          help: 'users.settings_form.fields.demo_user_password.help',
+          label: 'users.settings_form.fields.demo_user_password.label',
+        },
+        login_lockout_account_failures: {
+          help: 'users.settings_form.fields.login_lockout_account_failures.help',
+          label: 'users.settings_form.fields.login_lockout_account_failures.label',
+        },
+        login_rate_limit_cooldown_seconds: {
+          help: 'users.settings_form.fields.login_rate_limit_cooldown_seconds.help',
+          label: 'users.settings_form.fields.login_rate_limit_cooldown_seconds.label',
+        },
+        login_rate_limit_failures: {
+          help: 'users.settings_form.fields.login_rate_limit_failures.help',
+          label: 'users.settings_form.fields.login_rate_limit_failures.label',
+        },
+        login_rate_limit_window_seconds: {
+          help: 'users.settings_form.fields.login_rate_limit_window_seconds.help',
+          label: 'users.settings_form.fields.login_rate_limit_window_seconds.label',
+        },
+        mail_template_dirs: {
+          help: 'users.settings_form.fields.mail_template_dirs.help',
+          label: 'users.settings_form.fields.mail_template_dirs.label',
+        },
+        oauth_github_client_id: {
+          help: 'users.settings_form.fields.oauth_github_client_id.help',
+          label: 'users.settings_form.fields.oauth_github_client_id.label',
+        },
+        oauth_github_client_secret: {
+          help: 'users.settings_form.fields.oauth_github_client_secret.help',
+          label: 'users.settings_form.fields.oauth_github_client_secret.label',
+        },
+        oauth_google_client_id: {
+          help: 'users.settings_form.fields.oauth_google_client_id.help',
+          label: 'users.settings_form.fields.oauth_google_client_id.label',
+        },
+        oauth_google_client_secret: {
+          help: 'users.settings_form.fields.oauth_google_client_secret.help',
+          label: 'users.settings_form.fields.oauth_google_client_secret.label',
+        },
+        oauth_microsoft_client_id: {
+          help: 'users.settings_form.fields.oauth_microsoft_client_id.help',
+          label: 'users.settings_form.fields.oauth_microsoft_client_id.label',
+        },
+        oauth_microsoft_client_secret: {
+          help: 'users.settings_form.fields.oauth_microsoft_client_secret.help',
+          label: 'users.settings_form.fields.oauth_microsoft_client_secret.label',
+        },
+        oauth_microsoft_discovery_url: {
+          help: 'users.settings_form.fields.oauth_microsoft_discovery_url.help',
+          label: 'users.settings_form.fields.oauth_microsoft_discovery_url.label',
+        },
+        oauth_microsoft_tenant: {
+          help: 'users.settings_form.fields.oauth_microsoft_tenant.help',
+          label: 'users.settings_form.fields.oauth_microsoft_tenant.label',
+        },
+        oauth_microsoft_trust_tenant_upn: {
+          help: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.help',
+          label: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.label',
+        },
+        oauth_oidc_associate_by_email: {
+          help: 'users.settings_form.fields.oauth_oidc_associate_by_email.help',
+          label: 'users.settings_form.fields.oauth_oidc_associate_by_email.label',
+        },
+        oauth_oidc_client_id: {
+          help: 'users.settings_form.fields.oauth_oidc_client_id.help',
+          label: 'users.settings_form.fields.oauth_oidc_client_id.label',
+        },
+        oauth_oidc_client_secret: {
+          help: 'users.settings_form.fields.oauth_oidc_client_secret.help',
+          label: 'users.settings_form.fields.oauth_oidc_client_secret.label',
+        },
+        oauth_oidc_discovery_url: {
+          help: 'users.settings_form.fields.oauth_oidc_discovery_url.help',
+          label: 'users.settings_form.fields.oauth_oidc_discovery_url.label',
+        },
+        oauth_oidc_display_name: {
+          help: 'users.settings_form.fields.oauth_oidc_display_name.help',
+          label: 'users.settings_form.fields.oauth_oidc_display_name.label',
+        },
+        oauth_signup_default_role: {
+          help: 'users.settings_form.fields.oauth_signup_default_role.help',
+          label: 'users.settings_form.fields.oauth_signup_default_role.label',
+        },
+        oauth_signup_providers: {
+          help: 'users.settings_form.fields.oauth_signup_providers.help',
+          label: 'users.settings_form.fields.oauth_signup_providers.label',
+        },
+        oauth_sync_profile: {
+          help: 'users.settings_form.fields.oauth_sync_profile.help',
+          label: 'users.settings_form.fields.oauth_sync_profile.label',
+        },
+        oauth_trusted_email_domains: {
+          help: 'users.settings_form.fields.oauth_trusted_email_domains.help',
+          label: 'users.settings_form.fields.oauth_trusted_email_domains.label',
+        },
+        refresh_token_family_max_age_days: {
+          help: 'users.settings_form.fields.refresh_token_family_max_age_days.help',
+          label: 'users.settings_form.fields.refresh_token_family_max_age_days.label',
+        },
+        refresh_token_lifetime_seconds: {
+          help: 'users.settings_form.fields.refresh_token_lifetime_seconds.help',
+          label: 'users.settings_form.fields.refresh_token_lifetime_seconds.label',
+        },
+        remember_me_max_age_seconds: {
+          help: 'users.settings_form.fields.remember_me_max_age_seconds.help',
+          label: 'users.settings_form.fields.remember_me_max_age_seconds.label',
+        },
+        require_verification: {
+          help: 'users.settings_form.fields.require_verification.help',
+          label: 'users.settings_form.fields.require_verification.label',
+        },
+        reset_password_token_lifetime_seconds: {
+          help: 'users.settings_form.fields.reset_password_token_lifetime_seconds.help',
+          label: 'users.settings_form.fields.reset_password_token_lifetime_seconds.label',
+        },
+        session_version_cache_ttl_seconds: {
+          help: 'users.settings_form.fields.session_version_cache_ttl_seconds.help',
+          label: 'users.settings_form.fields.session_version_cache_ttl_seconds.label',
+        },
+        signup_default_role: {
+          help: 'users.settings_form.fields.signup_default_role.help',
+          label: 'users.settings_form.fields.signup_default_role.label',
+        },
+        verification_token_lifetime_seconds: {
+          help: 'users.settings_form.fields.verification_token_lifetime_seconds.help',
+          label: 'users.settings_form.fields.verification_token_lifetime_seconds.label',
+        },
+      },
+      groups: {
+        demo_account: 'users.settings_form.groups.demo_account',
+        github_oauth: 'users.settings_form.groups.github_oauth',
+        google_oauth: 'users.settings_form.groups.google_oauth',
+        microsoft_oauth: 'users.settings_form.groups.microsoft_oauth',
+        oauth_provisioning: 'users.settings_form.groups.oauth_provisioning',
+        oidc: 'users.settings_form.groups.oidc',
+      },
+      title: 'users.settings_form.title',
     },
     setup: {
       administrator: {
@@ -602,6 +815,7 @@ type ModuleTranslationResources = {
   readonly 'users.index.description': '';
   readonly 'users.index.next': '';
   readonly 'users.index.previous': '';
+  readonly 'users.index.search_label': '';
   readonly 'users.index.search_placeholder': '';
   readonly 'users.index.showing_range': '';
   readonly 'users.index.stat_active': '';
@@ -613,8 +827,10 @@ type ModuleTranslationResources = {
   readonly 'users.index.title': '';
   readonly 'users.index.view_label': '';
   readonly 'users.invite_fields.chip_placeholder': '';
-  readonly 'users.invite_fields.counter': '';
-  readonly 'users.invite_fields.counter_clean': '';
+  readonly 'users.invite_fields.counter_clean_one': '';
+  readonly 'users.invite_fields.counter_clean_other': '';
+  readonly 'users.invite_fields.counter_one': '';
+  readonly 'users.invite_fields.counter_other': '';
   readonly 'users.invite_fields.label': '';
   readonly 'users.invite_fields.message_label': '';
   readonly 'users.invite_fields.message_placeholder': '';
@@ -632,8 +848,15 @@ type ModuleTranslationResources = {
   readonly 'users.invite_results.retrying': '';
   readonly 'users.invite_results.title': '';
   readonly 'users.invite_results.toast_copied': '';
+  readonly 'users.linked_sign_ins.confirm_body': '';
+  readonly 'users.linked_sign_ins.confirm_title': '';
+  readonly 'users.linked_sign_ins.duplicates': '';
+  readonly 'users.linked_sign_ins.last_link_warning': '';
   readonly 'users.linked_sign_ins.last_sign_in': '';
   readonly 'users.linked_sign_ins.never': '';
+  readonly 'users.linked_sign_ins.remove': '';
+  readonly 'users.linked_sign_ins.remove_failed': '';
+  readonly 'users.linked_sign_ins.removed': '';
   readonly 'users.linked_sign_ins.subject': '';
   readonly 'users.linked_sign_ins.title': '';
   readonly 'users.login.aside_body': '';
@@ -660,6 +883,7 @@ type ModuleTranslationResources = {
   readonly 'users.login.no_account': '';
   readonly 'users.login.no_account_invite_only': '';
   readonly 'users.login.no_account_suffix': '';
+  readonly 'users.login.oauth_account_linked_elsewhere': '';
   readonly 'users.login.oauth_account_not_verified': '';
   readonly 'users.login.oauth_signin_failed': '';
   readonly 'users.login.oauth_signup_disabled': '';
@@ -722,8 +946,9 @@ type ModuleTranslationResources = {
   readonly 'users.profile.toast_password_failed': '';
   readonly 'users.profile.toast_signed_out_failed': '';
   readonly 'users.profile.toast_updated': '';
+  readonly 'users.recent_activity.account_changes': '';
+  readonly 'users.recent_activity.activity_by_user': '';
   readonly 'users.recent_activity.empty': '';
-  readonly 'users.recent_activity.see_all': '';
   readonly 'users.recent_activity.summary.changed_count_one': '';
   readonly 'users.recent_activity.summary.changed_count_other': '';
   readonly 'users.recent_activity.summary.changed_fields': '';
@@ -774,6 +999,107 @@ type ModuleTranslationResources = {
   readonly 'users.roles_tab.member_count_other': '';
   readonly 'users.roles_tab.no_description': '';
   readonly 'users.roles_tab.system_badge': '';
+  readonly 'users.settings_form.description': '';
+  readonly 'users.settings_form.fields.allow_signup.help': '';
+  readonly 'users.settings_form.fields.allow_signup.label': '';
+  readonly 'users.settings_form.fields.auth_rate_limit_attempts.help': '';
+  readonly 'users.settings_form.fields.auth_rate_limit_attempts.label': '';
+  readonly 'users.settings_form.fields.auth_rate_limit_window_seconds.help': '';
+  readonly 'users.settings_form.fields.auth_rate_limit_window_seconds.label': '';
+  readonly 'users.settings_form.fields.base_url.help': '';
+  readonly 'users.settings_form.fields.base_url.label': '';
+  readonly 'users.settings_form.fields.bearer_token_lifetime_seconds.help': '';
+  readonly 'users.settings_form.fields.bearer_token_lifetime_seconds.label': '';
+  readonly 'users.settings_form.fields.cookie_max_age_seconds.help': '';
+  readonly 'users.settings_form.fields.cookie_max_age_seconds.label': '';
+  readonly 'users.settings_form.fields.cookie_name.help': '';
+  readonly 'users.settings_form.fields.cookie_name.label': '';
+  readonly 'users.settings_form.fields.cookie_samesite.choices.lax': '';
+  readonly 'users.settings_form.fields.cookie_samesite.choices.none': '';
+  readonly 'users.settings_form.fields.cookie_samesite.choices.strict': '';
+  readonly 'users.settings_form.fields.cookie_samesite.help': '';
+  readonly 'users.settings_form.fields.cookie_samesite.label': '';
+  readonly 'users.settings_form.fields.demo_admin_email.help': '';
+  readonly 'users.settings_form.fields.demo_admin_email.label': '';
+  readonly 'users.settings_form.fields.demo_admin_password.help': '';
+  readonly 'users.settings_form.fields.demo_admin_password.label': '';
+  readonly 'users.settings_form.fields.demo_mode.help': '';
+  readonly 'users.settings_form.fields.demo_mode.label': '';
+  readonly 'users.settings_form.fields.demo_read_only.help': '';
+  readonly 'users.settings_form.fields.demo_read_only.label': '';
+  readonly 'users.settings_form.fields.demo_user_email.help': '';
+  readonly 'users.settings_form.fields.demo_user_email.label': '';
+  readonly 'users.settings_form.fields.demo_user_password.help': '';
+  readonly 'users.settings_form.fields.demo_user_password.label': '';
+  readonly 'users.settings_form.fields.login_lockout_account_failures.help': '';
+  readonly 'users.settings_form.fields.login_lockout_account_failures.label': '';
+  readonly 'users.settings_form.fields.login_rate_limit_cooldown_seconds.help': '';
+  readonly 'users.settings_form.fields.login_rate_limit_cooldown_seconds.label': '';
+  readonly 'users.settings_form.fields.login_rate_limit_failures.help': '';
+  readonly 'users.settings_form.fields.login_rate_limit_failures.label': '';
+  readonly 'users.settings_form.fields.login_rate_limit_window_seconds.help': '';
+  readonly 'users.settings_form.fields.login_rate_limit_window_seconds.label': '';
+  readonly 'users.settings_form.fields.mail_template_dirs.help': '';
+  readonly 'users.settings_form.fields.mail_template_dirs.label': '';
+  readonly 'users.settings_form.fields.oauth_github_client_id.help': '';
+  readonly 'users.settings_form.fields.oauth_github_client_id.label': '';
+  readonly 'users.settings_form.fields.oauth_github_client_secret.help': '';
+  readonly 'users.settings_form.fields.oauth_github_client_secret.label': '';
+  readonly 'users.settings_form.fields.oauth_google_client_id.help': '';
+  readonly 'users.settings_form.fields.oauth_google_client_id.label': '';
+  readonly 'users.settings_form.fields.oauth_google_client_secret.help': '';
+  readonly 'users.settings_form.fields.oauth_google_client_secret.label': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_client_id.help': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_client_id.label': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_client_secret.help': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_client_secret.label': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_discovery_url.help': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_discovery_url.label': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_tenant.help': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_tenant.label': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.help': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.label': '';
+  readonly 'users.settings_form.fields.oauth_oidc_associate_by_email.help': '';
+  readonly 'users.settings_form.fields.oauth_oidc_associate_by_email.label': '';
+  readonly 'users.settings_form.fields.oauth_oidc_client_id.help': '';
+  readonly 'users.settings_form.fields.oauth_oidc_client_id.label': '';
+  readonly 'users.settings_form.fields.oauth_oidc_client_secret.help': '';
+  readonly 'users.settings_form.fields.oauth_oidc_client_secret.label': '';
+  readonly 'users.settings_form.fields.oauth_oidc_discovery_url.help': '';
+  readonly 'users.settings_form.fields.oauth_oidc_discovery_url.label': '';
+  readonly 'users.settings_form.fields.oauth_oidc_display_name.help': '';
+  readonly 'users.settings_form.fields.oauth_oidc_display_name.label': '';
+  readonly 'users.settings_form.fields.oauth_signup_default_role.help': '';
+  readonly 'users.settings_form.fields.oauth_signup_default_role.label': '';
+  readonly 'users.settings_form.fields.oauth_signup_providers.help': '';
+  readonly 'users.settings_form.fields.oauth_signup_providers.label': '';
+  readonly 'users.settings_form.fields.oauth_sync_profile.help': '';
+  readonly 'users.settings_form.fields.oauth_sync_profile.label': '';
+  readonly 'users.settings_form.fields.oauth_trusted_email_domains.help': '';
+  readonly 'users.settings_form.fields.oauth_trusted_email_domains.label': '';
+  readonly 'users.settings_form.fields.refresh_token_family_max_age_days.help': '';
+  readonly 'users.settings_form.fields.refresh_token_family_max_age_days.label': '';
+  readonly 'users.settings_form.fields.refresh_token_lifetime_seconds.help': '';
+  readonly 'users.settings_form.fields.refresh_token_lifetime_seconds.label': '';
+  readonly 'users.settings_form.fields.remember_me_max_age_seconds.help': '';
+  readonly 'users.settings_form.fields.remember_me_max_age_seconds.label': '';
+  readonly 'users.settings_form.fields.require_verification.help': '';
+  readonly 'users.settings_form.fields.require_verification.label': '';
+  readonly 'users.settings_form.fields.reset_password_token_lifetime_seconds.help': '';
+  readonly 'users.settings_form.fields.reset_password_token_lifetime_seconds.label': '';
+  readonly 'users.settings_form.fields.session_version_cache_ttl_seconds.help': '';
+  readonly 'users.settings_form.fields.session_version_cache_ttl_seconds.label': '';
+  readonly 'users.settings_form.fields.signup_default_role.help': '';
+  readonly 'users.settings_form.fields.signup_default_role.label': '';
+  readonly 'users.settings_form.fields.verification_token_lifetime_seconds.help': '';
+  readonly 'users.settings_form.fields.verification_token_lifetime_seconds.label': '';
+  readonly 'users.settings_form.groups.demo_account': '';
+  readonly 'users.settings_form.groups.github_oauth': '';
+  readonly 'users.settings_form.groups.google_oauth': '';
+  readonly 'users.settings_form.groups.microsoft_oauth': '';
+  readonly 'users.settings_form.groups.oauth_provisioning': '';
+  readonly 'users.settings_form.groups.oidc': '';
+  readonly 'users.settings_form.title': '';
   readonly 'users.setup.administrator.description': '';
   readonly 'users.setup.administrator.email': '';
   readonly 'users.setup.administrator.full_name': '';

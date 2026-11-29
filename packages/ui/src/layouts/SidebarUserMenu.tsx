@@ -1,5 +1,8 @@
 import { Link } from '@inertiajs/react';
-import { Avatar, AvatarFallback } from '@simple-module-py/ui/components/ui/avatar';
+import { ChevronsUpDown } from 'lucide-react';
+import type React from 'react';
+import { NavIcon } from '../components/NavIcon';
+import { Avatar, AvatarFallback } from '../components/ui/avatar';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -7,10 +10,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@simple-module-py/ui/components/ui/dropdown-menu';
-import { ChevronsUpDown } from 'lucide-react';
-import type React from 'react';
-import { NavIcon } from '../components/NavIcon';
+} from '../components/ui/dropdown-menu';
 import { initials } from '../lib/initials';
 import { isPostMenuItem, type MenuItem } from '../types';
 
@@ -56,7 +56,7 @@ export function SidebarUserMenu({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className={`flex w-full min-h-11 lg:min-h-0 items-center gap-3 rounded-lg px-2 py-2 text-left ${hoverBg} transition-colors`}
+            className={`flex w-full min-h-11 lg:min-h-0 pointer-coarse:min-h-11 items-center gap-3 rounded-lg px-2 py-2 text-left ${hoverBg} transition-colors`}
           >
             {/* Two letters on a neutral surface, per the deck — a coloured
                 ring read as a status indicator the avatar does not carry. */}

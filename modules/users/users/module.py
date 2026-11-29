@@ -161,10 +161,18 @@ class UsersModule(ModuleBase):
 
     def register_middleware(self, app: FastAPI) -> None:
         """Guard demo sessions early and resolved demo identities after auth."""
-        from users.demo.guard import DemoReadOnlyMiddleware, demo_principal_refusal
+        from simple_module_hosting import add_middleware
 
+        from users.demo.guard import (
+            DemoReadOnlyMiddleware,
+            DemoWritePredicateMiddleware,
+            demo_principal_refusal,
+        )
+
+        app.state.users.demo_write_allowlist.has_predicate_middleware = True
         app.state.auth.principal_guards.append(demo_principal_refusal)
         app.add_middleware(DemoReadOnlyMiddleware)
+        add_middleware(app, DemoWritePredicateMiddleware, stage="after_rate_limit")
 
     def register_public_routes(self, registry: PublicRouteRegistry) -> None:
         for prefix in PUBLIC_PATH_PREFIXES:
@@ -184,9 +192,11 @@ class UsersModule(ModuleBase):
         # Built in users.core.audit: the link now carries a batch resolver that
         # names each row (full_name, or the email while an invite is
         # outstanding), which is a query and does not belong in a hook file.
-        from users.core.audit import build_user_audit_link
+        from users.core.audit import build_user_audit_link, linked_user_audit_links
 
         registry.register(build_user_audit_link(_URL_USERS_ADMIN))
+        for link in linked_user_audit_links():
+            registry.register(link)
 
     def register_menu_items(self, registry: MenuRegistry) -> None:
         # Admin-only user management

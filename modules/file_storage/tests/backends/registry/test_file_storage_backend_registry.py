@@ -41,6 +41,8 @@ class _DummyBackend:
         return await self.get(key)
 
     async def delete(self, key: str) -> None: ...
+    async def put_many(self, items: Any, *, max_concurrency: int = 16) -> None: ...
+    async def delete_many(self, keys: Any) -> None: ...
     async def exists(self, key: str) -> bool:
         return False
 
@@ -98,3 +100,43 @@ def test_filesystem_factory_resolves_root(tmp_path):
     backend = build_backend(settings)
     assert backend.backend_id == constants.BackendId.FILESYSTEM
     assert backend.supports_presigned_url is False
+
+
+async def test_storage_backend_subclass_inherits_batch_fallbacks():
+    from file_storage.contracts import PutItem
+
+    class _MemorySubclass(StorageBackend):
+        backend_id = "mem-sub"
+        supports_presigned_url = False
+
+        def __init__(self) -> None:
+            self.store: dict[str, bytes] = {}
+
+        async def put(self, key: str, stream: AsyncIterator[bytes], **kwargs: Any) -> None:
+            self.store[key] = b"".join([chunk async for chunk in stream])
+
+        async def get(self, key: str) -> AsyncIterator[bytes]:
+            async def _gen() -> AsyncIterator[bytes]:
+                yield self.store[key]
+
+            return _gen()
+
+        async def get_range(self, key: str, start: int, end: int) -> AsyncIterator[bytes]:
+            return await self.get(key)
+
+        async def delete(self, key: str) -> None:
+            self.store.pop(key, None)
+
+        async def exists(self, key: str) -> bool:
+            return key in self.store
+
+        async def presigned_get_url(
+            self, key: str, ttl_seconds: int, **_: str | None
+        ) -> str:  # pragma: no cover
+            raise NotSupportedError
+
+    backend = _MemorySubclass()
+    await backend.put_many([PutItem(key="a", data=b"1"), PutItem(key="b", data=b"2")])
+    assert backend.store == {"a": b"1", "b": b"2"}
+    await backend.delete_many(["a", "missing"])
+    assert backend.store == {"b": b"2"}

@@ -24,36 +24,14 @@ from simple_module_test.app.layout import is_layout_shim
 
 # Modules whose import registers a deprecation (shim modules and call-site shims).
 _SHIM_MODULES: tuple[str, ...] = (
+    "auth.contracts.events",
     "simple_module_core.modules._auth_providers",
-    "users.core.token_secrets",
-    "api_tokens.core.constants",
-    "audit_log.core.constants",
-    "background_tasks.core.constants",
-    "branding.core.constants",
-    "dashboard.core.constants",
-    "feature_flags.core.constants",
-    "permissions.core.constants",
-    "settings.core.constants",
-    "sharing.core.constants",
-    "users.core.constants",
     "background_tasks.core.invalidation_channel",
 )
 _EXPECTED = {
+    "auth.contracts.events.session_logout_event(request)",
     "ModuleBase._is_auth_provider",
     "global Redis invalidation channel bridge",
-    "SM_USERS_RESET_PASSWORD_TOKEN_SECRET",
-    "SM_USERS_VERIFICATION_TOKEN_SECRET",
-    "smpy package-update",
-    "api_tokens PERM_* constants",
-    "audit_log PERM_* constants",
-    "background_tasks PERM_* constants",
-    "branding PERM_* constants",
-    "dashboard PERM_* constants",
-    "feature_flags PERM_* constants",
-    "permissions PERM_* constants",
-    "settings PERM_* constants",
-    "sharing PERM_* constants",
-    "users PERM_* constants",
 }
 
 
@@ -132,8 +110,6 @@ def _register_all() -> None:
         warnings.simplefilter("ignore", DeprecationWarning)
         for name in (*_SHIM_MODULES, *_layout_shims()):
             importlib.import_module(name)
-    # CLI alias registers on use so the standalone scaffolder needs no core dependency (#984).
-    deprecate("smpy package-update", remove_in="0.0.50", use="uv run smpy update")
     deprecate(
         "simple_module_inertia.response",
         remove_in="0.0.55",

@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     from fastapi import APIRouter, FastAPI
     from simple_module_core.access.permissions import PermissionRegistry
-    from simple_module_core.access.tenancy import TenantExists, TenantMembers
+    from simple_module_core.access.tenancy import TenantExists, TenantMembers, TenantSlug
     from simple_module_core.eventing.events import EventBus
     from simple_module_core.eventing.invalidation import InvalidationBus
 
@@ -41,6 +41,18 @@ def _tenant_exists(app: FastAPI) -> TenantExists:
     return exists
 
 
+def _tenant_slug(app: FastAPI) -> TenantSlug:
+    """The ``app.state.tenant_slug`` callable core's ``tenant_slug()`` reads."""
+    from tenants.models import Tenant
+
+    async def slug(tenant_id: str) -> str | None:
+        async with app.state.sm.db.session_factory() as db:
+            tenant = await db.get(Tenant, tenant_id)
+            return tenant.slug if tenant is not None else None
+
+    return slug
+
+
 def _tenant_members() -> TenantMembers:
     """The ``app.state.tenant_members`` callable core's ``tenant_member_ids()`` reads."""
     from sqlmodel import col, select
@@ -54,6 +66,24 @@ def _tenant_members() -> TenantMembers:
         return set((await db.execute(stmt)).scalars())
 
     return members
+
+
+def _user_tenants(app: FastAPI):
+    """The ``app.state.user_tenants`` callable core's ``user_tenants()`` reads."""
+    from simple_module_core.access.tenancy import UserTenant
+
+    from tenants.core.constants import TenantStatus
+    from tenants.resolution.resolver import memberships_for
+
+    async def list_for_user(user_id: str) -> list[UserTenant]:
+        views = await memberships_for(app, user_id)
+        return [
+            UserTenant(id=v.id, slug=v.slug, name=v.name, role=str(v.role))
+            for v in views
+            if v.status == TenantStatus.ACTIVE
+        ]
+
+    return list_for_user
 
 
 class TenantsModule(ModuleBase):
@@ -120,7 +150,9 @@ class TenantsModule(ModuleBase):
         )
         app.state.tenant_resolver = resolve_tenant
         app.state.tenant_exists = _tenant_exists(app)
+        app.state.tenant_slug = _tenant_slug(app)
         app.state.tenant_members = _tenant_members()
+        app.state.user_tenants = _user_tenants(app)
         register_inertia_shared_provider(app, tenant_shared_props)
 
     def register_exception_handlers(self, app: FastAPI) -> None:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi import Depends
-from feature_flags.core.constants import PERM_FEATURE_FLAGS_MANAGE, PERM_FEATURE_FLAGS_VIEW
+from feature_flags.core.constants import Permissions
 from feature_flags.core.service import FeatureFlagService
 from simple_module_core.access.tenancy import TenantRole, tenant_role
 from simple_module_core.web.feature_flags import FeatureFlagRegistry, require_flag
@@ -102,8 +102,8 @@ class TestTenantRolesNeverManageFlags:
     @pytest.mark.parametrize("role", list(TenantRole))
     def test_no_tenant_role_holds_flag_permissions(self, app, role):
         mapped = set(app.state.sm.permissions.role_map[tenant_role(role)])
-        assert PERM_FEATURE_FLAGS_MANAGE not in mapped
-        assert PERM_FEATURE_FLAGS_VIEW not in mapped
+        assert Permissions.MANAGE not in mapped
+        assert Permissions.VIEW not in mapped
 
     @pytest.mark.parametrize("role", list(TenantRole))
     async def test_tenant_member_cannot_reach_the_admin_endpoints(self, tenant_client, role):

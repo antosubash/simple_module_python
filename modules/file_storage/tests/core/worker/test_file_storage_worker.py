@@ -10,7 +10,7 @@ from _file_storage_worker_support import set_setting
 from background_tasks.outbox import worker as outbox_worker
 from file_storage import contracts
 from file_storage.backends.guard import BackendUnavailableError
-from file_storage.contracts import FileUploaded, NotSupportedError, StoredFileOut
+from file_storage.contracts import FileDeleted, FileUploaded, NotSupportedError, StoredFileOut
 from file_storage.files.service import (
     ContentTypeNotAllowedError,
     FileTooLargeError,
@@ -18,6 +18,7 @@ from file_storage.files.service import (
 )
 from file_storage.models import StoredFile
 from file_storage.multipart.support import QuotaExceededError
+from simple_module_core.access.permission_denied import PermissionDenied
 from simple_module_db import tenant_context
 from simple_module_db.scoping.tenancy import TenantIsolationError
 from sqlalchemy import select
@@ -25,7 +26,7 @@ from sqlalchemy.orm import Session
 
 
 def test_contract_exports_worker_functions():
-    for name in ("store_path", "open_local", "presigned_url"):
+    for name in ("store_path", "open_local", "presigned_url", "delete_file"):
         assert callable(getattr(contracts, name, None)), name
 
 
@@ -211,8 +212,8 @@ def guarded(name, *args, **kwargs):
         raise AssertionError("contracts imported worker dependencies eagerly")
     return original(name, *args, **kwargs)
 builtins.__import__ = guarded
-from file_storage.contracts import store_path, open_local, presigned_url
-assert all(callable(fn) for fn in (store_path, open_local, presigned_url))
+from file_storage.contracts import delete_file, store_path, open_local, presigned_url
+assert all(callable(fn) for fn in (delete_file, store_path, open_local, presigned_url))
 """
     subprocess.run([sys.executable, "-c", code], check=True, timeout=20)
 
@@ -229,3 +230,71 @@ def test_remaining_size_lets_s3_size_parts_for_real_files(tmp_path):
         assert _remaining_size(handle) == 7
     # A buffer or pipe has no size to declare: S3 then streams parts of unknown total.
     assert _remaining_size(io.BytesIO(b"abc")) is None
+
+
+def test_store_path_sets_owner_module_and_validates(worker_db):
+    _root, engine, _bus = worker_db
+    with tenant_context("alpha"):
+        out = contracts.store_path(
+            BytesIO(b"export"), filename="export.csv", content_type="text/csv", owner_module="kuri"
+        )
+        with Session(engine) as db:
+            row = db.get(StoredFile, out.id)
+            assert row is not None
+            assert row.owner_module == "kuri"
+
+        with pytest.raises(ValueError, match="owner tag"):
+            contracts.store_path(BytesIO(b"bad"), filename="bad.csv", owner_module="INVALID!")
+
+        with pytest.raises(PermissionDenied):
+            contracts.store_path(
+                BytesIO(b"pub"), filename="pub.csv", public=True, owner_module="kuri"
+            )
+
+
+def test_delete_file_soft_deletes_drops_object_and_publishes(worker_db):
+    root, engine, bus = worker_db
+    deleted_events: list[FileDeleted] = []
+
+    async def on_deleted(event: FileDeleted):
+        with Session(engine) as db:
+            row = db.get(StoredFile, event.file_id)
+            assert row is not None and row.is_deleted is True
+        deleted_events.append(event)
+
+    bus.subscribe(FileDeleted, on_deleted)
+
+    with tenant_context("alpha"):
+        out = contracts.store_path(BytesIO(b"temp"), filename="temp.bin", owner_module="kuri")
+        assert list(root.rglob("*.bin"))
+
+        contracts.delete_file(out.id)
+
+        assert not list(root.rglob("*.bin"))
+        with Session(engine) as db:
+            row = db.get(StoredFile, out.id)
+            assert row is not None and row.is_deleted is True
+
+        with pytest.raises(StoredFileNotFoundError):
+            contracts.delete_file(out.id)
+
+    assert len(deleted_events) == 1
+    assert (deleted_events[0].file_id, deleted_events[0].key) == (out.id, out.key)
+
+
+def test_delete_file_tenant_isolation_and_missing_object(worker_db):
+    root, _engine, _bus = worker_db
+    with tenant_context("alpha"):
+        out = contracts.store_path(BytesIO(b"secret"), filename="secret.bin")
+
+    with pytest.raises(TenantIsolationError):
+        contracts.delete_file(out.id)
+
+    with tenant_context("beta"), pytest.raises(StoredFileNotFoundError):
+        contracts.delete_file(out.id)
+
+    for path in root.rglob("*.bin"):
+        path.unlink()
+
+    with tenant_context("alpha"):
+        contracts.delete_file(out.id)

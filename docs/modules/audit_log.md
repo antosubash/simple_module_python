@@ -71,6 +71,8 @@ record_bulk_audit(session, Order, "bulk_updated", ids, {"status": "archived"})
 
 `changes` is a list of `{field, new}` (creates) or `{field, old, new}` (updates) entries; hard deletes carry an empty change list. Soft-deletes and restores retain any other field edits made in the same flush, or carry an empty list when only the lifecycle flag changed (a `VersionedMixin` model also lists its bumped `version`). Column values are normalised to JSON-safe scalars (non-primitives are stringified).
 
+For ORM attribute assignments, a SQL expression such as `user.session_version = User.session_version + 1` records `<computed by database>` as the field's new value on update. The change remains on record even when it is the only edited field; the marker is neither SQL text nor the resulting database value. On create, expression-valued fields are omitted from the change list. Statement DML still records SQL with bind placeholders, as described above.
+
 ## Opting out
 
 Auditing is on by default for every table. Two escape hatches, both class attributes read off the model:
@@ -110,7 +112,7 @@ Primary-key columns are excluded on create; ORM updates include their old and ne
 GET /api/audit_log/
 ```
 
-Requires `audit_log.view`. Returns `AuditEntryList`. Query filters (all optional): `entity_type`, `entity_id`, `action`, `user_id`, `from_date`, `to_date`, `page` (≥1), `page_size` (1–200, default 50). Results are ordered newest-first (`created_at` desc).
+Requires `audit_log.view`. Returns `AuditEntryList`. Query filters (all optional): `entity_type`, `entity_id`, `action`, `user_id`, `target_user_id`, `correlation_id`, `tenant_id`, `from_date`, `to_date`, `page` (≥1), `page_size` (1–200, default 50). Results are ordered newest-first (`created_at` desc).
 
 The JSON list, browse screen and CSV export share actor and date-range semantics
 (#698): `user_id` accepts an exact UUID or a name/email substring (an exact
@@ -118,6 +120,42 @@ stored actor id when the directory cannot search). `to_date` includes the whole
 day it names, even if supplied with a time. `from_date` remains the supplied
 lower bound. Service callers needing an exact upper timestamp can use
 `AuditLogService.list_entries` or construct `EntryFilters` directly.
+
+`target_user_id` selects entries **about** that exact user id (#1166), independently
+of the actor. It includes the directory's user entity, linked OAuth accounts and
+user-role assignments. For example, `/admin/audit-log/?target_user_id=<id>` shows
+an administrator's changes to that account; `?user_id=<id>` continues to show
+actions **by** the account. Both filters can be combined, and the tenant, entity,
+date and action filters still narrow the result. JSON, browse and CSV use the
+same predicate. The browse page shows a removable **Target user** chip and keeps
+it through pagination, Apply and export. The users Edit page's **See all in the
+audit log** link opens this target filter; its recent-activity summary continues
+to show actions by the user.
+
+The framework's `AuditLink.for_model` accepts an optional `user_id_field`
+argument. Modules declare linked ownership through the existing
+[`register_audit_links`](/framework/lifecycle#register_audit_linksregistry) hook:
+
+```python
+from simple_module_core.web.audit_links import AuditLink
+
+
+def register_audit_links(self, registry):
+    registry.register(AuditLink.for_model(LinkedAccount, url_template="", user_id_field="user_id"))
+```
+
+The field names the mapped attribute holding the owning user's id, rather than
+the actor. `for_model` retains the table model for live ownership lookups; use
+this factory when declaring ownership. Omit `user_id_field` for entities without
+linked user ownership. An empty `url_template` registers ownership for rows
+without an individual screen; otherwise keep the entity's usual URL template.
+The filter uses live rows and recorded `old`/`new` ownership in audit diffs, so
+retained creation history can identify OAuth accounts after deletion. User-role
+assignments also identify their user in the composite audit entity id. A deleted
+linked row with no retained ownership history cannot be attributed retroactively.
+Tenant-scoped linked models retain normal query scoping, and ownership history
+for those models is matched within the entry's tenant. The audit log itself
+remains a platform screen; `target_user_id` grants no additional access.
 
 ### View
 
@@ -164,8 +202,12 @@ every tenant's entries, filtered by a *Tenant* control whose *Platform* choice
 selects the entries with no tenant (writes made with nothing bound, or inside
 `all_tenants()`).
 
-The CSV export carries the tenant as its **last** column, after `changes`, so a
-consumer that reads the file by position keeps working.
+The CSV export carries the tenant after `changes`, followed by `auth_kind` (the
+credential that made the change: `session`, `bearer`, `pat` or `service`) and
+`token_id` (the API token's id, for `pat` and `service`). Both are blank for system
+writes and for entries recorded before revision `c5e8a1f3d702`. New
+columns are only ever appended, so a consumer that reads the file by position
+keeps working.
 
 **Attribution follows the active tenant, not the actor's role.** A platform
 admin who has an organisation active when they act is acting *in* that
@@ -177,9 +219,11 @@ did across tenants.
 
 ## Entity and actor names
 
-An entry stores a model class name and a primary key, which proves what happened and names nobody. The browse screen, the CSV export and the users edit page's activity card all resolve those ids at render time through the audit-link registry: each module supplies a batch `label_resolver` naming its own rows, one query per entity type per page. Nothing is stored — the row keeps the ids it recorded.
+An entry stores a model class name and a primary key, which proves what happened and names nobody. The browse screen, the CSV export and the users edit page's activity card all resolve those ids at render time through the audit-link registry: each module supplies a batch `label_resolver` naming its own rows, called once per entity type per page. Nothing is stored — the row keeps the ids it recorded.
 
 **The entity column's names are permission-gated.** An `AuditLink` may declare a `label_permission`, and a reader who does not hold it gets the id instead of the name. `users` declares `users.manage`, because a user row is named by `full_name or email` — so without the gate, `audit_log.view` alone was a way to read the display name of every account that appears in the log, and the email address of every account still holding an unaccepted invite (those have no `full_name` yet). The entry itself is never withheld: the action, the type, the timestamp and the id are the audit trail. Links whose owner declares nothing — setting keys, filenames, task names, flag names — are shown to anyone who may read the trail.
+
+Role assignments (`UserRole`) use the same `users.manage` gate and display `editor · sam@example.com`, using the current role name and user email. The resolver batches two queries, one for users and one for roles, so revoked assignments can still be named while both referenced records exist. Missing records or malformed ids fall back to the stored composite id. These join rows have no individual screen, so the label has no link.
 
 Actor names come from the [user directory](/framework/user-directory) (`DirectoryUser.label`), so they follow whichever auth provider holds the accounts. The Actor search box matches a uuid exactly and anything else against names and emails as a database subquery (`match_ids`), with no ceiling on how many accounts match; with no directory it matches the term as an exact actor id.
 

@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 
 def _user_out(user: DirectoryUser) -> UserOut:
-    return UserOut(id=uuid.UUID(user.id), email=user.email, full_name=user.full_name)
+    return UserOut(id=uuid.UUID(user.id), email=user.email or "", full_name=user.full_name)
 
 
 class PermissionService(RegistrySyncMixin):

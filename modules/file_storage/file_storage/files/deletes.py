@@ -10,13 +10,17 @@ import logging
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING
 
 from simple_module_core.access.resources import ACTION_DELETE, ACTION_VIEW
+from simple_module_db.engine.callbacks import register_on_commit
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from file_storage.backends.guard import backend_mismatch
+from file_storage.contracts.events import FileDeleted
 from file_storage.contracts.service import StorageNotFoundError
 from file_storage.core.scope import platform_scope
 from file_storage.files import queries, thumbnails
@@ -63,7 +67,7 @@ class FileStorageDeletes:
         stmt = queries.owned_by(select(StoredFile).where(StoredFile.id.in_(list(file_ids))), owner)
         if self.access is not None:
             stmt = self.access.apply(self.access.apply(stmt), ACTION_DELETE)
-        rows = list((await self.db.execute(stmt)).scalars().all())
+        rows = list((await self.db.execute(stmt.with_for_update())).scalars().all())
         if not rows:
             return []
 
@@ -111,6 +115,22 @@ class FileStorageDeletes:
         # platform row is touched, so the guard never sees that change.
         async with platform_scope(self.db, platform):
             row = await self.get(file_id, platform=platform, owner=owner, action=ACTION_DELETE)
+            # Re-read under FOR UPDATE with include_deleted so a concurrent
+            # soft-delete on Postgres never triggers InvalidRequestError and
+            # only the winner transitions the row and queues callbacks.
+            locked = (
+                await self.db.execute(
+                    select(StoredFile)
+                    .where(col(StoredFile.id) == row.id)
+                    .with_for_update()
+                    .execution_options(include_deleted=True, populate_existing=True)
+                )
+            ).scalar_one_or_none()
+            if locked is None or locked.is_deleted:
+                from file_storage.files.service import StoredFileNotFoundError
+
+                raise StoredFileNotFoundError(str(file_id))
+            row = locked
             # Soft-delete in DB first; if the backend delete fails afterwards we
             # still have a row marked deleted that can be reaped by a janitor.
             row.is_deleted = True
@@ -138,3 +158,8 @@ class FileStorageDeletes:
             # A failed original delete still raises, but must not orphan the
             # variants (``delete_variants`` itself never raises).
             await thumbnails.delete_variants(self.backend, row.key)
+
+    def register_delete_callbacks(self, bus, row: StoredFile) -> None:
+        """Queue post-commit object removal followed by ``FileDeleted`` publication."""
+        register_on_commit(self.db, partial(self.drop_object, row))
+        register_on_commit(self.db, partial(bus.publish, FileDeleted(file_id=row.id, key=row.key)))
