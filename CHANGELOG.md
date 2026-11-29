@@ -50,6 +50,11 @@ All notable changes to this project are documented in this file. The format is b
 - Testing / CLI: set `asyncio_default_fixture_loop_scope = "function"` in root `pyproject.toml` and `smpy new` workspace/host `pyproject.toml` templates to silence `pytest-asyncio`'s `PytestDeprecationWarning` (#1291).
 - File storage / Background tasks: non-eager `enqueue_after_commit` publishes (including multipart upload checksum scheduling) now offload off the event loop with a bounded timeout, `retry=False`, and `max_retries=0` so an unreachable or stalled broker logs a warning instead of hanging upload completion or blocking the event loop (#1288).
 - File storage: generic `/api/file-storage/uploads/{id}*` routes now refuse module-owned upload sessions (`owner_module` set) with 404 so only the owning module can resume, upload parts for, complete, or abort them (#1289).
+- **Behaviour change:** `useLeaveGuard` confirms browser Back/Forward navigation with the same prompt as link visits; when the Navigation API is available, cancelling a same-document traversal prevents it before history index or `popstate` changes (falling back to `popstate` capture for non-cancelable same-document traversals or browsers without the Navigation API), suppresses Inertia remounts on hash-only traversals, and avoids duplicate prompts on recovery reloads (#1174).
+
+### Security
+
+- **Behaviour change:** `ForwardedHostMiddleware` no longer widens a `trusted_proxy` CIDR that has host bits set (`10.0.0.5/24` used to trust all of `10.0.0.0/24`). Such an entry now trusts no peer, matching uvicorn's `ProxyHeadersMiddleware`, and boot logs a WARNING naming the intended network. Write the network address (`10.0.0.0/24`) instead.
 
 ### Security
 
