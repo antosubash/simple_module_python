@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from check_no_double_cast import check, find_double_casts, is_checked
+from scripts.check_no_double_cast import check, find_double_casts, is_checked
 
 
 def test_flags_unmarked_cast():

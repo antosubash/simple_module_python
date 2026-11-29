@@ -14,13 +14,17 @@ def state(page):
     return json.loads(raw) if raw else None
 
 
-def test_plain_page_history_state_is_readable(page):
-    """Control: an unencrypted page exposes its component and props in history.state."""
-    page.goto("/__e2e/inertia/partial")
-    expect(page.get_by_test_id("e2e-value-stamp")).to_be_visible()
-    page.wait_for_function("window.history.state && window.history.state.page")
-    st = state(page)
-    assert st["page"]["component"] == "E2eInertia/Partial", st
+def test_plain_page_history_state_is_readable(browser, base_url):
+    """Control: an unauthenticated page leaves history.state readable (#1232)."""
+    ctx = browser.new_context(base_url=base_url)
+    try:
+        anon = ctx.new_page()
+        anon.goto("/users/login")
+        anon.wait_for_function("window.history.state && window.history.state.page")
+        st = state(anon)
+        assert st["page"]["component"] == "Users/Login", st
+    finally:
+        ctx.close()
 
 
 def test_encrypted_history_state(page):

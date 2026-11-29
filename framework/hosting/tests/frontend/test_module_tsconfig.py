@@ -78,7 +78,7 @@ def test_wheel_defaults_resolve_dependencies_from_host(tmp_path):
     output.mkdir(parents=True)
     configs = write_module_tsconfigs([_asset(package)], output)
     data = json.loads(configs[0].read_text())
-    assert "paths" not in data["compilerOptions"]
+    assert data["compilerOptions"]["paths"] == {"#host/*": [f"{output.as_posix()}/*"]}
     assert (output / ".module-tsconfig/src/orders").resolve() == package
     assert not any("tests-js" in value for value in data["include"])
 
@@ -108,6 +108,13 @@ def test_real_typecheck_covers_external_sources_and_host_dependencies(tmp_path):
             }
         )
     )
+    (output / "layout").mkdir(parents=True)
+    (output / "layout" / "AppShell.tsx").write_text(
+        "import type { ReactNode } from 'react';\n"
+        "export function AppShell({ children }: { children: ReactNode }) {\n"
+        "  return <div>{children}</div>;\n"
+        "}\n"
+    )
     package = tmp_path / "external" / "site-packages" / "orders"
     (package / "pages").mkdir(parents=True)
     page = package / "pages" / "Browse.tsx"
@@ -115,7 +122,10 @@ def test_real_typecheck_covers_external_sources_and_host_dependencies(tmp_path):
         "import { Button } from '@simple-module-py/ui/components/ui/button';\n"
         "import { Link } from '@inertiajs/react';\n"
         "import '@simple-module-py/i18n/inertia';\n"
-        "export default () => <Button asChild><Link href='/'>Hi</Link></Button>;"
+        "import { AppShell } from '#host/layout/AppShell';\n"
+        "export default () => (\n"
+        "  <AppShell><Button asChild><Link href='/'>Hi</Link></Button></AppShell>\n"
+        ");\n"
     )
     from dataclasses import replace
 

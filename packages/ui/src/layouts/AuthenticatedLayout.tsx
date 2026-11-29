@@ -1,9 +1,10 @@
 import type React from 'react';
+import { useLayoutComponents } from './LayoutComponentsProvider';
 import { DEFAULT_SIDEBAR_THEME, SidebarLayout } from './SidebarLayout';
 
 const THEME = {
   ...DEFAULT_SIDEBAR_THEME,
-  mobileTitleLabel: 'SimpleModule',
+  mobileTitleLabel: '',
 } as const;
 
 export function AuthenticatedLayout({ children }: { children: React.ReactNode }) {
@@ -15,4 +16,11 @@ export function AuthenticatedLayout({ children }: { children: React.ReactNode })
       {children}
     </SidebarLayout>
   );
+}
+
+/** Resolves the host-registered ``AppLayout`` override or falls back to ``AuthenticatedLayout``. */
+export function AppShellLayout({ children }: { children: React.ReactNode }) {
+  const { AppLayout } = useLayoutComponents();
+  const Shell = AppLayout ?? AuthenticatedLayout;
+  return <Shell>{children}</Shell>;
 }

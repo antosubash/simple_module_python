@@ -7,6 +7,7 @@ export const keys = {
   branding: {
     manage: {
       app_name_label: 'branding.manage.app_name_label',
+      app_name_required: 'branding.manage.app_name_required',
       banner_label: 'branding.manage.banner_label',
       banner_placeholder: 'branding.manage.banner_placeholder',
       banner_severity_danger: 'branding.manage.banner_severity_danger',
@@ -63,6 +64,10 @@ export const keys = {
       branding: 'branding.nav.branding',
     },
     permission_group: 'branding.permission_group',
+    settings_form: {
+      description: 'branding.settings_form.description',
+      title: 'branding.settings_form.title',
+    },
     tenant_setting_labels: {
       app_name: 'branding.tenant_setting_labels.app_name',
       design_pack: 'branding.tenant_setting_labels.design_pack',
@@ -86,6 +91,7 @@ export const keys = {
 
 type ModuleTranslationResources = {
   readonly 'branding.manage.app_name_label': '';
+  readonly 'branding.manage.app_name_required': '';
   readonly 'branding.manage.banner_label': '';
   readonly 'branding.manage.banner_placeholder': '';
   readonly 'branding.manage.banner_severity_danger': '';
@@ -138,6 +144,8 @@ type ModuleTranslationResources = {
   readonly 'branding.manage.upload_error_toast': '';
   readonly 'branding.nav.branding': '';
   readonly 'branding.permission_group': '';
+  readonly 'branding.settings_form.description': '';
+  readonly 'branding.settings_form.title': '';
   readonly 'branding.tenant_setting_labels.app_name': '';
   readonly 'branding.tenant_setting_labels.design_pack': '';
   readonly 'branding.tenant_setting_labels.favicon_file_id': '';

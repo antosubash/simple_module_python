@@ -15,19 +15,9 @@ from playwright.sync_api import Page, expect
 pytestmark = pytest.mark.e2e
 
 
-def _login(page: Page, username: str, password: str) -> None:
-    page.goto("/users/login")
-    page.locator("#email").fill(username)
-    page.locator("#password").fill(password)
-    page.get_by_role("button", name="Sign in").click()
-    page.wait_for_url("**/dashboard/**", timeout=15_000)
-
-
-def test_missing_view_path_renders_error_page(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_missing_view_path_renders_error_page(authenticated_page: Page) -> None:
     """A browser navigation to a bogus view path gets the rendered error page."""
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
     response = page.goto("/definitely/not/a/real/route")
     assert response is not None
     assert response.status == 404
@@ -36,11 +26,9 @@ def test_missing_view_path_renders_error_page(
     expect(page.locator("#app")).to_be_attached()
 
 
-def test_browser_navigation_to_missing_api_path_keeps_the_page(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_browser_navigation_to_missing_api_path_keeps_the_page(authenticated_page: Page) -> None:
     """Explicit text/html (a navigation) wins over the /api/* path rule."""
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
     response = page.goto("/api/definitely-not-a-real-endpoint")
     assert response is not None
     assert response.status == 404
@@ -48,9 +36,9 @@ def test_browser_navigation_to_missing_api_path_keeps_the_page(
     expect(page.locator("#app")).to_be_attached()
 
 
-def test_fetch_callers_get_json_detail(page: Page, e2e_username: str, e2e_password: str) -> None:
+def test_fetch_callers_get_json_detail(authenticated_page: Page) -> None:
     """API-shaped requests get the JSON error body, with and without Accept."""
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
 
     explicit = page.request.get(
         "/api/definitely-not-a-real-endpoint",
@@ -68,11 +56,9 @@ def test_fetch_callers_get_json_detail(page: Page, e2e_username: str, e2e_passwo
     assert "detail" in bare.json()
 
 
-def test_admin_not_found_renders_inside_the_admin_shell(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_admin_not_found_renders_inside_the_admin_shell(authenticated_page: Page) -> None:
     """A missing admin record keeps the admin in the admin layout (#422)."""
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
     response = page.goto("/admin/users/00000000-0000-0000-0000-000000000000")
     assert response is not None
     assert response.status == 404

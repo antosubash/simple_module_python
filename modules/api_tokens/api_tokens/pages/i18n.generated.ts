@@ -21,6 +21,35 @@ export const keys = {
       title: 'api_tokens.created.title',
       warning: 'api_tokens.created.warning',
     },
+    device: {
+      approve: 'api_tokens.device.approve',
+      approved_description: 'api_tokens.device.approved_description',
+      approved_title: 'api_tokens.device.approved_title',
+      client: 'api_tokens.device.client',
+      code_label: 'api_tokens.device.code_label',
+      code_placeholder: 'api_tokens.device.code_placeholder',
+      confirm_heading: 'api_tokens.device.confirm_heading',
+      continue: 'api_tokens.device.continue',
+      denied_description: 'api_tokens.device.denied_description',
+      denied_title: 'api_tokens.device.denied_title',
+      deny: 'api_tokens.device.deny',
+      description: 'api_tokens.device.description',
+      errors: {
+        already_handled: 'api_tokens.device.errors.already_handled',
+        expired: 'api_tokens.device.errors.expired',
+        invalid_code: 'api_tokens.device.errors.invalid_code',
+        locked: 'api_tokens.device.errors.locked',
+        tenant_invalid: 'api_tokens.device.errors.tenant_invalid',
+      },
+      hostname: 'api_tokens.device.hostname',
+      manage_tokens: 'api_tokens.device.manage_tokens',
+      no_tenants: 'api_tokens.device.no_tenants',
+      scopes_clear: 'api_tokens.device.scopes_clear',
+      scopes_select_all: 'api_tokens.device.scopes_select_all',
+      server: 'api_tokens.device.server',
+      tenant: 'api_tokens.device.tenant',
+      title: 'api_tokens.device.title',
+    },
     errors: {
       account_required: 'api_tokens.errors.account_required',
       invalid_kind: 'api_tokens.errors.invalid_kind',
@@ -98,6 +127,16 @@ export const keys = {
       description: 'api_tokens.revoke_all.description',
       title: 'api_tokens.revoke_all.title',
     },
+    settings_form: {
+      description: 'api_tokens.settings_form.description',
+      fields: {
+        max_lifetime_days: {
+          help: 'api_tokens.settings_form.fields.max_lifetime_days.help',
+          label: 'api_tokens.settings_form.fields.max_lifetime_days.label',
+        },
+      },
+      title: 'api_tokens.settings_form.title',
+    },
     status: {
       active: 'api_tokens.status.active',
       expired: 'api_tokens.status.expired',
@@ -125,6 +164,31 @@ type ModuleTranslationResources = {
   readonly 'api_tokens.created.done': '';
   readonly 'api_tokens.created.title': '';
   readonly 'api_tokens.created.warning': '';
+  readonly 'api_tokens.device.approve': '';
+  readonly 'api_tokens.device.approved_description': '';
+  readonly 'api_tokens.device.approved_title': '';
+  readonly 'api_tokens.device.client': '';
+  readonly 'api_tokens.device.code_label': '';
+  readonly 'api_tokens.device.code_placeholder': '';
+  readonly 'api_tokens.device.confirm_heading': '';
+  readonly 'api_tokens.device.continue': '';
+  readonly 'api_tokens.device.denied_description': '';
+  readonly 'api_tokens.device.denied_title': '';
+  readonly 'api_tokens.device.deny': '';
+  readonly 'api_tokens.device.description': '';
+  readonly 'api_tokens.device.errors.already_handled': '';
+  readonly 'api_tokens.device.errors.expired': '';
+  readonly 'api_tokens.device.errors.invalid_code': '';
+  readonly 'api_tokens.device.errors.locked': '';
+  readonly 'api_tokens.device.errors.tenant_invalid': '';
+  readonly 'api_tokens.device.hostname': '';
+  readonly 'api_tokens.device.manage_tokens': '';
+  readonly 'api_tokens.device.no_tenants': '';
+  readonly 'api_tokens.device.scopes_clear': '';
+  readonly 'api_tokens.device.scopes_select_all': '';
+  readonly 'api_tokens.device.server': '';
+  readonly 'api_tokens.device.tenant': '';
+  readonly 'api_tokens.device.title': '';
   readonly 'api_tokens.errors.account_required': '';
   readonly 'api_tokens.errors.invalid_kind': '';
   readonly 'api_tokens.errors.lifetime_too_long': '';
@@ -184,6 +248,10 @@ type ModuleTranslationResources = {
   readonly 'api_tokens.revoke_all.confirm': '';
   readonly 'api_tokens.revoke_all.description': '';
   readonly 'api_tokens.revoke_all.title': '';
+  readonly 'api_tokens.settings_form.description': '';
+  readonly 'api_tokens.settings_form.fields.max_lifetime_days.help': '';
+  readonly 'api_tokens.settings_form.fields.max_lifetime_days.label': '';
+  readonly 'api_tokens.settings_form.title': '';
   readonly 'api_tokens.status.active': '';
   readonly 'api_tokens.status.expired': '';
   readonly 'api_tokens.status.revoked': '';

@@ -26,8 +26,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import uuid
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from simple_module_db import RequestSession, bind_current_tenant, mark_written
@@ -55,6 +57,106 @@ type Publish = Callable[[], object]
 
 _PENDING_KEY = "background_tasks_after_commit"
 _HOOKED_KEY = "background_tasks_after_commit_hooked"
+# Upper bound for best-effort broker publish after commit (#1288).
+PUBLISH_TIMEOUT_SECONDS = 2.0
+_PUBLISH_WORKERS = 4
+_PUBLISH_MAX_INFLIGHT = 8
+_publish_executor = ThreadPoolExecutor(
+    max_workers=_PUBLISH_WORKERS, thread_name_prefix="celery-publish"
+)
+_publish_slots = threading.Semaphore(_PUBLISH_MAX_INFLIGHT)
+_bg_publish_tasks: set[asyncio.Task[None]] = set()
+
+
+def _celery_app_for(task: Any) -> Any:
+    return current_app if isinstance(task, str) else getattr(task, "app", None)
+
+
+def _is_non_eager_celery(celery_app: Any) -> bool:
+    """True for a real Celery app publishing to a broker (not eager / mock)."""
+    conf = getattr(celery_app, "conf", None)
+    eager = getattr(conf, "task_always_eager", None)
+    return (
+        isinstance(eager, bool)
+        and not eager
+        and callable(getattr(celery_app, "connection_for_write", None))
+    )
+
+
+def _bounded_transport_options(celery_app: Any, timeout: float) -> dict[str, Any]:
+    conf = getattr(celery_app, "conf", None)
+    existing = getattr(conf, "broker_transport_options", None)
+    opts: dict[str, Any] = dict(existing) if isinstance(existing, dict) else {}
+    opts["max_retries"] = 0
+    broker_url = getattr(conf, "broker_url", None) or ""
+    if isinstance(broker_url, str) and broker_url.startswith(("redis://", "rediss://")):
+        opts["socket_connect_timeout"] = min(
+            float(opts.get("socket_connect_timeout", timeout)), timeout
+        )
+        opts["socket_timeout"] = min(float(opts.get("socket_timeout", timeout)), timeout)
+    return opts
+
+
+def _publish_bounded(
+    celery_app: Any,
+    task: Any,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    task_id: str,
+    timeout: float,
+) -> None:
+    opts = _bounded_transport_options(celery_app, timeout)
+    with celery_app.connection_for_write(connect_timeout=timeout, transport_options=opts) as conn:
+        if isinstance(task, str):
+            celery_app.send_task(
+                task,
+                args=list(args),
+                kwargs=kwargs,
+                task_id=task_id,
+                connection=conn,
+                retry=False,
+                ignore_result=True,
+            )
+        else:
+            task.apply_async(
+                args=args,
+                kwargs=kwargs,
+                task_id=task_id,
+                connection=conn,
+                retry=False,
+                ignore_result=True,
+            )
+
+
+def _run_batch_guarded(batch: Sequence[Publish]) -> None:
+    try:
+        _run_all(batch)
+    finally:
+        _publish_slots.release()
+
+
+async def _offload_batch(batch: Sequence[Publish], timeout: float | None) -> None:
+    """Run ``batch`` on the dedicated publisher pool with bounded admission."""
+    if not _publish_slots.acquire(blocking=False):
+        logger.warning("background_tasks.after_commit.publish_saturated count=%d", len(batch))
+        return
+    loop = asyncio.get_running_loop()
+    try:
+        fut = loop.run_in_executor(_publish_executor, _run_batch_guarded, batch)
+    except Exception:
+        _publish_slots.release()
+        raise
+    if timeout is None:
+        await fut
+        return
+    try:
+        await asyncio.wait_for(asyncio.shield(fut), timeout=timeout)
+    except TimeoutError:
+        logger.warning(
+            "background_tasks.after_commit.publish_timed_out timeout=%s count=%d",
+            timeout,
+            len(batch),
+        )
 
 
 def enqueue_after_commit(db: AsyncSession | Session, task: Any, *args: Any, **kwargs: Any) -> str:
@@ -74,28 +176,42 @@ def enqueue_after_commit(db: AsyncSession | Session, task: Any, *args: Any, **kw
     for that request's tenant even when the commit happens elsewhere.
     """
     task_id = str(uuid.uuid4())
+    celery_app = _celery_app_for(task)
+    non_eager = _is_non_eager_celery(celery_app)
 
     def publish() -> None:
-        if isinstance(task, str):
+        if non_eager:
+            _publish_bounded(celery_app, task, args, kwargs, task_id, PUBLISH_TIMEOUT_SECONDS)
+        elif isinstance(task, str):
             current_app.send_task(task, args=list(args), kwargs=kwargs, task_id=task_id)
         else:
             task.apply_async(args=args, kwargs=kwargs, task_id=task_id)
 
-    after_commit(db, [bind_current_tenant(publish)])
+    after_commit(
+        db,
+        [bind_current_tenant(publish)],
+        offload=non_eager,
+        timeout=PUBLISH_TIMEOUT_SECONDS if non_eager else None,
+    )
     return task_id
 
 
 def after_commit(
-    db: AsyncSession | Session, publishes: Sequence[Publish], *, offload: bool = False
+    db: AsyncSession | Session,
+    publishes: Sequence[Publish],
+    *,
+    offload: bool = False,
+    timeout: float | None = None,
 ) -> None:
     """Run each of *publishes* after *db* commits, in order. Internal.
 
-    *offload* sends the batch to a thread when the request path runs it: kombu
-    publishes block, and hundreds of them on the event loop stall every other
-    request. Left off for a single publish so Celery's eager mode — which runs
-    the task body inside the publish — stays on the loop's thread. One failed
-    publish is logged and does not stop the rest: the rows are already
-    committed. Only callers with persisted pending work can reconcile failures.
+    *offload* sends the batch to a dedicated publisher thread pool: kombu
+    publishes block, and running them on the event loop stalls every other
+    request. Left off for eager publishes so Celery's eager mode — which runs
+    the task body inside the publish — stays on the loop's thread. When
+    *timeout* is set alongside *offload*, the caller waits at most *timeout*
+    seconds before logging a warning and returning. One failed publish is
+    logged and does not stop the rest: the rows are already committed.
     """
     batch = list(publishes)
     if isinstance(db, RequestSession) and SESSION_START_KEY in db.info:
@@ -104,13 +220,15 @@ def after_commit(
         # task is itself work that must survive to the commit.
         mark_written(db)
         if offload:
-            db.on_commit(lambda: asyncio.to_thread(_run_all, batch))
+            db.on_commit(lambda: _offload_batch(batch, timeout))
         else:
             db.on_commit(lambda: _run_all(batch))
         return
     sync = db.sync_session if isinstance(db, AsyncSession) else db
     savepoints = open_savepoints(sync)
-    sync.info.setdefault(_PENDING_KEY, []).extend((savepoints, publish) for publish in batch)
+    sync.info.setdefault(_PENDING_KEY, []).extend(
+        (savepoints, publish, offload, timeout) for publish in batch
+    )
     _hook(sync)
 
 
@@ -119,7 +237,28 @@ def _run_all(batch: Sequence[Publish]) -> None:
         try:
             publish()
         except Exception:
-            logger.exception("background_tasks.after_commit.publish_failed")
+            logger.warning("background_tasks.after_commit.publish_failed", exc_info=True)
+
+
+def _dispatch_unmanaged(entries: Sequence[tuple[Any, Publish, bool, float | None]]) -> None:
+    inline = [pub for _, pub, offload, _ in entries if not offload]
+    offloaded = [(pub, timeout) for _, pub, offload, timeout in entries if offload]
+    if inline:
+        _run_all(inline)
+    if not offloaded:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        _run_all([pub for pub, _ in offloaded])
+        return
+    timeouts = [t for _, t in offloaded if t is not None]
+    bound = min(timeouts) if timeouts else None
+    task = loop.create_task(  # noqa: RUF006 — tracked in _bg_publish_tasks
+        _offload_batch([pub for pub, _ in offloaded], bound)
+    )
+    _bg_publish_tasks.add(task)
+    task.add_done_callback(_bg_publish_tasks.discard)
 
 
 def _hook(session: Session) -> None:
@@ -130,7 +269,7 @@ def _hook(session: Session) -> None:
 
     def on_commit(sess: Session) -> None:
         if not sess.in_nested_transaction():
-            _run_all([publish for _, publish in sess.info.pop(_PENDING_KEY, [])])
+            _dispatch_unmanaged(sess.info.pop(_PENDING_KEY, []))
 
     def on_rollback(sess: Session, transaction: SessionTransaction) -> None:
         if transaction.nested and _PENDING_KEY in sess.info:

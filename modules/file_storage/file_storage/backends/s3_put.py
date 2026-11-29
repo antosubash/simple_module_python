@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
 from tempfile import SpooledTemporaryFile
 from typing import TYPE_CHECKING, Any
 
+from file_storage.backends._io import _io
 from file_storage.contracts.service import Part, StorageBackendError
 from file_storage.core import constants
 from file_storage.multipart import support as upload_support
@@ -81,7 +81,13 @@ class _Buf:
 
 
 async def put_stream(
-    backend: S3Backend, key: str, stream: AsyncIterator[bytes], content_type: str, size: int
+    backend: S3Backend,
+    key: str,
+    stream: AsyncIterator[bytes],
+    content_type: str,
+    size: int,
+    *,
+    client: Any = None,
 ) -> None:
     """Buffer up to the threshold, then send one bounded part at a time."""
     if size < 0:
@@ -102,17 +108,7 @@ async def put_stream(
                 if size and length != size:
                     raise SizeMismatchError(size, length)
                 await prefix.rewind()
-                try:
-                    async with backend._client() as client:
-                        await client.put_object(
-                            Bucket=backend.bucket,
-                            Key=key,
-                            Body=prefix.file,
-                            ContentType=content_type,
-                            ContentLength=length,
-                        )
-                except Exception as exc:
-                    raise StorageBackendError(f"S3 put_object failed: {exc}") from exc
+                await _put_single(backend, key, prefix.file, content_type, length, client=client)
                 return
         await prefix.rewind()
 
@@ -124,15 +120,51 @@ async def put_stream(
             async for chunk in iterator:
                 yield chunk
 
-        await _multipart(backend, key, body(), content_type, size)
+        await _multipart(backend, key, body(), content_type, size, client=client)
 
 
-async def _multipart(backend: S3Backend, key, stream, content_type, size) -> None:
+async def _put_single(
+    backend: S3Backend,
+    key: str,
+    body: Any,
+    content_type: str,
+    length: int,
+    *,
+    client: Any = None,
+) -> None:
+    try:
+        if client is not None:
+            await client.put_object(
+                Bucket=backend.bucket,
+                Key=key,
+                Body=body,
+                ContentType=content_type,
+                ContentLength=length,
+            )
+            return
+        async with backend._client() as owned:
+            await owned.put_object(
+                Bucket=backend.bucket,
+                Key=key,
+                Body=body,
+                ContentType=content_type,
+                ContentLength=length,
+            )
+    except Exception as exc:
+        raise StorageBackendError(f"S3 put_object failed: {exc}") from exc
+
+
+async def _multipart(
+    backend: S3Backend, key, stream, content_type, size, *, client: Any = None
+) -> None:
     part_size = upload_support.choose_part_size(size, backend.multipart_part_size_bytes)
     if part_size > constants.MAX_S3_PART_SIZE_BYTES:
         raise ValueError("S3 part size exceeds 5 GiB")
-    async with backend._client() as client:
+    if client is not None:
         await _upload(client, backend, key, stream, content_type, size, part_size)
+        return
+    async with backend._client() as owned:
+        await _upload(owned, backend, key, stream, content_type, size, part_size)
 
 
 async def _upload(client, backend, key, stream, content_type, size, part_size) -> None:
@@ -184,26 +216,3 @@ async def _send(client, backend: S3Backend, key, upload_id, parts, buf: _Buf) ->
     except Exception as exc:
         raise StorageBackendError(f"S3 upload_part failed: {exc}") from exc
     return Part(no=number, etag=result["ETag"], size=length)
-
-
-async def _io(fn: Callable[..., Any], *args: Any) -> Any:
-    # Finish in-flight I/O before cancellation can close or reuse its spool.
-    task = asyncio.create_task(asyncio.to_thread(fn, *args))
-    cancelled = None
-    while True:
-        try:
-            result = await asyncio.shield(task)
-            break
-        except asyncio.CancelledError as exc:
-            if task.cancelled():
-                # The I/O task itself was cancelled (loop shutdown cancels every task):
-                # nothing is in flight, and shielding it again would spin forever.
-                raise
-            cancelled = exc
-        except BaseException:
-            if cancelled is not None:
-                raise cancelled from None
-            raise
-    if cancelled is not None:
-        raise cancelled
-    return result

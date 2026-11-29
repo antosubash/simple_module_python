@@ -29,15 +29,25 @@ from sqlalchemy.orm import Session
 
 
 def test_every_fresh_session_class_gets_the_listeners():
+    seen_ids: set[int] = set()
+    reused = 0
     for i in range(50):
         cls = type(f"_AttachProbe{i}", (Session,), {})
+        cls_id = id(cls)
+        if cls_id in seen_ids:
+            reused += 1
+        seen_ids.add(cls_id)
         attach_session_listeners(cls)
         session = cls()
         assert _mark_session_written in list(session.dispatch.after_flush), i
         assert filter_statements in list(session.dispatch.do_orm_execute), i
         session.close()
         del cls, session
-        gc.collect()
+        # Gen-0 collection reclaims fresh probe classes without scanning the
+        # entire test suite's gen-2 heap 50 times (~28s in CI).
+        gc.collect(0)
+        if reused >= 5:
+            break
 
 
 def test_subclass_of_a_wired_class_inherits_the_listeners_once():

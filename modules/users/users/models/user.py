@@ -42,7 +42,9 @@ class User(Base, AuditMixin, table=True):  # ty: ignore[unsupported-base]
         sa_type=GUID,
         primary_key=True,
     )
-    email: str = Field(max_length=320, unique=True, index=True)
+    # Nullable so pre-created OAuth-linked accounts need no placeholder address (#1278).
+    # Uniqueness for non-null addresses is enforced by ``ix_users_user_email_lower``.
+    email: str | None = Field(default=None, max_length=320, index=True)
     # Nullable: external (SSO) users have NO local password. fastapi-users sets
     # this for password accounts; the OAuth path leaves it ``None`` (see
     # ``UserManager.on_after_register``).
@@ -124,6 +126,14 @@ class User(Base, AuditMixin, table=True):  # ty: ignore[unsupported-base]
         },
     )
 
-    # Functional index so the ``lower(email)`` predicate used by
-    # ``UserDatabaseWithRoles.get_by_email`` has one unambiguous identity (#731).
-    __table_args__ = (Index("ix_users_user_email_lower", text("lower(email)"), unique=True),)
+    # Partial functional index so ``lower(email)`` is unique for every non-null
+    # address while pre-created OAuth-linked users may hold ``email IS NULL`` (#731, #1278).
+    __table_args__ = (
+        Index(
+            "ix_users_user_email_lower",
+            text("lower(email)"),
+            unique=True,
+            sqlite_where=text("email IS NOT NULL"),
+            postgresql_where=text("email IS NOT NULL"),
+        ),
+    )

@@ -26,7 +26,7 @@ from simple_module_hosting.auth.permissions import RequiresPermission
 from simple_module_hosting.frontend.pagination import page_params
 from simple_module_hosting.i18n.i18n_deps import TranslatorDep
 
-from file_storage.contracts.events import FileDeleted, FileUploaded
+from file_storage.contracts.events import FileUploaded
 from file_storage.contracts.schemas import (
     BulkDeleteRequest,
     BulkDeleteResult,
@@ -258,10 +258,7 @@ async def bulk_delete_files(
     """
     rows = await service.delete_many(body.ids, drop_object=False)
     for row in rows:
-        register_on_commit(service.db, partial(service.drop_object, row))
-        register_on_commit(
-            service.db, partial(bus.publish, FileDeleted(file_id=row.id, key=row.key))
-        )
+        service.register_delete_callbacks(bus, row)
     return BulkDeleteResult(deleted=len(rows), ids=[row.id for row in rows])
 
 
@@ -280,5 +277,4 @@ async def delete_file(
         row = await service.delete(file_id, drop_object=False)
     except StoredFileNotFoundError as exc:
         raise not_found(t) from exc
-    register_on_commit(service.db, partial(service.drop_object, row))
-    register_on_commit(service.db, partial(bus.publish, FileDeleted(file_id=row.id, key=row.key)))
+    service.register_delete_callbacks(bus, row)

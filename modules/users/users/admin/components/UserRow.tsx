@@ -31,7 +31,7 @@ function Avatar({ user }: { user: UserListItem }) {
           : 'bg-secondary text-muted-foreground',
       )}
     >
-      {initials(user.full_name, user.email)}
+      {initials(user.full_name, user.email ?? '')}
     </span>
   );
 }
@@ -60,13 +60,16 @@ export function UserRow({ user, actions }: Props) {
   // arbitrary-length user data clips on real accounts long before seeded ones.
   // Each `title` sits on an element lifted above the link's row overlay (see
   // below) — under it, the overlay would answer the hover instead.
-  const primary = invited ? user.email : user.full_name || user.email.split('@')[0];
+  const emailText = user.email ?? '';
+  const primary = invited
+    ? emailText || emptyValue
+    : user.full_name || (emailText ? emailText.split('@')[0] : emptyValue);
   const secondary = invited
     ? t(keys.users.user_row.invited_meta, {
         ago: ago(user.invited_at),
         until: until(user.invite_expires_at),
       })
-    : user.email;
+    : emailText || emptyValue;
 
   return (
     <TableRow
@@ -139,8 +142,8 @@ export function UserRow({ user, actions }: Props) {
             size="sm"
             className="text-primary-700 hover:text-primary-800 max-lg:min-h-11 dark:text-primary-400"
             disabled={actions.busy === user.id}
-            aria-label={t(keys.users.user_row.resend_aria, { email: user.email })}
-            onClick={() => actions.resendInvite(user.id, user.email)}
+            aria-label={t(keys.users.user_row.resend_aria, { email: user.email ?? '' })}
+            onClick={() => actions.resendInvite(user.id, user.email ?? '')}
           >
             {t(keys.users.user_row.resend)}
           </Button>

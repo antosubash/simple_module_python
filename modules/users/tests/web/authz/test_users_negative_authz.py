@@ -37,7 +37,7 @@ _PROTECTED_ENDPOINTS: tuple[tuple[str, str, dict | None], ...] = (
     ),
     ("PATCH", f"/api/users/admin/{_FAKE_ID}", {"email": "x@y.test"}),
     ("DELETE", f"/api/users/admin/{_FAKE_ID}", None),
-    # permissions — root GET lists registered groups (PERM_VIEW)
+    # permissions — root GET lists registered groups (Permissions.VIEW)
     ("GET", "/api/permissions/", None),
     ("GET", f"/api/permissions/roles/{_FAKE_ID}", None),
     ("PUT", f"/api/permissions/roles/{_FAKE_ID}", {"permissions": []}),

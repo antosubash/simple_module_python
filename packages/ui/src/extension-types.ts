@@ -23,9 +23,15 @@ export interface SlotContribution<P> {
   fallback?: ReactNode;
 }
 
+export type ShellLayoutComponent = ComponentType<{ children: ReactNode }>;
+
 export interface LayoutComponents {
   UserMenu: ComponentType<ComponentProps<typeof SidebarUserMenu>>;
   Topbar: ComponentType<ComponentProps<typeof AppTopbar>>;
+  /** App shell for signed-in non-admin pages (Profile, non-admin ErrorPage). */
+  AppLayout?: ShellLayoutComponent;
+  /** Optional dedicated error-page shell overriding ErrorShell's built-in selection. */
+  ErrorLayout?: ShellLayoutComponent;
 }
 
 export type FieldType = 'bool' | 'int' | 'float' | 'string' | 'json';
@@ -57,6 +63,15 @@ export interface SettingsFieldMeta {
   nullable?: boolean;
   /** Optional registered renderer name; unknown hints use built-in controls. */
   control?: string | null;
+  /** `Field(title=...)`: the label used when no `settings_form` locale key exists. */
+  title?: string | null;
+  /** The env var supplying the value, only when that exact variable is set. */
+  env_source_var?: string | null;
+  /** Numeric schema bounds extracted from pydantic Field(ge/le/gt/lt). */
+  min?: number | null;
+  max?: number | null;
+  exclusive_min?: number | null;
+  exclusive_max?: number | null;
 }
 
 export interface SettingsFieldRendererProps {

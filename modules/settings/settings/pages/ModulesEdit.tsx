@@ -1,15 +1,15 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { keys, useT } from '@simple-module-py/i18n';
+import { activeLocale, keys, useT } from '@simple-module-py/i18n';
 import { ConfirmActionDialog } from '@simple-module-py/ui/components/ConfirmActionDialog';
 import { Button } from '@simple-module-py/ui/components/ui/button';
 import { Card } from '@simple-module-py/ui/components/ui/card';
-import { Input } from '@simple-module-py/ui/components/ui/input';
 import { useLeaveGuard } from '@simple-module-py/ui/hooks/useLeaveGuard';
 import { AdminLayout } from '@simple-module-py/ui/layouts/AdminLayout';
-import { ArrowRight, Box, Search, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Box, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ModuleForm, type ModuleView } from '../ui/components/ModuleForm';
-import { ROUTES } from './routes';
+import { ModuleNav } from '../ui/components/ModuleNav';
+import { settingsText, titleCollator, useLookup } from '../ui/utils/field-text';
 
 type Props = {
   modules: ModuleView[];
@@ -49,13 +49,22 @@ function ModulesEdit({ modules, testable = {} }: Props) {
       visit.only[0] === 'modules',
   );
 
-  useEffect(
-    () =>
-      router.on('navigate', ({ detail: { page } }) => {
-        setSelected(moduleFromUrl(page.url));
-      }),
-    [visible],
-  );
+  useEffect(() => {
+    function syncSelection(href: string) {
+      const pkg = moduleFromUrl(href);
+      setSelected(pkg);
+      const url = new URL(href, window.location.origin);
+      if (!pkg || !url.searchParams.has('module') || url.searchParams.get('module') === pkg) return;
+      url.searchParams.set('module', pkg);
+      router.replace({
+        url: `${url.pathname}${url.search}${url.hash}`,
+        preserveState: true,
+        preserveScroll: true,
+      });
+    }
+    syncSelection(window.location.href);
+    return router.on('navigate', ({ detail: { page } }) => syncSelection(page.url));
+  }, [visible]);
 
   function select(pkg: string) {
     setDirty(false);
@@ -69,16 +78,50 @@ function ModulesEdit({ modules, testable = {} }: Props) {
     });
   }
 
-  const filtered = useMemo(() => {
-    if (!q) return visible;
+  const lookup = useLookup();
+  const titles = useMemo(
+    () =>
+      Object.fromEntries(visible.map((m) => [m.package, settingsText(m.package, lookup).title()])),
+    [visible, lookup],
+  );
+  const locale = activeLocale();
+  const collator = useMemo(() => titleCollator(locale), [locale]);
+  // Listed by what the reader sees, not by package name.
+  const sorted = useMemo(
+    () =>
+      [...visible].sort((a, b) =>
+        collator.compare(titles[a.package] ?? '', titles[b.package] ?? ''),
+      ),
+    [visible, titles, collator],
+  );
+  const { filtered, noMatches } = useMemo(() => {
+    if (!q) return { filtered: sorted, noMatches: false };
     const query = q.toLowerCase();
-    return visible.filter(
-      (m) =>
-        m.module_name.toLowerCase().includes(query) ||
-        m.package.toLowerCase().includes(query) ||
-        m.fields.some((f) => f.name.toLowerCase().includes(query)),
-    );
-  }, [visible, q]);
+    const hit = (s: string) => s.toLowerCase().includes(query);
+    const matches = (m: ModuleView) => {
+      const text = settingsText(m.package, lookup);
+      return (
+        hit(titles[m.package] ?? '') ||
+        hit(m.package) ||
+        m.fields.some((f) => hit(f.name) || hit(text.label(f)))
+      );
+    };
+    // Keep the open module listed even when it doesn't match (#1237), and
+    // still say so when nothing does (#1159).
+    return {
+      filtered: sorted.filter((m) => m.package === selected || matches(m)),
+      noMatches: !sorted.some(matches),
+    };
+  }, [sorted, q, lookup, titles, selected]);
+
+  function pick(pkg: string, from: HTMLElement | null) {
+    if (pkg === selected) return;
+    if (dirty) {
+      returnFocus.current = from;
+      discarded.current = false;
+      setPending(pkg);
+    } else select(pkg);
+  }
 
   const current = visible.find((m) => m.package === selected);
 
@@ -93,92 +136,24 @@ function ModulesEdit({ modules, testable = {} }: Props) {
           instead of scrolling itself. Below `lg` the two panes stack, so a
           390px screen never scrolls sideways. */}
       <div className="flex flex-col bg-background lg:min-h-[calc(100vh-var(--app-chrome-h))] lg:flex-row">
-        <aside className="flex w-full shrink-0 flex-col border-b border-border bg-secondary/40 p-3.5 max-lg:max-h-72 max-lg:overflow-y-auto lg:sticky lg:top-[var(--app-chrome-h)] lg:max-h-[calc(100vh-var(--app-chrome-h))] lg:w-[230px] lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r lg:py-5">
-          <div className="relative mb-2">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              placeholder={t(keys.settings.modules.search_placeholder)}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              className="h-9 bg-card pl-9 text-[12.5px] max-lg:min-h-11 pointer-coarse:min-h-11"
-            />
-          </div>
-          <nav
-            aria-label={t(keys.settings.modules.navigation_label)}
-            className="flex flex-col gap-1 overflow-y-auto"
-          >
-            {filtered.map((m) => {
-              const isActive = m.package === selected;
-              const overridden = m.fields.filter((f) => f.db_override).length;
-              return (
-                <button
-                  key={m.package}
-                  type="button"
-                  onClick={(event) => {
-                    if (m.package === selected) return;
-                    if (dirty) {
-                      returnFocus.current = event.currentTarget;
-                      discarded.current = false;
-                      setPending(m.package);
-                    } else select(m.package);
-                  }}
-                  // `shrink-0`: inside a scrolling flex column the buttons
-                  // were shrinkable, so a long module list on a phone squashed
-                  // every row to a 5px sliver instead of scrolling.
-                  className={`flex shrink-0 flex-col gap-0.5 rounded-lg px-3 py-2.5 text-left transition-colors max-lg:min-h-11 ${
-                    isActive
-                      ? 'bg-primary-600/10 text-primary-700'
-                      : 'text-foreground hover:bg-card'
-                  }`}
-                >
-                  <code
-                    className={`truncate font-mono text-[13px] ${isActive ? 'font-medium' : ''}`}
-                  >
-                    {m.package}
-                  </code>
-                  <span
-                    className={`text-[11.5px] max-lg:text-xs ${isActive ? 'opacity-75' : 'text-muted-foreground'}`}
-                  >
-                    {t(keys.settings.modules.field_count, { count: m.fields.length })}
-                    {overridden > 0 && (
-                      <>
-                        <span aria-hidden="true"> · </span>
-                        {t(keys.settings.modules.overridden_count, { count: overridden })}
-                      </>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-            {filtered.length === 0 && visible.length > 0 && (
-              <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
-                {t(keys.settings.modules.no_results)}
-              </p>
-            )}
-          </nav>
-          <div className="mt-auto border-t border-border pt-3.5 max-lg:mt-3.5">
-            <a
-              href={ROUTES.browse}
-              className="inline-flex items-center text-[12.5px] font-medium text-primary-700 hover:text-primary-800 max-lg:min-h-11 pointer-coarse:min-h-11"
-            >
-              {t(keys.settings.modules.browse_free_form_link)}
-            </a>
-          </div>
-        </aside>
+        <ModuleNav
+          modules={sorted}
+          filtered={filtered}
+          noMatches={noMatches}
+          titles={titles}
+          selected={selected}
+          query={q}
+          onQuery={setQ}
+          onPick={pick}
+        />
 
-        {/* `pb-10` rather than a fade: the fields list ends on a full row with
-            breathing room under it, not half a row cut off by the pane edge. */}
-        <div className="flex min-w-0 flex-1 flex-col p-4 sm:p-6 lg:px-8 lg:pb-10">
+        <div className="flex min-w-0 flex-1 flex-col px-4 pt-5 sm:px-6 lg:px-8 lg:pt-7 lg:pb-8">
           {/* One h1 per screen (#422); the selected module's own heading in
               ModuleForm is an h2 beneath it. */}
           <h1
             ref={heading}
             tabIndex={-1}
-            className="mb-4 font-display text-[27px] font-bold tracking-[-0.02em]"
+            className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
           >
             {t(keys.settings.modules.title)}
           </h1>
@@ -187,18 +162,20 @@ function ModulesEdit({ modules, testable = {} }: Props) {
               {/* No second editor for these fields — the module's own page is
                   the one place they're edited. */}
               <div className="flex max-w-xl flex-col items-start gap-3">
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-primary-600/10 text-primary-700">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-primary-600/10 text-primary-text">
                   <Box className="h-5 w-5" aria-hidden="true" />
                 </span>
                 <h2 className="text-lg font-semibold text-foreground">
                   {t(keys.settings.modules.managed_title)}
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  {t(keys.settings.modules.managed_description, { module: current.module_name })}
+                  {t(keys.settings.modules.managed_description, {
+                    module: titles[current.package],
+                  })}
                 </p>
                 <Button asChild className="mt-2">
                   <Link href={current.manage_url}>
-                    {t(keys.settings.modules.managed_open, { module: current.module_name })}
+                    {t(keys.settings.modules.managed_open, { module: titles[current.package] })}
                     <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
                   </Link>
                 </Button>

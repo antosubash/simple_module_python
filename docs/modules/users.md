@@ -189,9 +189,7 @@ signing keys are derived from the resolved host root key with HKDF-SHA256 and
 distinct purpose labels. No separate secret configuration is required. The keys
 live in runtime state rather than editable DB settings.
 
-Explicit non-placeholder legacy token-secret environment overrides remain supported
-with a deprecation warning until 0.0.50. Without them, outstanding links signed
-with an earlier key stop working on upgrade; request a new link.
+Request a new link if the previous one was signed with a legacy token secret.
 
 Edit the remaining settings under Users at `/admin/settings/`:
 
@@ -229,7 +227,11 @@ Edit the remaining settings under Users at `/admin/settings/`:
 | `oauth_signup_providers` / `oauth_signup_default_role` | `[]` / `""` — providers that create accounts on first sign-in with `allow_signup` off, and the role those accounts get (see [Provisioning accounts through SSO](#provisioning-accounts-through-sso)) |
 | `oauth_trusted_email_domains` | `{}` — per provider, domains whose addresses count as verified; `microsoft` and `oidc` only (see [Trusted email domains](#trusted-email-domains)) |
 | `oauth_sync_profile` | `False` — update `full_name` from the IdP's display name on every sign-in, not only when the account is created |
-| `oauth_oidc_client_id` / `oauth_oidc_client_secret` / `oauth_oidc_discovery_url` / `oauth_oidc_display_name` | `""` / `""` / `""` / `"OIDC"` — generic OIDC |
+| `oauth_oidc_client_id` / `oauth_oidc_client_secret` / `oauth_oidc_discovery_url` / `oauth_oidc_display_name` / `oauth_oidc_associate_by_email` | `""` / `""` / `""` / `"OIDC"` / `True` — generic OIDC (uses S256 PKCE, nonce, JWKS-validated ID token, and issuer-scoped `(oauth_name, issuer, account_id)` linking; turn `oauth_oidc_associate_by_email` off to disable email-based linking) |
+
+### Pre-creating OAuth-linked users (`ensure_oauth_user`)
+
+Modules or migration scripts that import users before their first OAuth/OIDC sign-in can call `users.contracts.ensure_oauth_user(session, oauth_name, account_id, *, issuer=None, username=None, full_name=None, email=None, user_id=None) -> UUID`. The call is idempotent, allows `email=None` (no placeholder address needed — `User.email` is nullable with uniqueness enforced on non-null `lower(email)`), and flushes inside a savepoint. When the user later signs in with a verified IdP email claim while `User.email` is still `None`, the email is backfilled automatically.
 
 ## Permissions
 
@@ -361,6 +363,22 @@ Two paths to seed the first admin:
 1. **CLI** — `smpy users create-admin ...`.
 2. **Env vars** — set `SM_USERS_BOOTSTRAP_EMAIL` + `SM_USERS_BOOTSTRAP_PASSWORD` before first `make dev`. `bootstrap_admin_from_env(app)` runs at startup and creates the admin if the `users_user` table is empty. Optionally seed a non-admin too via `SM_USERS_BOOTSTRAP_USER_EMAIL` + `SM_USERS_BOOTSTRAP_USER_PASSWORD`.
 
+In development, `/users/login` includes bootstrap credentials in `dev_accounts`
+for click-to-fill buttons only for loopback clients: `127.0.0.0/8`, `::1`,
+or IPv4-mapped loopback addresses. The check uses the ASGI client address after
+the framework's proxy handling. Any `Forwarded`, `X-Real-IP`, or `X-Forwarded-*`
+header (even empty or containing a loopback address), a missing or invalid
+client address, or any non-development environment leaves `dev_accounts`
+empty. This applies to both HTML page props and `X-Inertia` JSON responses.
+Partial reloads always replace this prop, clearing previously received
+accounts when the request is no longer eligible. Login responses use
+`Cache-Control: private, no-store`; the buttons are hidden when accounts are
+absent or empty (#1229).
+
+A local reverse proxy must preserve a forwarding header: without one, a
+proxy or tunnel presenting a loopback client address is indistinguishable
+from a local browser.
+
 ## Demo mode (hosting a showcase instance)
 
 Turn `demo_mode` on and the sign-in card grows a button per demo account.
@@ -411,15 +429,65 @@ meant something by switching it on).
   demo, say).
 - **Refuses writes** while `demo_read_only` is on.
   `DemoReadOnlyMiddleware` rejects every unsafe HTTP method from either demo
-  session with `403 {"detail": "DEMO_READ_ONLY"}`, except signing out and the
+  session with `403 {"detail": "DEMO_READ_ONLY"}`, except signing out, the
   demo sign-in routes themselves — switching between the two accounts is the
-  point of having two, so it must not require a sign-out. Inertia requests get
-  the protocol's `409` + `X-Inertia-Location` instead, so a blocked save
-  re-renders the page rather than throwing up an error modal.
+  point of having two, so it must not require a sign-out — and any route or
+  predicate explicitly registered on the demo write allowlist (below). Inertia
+  requests get the protocol's `409` + `X-Inertia-Location` instead, so a
+  blocked save re-renders the page rather than throwing up an error modal.
 - **Says so.** `DemoBanner` renders a standing bar in every app shell, driven
   by the `demo` shared prop. It is **per session**, not per install — you,
   signed in to your own account on the same instance, do not see it, and your
   writes are not touched.
+
+### Allowing specific writes in a read-only demo
+
+Hosts or modules that want an interactive sandbox (for example, letting
+visitors annotate one sandbox campaign while admin and settings stay read-only)
+can register opt-in rules via `users.contracts` inside `customize(app)` or any
+module lifecycle hook that runs after `UsersModule.register_settings`:
+
+```python
+from users.contracts import allow_demo_write, allow_demo_write_predicate
+
+
+def customize(app):
+    # Static method + full-path regex against the app-relative route path.
+    # Use "*" to allow every unsafe method on the matching path.
+    allow_demo_write(app, "POST", r"/api/sandbox/demo-[0-9]+")
+
+    # Sync or async predicate(request, principal) -> bool.
+    # Runs after authentication, TenantMiddleware (when enabled), and
+    # RateLimitMiddleware, with request.path_params and
+    # request.state.demo_route_path populated for the matched route.
+    async def allow_sandbox_campaign(request, principal) -> bool:
+        return (
+            request.method == "POST"
+            and request.state.demo_route_path == "/api/campaigns/sandbox/annotate"
+            and request.path_params.get("slug") == "sandbox"
+        )
+
+    allow_demo_write_predicate(app, allow_sandbox_campaign)
+```
+
+Allowlist rules use `Pattern.fullmatch` against the app-relative route path
+(with dot-segment traversal paths always rejected). Route regex rules and
+predicates compose as a union (OR): a matching route regex permits the write
+before predicates run, so do not register a broad regex on a path you want to
+narrow with a predicate. Predicates receive a metadata-only `Request` (method,
+headers, query parameters, matched `request.path_params`, and
+`request.state.demo_route_path`, without an ASGI receive channel — do not call
+`await request.body()` or `await request.json()`). When `multi_tenant` or
+`default_tenant` is enabled, `TenantMiddleware` has also bound
+`current_tenant_id` and `request.state.tenant_id`; use
+`getattr(request.state, "tenant_id", None)` in predicates that must run on both
+single-tenant and multi-tenant hosts (and if you mount a separate ASGI sub-app
+with its own tenant middleware, enforce tenant-scoped demo policy inside that
+sub-app). Signed-in demo requests are unlimited by default, so configure
+`rate_limit_authenticated` or a route rule via `register_rate_limits` if your
+predicate queries the database. Allowing a write only lifts the demo read-only
+refusal — normal authentication, role, and permission checks still apply to the
+request.
 
 ### `demo_read_only = false`
 
@@ -542,7 +610,19 @@ Built-in provider keys (the `{provider}` URL segment):
 | Google | `google` | |
 | GitHub | `github` | |
 | Microsoft (Entra ID) | `microsoft` | OpenID Connect with PKCE and a nonce; identity from the validated ID token (see below). `oauth_microsoft_tenant`: `"common"` (any account), `"organizations"` (work/school), `"consumers"` (personal), or a tenant GUID |
-| Generic OIDC | `oidc` | any provider exposing a discovery URL (Keycloak, Authentik, Auth0, Zitadel, …); discovery failure logs + disables rather than breaking boot |
+| Generic OIDC | `oidc` | any provider exposing a discovery URL (Keycloak, Authentik, Auth0, Zitadel, …); discovery failure logs a warning and retries on demand without breaking boot |
+
+If generic OIDC discovery fails at startup, the configured sign-in button stays
+visible. Login requests retry discovery after 30 seconds; repeated failures
+double the delay up to 10 minutes, measured with a monotonic clock. Each worker
+keeps its own backoff, and concurrent login requests share a discovery attempt.
+Cancelling a request leaves the shared discovery running for other callers.
+Discovery is retried on demand, without a background timer. Once discovery
+succeeds, that worker uses the recovered provider without a restart. Until then
+API callers receive HTTP 503 (`OAUTH_PROVIDER_UNAVAILABLE`); browser clicks return to the login page
+with the existing sign-in failure message. Startup logs one warning naming the
+discovery URL, with credentials, query strings and fragments omitted. Saving
+Users settings rebuilds the provider immediately and resets its backoff (#1226).
 
 A single dispatcher pair (`/api/users/auth/{provider}/login` + `/callback`) serves every provider; the client is resolved per request from the cache. The `/callback` returns a 303 redirect (not the stock fastapi-users 204) so Inertia lands on a real page, with the auth cookie attached. Find-or-create + email association goes through `UserManager.oauth_callback` (`associate_by_email` and `is_verified_by_default` both follow whether the provider proved the email; Microsoft never does unless the opt-in below is on); state CSRF uses the signed session cookie. Linked accounts are stored in `users_oauth_account`. A **newly provisioned** OAuth account is marked external (see below); an existing password account linked by email keeps its password and is left unchanged.
 
@@ -855,5 +935,6 @@ Components (under `pages/Users/components/`):
 - The unique functional `lower(email)` index serves case-insensitive lookups on Postgres and enforces one account per address regardless of letter case; on SQLite the lookup uses `LOWER(email) = ?`.
 
 Post-login destinations use `host.login_redirect_url` for every provider. The
-default `/dashboard/` falls back to the first other view when Dashboard is absent,
-then `/`. Old per-provider redirect rows are ignored quietly.
+default `/dashboard/` falls back to `/` when Dashboard is absent. Validated
+same-origin `/users/login?next=...` targets take precedence over stashed
+redirects and the default. Old per-provider redirect rows are ignored quietly.

@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import uuid
+from ipaddress import IPv6Address, ip_address
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from simple_module_core.web.redirect_safety import SESSION_NEXT_KEY, safe_next_or_none
 from simple_module_db.engine.deps import get_db
+from simple_module_hosting.auth.api_equivalent import EXEMPT_LOGOUT, api_exempt
 from simple_module_hosting.auth.auth_policy import login_redirect_url
 from simple_module_hosting.auth.csrf import get_csrf_token
 from simple_module_hosting.frontend.inertia_deps import InertiaDep
-from simple_module_inertia import InertiaResponse
+from simple_module_inertia import InertiaResponse, always
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import RedirectResponse
 
@@ -52,18 +55,30 @@ def _mailer_delivers(request: Request) -> bool:
     return mailer_delivers(getattr(getattr(request.app.state, "users", None), "mailer", None))
 
 
+def _is_direct_loopback(request: Request) -> bool:
+    # Forwarding headers disqualify requests even after client-address rewriting.
+    if request.client is None or any(
+        name in {"forwarded", "x-real-ip"} or name.startswith("x-forwarded-")
+        for name in request.headers
+    ):
+        return False
+    try:
+        address = ip_address(request.client.host)
+    except ValueError:
+        return False
+    if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return address.is_loopback
+
+
 @router.get("/login", response_model=None)
 async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
     users_state = request.app.state.users
     users_settings = users_state.settings
     oauth_error = request.query_params.get("oauth_error")
-    # In development only, surface the bootstrap credentials as click-to-fill
-    # buttons so manual QA doesn't need to retype them. Never exposed in
-    # production, regardless of whether the vars are set. Uses the same
-    # resolution as the boot-time seeder so the buttons appear iff a seed
-    # admin would actually be created.
+    # Only direct loopback dev requests get click-to-fill credentials.
     dev_accounts: list[dict[str, str]] = []
-    if request.app.state.sm.settings.is_development:
+    if request.app.state.sm.settings.is_development and _is_direct_loopback(request):
         resolved = resolve_bootstrap_credentials()
         for label, email_key, password_key in _DEV_ACCOUNT_SPECS:
             if resolved[email_key] and resolved[password_key]:
@@ -74,35 +89,32 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
                         "password": resolved[password_key],
                     }
                 )
-    return await inertia.render(
+    raw_next = request.query_params.get("next")
+    query_next = (
+        safe_next_or_none(raw_next)
+        if raw_next and len(json.dumps(raw_next).encode()) <= 1024
+        else None
+    )
+    if query_next is not None:
+        request.session[SESSION_NEXT_KEY] = query_next
+    response = await inertia.render(
         _PAGE_LOGIN,
         {
             "csrfToken": get_csrf_token(request),
             "allow_signup": users_settings.allow_signup,
-            # One entry per configured demo account, in button order. Carries
-            # no passwords: each button posts to /api/users/auth/demo/{role}
-            # and the server looks the account up itself. ``read_only`` is
-            # here so the card can say what the visitor will and will not be
-            # able to do before they click, rather than after their first
-            # refused save.
-            #
-            # Not ``demo`` — that name belongs to the shared prop describing
-            # the *current* session (``users.web.shared_props``). Page props win
-            # the merge, so reusing it would have this key quietly shadow the
-            # banner's on this one page.
+            # Named ``demo_signin`` so it never shadows the ``demo`` shared prop.
             "demo_signin": {
                 "accounts": [
                     {"role": account.role} for account in resolve_demo_accounts(users_settings)
                 ],
                 "read_only": users_settings.demo_read_only,
             },
-            "dev_accounts": dev_accounts,
-            # Where AuthMiddleware bounced them from, when it bounced them.
-            # Read, not popped: a reload of the login page must not silently
-            # downgrade the deep link to the default landing page. The POST
-            # handler clears it once login actually succeeds.
+            # Clear previously received credentials even on a partial reload.
+            "dev_accounts": always(dev_accounts),
+            # Explicit ``?next=`` wins over a stashed AuthMiddleware target (read, not popped).
             "login_redirect_url": (
-                safe_next_or_none(request.session.get(SESSION_NEXT_KEY))
+                query_next
+                or safe_next_or_none(request.session.get(SESSION_NEXT_KEY))
                 # The host owns the default for every auth provider.
                 or login_redirect_url(request.app, "Users")
             ),
@@ -119,9 +131,16 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
             "remember_me_days": users_settings.remember_me_max_age_seconds // _SECONDS_PER_DAY,
         },
     )
+    # HTML embeds the same secrets as JSON and must not be cached either.
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
-@router.post("/logout", response_model=None, dependencies=[Depends(require_browser_origin)])
+@router.post(
+    "/logout",
+    response_model=None,
+    dependencies=[Depends(require_browser_origin), Depends(api_exempt(EXEMPT_LOGOUT))],
+)
 async def logout(
     request: Request, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)
 ) -> RedirectResponse:

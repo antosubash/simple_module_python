@@ -8,6 +8,7 @@
     "publish": "Branding veröffentlichen",
     "publishing": "Wird veröffentlicht…",
     "app_name_label": "App-Name",
+    "app_name_required": "Geben Sie einen App-Namen ein.",
     "primary_color_label": "Primärfarbe",
     "primary_color_invalid": "Geben Sie eine Hex-Farbe wie #0f766e oder #0fe ein.",
     "design_pack_label": "Designpaket",
@@ -73,5 +74,9 @@
     "logo_dark_file_id": "Logo (dunkle Flächen)",
     "favicon_file_id": "Favicon"
   },
-  "permission_group": "Branding"
+  "permission_group": "Branding",
+  "settings_form": {
+    "title": "Branding",
+    "description": "Name, Logo und Farben der Anwendung. Werden auf der Branding-Seite bearbeitet."
+  }
 }

@@ -16,21 +16,11 @@ from playwright.sync_api import Page, expect
 pytestmark = pytest.mark.e2e
 
 
-def _login(page: Page, username: str, password: str) -> None:
-    page.get_by_role("link", name="Sign in").first.click()
-    page.locator("#email").fill(username)
-    page.locator("#password").fill(password)
-    page.get_by_role("button", name="Sign in").click()
-    page.wait_for_url("**/dashboard/**", timeout=15_000)
-
-
-def test_audit_log_renders_with_data(page: Page, e2e_username: str, e2e_password: str) -> None:
+def test_audit_log_renders_with_data(authenticated_page: Page) -> None:
     """The Audit Log page renders the filter bar, table headers, and at
     least one audit entry (login itself produces a User update entry).
     """
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
-
+    page = authenticated_page
     page.goto("/admin/audit-log/")
 
     expect(page.get_by_role("heading", name="Audit log")).to_be_visible()
@@ -46,15 +36,11 @@ def test_audit_log_renders_with_data(page: Page, e2e_username: str, e2e_password
     expect(rows).not_to_have_count(1)
 
 
-def test_audit_log_captures_integer_pk_setting(
-    page: Page, e2e_username: str, e2e_password: str, base_url: str
-) -> None:
+def test_audit_log_captures_integer_pk_setting(authenticated_page: Page, base_url: str) -> None:
     """Regression for BUG-002: creating a Setting (integer PK) produces an
     audit entry with a resolved entity_id, not an empty string.
     """
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
-
+    page = authenticated_page
     suffix = str(int(time.time() * 1000))
     setting_key = f"e2e.audit.intpk.{suffix}"
 
@@ -90,11 +76,9 @@ def test_audit_log_captures_integer_pk_setting(
     )
 
 
-def test_audit_log_filter_by_entity_type(page: Page, e2e_username: str, e2e_password: str) -> None:
+def test_audit_log_filter_by_entity_type(authenticated_page: Page) -> None:
     """Selecting an entity type in the filter narrows the table."""
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
-
+    page = authenticated_page
     page.goto("/admin/audit-log/?entity_type=User&action=updated")
 
     expect(page.get_by_role("heading", name="Audit log")).to_be_visible()

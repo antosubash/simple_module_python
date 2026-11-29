@@ -20,6 +20,26 @@ process restarts. Existing files must be migrated separately when changing roots
 or buckets. The connection check probes the currently active web backend, so it
 continues to test the old configuration until restart.
 
+## Filesystem security
+
+On platforms with descriptor-relative filesystem APIs and no-follow support
+(including Linux), object operations and multipart scratch files are opened
+relative to an anchored storage directory. Each child directory is opened without
+following symlinks, reads retain their opened file until the stream is closed,
+and atomic writes, deletes, metadata queries and stale-object scans use directory
+descriptors. A shard or `.multipart` directory swapped for a symlink cannot
+redirect these operations outside the opened store (#1269). Traversing symlinks
+below the configured root is refused, including ones pointing inside the store.
+Deleting or atomically replacing a leaf symlink can remove the link itself
+without accessing its target; stale-object scans skip symlinks.
+The configured root itself may be a symlink; its location and parent directories
+must be trusted.
+
+Windows and platforms lacking the required `dir_fd`, descriptor listing or
+no-follow APIs retain path-based operations and key validation from #1266. That
+fallback cannot prevent concurrent symlink/rename races. Restrict filesystem
+access to the storage directory and its parents on those platforms.
+
 ## ModuleMeta
 
 | Field | Value |
@@ -146,11 +166,15 @@ Serving rules:
 ### Module-private files (#999)
 
 A module can set `owner_module` through `FileStorageService.upload(...,
-owner_module=...)`. This tag is deliberately absent from the generic upload and
-PATCH request schemas: a client cannot choose or remove a module's policy.
-Migration `f999a1b2c3d4` adds the nullable column on the `file_storage` branch;
-existing rows remain untagged and retain uploader / `file_storage.manage` access,
-including the uploader's ability to publish.
+owner_module=...)`, `UploadSessionService.create(..., owner_module=...)` (for
+resumable multipart uploads, #1285), or `file_storage.contracts.store_path(...,
+owner_module=...)` (for worker jobs, #1277). This tag is deliberately absent
+from the generic upload and PATCH request schemas: a client cannot choose or
+remove a module's policy. Migration `f999a1b2c3d4` adds the nullable column on `file_storage_stored_file`
+and migration `c2d8f4a91e30` adds it on `file_storage_upload_session`. Existing
+untagged `StoredFile` rows retain uploader / `file_storage.manage` access
+(including the uploader's ability to publish), whereas `UploadSession` lookup
+always remains scoped to the session's original uploader (`created_by`).
 
 Registration lives in `simple_module_core.access.file_access`, which imports no storage
 module. Register once from `register_settings(app)`; the registry belongs to that
@@ -190,18 +214,30 @@ Upload through the module's service while its request tenant and uploader are
 bound, passing the same tag before any file becomes visible:
 
 ```python
-stored = await files.upload(upload, owner_module=FILE_OWNER_LICENCE)
+from fastapi import Depends, File, UploadFile
+
+from file_storage.contracts import FileStorageService, get_file_storage_service
+from guides.core.constants import FILE_OWNER_LICENCE
+
+
+async def upload_licence(
+    upload: UploadFile = File(...),
+    files: FileStorageService = Depends(get_file_storage_service),
+):
+    stored = await files.upload(upload, owner_module=FILE_OWNER_LICENCE)
+    return {"file_id": stored.id}
 ```
 
-Here `files` is the service supplied by `file_storage.web.deps.get_file_storage_service`.
+Both the service and its FastAPI dependency are public exports of `file_storage.contracts`.
 Trusted service callers remain responsible for their own authorization. The
 registry-backed service refuses `public=True` for a never-publishable or unknown
 tag before writing bytes. A service constructed directly should receive the
 app's registry via `policies=file_access_policies(app)` when publishing tagged
 uploads. Uploads with a tag may be stored privately before its policy is loaded;
-generic routes hide them until the matching policy is registered. Services
-constructed with `principal=` also check the publish action on tagged public
-uploads and compensate the backend write if authorization fails.
+generic routes hide them until the matching policy is registered. Services constructed with `principal=` also check `ACTION_PUBLISH` on tagged
+public uploads: one-shot uploads compensate the backend write on denial, while
+resumable multipart `complete()` checks `ACTION_PUBLISH` before assembling the
+parts so staged parts remain intact for an authorized retry.
 
 Policies implement the existing `ResourcePolicy` protocol and receive the
 request's resolved `ResourcePrincipal` (including token scope limits). Their
@@ -269,7 +305,7 @@ transport or offering a resume prompt. Completed queue rows and their retained
 browser files are cleared after the file-list reload finishes; failed rows keep
 their files available for retry (#695, #588).
 
-Files above `direct_upload_threshold_bytes` (default 64 MiB) upload in parts through a *session*, so a dropped connection or a reload loses at most one part. The Files page does this automatically; API clients drive it themselves. All routes need `file_storage.upload` and act only on the caller's own sessions (anyone else's id is a 404).
+Files above `direct_upload_threshold_bytes` (default 64 MiB) upload in parts through a *session*, so a dropped connection or a reload loses at most one part. The Files page does this automatically; API clients drive it themselves. All routes need `file_storage.upload` and act only on the caller's own unowned sessions (anyone else's id, or a module-owned session created with `owner_module`, answers 404 — only the owning module resumes, uploads parts for, completes, or aborts its sessions, #1289).
 
 | Route | Purpose |
 |---|---|
@@ -280,7 +316,7 @@ Files above `direct_upload_threshold_bytes` (default 64 MiB) upload in parts thr
 | `POST /uploads/{id}/complete` `{parts: [{n, etag}]}` | Assemble, verify, create the `StoredFile`, publish `FileUploaded`. The assembled size must equal `total_size`; the maximum and the quota are re-checked against the stored object, and a violation deletes it. Retrying a completed session returns the same file. |
 | `DELETE /uploads/{id}` | Abort and discard the parts. |
 
-Sessions expire after `upload_session_ttl_seconds` (24 h). With `background_tasks` installed, the hourly beat task `file_storage.reap_stale_uploads` aborts expired sessions and, on S3, orphaned multipart uploads older than twice the TTL that have this module's key shape and no active session (a bucket shared with other applications is left alone); without it, `POST /uploads` aborts the caller's own expired sessions. Completed and aborted session rows are deleted `upload_session_retention_days` (default 7) after their expiry, by the same task or, without `background_tasks`, by the caller's next `POST /uploads` (own rows only). `file_storage.compute_checksum` fills `checksum_sha256` after completion when `background_tasks` is installed.
+Sessions expire after `upload_session_ttl_seconds` (24 h). With `background_tasks` installed, the hourly beat task `file_storage.reap_stale_uploads` aborts expired sessions and, on S3, orphaned multipart uploads older than twice the TTL that have this module's key shape and no active session (a bucket shared with other applications is left alone); without it, `POST /uploads` aborts the caller's own expired sessions. Completed and aborted session rows are deleted `upload_session_retention_days` (default 7) after their expiry, by the same task or, without `background_tasks`, by the caller's next `POST /uploads` (own rows only). `file_storage.compute_checksum` fills `checksum_sha256` after completion when `background_tasks` is installed; its post-commit broker publish runs off the event loop with bounded timeouts and no retries so an unreachable broker logs a warning and never hangs upload completion (#1288).
 
 In the browser, parts go four at a time with per-part retry and backoff. The session id is kept in `localStorage` keyed by file name, size and last-modified time; after a reload, select the same file again and the page offers **Resume upload** or **Start over**. (Browsers cannot keep a file handle across a reload, so the file must be picked again.)
 
@@ -412,35 +448,45 @@ deliberate platform-wide sweep.
 ## Synchronous worker API
 
 Install the `[tasks]` extra and configure the background-tasks worker normally.
-`file_storage.contracts` lazily exports `store_path`, `open_local`, and
-`presigned_url` for synchronous task bodies (#708):
+`file_storage.contracts` lazily exports `store_path`, `open_local`,
+`presigned_url`, and `delete_file` for synchronous task bodies (#708, #1277):
 
 ```python
 from simple_module_db import tenant_context
-from file_storage.contracts import open_local, presigned_url, store_path
+from file_storage.contracts import delete_file, open_local, presigned_url, store_path
 
 with tenant_context(tenant_id):
-    stored = store_path("output.tif", content_type="image/tiff")
+    stored = store_path("output.tif", content_type="image/tiff", owner_module="my_module")
     with open_local(stored.id) as local_path:
         process_raster(local_path)
     url = presigned_url(stored.id, ttl_seconds=300)  # S3-compatible backends
+    delete_file(stored.id)
 ```
 
 `store_path(source, *, filename=None, content_type="application/octet-stream",
-public=False)` accepts a string/path-like path or binary stream and returns
-`StoredFileOut`. Paths default to their basename; streams use their `name`
-basename or require an explicit filename. Streams are read from their current
-position and remain open. The API reuses MIME, size, quota and SHA-256 checks,
-with an independent transaction. It returns after commit and publishes
-`FileUploaded` on the worker event bus only after a successful commit. Flush or
-commit failures attempt to delete the uploaded object; an uncertain commit
-outcome is checked in a fresh session first. If that check cannot reach the DB,
-the object is preserved for reconciliation. Cleanup failures are logged without
-replacing the original error. Settings are hydrated from the DB
-through the existing worker cache (normally refreshed within 30 seconds), and
-calls reuse the worker thread's event loop and pooled engine.
+public=False, owner_module=None)` accepts a string/path-like path or binary
+stream and returns `StoredFileOut`. Paths default to their basename; streams use
+their `name` basename or require an explicit filename. Streams are read from
+their current position and remain open. The API reuses MIME, size, quota,
+`owner_module`, and SHA-256 checks, with an independent transaction. Because
+workers do not load the web app's `FileAccessPolicyRegistry`, tagged worker
+uploads (`owner_module=...`) only support `public=False`; passing `public=True`
+with `owner_module` fails closed with `PermissionDenied`. It returns after
+commit and publishes `FileUploaded` on the worker event bus only after a
+successful commit. Flush or commit failures attempt to delete the uploaded
+object; an uncertain commit outcome is checked in a fresh session first. If that
+check cannot reach the DB, the object is preserved for reconciliation. Cleanup
+failures are logged without replacing the original error. Settings are hydrated
+from the DB through the existing worker cache (normally refreshed within 30
+seconds), and calls reuse the worker thread's event loop and pooled engine.
 
-All three operations inherit the caller's tenant context. A strict multi-tenant
+`delete_file(file_id)` durably soft-deletes the `StoredFile` row in an
+independent transaction and then runs best-effort post-commit cleanup to remove
+the backend object and cached thumbnails (retaining objects on backend mismatch
+and logging cleanup failures) before publishing `FileDeleted` on the worker
+event bus. Missing and cross-tenant IDs raise `StoredFileNotFoundError`.
+
+All four operations inherit the caller's tenant context. A strict multi-tenant
 install refuses unscoped access; missing and cross-tenant IDs behave alike.
 Reads reload metadata by ID and refuse a file recorded against another backend.
 `open_local(file_id)` closes the metadata transaction before downloading, yields
@@ -526,6 +572,8 @@ tasks need the same files and a writable directory for the container's app user
 ### S3
 
 Async client built on `aioboto3`. `aioboto3` is an **optional** dependency — install with `uv add --optional s3 aioboto3` (or include it in your deployment's lockfile). Works against AWS S3 and any S3-compatible provider (MinIO, Cloudflare R2, …) by setting `s3_endpoint_url`. `presigned_get_url()` returns a time-limited URL so downloads don't have to round-trip through the API.
+
+For multi-object writes and deletes (such as publishing or pruning a static-site bundle), use `backend.put_many(items, max_concurrency=16)` (with `PutItem` from `file_storage.contracts`) and `backend.delete_many(keys)` (#1304). On S3, each batch opens a single `aioboto3` client context — `put_many` uploads concurrently under a semaphore and `delete_many` uses S3 `DeleteObjects` in chunks of up to 1,000 keys.
 
 ### Writing your own backend
 

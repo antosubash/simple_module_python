@@ -6,6 +6,7 @@ import secrets
 from typing import TYPE_CHECKING
 
 from starlette.datastructures import MutableHeaders
+from starlette.routing import get_route_path
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from simple_module_hosting.pipeline._csp_dynamic import DynamicCsp
@@ -18,6 +19,7 @@ _MSG_RESPONSE_START = "http.response.start"
 
 # Security response header names
 _HEADER_CSP = "Content-Security-Policy"
+_HEADER_CSP_BYTES = b"content-security-policy"
 _HEADER_HSTS = "Strict-Transport-Security"
 _HEADER_REFERRER_POLICY = "Referrer-Policy"
 
@@ -30,6 +32,60 @@ _XFO_SAMEORIGIN = "SAMEORIGIN"
 _XXSS_DISABLED = "0"
 _HTTP_NOT_MODIFIED = 304
 _REFERRER_STRICT_ORIGIN = "strict-origin-when-cross-origin"
+
+
+_ENFORCING_CSP_DIRECTIVES = frozenset(
+    {
+        b"default-src",
+        b"script-src",
+        b"script-src-elem",
+        b"script-src-attr",
+        b"style-src",
+        b"style-src-elem",
+        b"style-src-attr",
+        b"img-src",
+        b"font-src",
+        b"connect-src",
+        b"media-src",
+        b"object-src",
+        b"frame-src",
+        b"child-src",
+        b"worker-src",
+        b"manifest-src",
+        b"base-uri",
+        b"form-action",
+        b"frame-ancestors",
+        b"sandbox",
+        b"upgrade-insecure-requests",
+        b"trusted-types",
+        b"fenced-frame-src",
+    }
+)
+
+
+def _is_valid_csp_bytes(part: bytes) -> bool:
+    return all(0x20 <= b <= 0x7E or b in (0x09, 0x0A, 0x0C, 0x0D) for b in part)
+
+
+def _has_csp_directive(value: bytes) -> bool:
+    """Return True if a serialized CSP header carries a recognized enforcing directive."""
+    for policy in value.split(b","):
+        seen: set[bytes] = set()
+        for part in policy.split(b";"):
+            if not _is_valid_csp_bytes(part):
+                continue
+            tokens = part.split()
+            if not tokens:
+                continue
+            name = tokens[0].lower()
+            if name in seen:
+                continue
+            seen.add(name)
+            if name in _ENFORCING_CSP_DIRECTIVES:
+                return True
+            if name == b"require-trusted-types-for" and b"'script'" in tokens[1:]:
+                return True
+    return False
 
 
 class SecurityHeadersMiddleware:
@@ -100,11 +156,14 @@ class SecurityHeadersMiddleware:
         self.app = app
         self.csp = content_security_policy
         self.hsts = strict_transport_security
-        self._static_headers = (
+        self._csp_registry = csp_registry
+        self._always_headers = (
             (b"x-content-type-options", _XCTO_NOSNIFF.encode("latin-1")),
-            (b"x-frame-options", _XFO_SAMEORIGIN.encode("latin-1")),
             (b"x-xss-protection", _XXSS_DISABLED.encode("latin-1")),
         )
+        self._xfo_header = (b"x-frame-options", _XFO_SAMEORIGIN.encode("latin-1"))
+        self._static_headers = (*self._always_headers, self._xfo_header)
+        self._always_names = frozenset(name for name, _ in self._always_headers)
         self._static_names = frozenset(name for name, _ in self._static_headers)
         # Providers (settings-driven origins, #434) are evaluated per response;
         # with none, the precomputed string above is the whole story.
@@ -121,21 +180,50 @@ class SecurityHeadersMiddleware:
 
         nonce = secrets.token_urlsafe(16)
         scope.setdefault("state", {})["csp_nonce"] = nonce
+        exemption = (
+            self._csp_registry.exemption_for(get_route_path(scope))
+            if self._csp_registry is not None
+            else None
+        )
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == _MSG_RESPONSE_START:
+                is_not_modified = message.get("status") == _HTTP_NOT_MODIFIED
+                # Materialize once: ASGI headers may be a one-shot iterable.
+                incoming = tuple(message.get("headers", ()))
+                has_response_csp = any(
+                    name.lower() == _HEADER_CSP_BYTES and _has_csp_directive(value)
+                    for name, value in incoming
+                )
+                # Only honor a prefix exemption when the response supplies its
+                # own CSP (or on 304, which refreshes a cached 200's headers):
+                # framework error pages (e.g. HTML 404s) under an exempt prefix
+                # keep the host's CSP and framing defaults.
+                exempt_active = exemption is not None and (has_response_csp or is_not_modified)
+                skip_xfo = exempt_active and exemption.exempt_frame_options
+                # On a CSP-less 304 under exempt_frame_options, strip any
+                # downstream X-Frame-Options too so the cache keeps the stored
+                # 200's framing policy rather than replacing it.
+                strip_xfo = not skip_xfo or (is_not_modified and not has_response_csp)
+                drop_invalid_304_csp = (
+                    exemption is not None and is_not_modified and not has_response_csp
+                )
+                replace_names = self._static_names if strip_xfo else self._always_names
+                if drop_invalid_304_csp:
+                    replace_names = replace_names | {_HEADER_CSP_BYTES}
+                static_headers = self._always_headers if skip_xfo else self._static_headers
                 # Build a fresh list: the app's own list (or tuple) is never mutated.
-                raw = [h for h in message.get("headers", ()) if h[0] not in self._static_names]
-                raw.extend(self._static_headers)
+                raw = [h for h in incoming if h[0].lower() not in replace_names]
+                raw.extend(static_headers)
                 message["headers"] = raw
                 headers = MutableHeaders(raw=raw)
                 # A 304 refreshes the cached response's headers: adding the default
                 # there would replace a stricter policy the cached 200 carried.
-                if message.get("status") != _HTTP_NOT_MODIFIED:
+                if not is_not_modified:
                     headers.setdefault(_HEADER_REFERRER_POLICY, _REFERRER_STRICT_ORIGIN)
                 # A 304 refreshes the cached response's headers: a new nonce there
                 # would no longer match the cached body, so keep the cached CSP.
-                if self.csp and message.get("status") != _HTTP_NOT_MODIFIED:
+                if not exempt_active and self.csp and not is_not_modified:
                     # Separate policies intersect, so a response's own policy is
                     # kept beside the app policy: it can tighten a page (#870) but
                     # never relax default-src or frame-ancestors.

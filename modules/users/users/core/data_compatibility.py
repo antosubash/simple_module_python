@@ -41,13 +41,45 @@ def oauth_identity_conflicts_query() -> Select:
     )
 
 
+def _oauth_identity_conflicts_scoped_query(*, has_issuer: bool) -> Select:
+    """Runtime SM033 conflict query, issuer-scoped once ``issuer`` exists (#1222)."""
+    if not has_issuer:
+        return oauth_identity_conflicts_query()
+    links = table(
+        "users_oauth_account",
+        *(column(c) for c in ("id", "user_id", "oauth_name", "issuer", "account_id")),
+    )
+    users = table("users_user", column("id"), column("email"))
+    identity = (links.c.oauth_name, links.c.issuer, links.c.account_id)
+    duplicates = select(*identity).group_by(*identity).having(func.count() > 1)
+    return (
+        select(
+            links.c.oauth_name,
+            links.c.account_id,
+            links.c.user_id,
+            users.c.email,
+            links.c.id,
+        )
+        .select_from(links.outerjoin(users, users.c.id == links.c.user_id))
+        .where(tuple_(*identity).in_(duplicates))
+        .order_by(*identity, links.c.user_id, links.c.id)
+    )
+
+
 async def _oauth_conflicts(db: AsyncSession) -> list[DataCompatibilityIssue]:
     connection = await db.connection()
     if not await connection.run_sync(lambda sync: inspect(sync).has_table("users_oauth_account")):
         return []
+    has_issuer = await connection.run_sync(
+        lambda sync: any(
+            c["name"] == "issuer" for c in inspect(sync).get_columns("users_oauth_account")
+        )
+    )
     rows = (
         await db.execute(
-            oauth_identity_conflicts_query().limit(DATA_COMPATIBILITY_REPORT_LIMIT + 1)
+            _oauth_identity_conflicts_scoped_query(has_issuer=has_issuer).limit(
+                DATA_COMPATIBILITY_REPORT_LIMIT + 1
+            )
         )
     ).all()
     conflicts: dict[tuple[str, str], list[str]] = {}
@@ -89,7 +121,12 @@ async def _email_conflicts(db: AsyncSession) -> list[DataCompatibilityIssue]:
         return []
     users = table("users_user", column("email"))
     email = users.c.email
-    duplicates = select(func.lower(email)).group_by(func.lower(email)).having(func.count() > 1)
+    duplicates = (
+        select(func.lower(email))
+        .where(email.is_not(None))
+        .group_by(func.lower(email))
+        .having(func.count() > 1)
+    )
     conflicts = list((await db.scalars(duplicates)).all())
     if not conflicts:
         return []

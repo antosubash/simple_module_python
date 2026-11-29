@@ -19,7 +19,8 @@
     "scope_all": "Alle",
     "showing": "{from}–{to} von {total}",
     "previous": "Zurück",
-    "next": "Weiter"
+    "next": "Weiter",
+    "search_label": "Gespeicherte Einstellungen suchen"
   },
   "table": {
     "scope": "Geltungsbereich",
@@ -89,45 +90,38 @@
   },
   "modules": {
     "title": "Moduleinstellungen",
-    "description": "Aus den deklarierten Einstellungen des Moduls generiert. Umgebungsersatzwert wird je Feld angezeigt.",
-    "heading_suffix": "Einstellungen",
-    "back_link": "Zurück zu den Überschreibungen",
     "empty_title": "Keine Module mit Einstellungen",
-    "no_fields": "Keine Felder deklariert.",
-    "secret_badge": "geheim",
     "browse_link": "Formulare pro Modul",
-    "search_placeholder": "Module suchen…",
+    "search_placeholder": "Einstellungen suchen…",
     "field_count_one": "{count} Feld",
     "field_count_other": "{count} Felder",
     "overridden_count_one": "{count} überschrieben",
     "overridden_count_other": "{count} überschrieben",
-    "unsaved_count_one": "{count} ungespeichert",
-    "unsaved_count_other": "{count} ungespeichert",
+    "unsaved_count_one": "{count} ungespeicherte Änderung",
+    "unsaved_count_other": "{count} ungespeicherte Änderungen",
     "browse_free_form_link": "Rohe Überschreibungen anzeigen →",
-    "table": {
-      "field": "Feld",
-      "env_var": "Umgebungsvariable",
-      "value": "Wert",
-      "default": "Standard",
-      "description": "Beschreibung"
-    },
     "test_connection": "Verbindung zu {name} testen",
     "test_connection_generic": "Verbindung testen",
     "testing": "Wird getestet…",
     "test_failed": "Der Verbindungstest konnte nicht ausgeführt werden.",
     "last_test_success": "Letzter Test erfolgreich {ago}",
     "last_test_failure": "Letzter Test fehlgeschlagen {ago}",
-    "env_var_hint": "Name der Umgebungsvariable für dieses Feld, verwendet von „smpy settings import-from-env“",
-    "env_var_not_read_hint": "{env_var} ist nur eine Bezeichnung. Dieses Modul liest seine Einstellungen ausschließlich aus der Datenbank, nie aus der Umgebung",
-    "source_db": "in der DB überschrieben",
-    "source_db_ignored_for_env": "in der DB gespeichert · Umgebungsvariable hat Vorrang",
-    "secret_write_only": "nur schreibbar · wird nie zurückgegeben",
+    "env_var_hint": "Umgebungsvariable, die diesen Wert derzeit liefert",
+    "source_db": "Überschrieben",
+    "source_db_ignored_for_env": "Gespeichert · Umgebungsvariable hat Vorrang",
+    "secret_write_only": "Nur schreibbar",
     "head_title": "Moduleinstellungen",
     "managed_title": "Auf eigener Seite verwaltet",
     "managed_description": "{module} hat eine eigene Einstellungsseite. Bearbeiten Sie die Werte dort, damit Validierung und Vorschau greifen.",
     "managed_open": "Einstellungen für {module} öffnen",
     "no_results": "Keine passenden Module",
-    "navigation_label": "Einstellungsmodule"
+    "navigation_label": "Einstellungsmodule",
+    "source_default": "Standard",
+    "source_unsaved": "Nicht gespeichert",
+    "source_env": "Aus Umgebungsvariable",
+    "default_value": "Standard: {value}",
+    "module_picker_label": "Modul",
+    "search_label": "Einstellungsmodule suchen"
   },
   "modules_form": {
     "save": "Speichern",
@@ -136,8 +130,9 @@
     "validation_failed": "Diese Einstellungen konnten nicht gespeichert werden",
     "save_failed": "Speichern fehlgeschlagen. Versuchen Sie es erneut.",
     "requires_restart": "Neustart erforderlich",
-    "reset_to_default": "Zurücksetzen",
+    "reset_to_default": "Auf Standard zurücksetzen",
     "set_new_value": "Neuen Wert setzen",
+    "secret_not_set": "Nicht gesetzt",
     "invalid_json": "Ungültiges JSON — wird beim Speichern abgelehnt.",
     "not_set": "Nicht gesetzt (Standard)",
     "option_on": "Ein",
@@ -148,7 +143,8 @@
     "leave_warning": "Sie haben ungespeicherte Änderungen. Möchten Sie diese verwerfen?",
     "discard_title": "Änderungen verwerfen?",
     "discard_changes": "Änderungen verwerfen",
-    "revert_field": "{field} zurücksetzen"
+    "revert_field": "{field} auf Standard zurücksetzen",
+    "discard": "Verwerfen"
   },
   "nav": {
     "settings": "Einstellungen"
@@ -156,5 +152,22 @@
   "audit": {
     "setting": "Einstellung"
   },
-  "permission_group": "Einstellungen"
+  "permission_group": "Einstellungen",
+  "validation": {
+    "greater_than": "Muss größer als {limit} sein.",
+    "greater_than_equal": "Muss mindestens {limit} sein.",
+    "less_than": "Muss kleiner als {limit} sein.",
+    "less_than_equal": "Darf höchstens {limit} sein.",
+    "integer": "Geben Sie eine ganze Zahl ein.",
+    "number": "Geben Sie eine Zahl ein.",
+    "boolean": "Geben Sie true oder false ein.",
+    "required": "Dieses Feld ist erforderlich.",
+    "string_too_short": "Verwenden Sie mindestens {limit} Zeichen.",
+    "string_too_long": "Verwenden Sie höchstens {limit} Zeichen.",
+    "too_long": "Verwenden Sie höchstens {limit} Einträge.",
+    "url": "Geben Sie eine gültige URL ein.",
+    "url_scheme": "Verwenden Sie eine URL mit einem dieser Schemata: {expected}.",
+    "choice": "Wählen Sie einen dieser Werte: {expected}.",
+    "json": "Geben Sie gültiges JSON ein."
+  }
 }

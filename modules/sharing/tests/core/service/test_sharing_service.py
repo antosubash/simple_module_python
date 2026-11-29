@@ -15,7 +15,7 @@ from _sharing_support import (
     register_note_type,
 )
 from sharing.contracts.schemas import ShareGrant
-from sharing.core.constants import PERM_MANAGE
+from sharing.core.constants import Permissions
 from sharing.core.service import SharingError, SharingService
 from sharing.models import ResourceShare
 from simple_module_core.access.resources import (
@@ -161,7 +161,7 @@ async def test_grantee_cannot_manage_shares_even_with_edit_role(env, role):
 async def test_real_share_id_cannot_be_revoked_across_tenants(env, actor):
     service, note_id = env
     who = (
-        ResourcePrincipal(user_id=actor, permissions=frozenset({PERM_MANAGE}))
+        ResourcePrincipal(user_id=actor, permissions=frozenset({Permissions.MANAGE}))
         if actor == "admin"
         else _who(actor)
     )
@@ -178,7 +178,7 @@ async def test_real_share_id_cannot_be_revoked_across_tenants(env, actor):
 
 async def test_admin_may_revoke_without_resource_ownership(env):
     service, note_id = env
-    admin = ResourcePrincipal(user_id=STRANGER, permissions=frozenset({PERM_MANAGE}))
+    admin = ResourcePrincipal(user_id=STRANGER, permissions=frozenset({Permissions.MANAGE}))
     with tenant_context("t1"):
         share = await service.grant(_who(OWNER), _grant(note_id))
         await service.revoke(admin, share.id)

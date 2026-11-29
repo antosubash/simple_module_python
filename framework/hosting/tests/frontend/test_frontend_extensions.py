@@ -79,30 +79,38 @@ def test_registration_keeps_discovery_order_and_skips_missing_entries(tmp_path, 
     assert 'runOnce("NoEntry"' not in ts
 
 
-@pytest.mark.parametrize("suffix", ["ts", "tsx"])
 def test_external_registration_passes_host_typecheck_and_checks_source(
-    tmp_path, monkeypatch, capfd, suffix
+    tmp_path, monkeypatch, capfd
 ):
     from simple_module_hosting.frontend import assets, manifest
     from simple_module_hosting.frontend.module_tsconfig import run_typecheck
 
-    class External(ModuleBase):
-        __module__ = "external_extension"
-        meta = ModuleMeta(name="External")
+    class ExternalTs(ModuleBase):
+        __module__ = "external_extension_ts"
+        meta = ModuleMeta(name="ExternalTs")
+
+    class ExternalTsx(ModuleBase):
+        __module__ = "external_extension_tsx"
+        meta = ModuleMeta(name="ExternalTsx")
 
     repo = Path(__file__).resolve().parents[4]
-    package = tmp_path / "external" / "site-packages" / "external_extension"
-    (package / "ui").mkdir(parents=True)
-    (package / "__init__.py").touch()
-    entry = package / "ui" / f"extensions.{suffix}"
-    entry.write_text(
-        "import type { ExtensionRegistry } from '@simple-module-py/ui/extensions';\n"
-        "export function register(registry: ExtensionRegistry): void {\n"
-        "  registry.registerIcon('external.icon', () => null);\n"
-        "}\n"
-    )
-    monkeypatch.syspath_prepend(str(package.parent))
-    monkeypatch.delitem(sys.modules, "external_extension", raising=False)
+    site_packages = tmp_path / "external" / "site-packages"
+    entries: list[tuple[str, Path]] = []
+    for pkg_name, suffix in (("external_extension_ts", "ts"), ("external_extension_tsx", "tsx")):
+        package = site_packages / pkg_name
+        (package / "ui").mkdir(parents=True)
+        (package / "__init__.py").touch()
+        entry = package / "ui" / f"extensions.{suffix}"
+        entry.write_text(
+            "import type { ExtensionRegistry } from '@simple-module-py/ui/extensions';\n"
+            "export function register(registry: ExtensionRegistry): void {\n"
+            f"  registry.registerIcon('external.{suffix}', () => null);\n"
+            "}\n"
+        )
+        entries.append((suffix, entry))
+        monkeypatch.delitem(sys.modules, pkg_name, raising=False)
+
+    monkeypatch.syspath_prepend(str(site_packages))
     monkeypatch.setattr(manifest, "framework_assets", list)
     output = tmp_path / "host" / "client_app"
     output.mkdir(parents=True)
@@ -125,14 +133,18 @@ def test_external_registration_passes_host_typecheck_and_checks_source(
             }
         )
     )
-    manifest.write_module_pages_manifest([External()], output, repo_root=tmp_path)
-    module_assets = assets.compute_module_assets([External()])
+    modules = [ExternalTs(), ExternalTsx()]
+    manifest.write_module_pages_manifest(modules, output, repo_root=tmp_path)
+    module_assets = assets.compute_module_assets(modules)
     assert run_typecheck(module_assets, output, tmp_path) == 0
     capfd.readouterr()
 
-    entry.write_text(entry.read_text().replace("'external.icon'", "42"))
-    assert run_typecheck(module_assets, output, tmp_path) != 0
-    assert f"extensions.{suffix}(3,25): error TS2345" in capfd.readouterr().out
+    for suffix, entry in entries:
+        original = entry.read_text()
+        entry.write_text(original.replace(f"'external.{suffix}'", "42"))
+        assert run_typecheck(module_assets, output, tmp_path) != 0
+        assert f"extensions.{suffix}(3,25): error TS2345" in capfd.readouterr().out
+        entry.write_text(original)
 
 
 def test_glob_metacharacters_in_module_paths_are_escaped(tmp_path, monkeypatch):

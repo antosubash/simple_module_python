@@ -51,6 +51,9 @@ _OWNER: dict[str, str] = {
     "f999a1b2c3d4": "file_storage",  # module-owned file policies (#999)
     "a1054e9c7b62": "users",  # unbounded OAuth tokens (#1054)
     "b1153e9c7b62": "users",  # unique OAuth identities (#1153)
+    "c2d8f4a91e30": "file_storage",  # upload session owner_module (#1285)
+    "d3e9a5b7c124": "users",  # issuer-scoped OAuth accounts & nullable email (#1222, #1278)
+    "e7f1b9c3d405": "api_tokens",  # device authorization requests (#1179)
     "51b2058d8afd": "api_tokens",
     "168a2882f443": "keycloak",
     "f6a3b9d2e8c4": "keycloak",
@@ -61,6 +64,7 @@ _OWNER: dict[str, str] = {
     "a7c2e91d4b58": "audit_log",
     "b8d4f2a6c901": "audit_log",
     "819d8c5714a5": "audit_log",  # target-user entity lookup index (#1166)
+    "c5e8a1f3d702": "audit_log",  # entry auth_kind + token_id (#1178)
     "f733c7938fd1": "sharing",
     "a738c2e4f601": "auth",
     "d263ea727663": "leases",  # framework-owned sm_lease (#539)
@@ -77,8 +81,8 @@ _ROOTS = {
 
 # head revision -> module owning the tables it creates or alters.
 _HEADS = {
-    "819d8c5714a5": "audit_log",
-    "b1153e9c7b62": "users",  # shared trunk: file_storage, api_tokens, background_tasks
+    "c5e8a1f3d702": "audit_log",
+    "e7f1b9c3d405": "api_tokens",  # shared trunk: users, file_storage, api_tokens, background_tasks
     "f1a9c3d7b2e4": "tenants",
     "f6a3b9d2e8c4": "keycloak",
     "c9d2e4f6a810": "oidc",
@@ -133,6 +137,9 @@ _INHERITED_MISLABELS = {
     "f999a1b2c3d4": "api_tokens",
     "a1054e9c7b62": "api_tokens",
     "b1153e9c7b62": "api_tokens",
+    "c2d8f4a91e30": "api_tokens",
+    "d3e9a5b7c124": "api_tokens",
+    "e7f1b9c3d405": "api_tokens",
     "a626b1c8d023": "api_tokens",  # also inherits ``background_tasks``
     "51b2058d8afd": "api_tokens",  # ancestors of a labelled revision inherit its label too
 }

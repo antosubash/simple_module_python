@@ -52,9 +52,14 @@ function AcceptInvite({ token, invite, branding }: Props) {
     }
     setMismatch(false);
     setLoading(true);
+    const initialName = invite?.full_name ?? '';
     apiResult(
       api.POST('/api/users/auth/accept-invite', {
-        body: { token, password, full_name: fullName },
+        body: {
+          token,
+          password,
+          ...(fullName !== initialName ? { full_name: fullName } : {}),
+        },
       }),
     )
       .then((res) => {

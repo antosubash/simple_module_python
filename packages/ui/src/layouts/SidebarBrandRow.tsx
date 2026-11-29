@@ -1,8 +1,8 @@
 import { Link } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
-import { Button } from '@simple-module-py/ui/components/ui/button';
 import { X } from 'lucide-react';
 import { BrandingMark } from '../components/BrandingMark';
+import { Button } from '../components/ui/button';
 import { SIDEBAR_ICON_FOCUS, type SidebarTheme } from './sidebar-theme';
 
 interface SidebarBrandRowProps {
@@ -26,7 +26,7 @@ export function SidebarBrandRow({
 }: SidebarBrandRowProps) {
   const { t } = useT();
   return (
-    <div className="h-14 lg:h-16 flex items-center gap-3 px-4 lg:px-5 border-b border-white/[0.06]">
+    <div className="h-14 lg:h-16 shrink-0 flex items-center gap-3 px-4 lg:px-5 border-b border-white/[0.06]">
       <Button
         variant="ghost"
         size="icon-sm"
@@ -38,7 +38,7 @@ export function SidebarBrandRow({
       </Button>
       <Link
         href={homeUrl}
-        className="flex items-center gap-2.5 group max-lg:min-h-11 pointer-coarse:min-h-11"
+        className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden group max-lg:min-h-11 pointer-coarse:min-h-11"
       >
         <BrandingMark
           appName={appName}

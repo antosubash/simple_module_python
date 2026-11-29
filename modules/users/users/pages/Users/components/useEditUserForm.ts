@@ -127,7 +127,10 @@ export function useEditUserForm(user: EditableUser) {
         const resp = await apiResult(
           api.PATCH('/api/users/admin/{user_id}', {
             params: { path: { user_id: user.id } },
-            body: { email: form.email, full_name: form.fullName || null },
+            body: {
+              ...(form.email !== baseline.email ? { email: form.email } : {}),
+              ...(form.fullName !== baseline.fullName ? { full_name: form.fullName || null } : {}),
+            },
           }),
         );
         if (!resp.ok) {

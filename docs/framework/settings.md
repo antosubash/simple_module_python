@@ -10,6 +10,28 @@ There are **three** separate settings surfaces in a running app. They serve diff
 
 ## Framework settings
 
+Set the application's default name in its entry point:
+
+```python
+from simple_module_hosting.boot.host import build_host_app
+
+app = build_host_app(__file__, app_name="Acme")
+```
+
+`create_app(app_name="Acme")` also supports this argument, including when
+passing an explicit `Settings` instance. Explicit settings values are preserved.
+The name defaults `host.api_title` and `branding.app_name`, including Inertia
+document titles, browser title suffixes and users' account emails. Without
+branding, titles and account emails use the resolved host API title.
+
+Precedence for the host title is **env → DB → code default → SimpleModule**:
+the existing `SM_API_TITLE` variable still wins over a stored `host.api_title`.
+Branding remains DB-only: a stored `branding.app_name` wins over the code
+default, including a stored value of `SimpleModule`. Clearing an override
+restores the code default. Defaults are local to each app, survive settings
+reloads and are not written to the DB. No new environment variable is required.
+Newly scaffolded hosts pass their project name automatically.
+
 `Settings` (in `simple_module_hosting.config.settings`) combines `BootstrapSettings` (env-only, read before the DB is open) and `HostSettings`. The pre-DB knobs are a pydantic `BaseSettings` subclass:
 
 ```python
@@ -104,8 +126,11 @@ default (and thus inheriting the host); their database rows are retained.
 Unset means Secure outside development/testing and HTTP-compatible within them;
 changing it needs a restart. `host.login_redirect_url` is the live post-login
 destination for Users, Keycloak and OIDC. It defaults to `/dashboard/`; without
-Dashboard each provider chooses the first other module with view routes, then
-`/`. Safe saved deep links still take precedence.
+Dashboard it falls back to `/`. Safe saved deep links (including a validated
+`/users/login?next=...` query parameter) still take precedence.
+`host.expose_required_permission` (`"always"`, `"admin_only"`, or `"never"`)
+controls whether 403 responses and error pages include the missing permission
+string.
 
 The old provider `login_redirect_url` and `users.cookie_secure` fields are no
 longer read; move any overrides to the corresponding host field. The unused
@@ -146,9 +171,7 @@ keys with HKDF-SHA256 using `simple-module/v1/users/password-reset` and
 `simple-module/v1/users/email-verification`. Users resolves keys lazily from the
 current root, caching them per root value, so links issued after setup survive
 restarts. Editable DB module settings hydration and reloads cannot change them.
-Explicit non-placeholder
-legacy users token-secret env overrides log a deprecation warning and remain
-supported until 0.0.50. Existing links signed by other keys need to be reissued.
+Reissue existing links signed with legacy token secrets.
 Identity-provider, SMTP, S3 and Sentry credentials remain separate external credentials.
 
 ## Module settings
@@ -205,6 +228,50 @@ reload and the generic key/value API on top.
 Import directly from the framework locations above. The settings plugin keeps
 its `settings.models` model identity and its area-level store, constants and
 secret helpers; the deprecated root import paths were removed in #989.
+
+### Labels and help in the settings editor
+
+The admin editor (`/admin/settings/`) labels fields with translated text, not
+their Python names (the identifier stays available as the label's tooltip). It
+reads a `settings_form` section from the module's `locales/<lang>.json`:
+
+```json
+{
+  "settings_form": {
+    "title": "Orders",
+    "description": "Limits that apply when customers place orders.",
+    "groups": { "shipping": "Shipping" },
+    "fields": {
+      "max_items_per_order": {
+        "label": "Maximum items per order",
+        "help": "Orders with more items are refused at checkout."
+      },
+      "carrier": {
+        "label": "Carrier",
+        "choices": { "dhl": "DHL", "ups": "UPS" }
+      }
+    }
+  }
+}
+```
+
+- `groups` keys are the slug of `json_schema_extra={"group": "..."}`:
+  lower-case, each run of other characters one `_` (`"Demo account"` →
+  `demo_account`).
+- `choices` labels the values of a select (`Literal[...]`, a `choices` list or
+  an alternation `pattern`); a value that is not a plain token is shown as is.
+- Without a key, a label falls back to `Field(title=...)`, then to a
+  humanised name (`smtp_tls_mode` → "SMTP TLS mode"); help falls back to
+  `Field(description=...)` and is omitted when that is empty too.
+- For bundled modules,
+  `modules/settings/tests/module_settings/fields/test_settings_field_translations.py`
+  requires `title`, every field `label`, every declared group and every
+  plain-token choice in `en.json`; `help` and `description` are not checked.
+  `scripts/check_locales.py` fails when German lacks a key English has;
+  other locales are reported, not enforced.
+- Host settings (`HostSettings`) take their text from the framework's
+  `hosting` catalog; an app can override any of it under
+  `host.settings_form.*` in `host/locales/`.
 
 A Celery worker or CLI script never runs the lifespan, so it hydrates
 synchronously:
