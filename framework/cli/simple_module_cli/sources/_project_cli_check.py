@@ -22,8 +22,8 @@ from simple_module_cli.sources.pins import PLACEHOLDER_VERSION
 _FRAMEWORK_PIN = re.compile(r"^\s*simple[-_]module[-_][a-z0-9_-]+\s*==\s*([^\s;,\[]+)", re.I)
 
 # Commands that legitimately run a CLI of another version than the app's:
-# `new` makes an app, `update`/`package-update` change its pins.
-_EXEMPT_COMMANDS = frozenset({"new", "update", "package-update"})
+# `new` makes an app, `update` changes its pins.
+_EXEMPT_COMMANDS = frozenset({"new", "update"})
 
 
 def _requirements(doc: dict) -> Iterator[str]:

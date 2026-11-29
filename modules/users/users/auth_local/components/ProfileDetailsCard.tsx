@@ -27,18 +27,24 @@ import type { ProfileUser } from './profile-user';
 export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
   const { t } = useT();
   const nameId = useId();
+  const nameErrorId = useId();
   const emailId = useId();
   const [fullName, setFullName] = useState(user.full_name ?? '');
+  const [fullNameError, setFullNameError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     setSaving(true);
+    setFullNameError(null);
     apiResult(api.PATCH('/api/users/me', { body: { full_name: fullName } }))
       .then((res) => {
         if (res.ok) {
           toast.success(t(keys.users.profile.toast_updated));
           return;
+        }
+        if (res.fieldErrors?.full_name) {
+          setFullNameError(res.fieldErrors.full_name);
         }
         toast.error(
           failureMessage(
@@ -58,10 +64,10 @@ export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
         <SectionTitle>{t(keys.users.profile.details_title)}</SectionTitle>
         <div className="mb-5 flex items-center gap-3.5">
           <span className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-600/10 text-lg font-bold text-primary-700 font-display dark:text-primary-400">
-            {initials(user.full_name, user.email)}
+            {initials(user.full_name, user.email ?? '')}
           </span>
           <div className="min-w-0">
-            <div className="truncate text-sm font-medium">{user.email}</div>
+            <div className="truncate text-sm font-medium">{user.email ?? ''}</div>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {t(keys.users.profile.avatar_hint)}
             </p>
@@ -78,11 +84,22 @@ export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
                 id={nameId}
                 type="text"
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                onChange={(e) => {
+                  setFullName(e.target.value);
+                  if (fullNameError) setFullNameError(null);
+                }}
                 placeholder={t(keys.users.common.name_placeholder)}
-                maxLength={200}
+                maxLength={255}
+                disabled={saving}
+                aria-invalid={!!fullNameError}
+                aria-describedby={fullNameError ? nameErrorId : undefined}
                 className="max-lg:min-h-11"
               />
+              {fullNameError && (
+                <p id={nameErrorId} role="alert" className="text-xs text-destructive">
+                  {fullNameError}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor={emailId} className="text-sm font-medium text-muted-foreground">
@@ -91,7 +108,7 @@ export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
               <Input
                 id={emailId}
                 type="email"
-                value={user.email}
+                value={user.email ?? ''}
                 readOnly
                 className="bg-muted max-lg:min-h-11"
               />

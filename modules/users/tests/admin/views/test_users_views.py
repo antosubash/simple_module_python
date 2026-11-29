@@ -261,9 +261,9 @@ async def test_admin_edit_page_unknown_user_returns_404(admin_client):
 @pytest.mark.anyio
 async def test_roles_payload_returns_id_name_dicts(users_app):
     """Helper reads the roles cache and returns id/name dicts in cache order."""
-    from users.admin.views import _roles_payload
+    from users.admin.presenters import roles_payload
 
-    payload = await _roles_payload(users_app)
+    payload = await roles_payload(users_app)
 
     assert isinstance(payload, list)
     assert all(set(item.keys()) == {"id", "name"} for item in payload)
@@ -274,8 +274,7 @@ async def test_roles_payload_returns_id_name_dicts(users_app):
 
 @pytest.mark.anyio
 async def test_login_redirect_fallback_without_dashboard(users_app):
-    """Regression for #173: without Dashboard, redirect falls back to
-    the first sibling module view_prefix, not ``/`` (which may 404)."""
+    """Without Dashboard, redirect falls back to ``/`` (#1232)."""
     sm = users_app.state.sm
     original = sm.modules
     no_dash = tuple(m for m in original if m.meta.name != "Dashboard")
@@ -287,9 +286,6 @@ async def test_login_redirect_fallback_without_dashboard(users_app):
     try:
         from simple_module_hosting.auth.auth_policy import login_redirect_url
 
-        url = login_redirect_url(users_app, "Users")
-        assert url != "/", "must not fall back to / (may 404)"
-        assert url.startswith("/"), "must be an absolute path"
-        assert url.endswith("/"), "must have trailing slash"
+        assert login_redirect_url(users_app, "Users") == "/"
     finally:
         object.__setattr__(sm, "modules", original)

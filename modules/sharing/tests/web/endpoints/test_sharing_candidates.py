@@ -12,7 +12,7 @@ from _sharing_support import (
     create_note_table,
     register_note_type,
 )
-from sharing.core.constants import PERM_SHARE
+from sharing.core.constants import Permissions
 from sharing.module import SharingModule
 from simple_module_core.access.user_directory import DirectoryUser, set_user_directory
 from simple_module_core.web.rate_limit import RateLimitRegistry
@@ -86,7 +86,9 @@ async def test_candidates_need_api_permission(picker, tenant_client, monkeypatch
     async with tenant_client() as owner:
         query = await note_query(picker, owner.user_id)
         registry = picker.state.sm.permissions
-        roles = {r: [p for p in ps if p != PERM_SHARE] for r, ps in registry.role_map.items()}
+        roles = {
+            r: [p for p in ps if p != Permissions.SHARE] for r, ps in registry.role_map.items()
+        }
         monkeypatch.setattr(type(registry), "role_map", property(lambda self: roles))
         assert (await owner.client.get(PATH, params=query)).status_code == 403
 
@@ -112,7 +114,9 @@ async def test_candidates_exclude_owner_when_caller_bypasses_policy(picker, tena
         tenant_client(TenantRole.MEMBER, tenant_id=owner.tenant_id) as manager,
     ):
         # Use the actual tenant-role mapping rather than a global admin principal.
-        picker.state.sm.permissions.map_role(tenant_role(TenantRole.MEMBER), [PERM_SHARE, BYPASS])
+        picker.state.sm.permissions.map_role(
+            tenant_role(TenantRole.MEMBER), [Permissions.SHARE, BYPASS]
+        )
         directory = FakeDirectory(owner.user_id, manager.user_id)
         set_user_directory(picker, directory)
         query = await note_query(picker, owner.user_id)

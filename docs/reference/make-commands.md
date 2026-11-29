@@ -15,7 +15,7 @@ uv run smpy --help
 
 | Command | What |
 |---|---|
-| `uv run smpy new <name>` | Scaffold a new app at `./<name>`. Interactive by default; pass `--yes` for defaults, `--preset minimal\|standard\|full`, `--with mod1,mod2` for extras, `--db sqlite\|postgres`, `--tenancy`, `--flat` (no `modules/` dir). |
+| `uv run smpy new <name>` | Scaffold a new app at `./<name>`. Interactive by default; pass `--yes` for defaults, `--preset minimal\|standard\|full`, `--with mod1,mod2` for extras, `--db sqlite\|postgres`, `--tenancy`, `--flat` (no `modules/` dir), `--no-cli` (omit `cli/` and `api_tokens`), `--cli-name <name>`. |
 | `uv run smpy create-module <name>` | Scaffold a module at `./simple_module_<name>` (or `--dest <path>`). Inside an app workspace, also wire it into the host, sync dependencies and generate frontend files. |
 | `uv run smpy create-host <name>` | Scaffold just a host project (no sample module). Useful when you want a minimal shell that consumes published modules. |
 
@@ -24,6 +24,7 @@ uv run smpy --help
 | Command | What |
 |---|---|
 | `uv run smpy add <spec>` | Add a module dependency and wire it up. `<spec>` is a PyPI requirement, a `git+URL[@ref][#subdirectory=dir]`, or a local path. Writes `pyproject.toml`, then runs `uv sync`. If the host has a `client_app`, it runs `gen-pages`, installs JS dependencies declared by modules via `sync-js-deps` with `--save=false`, and skips `gen-i18n` when the i18n package is absent. Use `--no-sync` to skip these steps. Workspace apps sync from the app root with `uv sync --all-packages`. |
+| `uv run smpy add cli` | Idempotently scaffold a `cli/` project CLI package, `cli-schema` / `ci-cli-schema-fresh` Makefile targets, CI/release workflows, and workspace wiring into an existing app without overwriting edited files. Pass `--cli-name <name>` to override the command name. |
 | `uv run smpy update [name]` | Update framework/module pins from PyPI and git across the app workspace, then sync Python and npm lockfiles and run generation. Omit the name for all pins; `--dry-run` writes and installs nothing. |
 
 `uv run smpy add` handles a repo containing several modules: `--module a,b` picks specific dist names and `--all` takes every module it finds.
@@ -41,8 +42,7 @@ Both take `--path` to point at a project root or `pyproject.toml` other than the
 when published on npm. It runs `uv sync` (workspace apps: `uv sync --all-packages`
 from the app root), `npm install` where the frontend lives, then `uv run smpy gen`.
 Python-only hosts skip the frontend steps. Installation failures stop the command;
-fix the error and rerun it. `uv run smpy package-update` forwards to `uv run smpy update` as a
-deprecated alias, removed in **0.0.50**.
+fix the error and rerun it.
 
 ### Authoring a module
 
@@ -126,6 +126,8 @@ The remaining targets have the same purpose in both layouts:
 | `make sync-js-deps` (flat) / `make sync-module-deps` (workspace) | Install module-declared JS deps as described above. Same effect as `uv run smpy host sync-js-deps`. |
 | `make gen-i18n` | Regenerate `keys.generated.ts` and `generated-resources.ts` for typed `t(keys.<ns>...)` calls. Writes into the installed `@simple-module-py/i18n/src`, the first copy found in `node_modules` at the app root, then `client_app/node_modules`, then parent directories. Install, dev and build include this stage via `uv run smpy gen`. Same effect as `uv run smpy host gen-i18n`. |
 | `make doctor` | Alias for `uv run smpy doctor`. Run module diagnostics, including migration state and table coverage. Structural checks also run at development boot; production does not run that suite. |
+| `make cli-schema` | Export the real host app's OpenAPI schema offline (`smpy openapi export --app ...`) into `cli/<pkg>_cli/openapi.json`. Included when the project CLI is scaffolded. |
+| `make ci-cli-schema-fresh` | Re-export the bundled CLI schema and fail if its checksum changed (used in CI). |
 | `make kill` | Print stop guidance: Ctrl-C in the `uv run smpy dev` terminal, or send SIGTERM to its supervisor PID. No processes are searched for or killed by port/name. |
 
 If you included `background_tasks` in `uv run smpy new`, the scaffold appends `worker`, `beat`, and `worker-docker` targets that wrap the Celery commands — read your `Makefile` to see the exact invocations.

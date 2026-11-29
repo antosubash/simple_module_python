@@ -13,7 +13,7 @@ from fastapi import Request
 from settings.contracts.invalidation import parse_invalidation_key
 from settings.contracts.registry import SettingDefinition
 from settings.contracts.schemas import SettingScope, SettingUpsert, SettingValueType
-from settings.core.constants import INVALIDATION_CHANNEL, PERM_TENANT_EDIT
+from settings.core.constants import INVALIDATION_CHANNEL, Permissions
 from settings.core.service import SettingService
 from settings.web.deps import SettingsDep
 from simple_module_core.access.tenancy import TenantRole, tenant_role
@@ -66,9 +66,9 @@ def _row(listing: list[dict], key: str) -> dict:
 class TestPermissionMapping:
     def test_owner_and_admin_hold_it_member_does_not(self, app):
         role_map = app.state.sm.permissions.role_map
-        assert PERM_TENANT_EDIT in role_map[tenant_role(TenantRole.OWNER)]
-        assert PERM_TENANT_EDIT in role_map[tenant_role(TenantRole.ADMIN)]
-        assert PERM_TENANT_EDIT not in role_map.get(tenant_role(TenantRole.MEMBER), [])
+        assert Permissions.TENANT_EDIT in role_map[tenant_role(TenantRole.OWNER)]
+        assert Permissions.TENANT_EDIT in role_map[tenant_role(TenantRole.ADMIN)]
+        assert Permissions.TENANT_EDIT not in role_map.get(tenant_role(TenantRole.MEMBER), [])
 
     def test_the_unused_tenants_permission_is_retired(self, app):
         names = {p for g in app.state.sm.permissions.groups for p in g.permissions}

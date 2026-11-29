@@ -79,19 +79,27 @@ still enforce authorization, and tenant routes must use the active tenant.
 
 ## Layout chrome and icons
 
-The app-level `LayoutComponentsProvider` supplies `UserMenu` and `Topbar`, used by
-both authenticated and admin sidebar layouts. Their defaults are
-`SidebarUserMenu` and `AppTopbar`. Replacement components receive the same typed
-props, including navigation callbacks for the user menu and current navigation
-context for the topbar. Exported `LayoutComponents` describes these contracts.
+The app-level `LayoutComponentsProvider` supplies `UserMenu`, `Topbar`,
+`AppLayout`, and `ErrorLayout`. `UserMenu` and `Topbar` default to
+`SidebarUserMenu` and `AppTopbar`; `AppLayout` replaces the signed-in non-admin
+shell used by `users/pages/Profile.tsx` (via `AppShellLayout`) and non-admin
+`ErrorPage` views; `ErrorLayout` overrides `ErrorShell` everywhere (taking
+precedence over both `AppLayout` and `AdminLayout`). Exported
+`LayoutComponents` describes these contracts.
 
 ```tsx
 export function register(registry: ExtensionRegistry) {
   registry.registerLayout('UserMenu', MyUserMenu);
   registry.registerLayout('Topbar', MyTopbar);
+  registry.registerLayout('AppLayout', MyAppShell);
+  registry.registerLayout('ErrorLayout', MyErrorShell);
   registry.registerIcon('my_module.orbit', OrbitIcon);
 }
 ```
+
+To hide internal permission strings from end-user 403 error pages and JSON
+responses, configure `host.expose_required_permission` to `"admin_only"` (or
+`"never"`).
 
 Custom icons receive `className`, `aria-hidden` and `strokeWidth`. Use the
 registered name as the backend menu item's `icon`. Icons are additive: built-in
@@ -121,9 +129,10 @@ Register its renderer through the same frontend entry:
 ```tsx
 import type { SettingsFieldRendererProps } from '@simple-module-py/ui/extensions';
 
-function DateInput({ field, value, onChange, id }: SettingsFieldRendererProps) {
+function DateInput({ field, value, onChange, id, ...props }: SettingsFieldRendererProps) {
   return (
     <input
+      {...props}
       id={id}
       type="date"
       value={String(value ?? '')}
@@ -138,10 +147,14 @@ export function register(registry: ExtensionRegistry) {
 ```
 
 Renderers receive the whole field metadata, the current draft value, the label's
-input `id`, and `onChange(name, value)`. Preserve nullable semantics, choices,
-override highlighting and accessible labels as appropriate for the control.
-Secret fields keep the existing masked input until the user chooses to set a
-new value; then a custom renderer can edit that new draft. Missing or unknown
+input `id`, optional `aria-describedby` references for the description and
+validation feedback, optional boolean `aria-invalid`, and `onChange(name, value)`.
+The validation prop is additive; existing renderers remain compatible. Forward
+`id`, `aria-describedby` and `aria-invalid` to the control so its label,
+description and validation feedback remain accessible. Preserve nullable semantics,
+choices and override highlighting as appropriate for the control.
+Secret fields always use the built-in masked control, including when entering a
+new value, so custom renderers never receive secret drafts. Missing or unknown
 control hints use the built-in controls.
 
 ## Bundle size and loading

@@ -11,7 +11,6 @@ from __future__ import annotations
 from enum import StrEnum
 
 from simple_module_core.access.permissions import PermissionCatalogue
-from simple_module_core.runtime.deprecation import deprecate
 
 # ── Module identity ─────────────────────────────────────────────
 MODULE_NAME = "background_tasks"
@@ -43,15 +42,6 @@ class Permissions(
 ):
     VIEW = "background_tasks.view"
     MANAGE = "background_tasks.manage"
-
-
-deprecate(
-    "background_tasks PERM_* constants",
-    remove_in="0.0.50",
-    use="background_tasks.core.constants.Permissions",
-)
-PERM_VIEW = Permissions.VIEW
-PERM_MANAGE = Permissions.MANAGE
 
 
 # ── Routes ──────────────────────────────────────────────────────

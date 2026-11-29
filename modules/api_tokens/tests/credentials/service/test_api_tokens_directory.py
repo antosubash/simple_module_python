@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from api_tokens.core.constants import PERM_USE, TokenKind
+from api_tokens.core.constants import Permissions, TokenKind
 from api_tokens.credentials.resolver import _personal
 from api_tokens.credentials.service import ApiTokenService
 from api_tokens.models import ApiToken
@@ -51,7 +51,7 @@ class TestPersonalTokenResolution:
         assert (principal.id, principal.name, principal.roles) == (str(_OWNER), "Owen", ["editor"])
         assert principal.auth_kind == AUTH_KIND_PAT
         assert principal.scopes == ["feature_flags.view"]
-        assert principal.required_permission == PERM_USE
+        assert principal.required_permission == Permissions.USE
         assert principal.tenant_id == "default"
         assert directory.asked_roles == [True]
 

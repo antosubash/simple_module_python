@@ -22,7 +22,7 @@ export function simpleModule({ root }: { root: string }): Plugin[] {
         return {
           resolve: {
             tsconfigPaths: true,
-            alias: assets.aliases,
+            alias: assets.aliases.filter((entry) => entry.find !== '#host'),
             dedupe: [
               'react',
               'react-dom',
@@ -42,6 +42,18 @@ export function simpleModule({ root }: { root: string }): Plugin[] {
           },
           server: { fs: { allow: [fsRoot, ...assets.fsAllow] } },
         };
+      },
+      configResolved(resolvedConfig) {
+        const hostAlias = assets.aliases.find((entry) => entry.find === '#host');
+        if (!hostAlias) return;
+        const alreadyExact = resolvedConfig.resolve.alias.some(
+          (entry) => entry.find === '#host' || entry.find === '#host/',
+        );
+        if (!alreadyExact) {
+          // Appended after user aliases so any explicit string or scoped regex
+          // `#host` rule in vite.config.ts takes precedence.
+          resolvedConfig.resolve.alias.push(hostAlias);
+        }
       },
     },
   ];

@@ -19,6 +19,7 @@ from typing import Annotated
 
 import typer
 
+from simple_module_cli.commands.add_cli import run_add_cli
 from simple_module_cli.sources._add_install import (
     ExecRunner,
     _default_exec_runner,
@@ -155,7 +156,9 @@ def run_add(
 def add_module(
     spec: Annotated[
         str,
-        typer.Argument(help="PyPI requirement, git+URL[@ref][#subdirectory=dir], or local path."),
+        typer.Argument(
+            help="PyPI requirement, git+URL[@ref][#subdirectory=dir], local path, or 'cli'."
+        ),
     ],
     module: Annotated[
         str,
@@ -173,8 +176,18 @@ def add_module(
         typer.Option("--no-sync", help="Write pyproject only; skip post-install steps."),
     ] = False,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Never prompt (fail instead).")] = False,
+    cli_name: Annotated[
+        str | None,
+        typer.Option(
+            "--cli-name",
+            help="Override the project CLI command name (used with `smpy add cli`).",
+        ),
+    ] = None,
 ) -> None:
-    """Add a module dependency from PyPI, a git repo, or a local path."""
+    """Add a module dependency (PyPI, git, local path) or scaffold the project CLI (`cli`)."""
+    if spec.strip() == "cli":
+        run_add_cli(path=path, cli_name=cli_name, no_sync=no_sync)
+        return
     pyproject = path if path.name == "pyproject.toml" else path / "pyproject.toml"
     select = [m.strip() for m in module.split(",") if m.strip()]
     run_add(

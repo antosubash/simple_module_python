@@ -53,6 +53,8 @@ InertiaLayoutData
   ↓
 RateLimit                   (429 for anonymous public-route traffic)
   ↓
+<after_rate_limit module middleware>
+  ↓
 Setup                       (first-run wizard takes precedence over maintenance)
   ↓
 Maintenance
@@ -84,7 +86,7 @@ It used to be load-bearing for the UI too, because Inertia's page url was absolu
 
 It is still load-bearing for anything else that reads `request.url.scheme` or calls `request.url_for(...)` to build an absolute url — OAuth/OIDC's `callback_url` (`modules/users/users/oauth/api.py`, `modules/keycloak/keycloak/web/endpoints/api.py`) and the locale cookie's `secure` flag (`simple_module_hosting/i18n/i18n_routes.py`) among them. Left unset behind a TLS-terminating proxy, an OAuth redirect_uri is built as `http://…` and most providers reject it as a mismatch against the `https://…` one registered in their console.
 
-Set it to a comma-separated list of proxy IPs/CIDRs, or `*` to trust any peer — correct when the container is only reachable through one proxy, wrong when anything else can connect.
+Set it to a comma-separated list of proxy IPs/CIDRs (network addresses, such as `10.0.0.0/24`: a CIDR with host bits set trusts no peer and logs a WARNING), or `*` to trust any peer — correct when the container is only reachable through one proxy, wrong when anything else can connect.
 
 ### `ForwardedHostMiddleware` *(opt-in)*
 
@@ -132,20 +134,38 @@ Emits a structured log line per request with method, path, status, duration, and
 
 ### `GZipMiddleware`
 
-Starlette's, compressing any response body over `COMPRESSION_MIN_BYTES` (500). Placed inside `CorrelationId` and `RequestLogging` — which set headers and read request state — but outside everything that produces a body, **including the `/static` mount**, which is where it earns its place: the built CSS is ~139 KB raw against ~21 KB gzipped, and the JS bundle compresses about 3×. Uncompressed assets dominated cold page load, several times larger than anything on the server request path.
+The host uses `HostGZipMiddleware`, a Starlette GZip subclass, with a
+500-byte minimum size and compression level 5. It sits inside request logging
+and outside response producers, including the `/static` mount.
 
-It runs at `COMPRESSION_LEVEL` 5, not Starlette's default of 9. Compression runs on the event loop that serves every other request, and level 9 buys almost nothing on JSON and HTML: a 76 KB first-load page comes out 1.2% smaller than at level 5 for 2.4× the CPU (6.4 ms vs 2.7 ms). Pre-compressed static assets are served as-is and never re-compressed, so they keep whatever level they were built with.
+The middleware skips status 206 and any response with `Content-Range`,
+preserving the response bytes and range headers. It also skips pre-compressed
+static assets and excludes PMTiles, ZIP and gzip archives, WOFF fonts, audio,
+video, images other than SVG, gRPC and server-sent events by default.
+
+Pass `exclude_content_types` when replacing the layer with `HostGZipMiddleware`
+from `simple_module_hosting.pipeline.compression`. This tuple replaces the
+default list and accepts exact media types or top-level wildcards such as
+`image/*`. The `application/grpc` entry also matches `application/grpc+` subtypes.
+Older supported Starlette versions still exclude server-sent events through
+their built-in exclusion. `HostGZipMiddleware` always excludes range responses.
+Starlette's `GZipMiddleware` class remains a valid target for both
+`replace_middleware` and `disable_middleware`.
 
 ### `SecurityHeadersMiddleware`
 
-Sets conservative defaults: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 0` (the legacy auditor is disabled in favour of CSP), plus a default CSP and — outside development — HSTS. In development the CSP is widened for the Vite dev origin and HSTS is suppressed. Modules that load assets from an external origin extend the policy through the [`register_csp_sources`](lifecycle.md#register_csp_sourcesregistry) hook; both the dev and production variants include those origins.
+Sets conservative defaults: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: SAMEORIGIN`, `X-XSS-Protection: 0` (the legacy auditor is disabled in favour of CSP), plus a default CSP and — outside development — HSTS. In development the CSP is widened for the Vite dev origin and HSTS is suppressed. Modules that load assets from an external origin extend the policy through the [`register_csp_sources`](lifecycle.md#register_csp_sourcesregistry) hook; both the dev and production variants include those origins. Modules that serve sandboxed content under their own route prefix (for example `/p/`) can call `registry.exempt_prefix("/p/", exempt_frame_options=...)` inside `register_csp_sources` to skip the app CSP (and optionally `X-Frame-Options: SAMEORIGIN`) on matching app-relative paths when the response supplies its own `Content-Security-Policy` (or returns `304 Not Modified`), while keeping `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and HSTS enforced. Responses other than `304 Not Modified` under an exempt prefix that omit `Content-Security-Policy` (or send a blank/directive-less value), such as framework-rendered 404 pages, still receive the host CSP and `X-Frame-Options: SAMEORIGIN`.
+
+A response can set its own `Referrer-Policy`. When the header is absent, the
+host adds the default except on a 304, where the cache can keep its stored policy.
 
 Outside development, `script-src` and `script-src-elem` use
 `'self' 'nonce-<request nonce>' 'strict-dynamic'`, without `'unsafe-inline'` or
 `'unsafe-eval'`; `script-src` additionally allows `'wasm-unsafe-eval'` so
-WebAssembly can compile without re-enabling JavaScript `eval`. A `304 Not
-Modified` carries no CSP header, so the cached document keeps the policy whose
-nonce matches its body; for the same reason a nonce-bearing document must not
+WebAssembly can compile without re-enabling JavaScript `eval`. The host omits its generated CSP header on a `304 Not Modified`, so the cached
+document keeps the policy whose nonce matches its body (route-supplied CSP
+headers on exempt 304s pass through only when they carry a recognized enforcing
+directive); for the same reason a nonce-bearing document must not
 be stored by a shared cache (`Cache-Control: public`), which would replay one
 nonce to every visitor. Each HTTP request gets `request.state.csp_nonce`. The host's
 pre-paint script and Inertia's module entry carry that nonce; custom templates
@@ -155,14 +175,15 @@ nonce. Development retains the permissive Vite/HMR policy.
 
 CSP3 browsers ignore script host allowlists under `strict-dynamic`; a nonced
 entry can load its imports. Module sources are retained for older browsers
-and other fetch directives. A response that sets its own
-`Content-Security-Policy` keeps it: the app policy is sent beside it as a
+and other fetch directives. On non-exempt responses, a response that sets its
+own `Content-Security-Policy` keeps it: the app policy is sent beside it as a
 separate header, and browsers enforce their intersection, so a page can
 tighten the policy (`frame-ancestors 'none'`, a `sandbox`) but never relax it.
 The nonce goes into the app policy only; a response policy that restricts
 `script-src` must allow the page's scripts itself, for example with
 a `'nonce-…'` source built from `request.state.csp_nonce`. `X-Frame-Options`
-stays `SAMEORIGIN`; CSP-aware browsers obey `frame-ancestors` instead, so a
+stays `SAMEORIGIN` unless the response matched an `exempt_prefix(..., exempt_frame_options=True)`
+exemption; CSP-aware browsers obey `frame-ancestors` instead, so a
 page's `frame-ancestors 'none'` is only weaker in browsers without CSP level 2.
 
 ### `SessionMiddleware`
@@ -277,6 +298,7 @@ def register_middleware(self, app):
 | `before_session` | Inside SecurityHeaders, immediately outside Session | Correlation ID and body protection; transport work that must precede session loading. No session, user, tenant or locale yet. |
 | `default` (default) | Inside InertiaMiddleware, outside Tenant | Session; existing auth and module middleware. User availability depends on dependency order within this tier. |
 | `after_tenant` / `after="tenant"` | Inside Tenant **and Locale**, before InertiaLayoutData | Session, resolved user, `request.state.tenant_id`, tenant ContextVar and `request.state.locale`. Layout permissions/shared props have not resolved yet. |
+| `after_rate_limit` | Inside RateLimit, before Setup | Everything from `after_tenant` plus layout data, after rate-limit enforcement. Signed-in traffic is unlimited by default, so configure `rate_limit_authenticated` or a matching route rule via `register_rate_limits` to bound database-backed guards (such as demo write predicates). |
 
 When Tenant is disabled, `after_tenant` still runs inside Locale; it does not
 create a tenant context. A resolved tenant may be `None`, including anonymous

@@ -76,7 +76,7 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
             raise exceptions.InvalidPasswordException(
                 reason="Password must be at least 8 characters, not counting spaces"
             )
-        if password.lower() in user.email.lower():
+        if user.email and password.lower() in user.email.lower():
             raise exceptions.InvalidPasswordException(reason="Password cannot contain your email")
         if password.isdigit():
             raise exceptions.InvalidPasswordException(reason="Password cannot be all numbers")
@@ -169,25 +169,22 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
         if request is None:
             return
         await request.app.state.sm.event_bus.publish(
-            UserRegistered(user_id=user.id, email=user.email)
+            UserRegistered(user_id=user.id, email=user.email or "")
         )
 
     async def on_after_forgot_password(
         self, user: User, token: str, request: Request | None = None
     ) -> None:
-        await self.mailer.send_password_reset(
-            user.email, token, **request_mail_options(self.mailer, request)
-        )
+        if user.email:
+            await self.mailer.send_password_reset(
+                user.email, token, **request_mail_options(self.mailer, request)
+            )
 
     async def on_after_reset_password(self, user: User, request: Request | None = None) -> None:
         """Lift a login lockout (GH #530): proving control of the mailbox is the way out.
 
-        Credentials were already revoked in the reset's own commit (#686, see
-        ``ResetRevocationMixin``).
-
-        Through ``user_db.update`` — an ORM write — so the audit log records the
-        unlock, as it does an admin's. The per-IP throttle keys are left alone:
-        they are keyed by source address, which this request does not know.
+        Credentials were already revoked in the reset's own commit (#686).
+        Through ``user_db.update`` so the audit log records the unlock.
         """
         if user.locked_until is None and not user.failed_login_count:
             return
@@ -198,9 +195,10 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
     async def on_after_request_verify(
         self, user: User, token: str, request: Request | None = None
     ) -> None:
-        await self.mailer.send_verification(
-            user.email, token, **request_mail_options(self.mailer, request)
-        )
+        if user.email:
+            await self.mailer.send_verification(
+                user.email, token, **request_mail_options(self.mailer, request)
+            )
 
     async def on_after_login(
         self, user: User, request: Request | None = None, response=None

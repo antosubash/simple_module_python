@@ -170,7 +170,7 @@ async def admin_bulk_invite(
         await bus.publish(
             UserInvited(
                 user_id=user.id,
-                email=user.email,
+                email=user.email or email,
                 invited_by=(str(invited_by.id) if invited_by else None),
             )
         )

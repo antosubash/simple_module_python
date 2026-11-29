@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from file_storage.files.service import FileStorageService
 from file_storage.web.deps import get_file_storage_service
 from settings.contracts.schemas import SettingScope, SettingUpsert
-from settings.core.constants import PERM_TENANT_EDIT
+from settings.core.constants import Permissions
 from settings.core.service import SettingService
 from settings.core.tenant_scope import active_tenant
 from settings.web.deps import get_setting_service
@@ -32,7 +32,7 @@ from branding.core.constants import PACKAGE, PATH_TENANT_ASSET, TENANT_ASSETS, T
 from branding.core.service import to_out
 from branding.core.tenant_branding import merge, overrides_from
 
-router = APIRouter(dependencies=[Depends(RequiresPermission(PERM_TENANT_EDIT))])
+router = APIRouter(dependencies=[Depends(RequiresPermission(Permissions.TENANT_EDIT))])
 
 
 def _field(asset: str) -> str:

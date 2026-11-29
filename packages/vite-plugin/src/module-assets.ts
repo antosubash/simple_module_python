@@ -41,11 +41,12 @@ function readJson<T>(file: string, fallback: T): T {
 }
 
 export function loadModuleAssets(clientAppDir: string): ModuleAssetIndex {
-  const fsAllow: string[] = [];
+  const resolvedClientAppDir = path.resolve(clientAppDir);
+  const fsAllow: string[] = [resolvedClientAppDir];
   const optimizeEntries: string[] = [];
   const pkgJsonPaths: string[] = [];
   const pagesPrefixes: string[] = [];
-  const aliases: Alias[] = [];
+  const aliases: Alias[] = [{ find: '#host', replacement: resolvedClientAppDir }];
   const npmNames = new Set<string>();
 
   // Each manifest entry points at an absolute pages/ dir — typically inside a

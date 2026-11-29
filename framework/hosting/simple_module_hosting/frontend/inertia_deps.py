@@ -2,13 +2,52 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from ipaddress import ip_address
+from typing import Annotated, Any
 
 from fastapi import Depends, Request
 from simple_module_inertia import INERTIA_HEADER, Inertia, is_inertia_request
 
 from simple_module_hosting.auth.token_guard import GATE_PAGE, mark_token_gate
 from simple_module_hosting.frontend._inertia_shared import resolve_inertia_shared
+
+SESSION_CLEAR_HISTORY_KEY = "_inertia_clear_history"
+
+
+def _is_secure_browser_context(request: Request) -> bool:
+    """True when browsers expose ``crypto.subtle`` for Inertia history encryption.
+
+    Plain HTTP on non-loopback LAN addresses is not a secure context, so
+    enabling ``encryptHistory`` there stalls Inertia's client history writes.
+    """
+    if request.url.scheme == "https":
+        return True
+    hostname = (request.url.hostname or "").lower().rstrip(".")
+    if hostname == "localhost" or hostname.endswith(".localhost"):
+        return True
+    try:
+        return ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def apply_inertia_history_policy(request: Request, inertia: Inertia) -> None:
+    """Apply post-logout history clearing and encryption only when rendering a page."""
+    original_render = inertia.render
+
+    async def _render_with_history_policy(*args: Any, **kwargs: Any) -> Any:
+        session = request.scope.get("session")
+        should_clear = isinstance(session, dict) and bool(session.get(SESSION_CLEAR_HISTORY_KEY))
+        if should_clear:
+            inertia.clear_history()
+        if getattr(request.state, "user", None) is not None and _is_secure_browser_context(request):
+            inertia.encrypt_history()
+        response = await original_render(*args, **kwargs)
+        if should_clear and isinstance(session, dict):
+            session.pop(SESSION_CLEAR_HISTORY_KEY, None)
+        return response
+
+    inertia.render = _render_with_history_policy  # type: ignore[method-assign]
 
 
 async def get_inertia(request: Request) -> Inertia:
@@ -23,6 +62,7 @@ async def get_inertia(request: Request) -> Inertia:
     shared = await resolve_inertia_shared(request)
     if shared:
         inertia.share(**shared)
+    apply_inertia_history_policy(request, inertia)
 
     return inertia
 
@@ -38,7 +78,9 @@ InertiaDep = Annotated[Inertia, Depends(get_inertia)]
 # can await the layout props, without importing private hosting modules.
 __all__ = [
     "INERTIA_HEADER",
+    "SESSION_CLEAR_HISTORY_KEY",
     "InertiaDep",
+    "apply_inertia_history_policy",
     "get_inertia",
     "is_inertia_request",
     "resolve_inertia_shared",

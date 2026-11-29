@@ -6,7 +6,6 @@ from typing import Final
 
 from simple_module_core.access.permissions import PermissionCatalogue
 from simple_module_core.access.resources import ACTION_EDIT, ACTION_VIEW
-from simple_module_core.runtime.deprecation import deprecate
 
 MODULE_NAME: Final = "Sharing"
 MODULE_PACKAGE: Final = "sharing"
@@ -26,19 +25,12 @@ class Permissions(PermissionCatalogue, group=PERM_GROUP, label_key="sharing.perm
     DIRECTORY_SEARCH = "sharing.directory_search"
 
 
-deprecate(
-    "sharing PERM_* constants",
-    remove_in="0.0.50",
-    use="sharing.core.constants.Permissions",
-)
-PERM_SHARE: Final = Permissions.SHARE
-PERM_MANAGE: Final = Permissions.MANAGE
-
 USER_ROLE: Final = "user"
 
 PAGE_ADMIN: Final = "Sharing/Admin"
 
 API_PREFIX: Final = "/api/sharing"
+ADMIN_API_PATH: Final = "/admin"
 CANDIDATES_URL: Final = f"{API_PREFIX}/candidates"
 CANDIDATES_RATE: Final = "60/minute"
 CANDIDATES_DAILY_RATE: Final = "500/day"

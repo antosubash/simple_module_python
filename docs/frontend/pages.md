@@ -30,7 +30,7 @@ return await inertia.render(
 
 The key must resolve against the page map built from `modules.generated.ts`. Mismatches produce:
 
-- **`SM003`** (warning) — the `.tsx` file exists, but no `inertia.render()` call in any module references it. The page is orphaned.
+- **`SM003`** (warning; informational when render targets are unresolved) — the `.tsx` file exists, but no resolved `inertia.render()` call in the module references it. Check unresolved targets before treating the page as orphaned.
 - **`SM004`** (warning) — an `inertia.render("Orders/Unknown", ...)` call exists, but there's no matching `.tsx` file. You'll get a runtime error when a user hits that route.
 
 Both fire at app boot.
@@ -148,6 +148,33 @@ The demo host registers its Docs, Modules and GitHub links explicitly. Apps
 with no navbar items visible to a visitor show only the built-in layout controls.
 
 `AdminLayout` renders the admin sidebar (`MenuSection.ADMIN_SIDEBAR`) with its own darker theme and a badge linking back to `/admin`. Pick it for a page whose URL is under `/admin` and whose menu entry registers into `ADMIN_SIDEBAR` — those three move together, and changing one leaves a page whose sidebar no longer lists it.
+
+### Custom drawer breakpoints
+
+Custom layouts can import `useDrawerA11y` and the `DrawerA11yOptions` type from
+`@simple-module-py/ui` or `@simple-module-py/ui/layouts/useDrawerA11y`:
+
+```tsx
+import { useDrawerA11y } from '@simple-module-py/ui/layouts/useDrawerA11y';
+
+useDrawerA11y(open, closeDrawer, drawerRef, {
+  desktopQuery: '(min-width: 48rem)',
+});
+```
+
+The optional fourth argument defaults to `(min-width: 64rem)`, matching the
+built-in sidebar's Tailwind `lg` breakpoint. Set `desktopQuery` to the media
+query where your own CSS docks or hides the drawer. Below that breakpoint, an
+open drawer traps focus, closes on Escape and locks body scrolling. Closing,
+unmounting or crossing to desktop restores the previous scroll style and returns
+focus to the opener; crossing to desktop also calls `closeDrawer`. Closed mobile
+drawers are inert and hidden from assistive technology, while desktop sidebars
+remain accessible.
+
+An inline options object is safe: the hook subscribes by query string value.
+Keep `closeDrawer` stable with `useCallback` to avoid restarting focus handling
+on unrelated renders. The hook manages focus and visibility; your layout still
+supplies the drawer's dialog role, accessible label and modal state when open.
 
 ### The app chrome
 

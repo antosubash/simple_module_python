@@ -26,6 +26,7 @@ export const keys = {
       previous: 'settings.browse.previous',
       scope_all: 'settings.browse.scope_all',
       scope_filter_label: 'settings.browse.scope_filter_label',
+      search_label: 'settings.browse.search_label',
       search_placeholder: 'settings.browse.search_placeholder',
       showing: 'settings.browse.showing',
       title: 'settings.browse.title',
@@ -60,39 +61,34 @@ export const keys = {
       value_type_label: 'settings.form.value_type_label',
     },
     modules: {
-      back_link: 'settings.modules.back_link',
       browse_free_form_link: 'settings.modules.browse_free_form_link',
       browse_link: 'settings.modules.browse_link',
-      description: 'settings.modules.description',
+      default_value: 'settings.modules.default_value',
       empty_title: 'settings.modules.empty_title',
       env_var_hint: 'settings.modules.env_var_hint',
-      env_var_not_read_hint: 'settings.modules.env_var_not_read_hint',
       field_count: 'settings.modules.field_count',
       field_count_one: 'settings.modules.field_count_one',
       field_count_other: 'settings.modules.field_count_other',
       head_title: 'settings.modules.head_title',
-      heading_suffix: 'settings.modules.heading_suffix',
       last_test_failure: 'settings.modules.last_test_failure',
       last_test_success: 'settings.modules.last_test_success',
       managed_description: 'settings.modules.managed_description',
       managed_open: 'settings.modules.managed_open',
       managed_title: 'settings.modules.managed_title',
-      no_fields: 'settings.modules.no_fields',
+      module_picker_label: 'settings.modules.module_picker_label',
+      navigation_label: 'settings.modules.navigation_label',
+      no_results: 'settings.modules.no_results',
       overridden_count: 'settings.modules.overridden_count',
       overridden_count_one: 'settings.modules.overridden_count_one',
       overridden_count_other: 'settings.modules.overridden_count_other',
+      search_label: 'settings.modules.search_label',
       search_placeholder: 'settings.modules.search_placeholder',
-      secret_badge: 'settings.modules.secret_badge',
       secret_write_only: 'settings.modules.secret_write_only',
       source_db: 'settings.modules.source_db',
       source_db_ignored_for_env: 'settings.modules.source_db_ignored_for_env',
-      table: {
-        default: 'settings.modules.table.default',
-        description: 'settings.modules.table.description',
-        env_var: 'settings.modules.table.env_var',
-        field: 'settings.modules.table.field',
-        value: 'settings.modules.table.value',
-      },
+      source_default: 'settings.modules.source_default',
+      source_env: 'settings.modules.source_env',
+      source_unsaved: 'settings.modules.source_unsaved',
       test_connection: 'settings.modules.test_connection',
       test_connection_generic: 'settings.modules.test_connection_generic',
       test_failed: 'settings.modules.test_failed',
@@ -103,18 +99,26 @@ export const keys = {
       unsaved_count_other: 'settings.modules.unsaved_count_other',
     },
     modules_form: {
+      discard: 'settings.modules_form.discard',
+      discard_changes: 'settings.modules_form.discard_changes',
+      discard_title: 'settings.modules_form.discard_title',
       env_pinned: 'settings.modules_form.env_pinned',
+      hide_secret: 'settings.modules_form.hide_secret',
       invalid_json: 'settings.modules_form.invalid_json',
+      leave_warning: 'settings.modules_form.leave_warning',
       not_set: 'settings.modules_form.not_set',
       option_off: 'settings.modules_form.option_off',
       option_on: 'settings.modules_form.option_on',
       requires_restart: 'settings.modules_form.requires_restart',
       reset_to_default: 'settings.modules_form.reset_to_default',
+      revert_field: 'settings.modules_form.revert_field',
       save: 'settings.modules_form.save',
       save_failed: 'settings.modules_form.save_failed',
       saved_toast: 'settings.modules_form.saved_toast',
       saving: 'settings.modules_form.saving',
+      secret_not_set: 'settings.modules_form.secret_not_set',
       set_new_value: 'settings.modules_form.set_new_value',
+      show_secret: 'settings.modules_form.show_secret',
       validation_failed: 'settings.modules_form.validation_failed',
     },
     nav: {
@@ -143,6 +147,23 @@ export const keys = {
       scope: 'settings.table.scope',
       value: 'settings.table.value',
       value_type: 'settings.table.value_type',
+    },
+    validation: {
+      boolean: 'settings.validation.boolean',
+      choice: 'settings.validation.choice',
+      greater_than: 'settings.validation.greater_than',
+      greater_than_equal: 'settings.validation.greater_than_equal',
+      integer: 'settings.validation.integer',
+      json: 'settings.validation.json',
+      less_than: 'settings.validation.less_than',
+      less_than_equal: 'settings.validation.less_than_equal',
+      number: 'settings.validation.number',
+      required: 'settings.validation.required',
+      string_too_long: 'settings.validation.string_too_long',
+      string_too_short: 'settings.validation.string_too_short',
+      too_long: 'settings.validation.too_long',
+      url: 'settings.validation.url',
+      url_scheme: 'settings.validation.url_scheme',
     },
     value_types: {
       bool: 'settings.value_types.bool',
@@ -180,6 +201,7 @@ type ModuleTranslationResources = {
   readonly 'settings.browse.previous': '';
   readonly 'settings.browse.scope_all': '';
   readonly 'settings.browse.scope_filter_label': '';
+  readonly 'settings.browse.search_label': '';
   readonly 'settings.browse.search_placeholder': '';
   readonly 'settings.browse.showing': '';
   readonly 'settings.browse.title': '';
@@ -206,35 +228,32 @@ type ModuleTranslationResources = {
   readonly 'settings.form.value_label': '';
   readonly 'settings.form.value_placeholder': '';
   readonly 'settings.form.value_type_label': '';
-  readonly 'settings.modules.back_link': '';
   readonly 'settings.modules.browse_free_form_link': '';
   readonly 'settings.modules.browse_link': '';
-  readonly 'settings.modules.description': '';
+  readonly 'settings.modules.default_value': '';
   readonly 'settings.modules.empty_title': '';
   readonly 'settings.modules.env_var_hint': '';
-  readonly 'settings.modules.env_var_not_read_hint': '';
   readonly 'settings.modules.field_count_one': '';
   readonly 'settings.modules.field_count_other': '';
   readonly 'settings.modules.head_title': '';
-  readonly 'settings.modules.heading_suffix': '';
   readonly 'settings.modules.last_test_failure': '';
   readonly 'settings.modules.last_test_success': '';
   readonly 'settings.modules.managed_description': '';
   readonly 'settings.modules.managed_open': '';
   readonly 'settings.modules.managed_title': '';
-  readonly 'settings.modules.no_fields': '';
+  readonly 'settings.modules.module_picker_label': '';
+  readonly 'settings.modules.navigation_label': '';
+  readonly 'settings.modules.no_results': '';
   readonly 'settings.modules.overridden_count_one': '';
   readonly 'settings.modules.overridden_count_other': '';
+  readonly 'settings.modules.search_label': '';
   readonly 'settings.modules.search_placeholder': '';
-  readonly 'settings.modules.secret_badge': '';
   readonly 'settings.modules.secret_write_only': '';
   readonly 'settings.modules.source_db': '';
   readonly 'settings.modules.source_db_ignored_for_env': '';
-  readonly 'settings.modules.table.default': '';
-  readonly 'settings.modules.table.description': '';
-  readonly 'settings.modules.table.env_var': '';
-  readonly 'settings.modules.table.field': '';
-  readonly 'settings.modules.table.value': '';
+  readonly 'settings.modules.source_default': '';
+  readonly 'settings.modules.source_env': '';
+  readonly 'settings.modules.source_unsaved': '';
   readonly 'settings.modules.test_connection': '';
   readonly 'settings.modules.test_connection_generic': '';
   readonly 'settings.modules.test_failed': '';
@@ -242,18 +261,26 @@ type ModuleTranslationResources = {
   readonly 'settings.modules.title': '';
   readonly 'settings.modules.unsaved_count_one': '';
   readonly 'settings.modules.unsaved_count_other': '';
+  readonly 'settings.modules_form.discard': '';
+  readonly 'settings.modules_form.discard_changes': '';
+  readonly 'settings.modules_form.discard_title': '';
   readonly 'settings.modules_form.env_pinned': '';
+  readonly 'settings.modules_form.hide_secret': '';
   readonly 'settings.modules_form.invalid_json': '';
+  readonly 'settings.modules_form.leave_warning': '';
   readonly 'settings.modules_form.not_set': '';
   readonly 'settings.modules_form.option_off': '';
   readonly 'settings.modules_form.option_on': '';
   readonly 'settings.modules_form.requires_restart': '';
   readonly 'settings.modules_form.reset_to_default': '';
+  readonly 'settings.modules_form.revert_field': '';
   readonly 'settings.modules_form.save': '';
   readonly 'settings.modules_form.save_failed': '';
   readonly 'settings.modules_form.saved_toast': '';
   readonly 'settings.modules_form.saving': '';
+  readonly 'settings.modules_form.secret_not_set': '';
   readonly 'settings.modules_form.set_new_value': '';
+  readonly 'settings.modules_form.show_secret': '';
   readonly 'settings.modules_form.validation_failed': '';
   readonly 'settings.nav.settings': '';
   readonly 'settings.permission_group': '';
@@ -274,6 +301,21 @@ type ModuleTranslationResources = {
   readonly 'settings.table.scope': '';
   readonly 'settings.table.value': '';
   readonly 'settings.table.value_type': '';
+  readonly 'settings.validation.boolean': '';
+  readonly 'settings.validation.choice': '';
+  readonly 'settings.validation.greater_than': '';
+  readonly 'settings.validation.greater_than_equal': '';
+  readonly 'settings.validation.integer': '';
+  readonly 'settings.validation.json': '';
+  readonly 'settings.validation.less_than': '';
+  readonly 'settings.validation.less_than_equal': '';
+  readonly 'settings.validation.number': '';
+  readonly 'settings.validation.required': '';
+  readonly 'settings.validation.string_too_long': '';
+  readonly 'settings.validation.string_too_short': '';
+  readonly 'settings.validation.too_long': '';
+  readonly 'settings.validation.url': '';
+  readonly 'settings.validation.url_scheme': '';
   readonly 'settings.value_types.bool': '';
   readonly 'settings.value_types.float': '';
   readonly 'settings.value_types.int': '';

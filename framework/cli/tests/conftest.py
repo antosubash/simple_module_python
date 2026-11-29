@@ -27,7 +27,7 @@ def _no_pypi_version_check(monkeypatch):
 
 @pytest.fixture
 def fake_pypi():
-    """Return a factory building a `package-update` fetcher stub.
+    """Return a factory building a package update fetcher stub.
 
     Takes `{dist_name: latest_version}` and answers only for those names;
     anything else raises the 404 the real fetcher would see. Keeps the CLI

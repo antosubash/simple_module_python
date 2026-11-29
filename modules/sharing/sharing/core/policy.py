@@ -2,11 +2,12 @@
 
 ::
 
+    from notes.core.constants import Permissions
     from sharing.core.policy import share_exists_for
 
     NOTE_POLICY = OwnedResourcePolicy(
         Note.owner_id,
-        bypass_perm=PERM_NOTES_MANAGE,
+        bypass_perm=Permissions.MANAGE,
         share_exists=share_exists_for(NOTE_TYPE, Note.id),
     )
 """

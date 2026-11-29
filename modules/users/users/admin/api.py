@@ -15,6 +15,7 @@ from simple_module_hosting.auth.permissions import RequiresPermission
 from simple_module_hosting.frontend.pagination import page_params
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from users.admin.api_detail import detail_router
 from users.admin.events import publish_admin_event
 from users.admin.links import admin_link_base
 from users.admin.service import UserService
@@ -54,6 +55,7 @@ admin_router = APIRouter(
 
 # Bulk invite and resend live in their own modules (this file is near the
 # 300-line cap) but mount here so they inherit the users.manage guard above.
+admin_router.include_router(detail_router)
 admin_router.include_router(bulk_router)
 admin_router.include_router(resend_router)
 
@@ -106,13 +108,14 @@ async def admin_invite_user(
         )
     except fa_exceptions.UserAlreadyExists:
         raise HTTPException(status_code=409, detail=_DUPLICATE_EMAIL) from None
+    invited_email = user.email or data.email
     mail_options = request_mail_options(mailer, request)
-    db.on_commit(lambda: mailer.send_invite(user.email, token, invited_by_name, **mail_options))
+    db.on_commit(lambda: mailer.send_invite(invited_email, token, invited_by_name, **mail_options))
     await publish_admin_event(
         bus,
         UserInvited(
             user_id=user.id,
-            email=user.email,
+            email=invited_email,
             invited_by=(str(invited_by.id) if invited_by else None),
         ),
         db,
@@ -148,7 +151,7 @@ async def admin_create_user(
     except fa_exceptions.InvalidPasswordException as exc:
         raise HTTPException(status_code=400, detail=exc.reason) from None
     await publish_admin_event(
-        bus, UserCreated(user_id=user.id, email=user.email, created_by=created_by), db
+        bus, UserCreated(user_id=user.id, email=user.email or data.email, created_by=created_by), db
     )
     return service.to_list_item(user)
 
@@ -161,7 +164,12 @@ async def admin_update_user(
 ):
     """Update a user's email and full name."""
     try:
-        user = await service.update_details(user_id, data.email, data.full_name)
+        user = await service.update_details(
+            user_id,
+            data.email,
+            data.full_name,
+            update_full_name="full_name" in data.model_fields_set,
+        )
     except UserNotFoundError:
         raise HTTPException(status_code=404, detail="User not found") from None
     except EmailAlreadyExistsError:

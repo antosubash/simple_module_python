@@ -9,7 +9,7 @@ principal-resolver registry. Apps register additional resolvers from their
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -30,9 +30,11 @@ class AuthState:
     principal_resolvers: list[PrincipalResolver] = field(default_factory=list)
     # Run once a principal has resolved (any credential source), before downstream
     # middleware; anonymous requests never reach them.
-    # A guard is a sync callable returning a refusal response or None to continue.
+    # A guard is a sync or async callable returning a refusal response or None to continue.
     # An exception propagates (a 500), so a broken guard fails closed, never open.
-    principal_guards: list[Callable[[Request], Response | None]] = field(default_factory=list)
+    principal_guards: list[Callable[[Request], Response | Awaitable[Response | None] | None]] = (
+        field(default_factory=list)
+    )
 
 
 __all__ = ["AuthState"]

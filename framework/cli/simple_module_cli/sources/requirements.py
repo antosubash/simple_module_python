@@ -1,4 +1,4 @@
-"""PEP 508 requirement rewriting for ``smpy package-update``.
+"""PEP 508 requirement rewriting for ``smpy update``.
 
 Split out of ``package_update`` so the version-bump rules live in one place
 with their own tests, and so neither file approaches the 300-line cap.
