@@ -128,3 +128,48 @@ def test_rejected_field_error_is_linked_and_focused(authenticated_page: Page) ->
 
     control.fill("")
     expect(control).not_to_have_attribute("aria-invalid", "true")
+
+
+def test_browser_back_guard_preserves_unsaved_draft(authenticated_page: Page) -> None:
+    """Cancelling browser Back on a dirty settings form keeps URL, history index,
+    and draft intact; accepting navigates back once without double-prompting (#1174)."""
+    page = authenticated_page
+    page.goto("/dashboard/")
+    page.locator('a[href="/admin/settings/"], a[href="/admin/settings"]').first.click()
+    expect(page).to_have_url(re.compile(r"/admin/settings/"))
+
+    page.get_by_role("button", name=re.compile(r"^Users\b")).click()
+    control = page.get_by_label(BASE_URL_LABEL, exact=True)
+    control.fill("https://draft-back.example.com")
+    expect(control).to_have_value("https://draft-back.example.com")
+
+    settings_url = page.url
+    idx_before = page.evaluate("() => window.navigation?.currentEntry?.index")
+    dialogs: list[str] = []
+    should_accept = False
+
+    def handle_dialog(dialog) -> None:
+        dialogs.append(dialog.message)
+        if should_accept:
+            dialog.accept()
+        else:
+            dialog.dismiss()
+
+    page.on("dialog", handle_dialog)
+    try:
+        with page.expect_event("dialog"):
+            page.evaluate("() => window.history.back()")
+        expect(page).to_have_url(settings_url)
+        expect(control).to_have_value("https://draft-back.example.com")
+        if idx_before is not None:
+            assert page.evaluate("() => window.navigation.currentEntry.index") == idx_before
+        assert len(dialogs) == 1
+
+        dialogs.clear()
+        should_accept = True
+        with page.expect_event("dialog"):
+            page.evaluate("() => window.history.back()")
+        expect(page).to_have_url(re.compile(r"/dashboard/?$"))
+        assert len(dialogs) == 1
+    finally:
+        page.remove_listener("dialog", handle_dialog)

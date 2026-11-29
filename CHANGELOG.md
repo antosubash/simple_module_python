@@ -16,6 +16,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- CLI: `smpy fix-imports` rewrites imports of the framework paths deprecated by the domain-area layout moves (`import`, `from … import`, `from pkg import moved_module`, attribute chains and dotted strings) to their new area paths; `--check` fails CI while old paths remain and `--diff` previews. The rename table is generated from the registered shims by `scripts/gen_import_renames.py` (#1148).
 - CLI / Hosting: `smpy new` now scaffolds a `cli/` project CLI package (as a sibling uv workspace member wired to `simple_module_remote`) and includes `simple_module_api_tokens` by default (`--no-cli` to opt out, `--cli-name` to override the command name), adds `make cli-schema` / `make ci-cli-schema-fresh` targets and CI/release workflows, adds idempotent `smpy add cli` (never overwrites edited files and reports `api_tokens` setup steps when missing), and adds `smpy openapi export --app <module:factory>` to export the real host app offline without a database (#1181).
 - Project CLI (`simple_module_remote`): curated command provider interface (`CuratedProvider`, `CuratedContext`, `CuratedError`, required-operation gating with `doctor` reporting for hidden providers, `Provider: <name>` help attribution, `raw` fallback preservation, and `[curated] providers = [...]` allowlisted `simple_module_remote.commands` entry points) plus first-party curated command groups for `users`, `settings` (including `is_secret`-aware `export`/`import` with `0600` output and mask refusal, plus cross-environment `diff`), and `tenants` (#1180).
 - ApiTokens / Project CLI: RFC 8628-inspired browser device-approval login (`POST /api/api_tokens/device/start`, `POST /api/api_tokens/device/token`, session-only + CSRF-protected `/api-tokens/device` approval UI, `api_tokens_device_request` table in migration `e7f1b9c3d405`, Fernet-sealed one-time token delivery, bad-code lockout, rate limits, and audit trail) and `smdev login [--no-browser]` with automatic `whoami` verification and best-effort `schema sync` (#1179).
@@ -32,6 +33,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Framework: move the planned removal version for the 143 domain-area layout compatibility shims (`simple_module_{core,db,hosting,inertia,test}`) from `0.0.52` to `0.0.55` (#1148).
 - Hosting: `login_redirect_url` now falls back to `/` when the Dashboard module is not installed instead of picking the first arbitrary module view prefix (#1232).
 - Inertia / Hosting: authenticated HTML responses now emit `Cache-Control: private, no-store` (with `ETag` removed) and authenticated Inertia pages enable `encryptHistory` by default so signed-in pages are not restorable via Back after logout (#1232).
 - UI: darken `--input` border contrast in light and dark themes to meet WCAG 1.4.11 (≥ 3:1), expand touch targets on `Input`, `Checkbox`, and `RadioGroupItem`, and prevent horizontal overflow in `SidebarLayout` at 200% zoom (#1232).
@@ -52,6 +54,11 @@ All notable changes to this project are documented in this file. The format is b
 - Testing / CLI: set `asyncio_default_fixture_loop_scope = "function"` in root `pyproject.toml` and `smpy new` workspace/host `pyproject.toml` templates to silence `pytest-asyncio`'s `PytestDeprecationWarning` (#1291).
 - File storage / Background tasks: non-eager `enqueue_after_commit` publishes (including multipart upload checksum scheduling) now offload off the event loop with a bounded timeout, `retry=False`, and `max_retries=0` so an unreachable or stalled broker logs a warning instead of hanging upload completion or blocking the event loop (#1288).
 - File storage: generic `/api/file-storage/uploads/{id}*` routes now refuse module-owned upload sessions (`owner_module` set) with 404 so only the owning module can resume, upload parts for, complete, or abort them (#1289).
+- **Behaviour change:** `useLeaveGuard` confirms browser Back/Forward navigation with the same prompt as link visits; when the Navigation API is available, cancelling a same-document traversal prevents it before history index or `popstate` changes (falling back to `popstate` capture for non-cancelable same-document traversals or browsers without the Navigation API), suppresses Inertia remounts on hash-only traversals, and avoids duplicate prompts on recovery reloads (#1174).
+
+### Security
+
+- **Behaviour change:** `ForwardedHostMiddleware` no longer widens a `trusted_proxy` CIDR that has host bits set (`10.0.0.5/24` used to trust all of `10.0.0.0/24`). Such an entry now trusts no peer, matching uvicorn's `ProxyHeadersMiddleware`, and boot logs a WARNING naming the intended network. Write the network address (`10.0.0.0/24`) instead.
 
 ### Security
 
