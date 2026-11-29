@@ -15,9 +15,15 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection
 from enum import StrEnum
-from typing import Any
+from typing import Any, NamedTuple
 
-from simple_module_core.modules.app_state import get_tenant_exists, get_tenant_members
+from simple_module_core.modules.app_state import (
+    get_services,
+    get_tenant_exists,
+    get_tenant_members,
+    get_tenant_slug,
+    get_user_tenants,
+)
 
 TENANT_ROLE_PREFIX = "tenant:"
 
@@ -40,6 +46,21 @@ class TenancyMode(StrEnum):
 
     SINGLE = "single"
     MULTI = "multi"
+
+
+def request_tenant_id(request: Any) -> str | None:
+    """The effective tenant for authorization and flags, without binding DB scope.
+
+    Single-tenant hosts publish their install ID on the database state, even
+    when requests stay unbound so reads can see every row. Bare apps without
+    that state retain their request's tenant; multi-tenant hosts never fall back.
+    """
+    sm = get_services(request.app)
+    if getattr(sm, "tenancy", TenancyMode.SINGLE) is TenancyMode.SINGLE:
+        default = getattr(getattr(sm, "db", None), "default_tenant_id", None)
+        if default:
+            return default
+    return getattr(request.state, "tenant_id", None)
 
 
 def tenant_role(name: str) -> str:
@@ -80,6 +101,21 @@ async def tenant_exists(app: Any, tenant_id: str) -> bool | None:
     return bool(await check(tenant_id))
 
 
+TenantSlug = Callable[[str], Awaitable[str | None]]
+"""``async (tenant_id) -> slug | None``: the human-readable slug of a tenant."""
+
+
+async def tenant_slug(app: Any, tenant_id: str) -> str | None:
+    """The slug of ``tenant_id``, or ``None`` when unknown or no module owns tenants.
+
+    The ``tenants`` module publishes ``app.state.tenant_slug`` (a :data:`TenantSlug`);
+    clients that show or accept a slug (``/api/_meta/whoami``, the CLI's ``--tenant``)
+    ask through this without importing that module.
+    """
+    lookup: TenantSlug | None = get_tenant_slug(app)
+    return None if lookup is None else await lookup(tenant_id)
+
+
 TenantMembers = Callable[[Any, str, Collection[str] | None], Awaitable[Collection[str]]]
 """``async (db, tenant_id, user_ids) -> the subset of user_ids that are members``.
 
@@ -108,14 +144,39 @@ async def tenant_member_ids(
     return set(await check(db, tenant_id, user_ids))
 
 
+class UserTenant(NamedTuple):
+    """One active tenant membership belonging to a user."""
+
+    id: str
+    slug: str
+    name: str
+    role: str
+
+
+UserTenants = Callable[[str], Awaitable[list[UserTenant]]]
+"""``async (user_id) -> list[UserTenant]``: active tenant memberships of a user."""
+
+
+async def user_tenants(app: Any, user_id: str) -> list[UserTenant] | None:
+    """Active tenant memberships for *user_id*, or ``None`` when no tenants module is installed."""
+    lookup: UserTenants | None = get_user_tenants(app)
+    return None if lookup is None else list(await lookup(user_id))
+
+
 __all__ = [
     "TENANT_ROLE_PREFIX",
     "TenancyMode",
     "TenantExists",
     "TenantMembers",
     "TenantRole",
+    "TenantSlug",
+    "UserTenant",
+    "UserTenants",
     "is_tenant_role",
+    "request_tenant_id",
     "tenant_exists",
     "tenant_member_ids",
     "tenant_role",
+    "tenant_slug",
+    "user_tenants",
 ]

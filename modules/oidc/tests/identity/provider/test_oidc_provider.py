@@ -124,8 +124,22 @@ def test_roles_claim_path_exact_key_then_dotted_path(path, claims):
         client_id="my-app",
         client_secret="secret",
         roles_claim_path=path,
+        role_mapping={"admin": "admin"},
     )
     ctx = OidcAuthProvider(settings)._claims_to_user_context(
         {"sub": "s-1", **claims}, cache_id="cache"
     )
     assert ctx.roles == ["admin"]
+
+
+def test_default_role_mapping_grants_no_privileges():
+    settings = OidcSettings(
+        provider="entra",
+        tenant_id="test-tenant",
+        client_id="my-app",
+        client_secret="secret",
+    )
+    ctx = OidcAuthProvider(settings)._claims_to_user_context(
+        {"oid": "u-1", "roles": ["admin", "user"]}, cache_id="cache"
+    )
+    assert ctx.roles == []

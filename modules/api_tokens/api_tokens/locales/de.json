@@ -101,5 +101,44 @@
     "confirm": "Alle widerrufen",
     "cancel": "Abbrechen"
   },
-  "permission_group": "API-Tokens"
+  "permission_group": "API-Tokens",
+  "settings_form": {
+    "title": "API-Tokens",
+    "description": "Grenzen für persönliche Zugriffstokens und Dienstschlüssel.",
+    "fields": {
+      "max_lifetime_days": {
+        "label": "Maximale Token-Gültigkeit (Tage)",
+        "help": "Die längste Laufzeit, die ein neues Token erhalten kann. Bestehende Tokens behalten ihr Ablaufdatum."
+      }
+    }
+  },
+  "device": {
+    "title": "CLI-Anmeldung bestätigen",
+    "description": "Bestätigen Sie den im Terminal angezeigten Code, um diesem Befehlszeilenprogramm ein persönliches Zugriffstoken auszustellen.",
+    "code_label": "Bestätigungscode",
+    "code_placeholder": "XXXX-XXXX",
+    "continue": "Weiter",
+    "confirm_heading": "Prüfen Sie, ob dieser Code mit Ihrem Terminal übereinstimmt",
+    "client": "Client",
+    "hostname": "Rechner",
+    "server": "Server",
+    "tenant": "Organisation",
+    "no_tenants": "Sie gehören keiner aktiven Organisation an.",
+    "scopes_select_all": "Alle auswählen",
+    "scopes_clear": "Auswahl aufheben",
+    "approve": "Genehmigen",
+    "deny": "Ablehnen",
+    "approved_title": "CLI-Anmeldung genehmigt",
+    "approved_description": "Ein persönliches Zugriffstoken ({name}) wurde erstellt. Sie können diesen Tab schließen und zum Terminal zurückkehren.",
+    "denied_title": "CLI-Anmeldung abgelehnt",
+    "denied_description": "Die Anmeldeanfrage wurde abgelehnt. Es wurde kein Token erstellt. Sie können diesen Tab schließen.",
+    "manage_tokens": "API-Tokens verwalten",
+    "errors": {
+      "invalid_code": "Dieser Bestätigungscode ist ungültig. Prüfen Sie den Code im Terminal und versuchen Sie es erneut.",
+      "expired": "Dieser Bestätigungscode ist abgelaufen. Starten Sie den Anmeldebefehl im Terminal erneut.",
+      "locked": "Zu viele Fehlversuche. Diese Anmeldeanfrage wurde gesperrt — starten Sie die Anmeldung erneut.",
+      "already_handled": "Diese Anmeldeanfrage wurde bereits bearbeitet.",
+      "tenant_invalid": "Wählen Sie eine aktive Organisation, der Sie angehören."
+    }
+  }
 }

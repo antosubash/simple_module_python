@@ -76,3 +76,7 @@ def part_path(upload_id: uuid.UUID, part_no: int) -> str:
     return constants.ROUTE_PREFIX_API + constants.PATH_UPLOAD_PART.format(
         upload_id=upload_id, part_no=part_no
     )
+
+
+def strip_etag(value: str) -> str:
+    return value.strip('"')

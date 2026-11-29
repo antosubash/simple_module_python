@@ -5,8 +5,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit, urlunsplit
 
 from users.core.oauth_settings import is_tenant_guid
+from users.oauth.oidc_retry import OidcDiscovery
 from users.oauth.providers import OAuthProvider
 
 if TYPE_CHECKING:
@@ -60,21 +62,35 @@ def _oidc(settings: UsersSettings) -> OAuthProvider | None:
         and settings.oauth_oidc_discovery_url
     ):
         return None
-    from httpx_oauth.clients.openid import OpenID, OpenIDConfigurationError
+    from httpx_oauth.clients.openid import OpenIDConfigurationError
+
+    from users.oauth.oidc import GenericOidc
 
     try:
-        client = OpenID(
+        client: GenericOidc | OidcDiscovery = GenericOidc(
             settings.oauth_oidc_client_id,
             settings.oauth_oidc_client_secret,
             settings.oauth_oidc_discovery_url,
             name="oidc",
         )
-    except OpenIDConfigurationError:
-        logger.exception(
-            "OIDC discovery failed for %s — provider disabled", settings.oauth_oidc_discovery_url
+    except (OpenIDConfigurationError, ValueError, KeyError, TypeError, IndexError):
+        try:
+            url = urlsplit(settings.oauth_oidc_discovery_url)
+            safe_url = urlunsplit((url.scheme, url.netloc.rsplit("@", 1)[-1], url.path, "", ""))
+        except ValueError:
+            safe_url = "<invalid discovery URL>"
+        logger.warning(
+            "OIDC discovery failed for %s — sign-in temporarily unavailable; "
+            "retrying on demand with backoff",
+            safe_url,
         )
-        return None
-    return OAuthProvider("oidc", settings.oauth_oidc_display_name or "OIDC", client)
+        client = OidcDiscovery(settings)
+    return OAuthProvider(
+        "oidc",
+        settings.oauth_oidc_display_name or "OIDC",
+        client,
+        associate_by_email=settings.oauth_oidc_associate_by_email,
+    )
 
 
 def _microsoft_client(settings: UsersSettings) -> BaseOAuth2:

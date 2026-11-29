@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import Final
 
 from simple_module_core.access.permissions import PermissionCatalogue
-from simple_module_core.runtime.deprecation import deprecate
 
 # Re-exported (#500): these now live with the table in the framework.
 from simple_module_db.queries.stored_settings import (  # noqa: F401
@@ -96,17 +95,6 @@ class Permissions(PermissionCatalogue, group=PERM_GROUP, label_key="settings.per
     # The four permissions above remain platform-operator permissions.
     TENANT_EDIT = "settings.tenant.edit"
 
-
-deprecate(
-    "settings PERM_* constants",
-    remove_in="0.0.50",
-    use="settings.core.constants.Permissions",
-)
-PERM_VIEW: Final = Permissions.VIEW
-PERM_CREATE: Final = Permissions.CREATE
-PERM_EDIT: Final = Permissions.EDIT
-PERM_DELETE: Final = Permissions.DELETE
-PERM_TENANT_EDIT: Final = Permissions.TENANT_EDIT
 
 ALL_PERMISSIONS: Final = tuple(Permissions)
 

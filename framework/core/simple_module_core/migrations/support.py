@@ -22,7 +22,7 @@ def resolve_project_root(*, fallback: Path | None = None) -> Path:
     except RuntimeError:
         home = None
     for depth, root in enumerate((cwd, *cwd.parents[:_PROJECT_WALK_LIMIT])):
-        if root == home or (root != cwd and root.stat().st_mode & 0o002):
+        if root != cwd and (root == home or root.stat().st_mode & 0o002):
             break
         if any((root / marker).exists() for marker in _PROJECT_MARKERS):
             return root
@@ -32,6 +32,7 @@ def resolve_project_root(*, fallback: Path | None = None) -> Path:
             if (
                 root.name == "host"
                 and depth < _PROJECT_WALK_LIMIT
+                and root != home
                 and parent != home
                 and not parent.stat().st_mode & 0o002
                 and any(
@@ -45,6 +46,8 @@ def resolve_project_root(*, fallback: Path | None = None) -> Path:
             return root
         if package_root is None and (root / "pyproject.toml").is_file():
             package_root = root
+        if root == home:
+            break
     return package_root or fallback or cwd
 
 

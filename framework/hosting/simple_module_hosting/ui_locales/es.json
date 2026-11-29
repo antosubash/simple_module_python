@@ -1,4 +1,7 @@
 {
+  "actions": {
+    "close": "Cerrar"
+  },
   "errors": {
     "generic_title": "Algo salió mal",
     "generic_description": "La página encontró un error inesperado. Intenta recargar o volver al inicio.",
@@ -6,7 +9,10 @@
     "go_home_button": "Ir al inicio"
   },
   "nav": {
-    "admin": "Administración"
+    "admin": "Administración",
+    "sidebar": "Navegación de la sección",
+    "footer": "Enlaces del pie de página",
+    "breadcrumb": "Ruta de navegación"
   },
   "switcher": {
     "label": "Cambiar idioma",

@@ -47,7 +47,9 @@ export function UserCards({ users }: { users: UserListItem[] }) {
         <Link
           key={user.id}
           href={`/admin/users/${user.id}`}
-          aria-label={t(keys.users.user_row.open_aria, { email: user.email })}
+          aria-label={t(keys.users.user_row.open_aria, {
+            email: user.email ?? user.full_name ?? user.id,
+          })}
           className={cn(
             'flex min-h-11 items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-sm',
             user.state === 'disabled' && 'opacity-60',
@@ -61,10 +63,12 @@ export function UserCards({ users }: { users: UserListItem[] }) {
                 : 'bg-secondary text-muted-foreground',
             )}
           >
-            {initials(user.full_name, user.email)}
+            {initials(user.full_name, user.email ?? '')}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{user.email}</span>
+            <span className="block truncate text-sm font-medium">
+              {user.email ?? user.full_name ?? '—'}
+            </span>
             <span className={cn('mt-0.5 block truncate text-xs', META_TONE[user.state])}>
               {metaFor(user)}
             </span>

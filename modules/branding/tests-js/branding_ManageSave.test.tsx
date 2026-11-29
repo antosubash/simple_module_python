@@ -66,4 +66,29 @@ describe('branding Manage publish', () => {
     expect(toast.error).toHaveBeenCalledWith(`${keys.branding.manage.error_toast}: bad colour`);
     expect(reload).not.toHaveBeenCalled();
   });
+
+  it('disables publish and shows an inline error when app name is cleared', () => {
+    render(<Manage {...props()} />);
+    const input = screen.getByLabelText(keys.branding.manage.app_name_label);
+    const publishBtn = screen.getByRole('button', { name: keys.branding.manage.publish });
+
+    fireEvent.change(input, { target: { value: '   ' } });
+    expect(publishBtn).toBeDisabled();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(keys.branding.manage.app_name_required);
+
+    fireEvent.change(input, { target: { value: '\u0085' } });
+    expect(publishBtn).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: '\u001c' } });
+    expect(publishBtn).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: '\ufeff' } });
+    expect(publishBtn).toBeEnabled();
+
+    fireEvent.change(input, { target: { value: 'Globex' } });
+    expect(publishBtn).toBeEnabled();
+    expect(input).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });

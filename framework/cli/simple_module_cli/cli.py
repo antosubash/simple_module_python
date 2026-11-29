@@ -44,7 +44,6 @@ from simple_module_cli.sources._project_cli_check import (
     warn_if_not_the_apps_cli,
 )
 from simple_module_cli.sources.uv_workspace import find_workspace_root, is_workspace_member
-from simple_module_cli.updates.package_update import package_update
 
 app = typer.Typer(
     help="SimpleModule developer CLI.",
@@ -63,7 +62,6 @@ app.command("gen")(gen_command)
 app.command("dev")(dev_command)
 app.command("add")(add_module)
 app.command("update")(update_modules)
-app.command("package-update")(package_update)
 app.add_typer(docker_app, name="docker")
 app.add_typer(skills_app, name="skills")
 app.add_typer(module_app, name="module")

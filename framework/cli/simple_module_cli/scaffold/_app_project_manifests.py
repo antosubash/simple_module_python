@@ -49,7 +49,8 @@ _APP_NPM_DEV_DEPS = {
     "@vitejs/plugin-react": "^6.1.1",
     "tailwindcss": "^4.0.0",
     "typescript": "^7.0.2",
-    "vite": "^8.2.2",
+    # 8.4 needs @simple-module-py/ui without package self-imports (#1245).
+    "vite": "^8.4.0",
 }
 
 # `@tailwindcss/typography` (pulled in by @simple-module-py/ui) pins

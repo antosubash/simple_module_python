@@ -40,7 +40,9 @@ it('configures a consuming app from generated manifests and hashes app-owned key
     'serve',
   );
   expect(config.resolve.alias).toContainEqual({ find: '@example/widget', replacement: pkg });
+  expect(config.resolve.alias).toContainEqual({ find: '#host', replacement: root });
   expect(config.server.fs.allow).toContain(pkg);
+  expect(config.server.fs.allow).toContain(root);
   expect(config.optimizeDeps.entries).toContain(`${pkg}/pages/**/*.tsx`);
   expect(config.resolve.dedupe).toContain('@inertiajs/react');
   expect(config.optimizeDeps.rolldownOptions?.resolve?.modules).toEqual([
@@ -50,4 +52,38 @@ it('configures a consuming app from generated manifests and hashes app-owned key
   expect(config.optimizeDeps.rolldownOptions?.transform?.define?.__SM_I18N_HASH__).toMatch(
     /^"[a-f0-9]{64}"$/,
   );
+});
+
+it('preserves an explicit app #host alias instead of shadowing it', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'smpy-plugin-host-alias-'));
+  dirs.push(root);
+  const customHostSrc = path.join(root, 'src');
+  const config = await resolveConfig(
+    {
+      root,
+      configFile: false,
+      envDir: false,
+      resolve: { alias: { '#host': customHostSrc } },
+      plugins: simpleModule({ root }),
+    },
+    'build',
+  );
+  const hostAliases = config.resolve.alias.filter((entry) => entry.find === '#host');
+  expect(hostAliases).toEqual([{ find: '#host', replacement: customHostSrc }]);
+
+  const regexAlias = { find: /^#host\/layout\//, replacement: `${customHostSrc}/` };
+  const regexConfig = await resolveConfig(
+    {
+      root,
+      configFile: false,
+      envDir: false,
+      resolve: { alias: [regexAlias] },
+      plugins: simpleModule({ root }),
+    },
+    'build',
+  );
+  const regexIdx = regexConfig.resolve.alias.findIndex((entry) => entry.find === regexAlias.find);
+  const defaultIdx = regexConfig.resolve.alias.findIndex((entry) => entry.find === '#host');
+  expect(regexIdx).toBeGreaterThanOrEqual(0);
+  expect(defaultIdx).toBeGreaterThan(regexIdx);
 });

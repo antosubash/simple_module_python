@@ -13,55 +13,48 @@ import {
   type SettingsFieldRendererProps,
   useExtensions,
 } from '@simple-module-py/ui/extensions';
-import { Suspense, useState } from 'react';
+import { TOUCH_TARGET_CLASS } from '@simple-module-py/ui/lib/utils';
+import { Suspense } from 'react';
 import { JsonInput } from './JsonInput';
+import { SecretInput } from './SecretInput';
 
 export type { FieldType } from '@simple-module-py/ui/extensions';
 export type FieldMeta = SettingsFieldMeta;
 const UNSET = '__unset__';
-type Props = SettingsFieldRendererProps;
+type Props = SettingsFieldRendererProps & {
+  /** Display text for a choice value; the raw value when omitted. */
+  choiceLabel?: (value: string) => string;
+};
 
 /** A stored override is the one thing on this screen someone put there. */
 const OVERRIDDEN = 'border-primary ring-[3px] ring-primary/10';
 
-export function FieldInput({ field, onChange, value, id }: Props) {
+export function FieldInput({
+  field,
+  onChange,
+  value,
+  id,
+  'aria-describedby': describedBy,
+  'aria-invalid': invalid,
+  choiceLabel = (value) => value,
+}: Props) {
   const registry = useExtensions();
   const { t } = useT();
-  const [revealed, setRevealed] = useState(false);
   const highlight = field.db_override ? OVERRIDDEN : '';
   const kind = field.input_type ?? field.type;
   const nullable = !!field.nullable;
 
-  if (field.is_secret && !revealed) {
-    // Not "Reveal": the server never returns the stored value, so there is
-    // nothing to uncover — only a new value to set. A reveal control here
-    // would promise something the API deliberately cannot deliver.
+  if (field.is_secret) {
     return (
-      <div
-        className={`flex h-9 items-center justify-between rounded-md border border-input px-3 py-1 ${highlight}`}
-      >
-        {/* A real input, not a styled span: the row's `<label htmlFor>` needs a
-            labelable control to point at, and putting the id on the button
-            instead would replace its own "Set new value" name with the field
-            name for anyone listening to it. */}
-        <input
-          id={id}
-          type="password"
-          value="••••••••••"
-          readOnly
-          className="min-w-0 flex-1 bg-transparent font-mono text-sm text-muted-foreground outline-none"
-        />
-        <button
-          type="button"
-          className="text-xs font-medium text-primary-700 hover:underline"
-          onClick={() => {
-            setRevealed(true);
-            onChange(field.name, ''); // start blank
-          }}
-        >
-          {t(keys.settings.modules_form.set_new_value)}
-        </button>
-      </div>
+      <SecretInput
+        field={field}
+        value={value}
+        onChange={onChange}
+        id={id}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
+        className={highlight}
+      />
     );
   }
 
@@ -69,7 +62,14 @@ export function FieldInput({ field, onChange, value, id }: Props) {
   if (Renderer) {
     return (
       <Suspense fallback={null}>
-        <Renderer field={field} value={value} onChange={onChange} id={id} />
+        <Renderer
+          field={field}
+          value={value}
+          onChange={onChange}
+          id={id}
+          aria-describedby={describedBy}
+          aria-invalid={invalid}
+        />
       </Suspense>
     );
   }
@@ -82,7 +82,12 @@ export function FieldInput({ field, onChange, value, id }: Props) {
         value={current}
         onValueChange={(next) => onChange(field.name, next === UNSET ? null : next === 'true')}
       >
-        <SelectTrigger id={id} className={`w-[160px] ${highlight}`}>
+        <SelectTrigger
+          id={id}
+          aria-describedby={describedBy}
+          aria-invalid={invalid}
+          className={`w-[160px] ${highlight}`}
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -98,6 +103,8 @@ export function FieldInput({ field, onChange, value, id }: Props) {
     return (
       <Switch
         id={id}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
         checked={!!value}
         onCheckedChange={(next) => onChange(field.name, next)}
         className={highlight}
@@ -110,13 +117,18 @@ export function FieldInput({ field, onChange, value, id }: Props) {
     // feedback on a typo a 422 after Save.
     return (
       <Select value={String(value ?? '')} onValueChange={(next) => onChange(field.name, next)}>
-        <SelectTrigger id={id} className={`w-full ${highlight}`}>
+        <SelectTrigger
+          id={id}
+          aria-describedby={describedBy}
+          aria-invalid={invalid}
+          className={`w-full ${highlight}`}
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {field.choices.map((choice) => (
             <SelectItem key={choice} value={choice}>
-              {choice}
+              {choiceLabel(choice)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -125,16 +137,40 @@ export function FieldInput({ field, onChange, value, id }: Props) {
   }
 
   if (kind === 'int' || kind === 'float') {
+    const mins = [
+      field.min,
+      kind === 'int' && field.exclusive_min != null ? Math.floor(field.exclusive_min) + 1 : null,
+    ].filter((v): v is number => v != null);
+    const maxs = [
+      field.max,
+      kind === 'int' && field.exclusive_max != null ? Math.ceil(field.exclusive_max) - 1 : null,
+    ].filter((v): v is number => v != null);
+    const minAttr = mins.length ? Math.max(...mins) : undefined;
+    const maxAttr = maxs.length ? Math.min(...maxs) : undefined;
+    const displayValue =
+      value === null || value === undefined || (typeof value === 'number' && Number.isNaN(value))
+        ? ''
+        : String(value);
+    const handleNumeric = (el: HTMLInputElement) => {
+      if (el.validity?.badInput) {
+        onChange(field.name, Number.NaN);
+        return;
+      }
+      onChange(field.name, el.value === '' ? null : Number(el.value));
+    };
     return (
       <Input
         id={id}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
         type="number"
         step={kind === 'int' ? '1' : 'any'}
-        value={String(value ?? '')}
-        onChange={(e) =>
-          onChange(field.name, e.target.value === '' ? null : Number(e.target.value))
-        }
-        className={`w-[120px] font-mono ${highlight}`}
+        min={minAttr}
+        max={maxAttr}
+        value={displayValue}
+        onInput={(e) => handleNumeric(e.currentTarget)}
+        onChange={(e) => handleNumeric(e.target)}
+        className={`w-full max-w-[200px] tabular-nums ${TOUCH_TARGET_CLASS} ${highlight}`}
       />
     );
   }
@@ -143,6 +179,8 @@ export function FieldInput({ field, onChange, value, id }: Props) {
     return (
       <JsonInput
         id={id}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
         name={field.name}
         value={value}
         nullable={nullable}
@@ -155,12 +193,14 @@ export function FieldInput({ field, onChange, value, id }: Props) {
   return (
     <Input
       id={id}
+      aria-describedby={describedBy}
+      aria-invalid={invalid}
       type="text"
       value={String(value ?? '')}
       onChange={(e) =>
         onChange(field.name, nullable && e.target.value === '' ? null : e.target.value)
       }
-      className={`font-mono ${highlight}`}
+      className={highlight}
     />
   );
 }

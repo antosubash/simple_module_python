@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from check_no_raw_fetch import find_raw_fetches, is_checked
+from scripts.check_no_raw_fetch import find_raw_fetches, is_checked
 
 
 def test_flags_unmarked_fetch():

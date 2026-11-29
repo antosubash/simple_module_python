@@ -99,7 +99,13 @@ async def _get(app, path: str) -> httpx.Response:
 
 
 async def test_public_flag_serves_schema_anonymously(settings: Settings) -> None:
-    s = settings.model_copy(update={"environment": "production", "openapi_public": True})
+    s = settings.model_copy(
+        update={
+            "environment": "production",
+            "openapi_public": True,
+            "database_url": "sqlite+aiosqlite:///:memory:",
+        }
+    )
     r = await _get(create_app(s), "/api/openapi.json")
     assert r.status_code == 200
     assert r.json()["openapi"].startswith("3.")

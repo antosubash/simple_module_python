@@ -56,7 +56,7 @@ async def test_deep_link_serves_index(authenticated_client):
     r = await authenticated_client.get("/legacy/a/b/c", headers=_HTML)
     assert r.status_code == 200
     assert "legacy spa" in r.text
-    assert r.headers["cache-control"] == "private, no-cache"
+    assert r.headers["cache-control"] == "private, no-store"
 
 
 async def test_root_serves_index_and_head_works(authenticated_client):
@@ -229,7 +229,7 @@ async def test_required_mount_responses_are_private(authenticated_client):
     asset = await authenticated_client.get("/legacy/assets/index-3f9a8c21b.js")
     assert asset.headers["cache-control"] == "private, max-age=31536000, immutable"
     index = await authenticated_client.get("/legacy/x/y", headers=_HTML)
-    assert index.headers["cache-control"] == "private, no-cache"
+    assert index.headers["cache-control"] == "private, no-store"
 
 
 async def test_public_mount_hashed_asset_is_shared_cacheable(client, tmp_path):

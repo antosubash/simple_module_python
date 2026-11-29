@@ -1,4 +1,4 @@
-"""PyPI release lookup for ``smpy package-update``.
+"""PyPI release lookup for ``smpy update``.
 
 Split out of ``package_update`` so the network half is separately testable and
 neither file approaches the 300-line cap. The ``Fetcher`` indirection is what

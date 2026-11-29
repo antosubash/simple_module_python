@@ -66,7 +66,8 @@ router = APIRouter(dependencies=[Depends(RequiresPermission(constants.Permission
 async def get_upload_service(
     files: FileStorageService = Depends(get_authorized_file_storage_service),
 ) -> UploadSessionService:
-    return UploadSessionService(files)
+    # Generic upload routes never touch module-owned sessions (#1289).
+    return UploadSessionService(files, allow_module_owned=False)
 
 
 Sessions = Depends(get_upload_service)
@@ -169,7 +170,19 @@ async def part_urls(
     return PartUrlsOut(urls=urls, direct=direct)
 
 
-@router.put(constants.PATH_UPLOAD_PART, response_model=PartOut)
+@router.put(
+    constants.PATH_UPLOAD_PART,
+    response_model=PartOut,
+    # The body is read from request.stream(), so declare it for the schema and the CLI.
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    },
+)
 async def put_part(
     upload_id: uuid.UUID,
     part_no: int,

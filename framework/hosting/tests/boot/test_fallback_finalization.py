@@ -228,6 +228,4 @@ def test_login_destination_preserves_discovery_order(
     assert list(app.state.sm.view_prefixes) == (
         ["A", "B"] if discovery_order == "fallback_first" else ["B", "A"]
     )
-    assert login_redirect_url(app, "Users") == (
-        "/" if discovery_order == "fallback_first" else "/reports/"
-    )
+    assert login_redirect_url(app, "Users") == "/"

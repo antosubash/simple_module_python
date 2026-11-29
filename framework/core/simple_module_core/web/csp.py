@@ -11,9 +11,16 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["CspProvider", "CspSourceError", "CspSourceRegistry", "is_valid_source"]
+__all__ = [
+    "CspPrefixExemption",
+    "CspProvider",
+    "CspSourceError",
+    "CspSourceRegistry",
+    "is_valid_source",
+]
 
 CspProvider = Callable[[Any], Iterable[tuple[str, str]]]
 """``fn(app) -> [(directive, source), ...]`` evaluated per response."""
@@ -63,7 +70,38 @@ _FALLBACK_CHAINS: dict[str, tuple[str, ...]] = {
 
 
 class CspSourceError(ValueError):
-    """Invalid CSP directive or source declared by a module."""
+    """Invalid CSP directive, source, or prefix exemption declared by a module."""
+
+
+@dataclass(frozen=True, slots=True)
+class CspPrefixExemption:
+    """Path prefix where the owning module takes full responsibility for CSP."""
+
+    prefix: str
+    exempt_frame_options: bool = False
+
+
+def _checked_prefix(prefix: str) -> str:
+    if not isinstance(prefix, str) or not prefix.startswith("/") or prefix == "/":
+        raise CspSourceError(
+            f"invalid CSP exempt prefix {prefix!r}: must be a non-root path starting with '/'"
+        )
+    if (
+        any(ord(c) < 0x20 or ord(c) == 0x7F or c.isspace() for c in prefix)
+        or any(ch in prefix for ch in ("?", "#", "\\"))
+        or "//" in prefix
+        or any(seg in (".", "..") for seg in prefix.split("/"))
+    ):
+        raise CspSourceError(
+            f"invalid CSP exempt prefix {prefix!r}: must be a clean normalized path prefix"
+        )
+    return prefix
+
+
+def _path_matches_prefix(path: str, prefix: str) -> bool:
+    if prefix.endswith("/"):
+        return path.startswith(prefix)
+    return path == prefix or path.startswith(prefix + "/")
 
 
 def _checked(directive: str, source: str) -> str:
@@ -97,6 +135,7 @@ class CspSourceRegistry:
     def __init__(self) -> None:
         self._sources: dict[str, list[str]] = {}
         self._providers: list[CspProvider] = []
+        self._exempt_prefixes: dict[str, CspPrefixExemption] = {}
 
     def add(self, directive: str, source: str) -> None:
         """Allow ``source`` in ``directive``, e.g. ``add("style-src", "https://rsms.me")``."""
@@ -115,6 +154,48 @@ class CspSourceRegistry:
         dropped and logged by the host: the static policy still applies.
         """
         self._providers.append(provider)
+
+    def exempt_prefix(self, prefix: str, *, exempt_frame_options: bool = False) -> None:
+        """Skip the app CSP (and optionally ``X-Frame-Options``) under ``prefix``.
+
+        Use when a module serves sandboxed content under its own route prefix
+        (for example ``"/p/"``) and sets its own ``Content-Security-Policy``.
+        ``X-Content-Type-Options: nosniff`` and HSTS remain enforced.
+        """
+        clean = _checked_prefix(prefix)
+        existing = self._exempt_prefixes.get(clean)
+        merged_xfo = exempt_frame_options or (
+            existing.exempt_frame_options if existing is not None else False
+        )
+        self._exempt_prefixes[clean] = CspPrefixExemption(
+            prefix=clean, exempt_frame_options=merged_xfo
+        )
+
+    @property
+    def exempt_prefixes(self) -> tuple[CspPrefixExemption, ...]:
+        return tuple(self._exempt_prefixes.values())
+
+    def exemption_for(self, path: str) -> CspPrefixExemption | None:
+        """Return the matching prefix exemption for ``path``, or ``None``."""
+        if (
+            not self._exempt_prefixes
+            or not isinstance(path, str)
+            or not path.startswith("/")
+            or "\\" in path
+            or "//" in path
+            or any(seg in (".", "..") for seg in path.split("/"))
+        ):
+            return None
+        matches = [
+            ex for ex in self._exempt_prefixes.values() if _path_matches_prefix(path, ex.prefix)
+        ]
+        if not matches:
+            return None
+        best = max(matches, key=lambda ex: len(ex.prefix))
+        return CspPrefixExemption(
+            prefix=best.prefix,
+            exempt_frame_options=any(m.exempt_frame_options for m in matches),
+        )
 
     @property
     def providers(self) -> tuple[CspProvider, ...]:

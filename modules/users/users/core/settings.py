@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 from simple_module_core.settings.settings_base import DbBackedSettings
+from simple_module_core.settings.url_validation import validate_http_base_url
 
 from users.accounts.session_version_cache import SESSION_VERSION_TTL_SECONDS
 from users.core._signup_role import _validate_signup_role
@@ -83,8 +84,16 @@ class _UsersCoreSettings(DbBackedSettings):
 
     # Mail transport (SMTP, console) lives in the ``mail`` module.
     base_url: str = Field(
-        default="", description="Account link origin; blank inherits host.public_base_url."
+        default="",
+        description="Account link origin; blank inherits host.public_base_url.",
+        json_schema_extra={"persist_normalized": True},
     )
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_base_url(cls, value: str) -> str:
+        return validate_http_base_url(value, "base_url")
+
     mail_template_dirs: list[str] = Field(
         default_factory=list,
         description=(

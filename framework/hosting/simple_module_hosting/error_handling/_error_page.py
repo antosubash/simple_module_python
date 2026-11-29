@@ -7,7 +7,11 @@ from collections.abc import Mapping
 from http import HTTPStatus
 
 from fastapi.responses import JSONResponse
-from simple_module_core.modules.app_state import get_auth_provider, get_inertia_dependency
+from simple_module_core.modules.app_state import (
+    get_auth_provider,
+    get_host_services,
+    get_inertia_dependency,
+)
 from simple_module_inertia import (
     Inertia,
     InertiaConfig,
@@ -16,14 +20,29 @@ from simple_module_inertia import (
 )
 from starlette.requests import Request
 from starlette.responses import Response
+from starlette.routing import get_route_path
 
+from simple_module_hosting.error_handling.sanitization import sanitize_error_payload
 from simple_module_hosting.frontend._inertia_shared import resolve_inertia_shared
+from simple_module_hosting.frontend.inertia_deps import apply_inertia_history_policy
 
 logger = logging.getLogger(__name__)
 
 # Statuses whose remedy is "sign in", so the page offers that as its primary
 # action rather than sending the visitor to the landing page.
 _SIGN_IN_STATUSES = frozenset({401, 419})
+
+
+def should_expose_permission(request: Request) -> bool:
+    """Whether ``HostSettings.expose_required_permission`` permits naming a 403 permission."""
+    host = get_host_services(request.app)
+    mode = getattr(getattr(host, "settings", None), "expose_required_permission", "always")
+    if mode == "never":
+        return False
+    if mode == "admin_only":
+        route_path = get_route_path(request.scope)
+        return route_path == "/admin" or route_path.startswith("/admin/")
+    return True
 
 
 def _specific_detail(status_code: int, message: str) -> str:
@@ -84,6 +103,8 @@ async def render_error_page(
     429/503 have to survive the switch — widening the set of statuses that
     render a page must not quietly narrow what those responses carry.
     """
+    message = sanitize_error_payload(message)
+    required_permission = sanitize_error_payload(required_permission)
     try:
         # Inside the try, not above it: this lookup is exactly the kind of
         # thing that is missing when the app is half-built, and an error page
@@ -114,6 +135,7 @@ async def render_error_page(
             shared = {}
         if shared:
             inertia.share(**shared)
+        apply_inertia_history_policy(request, inertia)
         # The correlation id is the only handle a user has on their own failed
         # request — without it a support report is just "it broke". It is already
         # on every log line for this request, so quoting it back makes the page
@@ -139,6 +161,10 @@ async def render_error_page(
         )
         response.status_code = status_code
         _apply_headers(response, headers)
+        if getattr(request.state, "user", None) is not None:
+            response.headers["Cache-Control"] = "private, no-store"
+            if "etag" in response.headers:
+                del response.headers["etag"]
         return response
     except InertiaVersionConflictException as exc:
         return await inertia_version_conflict_exception_handler(request, exc)

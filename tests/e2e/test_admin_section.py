@@ -34,14 +34,6 @@ ADMIN_SCREENS = {
 }
 
 
-def _login(page: Page, username: str, password: str) -> None:
-    page.get_by_role("link", name="Sign in").first.click()
-    page.locator("#email").fill(username)
-    page.locator("#password").fill(password)
-    page.get_by_role("button", name="Sign in").click()
-    page.wait_for_url("**/dashboard/**", timeout=15_000)
-
-
 def _require_branding(page: Page) -> None:
     """Skip when the branding module isn't part of this deployment.
 
@@ -56,16 +48,14 @@ def _require_branding(page: Page) -> None:
         pytest.skip("branding module not installed in this environment")
 
 
-def test_app_sidebar_delegates_to_one_admin_entry(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_app_sidebar_delegates_to_one_admin_entry(authenticated_page: Page) -> None:
     """Admin screens belong to the admin shell, not the app sidebar.
 
     Branding and Feature flags used to register into the app sidebar while
     rendering in the admin layout, which left orphan groups beside Dashboard.
     """
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
+    page.goto("/dashboard/")
 
     sidebar = page.get_by_role("complementary")
     expect(sidebar.get_by_role("link", name="Administration")).to_be_visible()
@@ -73,17 +63,15 @@ def test_app_sidebar_delegates_to_one_admin_entry(
         expect(sidebar.get_by_role("link", name=label, exact=True)).to_have_count(0)
 
 
-def test_admin_shell_reaches_every_installed_screen(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_admin_shell_reaches_every_installed_screen(authenticated_page: Page) -> None:
     """Every admin screen this deployment installs is reachable from the shell.
 
     Each link is checked against its canonical URL, and at least the core
     screens must be present — so a module dropping out of the sidebar still
     fails, while a deployment that simply doesn't install one does not.
     """
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
+    page.goto("/dashboard/")
     page.get_by_role("link", name="Administration").click()
     page.wait_for_url("**/admin**", timeout=15_000)
 
@@ -101,12 +89,9 @@ def test_admin_shell_reaches_every_installed_screen(
     assert {"Users", "Doctor"} <= found, f"admin shell is missing core screens: {found}"
 
 
-def test_branding_is_linked_not_re_edited_in_module_settings(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_branding_is_linked_not_re_edited_in_module_settings(authenticated_page: Page) -> None:
     """The generic editor hands Branding off to its own page."""
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
     _require_branding(page)
 
     page.goto("/admin/settings/")
@@ -123,17 +108,14 @@ def test_branding_is_linked_not_re_edited_in_module_settings(
     expect(page.get_by_role("heading", name="Branding")).to_be_visible()
 
 
-def test_generic_settings_api_refuses_to_double_edit_branding(
-    page: Page, e2e_username: str, e2e_password: str
-) -> None:
+def test_generic_settings_api_refuses_to_double_edit_branding(authenticated_page: Page) -> None:
     """The UI routes around it; the API must enforce it.
 
     Guarding only the screen would leave the invariant one ``fetch`` away
     from being bypassed, so the endpoint answers 409 for any module that
     declares its own page — and keeps working for every module that doesn't.
     """
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
+    page = authenticated_page
     _require_branding(page)
 
     blocked = page.request.put("/api/settings/modules/branding", data={"app_name": "Hijacked"})
@@ -151,11 +133,9 @@ def test_generic_settings_api_refuses_to_double_edit_branding(
     expect(page.get_by_label("App name")).not_to_have_value("Hijacked")
 
 
-def test_doctor_reports_live_state(page: Page, e2e_username: str, e2e_password: str) -> None:
+def test_doctor_reports_live_state(authenticated_page: Page) -> None:
     """Doctor mirrors ``make doctor`` instead of shipping demo fixtures."""
-    page.goto("/")
-    _login(page, e2e_username, e2e_password)
-
+    page = authenticated_page
     page.goto("/admin/doctor/")
     expect(page.get_by_role("heading", name="Doctor")).to_be_visible()
 
@@ -170,3 +150,28 @@ def test_doctor_reports_live_state(page: Page, e2e_username: str, e2e_password: 
     # dev-server panel whose port was wrong.
     expect(page.get_by_text("modules/billing/router.py")).to_have_count(0)
     expect(page.get_by_text("Vite HMR")).to_have_count(0)
+
+
+def test_admin_shell_landmarks_and_mobile_drawer(authenticated_page: Page) -> None:
+    """One main landmark, labelled navs (#1160), and on a phone the drawer
+    closes on a single Escape from a nav link and the doctor page does not
+    scroll sideways (#1154, #1163)."""
+    page = authenticated_page
+    page.goto("/admin/settings/")
+    expect(page.get_by_role("main")).to_have_count(1)
+    for name in ("Section navigation", "Breadcrumb", "Footer links", "Settings modules"):
+        expect(page.get_by_role("navigation", name=name)).to_have_count(1)
+
+    page.set_viewport_size({"width": 375, "height": 812})
+    opener = page.get_by_role("button", name="Open sidebar")
+    opener.click()
+    drawer = page.get_by_role("dialog")
+    expect(drawer).to_be_visible()
+    drawer.get_by_role("link", name="Users", exact=True).focus()
+    page.keyboard.press("Escape")
+    expect(drawer).to_have_count(0)
+    expect(opener).to_be_focused()
+
+    page.goto("/admin/doctor/")
+    expect(page.get_by_role("heading", name="Doctor", level=1)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

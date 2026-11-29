@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import signal
 import subprocess
@@ -48,9 +49,15 @@ def get(url: str, *, follow_redirects: bool = False, asset: bool = False) -> str
         return body.decode("utf-8")
 
 
+def should_skip_build() -> bool:
+    """Return True when CI already built and loaded ``sm-ci-smoke`` via build-push-action."""
+    return os.environ.get("CI_DOCKER_SMOKE_SKIP_BUILD", "").strip().lower() in {"1", "true", "yes"}
+
+
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
-    subprocess.run(["docker", "build", "-t", "sm-ci-smoke", "."], cwd=root, check=True)
+    if not should_skip_build():
+        subprocess.run(["docker", "build", "-t", "sm-ci-smoke", "."], cwd=root, check=True)
     container = f"sm-ci-smoke-{uuid4().hex}"
     passed = False
     try:

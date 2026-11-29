@@ -7,7 +7,7 @@ even when the optional S3 extra isn't installed; the failure mode is a clear
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable
 from datetime import datetime
 from typing import Any
 
@@ -15,6 +15,7 @@ from file_storage.backends import register_backend
 from file_storage.backends.s3_multipart import S3MultipartMixin
 from file_storage.contracts.service import (
     ConfigurationError,
+    PutItem,
     StorageBackendError,
     StorageError,
     StorageNotFoundError,
@@ -116,6 +117,21 @@ class S3Backend(S3MultipartMixin):
                 await client.delete_object(Bucket=self.bucket, Key=key)
         except Exception as exc:
             raise StorageBackendError(f"S3 delete_object failed: {exc}") from exc
+
+    async def put_many(
+        self,
+        items: Iterable[PutItem],
+        *,
+        max_concurrency: int = 16,
+    ) -> None:
+        from file_storage.backends.s3_batch import put_many as s3_put_many
+
+        await s3_put_many(self, items, max_concurrency=max_concurrency)
+
+    async def delete_many(self, keys: Iterable[str]) -> None:
+        from file_storage.backends.s3_batch import delete_many as s3_delete_many
+
+        await s3_delete_many(self, keys)
 
     async def list_stale_objects(self, cutoff: datetime) -> AsyncIterator[str]:
         """Yield keys last modified before the reconciliation cutoff."""

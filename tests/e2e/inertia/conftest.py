@@ -14,28 +14,9 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, Playwright
+from playwright.sync_api import BrowserContext, Page
 
 PREFIX = "/__e2e/inertia"
-
-
-@pytest.fixture(scope="session")
-def inertia_storage_state(
-    playwright: Playwright,
-    base_url: str,
-    e2e_username: str,
-    e2e_password: str,
-    tmp_path_factory: pytest.TempPathFactory,
-) -> str:
-    path = tmp_path_factory.mktemp("inertia-e2e") / "state.json"
-    api = playwright.request.new_context(base_url=base_url)
-    resp = api.post(
-        "/api/users/auth/login", form={"username": e2e_username, "password": e2e_password}
-    )
-    assert resp.status == 204, f"login failed: {resp.status} {resp.text()}"
-    api.storage_state(path=str(path))
-    api.dispose()
-    return str(path)
 
 
 def _noise(text: str, allow_resource: bool) -> bool:
@@ -49,15 +30,12 @@ def _noise(text: str, allow_resource: bool) -> bool:
 
 @pytest.fixture
 def inertia_context(
-    browser: Browser, browser_context_args: dict, inertia_storage_state: str
-) -> Iterator[BrowserContext]:
-    ctx = browser.new_context(
-        **browser_context_args,
-        storage_state=Path(inertia_storage_state),
+    new_context: Callable[..., BrowserContext], auth_storage_state: str
+) -> BrowserContext:
+    return new_context(
+        storage_state=Path(auth_storage_state),
         viewport={"width": 1280, "height": 720},
     )
-    yield ctx
-    ctx.close()
 
 
 @pytest.fixture
