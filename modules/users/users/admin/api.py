@@ -188,10 +188,7 @@ async def admin_delete_user(
     """Hard-delete a user. An admin cannot delete their own account."""
     actor = getattr(request.state, "user", None)
     if actor is not None and str(user_id) == actor.id:
-        raise HTTPException(
-            status_code=400,
-            detail="You cannot delete your own account.",
-        )
+        raise HTTPException(status_code=400, detail="You cannot delete your own account.")
     try:
         await service.delete_user(user_id)
     except UserNotFoundError:

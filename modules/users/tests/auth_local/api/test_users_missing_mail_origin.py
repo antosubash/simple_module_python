@@ -81,6 +81,28 @@ class _AccountLookup(BaseUserDatabase[User, UUID]):
             "http://app.example",
         ),
         (
+            "http://internal.example",
+            ["app.example"],
+            {"x-forwarded-host": "app.example", "x-forwarded-for": "203.0.113.10"},
+            "127.0.0.1",
+            "",
+            "",
+            None,
+        ),
+        (
+            "http://internal.example",
+            ["app.example"],
+            {
+                "x-forwarded-host": "app.example",
+                "x-forwarded-proto": "https, https",
+                "x-forwarded-for": "203.0.113.10",
+            },
+            "127.0.0.1",
+            "",
+            "",
+            None,
+        ),
+        (
             "https://app.example",
             ["app.example"],
             {},

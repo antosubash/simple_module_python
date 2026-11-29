@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from inspect import Parameter, signature
 from pathlib import Path
 from typing import Protocol, TypedDict, runtime_checkable
@@ -30,6 +32,22 @@ class MailLinkOptions(TypedDict, total=False):
 
 
 _SEND_METHODS = ("send_verification", "send_password_reset", "send_invite")
+_deferred_mail_origin: ContextVar[str | None] = ContextVar("_deferred_mail_origin", default=None)
+
+
+@contextmanager
+def bind_mail_origin(origin: str | None) -> Generator[None]:
+    """Scope an allowlisted request origin for deferred request-less mail sends."""
+    token = _deferred_mail_origin.set(origin)
+    try:
+        yield
+    finally:
+        _deferred_mail_origin.reset(token)
+
+
+def current_mail_origin() -> str | None:
+    """Return the active deferred mail origin, if any."""
+    return _deferred_mail_origin.get()
 
 
 def _accepts_link_origin(mailer: TemplatedMailer) -> bool:
@@ -47,18 +65,37 @@ def _accepts_link_origin(mailer: TemplatedMailer) -> bool:
     return True
 
 
-def request_mail_options(mailer: object, request: Request | None) -> MailLinkOptions:
-    # A configured origin always wins, so the request origin is only offered
+def _can_use_link_origin(mailer: object) -> bool:
+    # A configured origin always wins, so a fallback origin is only offered
     # without one, and only to mailers whose send methods take the keyword.
-    if (
+    return (
         isinstance(mailer, TemplatedMailer)
         and not mailer.has_configured_origin
-        and request is not None
         and _accepts_link_origin(mailer)
+    )
+
+
+def origin_mail_options(mailer: object, link_origin: str | None) -> MailLinkOptions:
+    if link_origin and _can_use_link_origin(mailer):
+        return {"link_origin": link_origin}
+    return {}
+
+
+def request_mail_options(mailer: object, request: Request | None) -> MailLinkOptions:
+    if (
+        request is not None
+        and _can_use_link_origin(mailer)
         and (origin := trusted_request_origin(request)) is not None
     ):
         return {"link_origin": origin}
     return {}
+
+
+def verify_mail_options(mailer: object, request: Request | None) -> MailLinkOptions:
+    """Resolve link options for verification mail (live request or deferred invite origin)."""
+    if request is not None:
+        return request_mail_options(mailer, request)
+    return origin_mail_options(mailer, current_mail_origin())
 
 
 @runtime_checkable

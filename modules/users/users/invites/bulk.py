@@ -141,7 +141,7 @@ async def admin_bulk_invite(
         if delivers:
             try:
                 await mailer.send_invite(
-                    user.email, token, invited_by_name, data.message, **mail_options
+                    user.email or email, token, invited_by_name, data.message, **mail_options
                 )
             except Exception:
                 # The account exists and the token is valid — the delivery
