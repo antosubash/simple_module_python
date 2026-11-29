@@ -20,6 +20,7 @@ from users.core.exceptions import (
     NotPendingInviteError,
     UserNotFoundError,
 )
+from users.mailer import bind_mail_origin, request_mail_options
 from users.models import OAuthAccount, RefreshToken, User, UserAccessToken, UserRole
 
 
@@ -155,7 +156,9 @@ class UserService(_UserAdminSafety):
             is_active=True,
             is_verified=False,
         )
-        user = await self._manager.create(user_create, safe=False)
+        origin = request_mail_options(self._manager.mailer, self._request).get("link_origin")
+        with bind_mail_origin(origin):
+            user = await self._manager.create(user_create, safe=False)
         user.invited_at = datetime.now(UTC)
         publish_after_commit(self._app, self._db)
 

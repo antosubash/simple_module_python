@@ -42,6 +42,7 @@ from users.core.exceptions import (
 )
 from users.invites.bulk import bulk_router
 from users.invites.resend import resend_router
+from users.mailer import request_mail_options
 from users.web.deps import get_event_bus, get_mailer, get_user_service
 
 _DUPLICATE_EMAIL = "A user with this email already exists."
@@ -108,7 +109,8 @@ async def admin_invite_user(
     except fa_exceptions.UserAlreadyExists:
         raise HTTPException(status_code=409, detail=_DUPLICATE_EMAIL) from None
     invited_email = user.email or data.email
-    db.on_commit(lambda: mailer.send_invite(invited_email, token, invited_by_name))
+    mail_options = request_mail_options(mailer, request)
+    db.on_commit(lambda: mailer.send_invite(invited_email, token, invited_by_name, **mail_options))
     await publish_admin_event(
         bus,
         UserInvited(
@@ -186,10 +188,7 @@ async def admin_delete_user(
     """Hard-delete a user. An admin cannot delete their own account."""
     actor = getattr(request.state, "user", None)
     if actor is not None and str(user_id) == actor.id:
-        raise HTTPException(
-            status_code=400,
-            detail="You cannot delete your own account.",
-        )
+        raise HTTPException(status_code=400, detail="You cannot delete your own account.")
     try:
         await service.delete_user(user_id)
     except UserNotFoundError:

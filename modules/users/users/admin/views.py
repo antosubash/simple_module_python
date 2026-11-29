@@ -23,7 +23,7 @@ from users.admin.recent_activity import recent_activity_for
 from users.admin.service import UserService
 from users.core.constants import Permissions, sanitize_list_filters
 from users.core.exceptions import UserNotFoundError
-from users.mailer import mailer_delivers
+from users.mailer import mailer_delivers, request_mail_options
 from users.web.deps import get_user_service
 
 router = APIRouter()
@@ -119,7 +119,7 @@ async def admin_add_people_page(
     users_state = getattr(request.app.state, "users", None)
     mailer = getattr(users_state, "mailer", None)
     settings = getattr(users_state, "settings", None)
-    delivers = mailer_delivers(mailer)
+    delivers = mailer_delivers(mailer, **request_mail_options(mailer, request))
     return await inertia.render(
         _PAGE_ADMIN_ADD,
         {

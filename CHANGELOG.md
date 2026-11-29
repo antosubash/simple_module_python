@@ -38,6 +38,8 @@ All notable changes to this project are documented in this file. The format is b
 - Inertia / Hosting: authenticated HTML responses now emit `Cache-Control: private, no-store` (with `ETag` removed) and authenticated Inertia pages enable `encryptHistory` by default so signed-in pages are not restorable via Back after logout (#1232).
 - UI: darken `--input` border contrast in light and dark themes to meet WCAG 1.4.11 (≥ 3:1), expand touch targets on `Input`, `Checkbox`, and `RadioGroupItem`, and prevent horizontal overflow in `SidebarLayout` at 200% zoom (#1232).
 - OIDC: **Behaviour change:** `OidcSettings.role_mapping` now defaults to `{}` instead of `{"admin": "admin", "user": "user"}` so no shared-IdP role grants application privileges until explicitly mapped (#1217).
+- **Behaviour change:** account emails (including companion verification emails for HTTP-initiated single and bulk invites) fall back to the resolved request origin when the host is allowlisted and both configured origins are blank. Non-loopback HTTP requires a trusted proxy peer (#1126, #1136).
+- `ForwardedHostMiddleware` and the allowlist now accept bracketed IPv6 hosts (`[2001:db8::1]:8443`) and reject ports above 65535 and values with trailing characters (#1126).
 
 ### Fixed
 

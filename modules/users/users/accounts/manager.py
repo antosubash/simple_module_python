@@ -29,7 +29,13 @@ from users.core.constants import (
 from users.core.exceptions import ExternalUserNoPasswordError
 from users.core.password_hashing import PASSWORD_HELPER, PasswordHashingMixin
 from users.core.token_secrets import TokenSecretsMixin
-from users.mailer import Mailer
+from users.mailer import (
+    Mailer,
+    bind_mail_origin,
+    current_mail_origin,
+    request_mail_options,
+    verify_mail_options,
+)
 from users.models import User
 
 if TYPE_CHECKING:
@@ -67,8 +73,6 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
         self.allow_signup = settings.allow_signup
         self.require_verification = settings.require_verification
 
-    # ── Password policy ──────────────────────────────────────
-
     async def validate_password(self, password: str, user) -> None:
         # Measured after stripping: "        " is eight characters and passed
         # the raw length check, so a whitespace-only password was accepted
@@ -82,8 +86,6 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
             raise exceptions.InvalidPasswordException(reason="Password cannot contain your email")
         if password.isdigit():
             raise exceptions.InvalidPasswordException(reason="Password cannot be all numbers")
-
-    # ── Auth (password-credential guards) ────────────────────
 
     async def authenticate(self, credentials):
         """Authenticate by email + password.
@@ -159,7 +161,13 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
         # Kicks off on_after_request_verify, which sends the email
         if request is None:
             # Admin invites also send verification mail; neither may precede the commit.
-            register_on_commit(self.user_db.session, lambda: self.request_verify(user, request))
+            deferred_origin = current_mail_origin()
+
+            async def _send_deferred_verify() -> None:
+                with bind_mail_origin(deferred_origin):
+                    await self.request_verify(user, None)
+
+            register_on_commit(self.user_db.session, _send_deferred_verify)
         else:
             await self.request_verify(user, request)
 
@@ -180,7 +188,9 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
         self, user: User, token: str, request: Request | None = None
     ) -> None:
         if user.email:
-            await self.mailer.send_password_reset(user.email, token)
+            await self.mailer.send_password_reset(
+                user.email, token, **request_mail_options(self.mailer, request)
+            )
 
     async def on_after_reset_password(self, user: User, request: Request | None = None) -> None:
         """Lift a login lockout (GH #530): proving control of the mailbox is the way out.
@@ -198,7 +208,9 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
         self, user: User, token: str, request: Request | None = None
     ) -> None:
         if user.email:
-            await self.mailer.send_verification(user.email, token)
+            await self.mailer.send_verification(
+                user.email, token, **verify_mail_options(self.mailer, request)
+            )
 
     async def on_after_login(
         self, user: User, request: Request | None = None, response=None
@@ -239,18 +251,9 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
     def mint_invite_token(self, user: User, invited_by: str | None = None) -> str:
         """Mint a verify-audience JWT without firing on_after_request_verify.
 
-        The one place these are minted — the bulk form, the resend action and
-        plain verification all come through here — because the accept-invite
-        card reads ``invited_by`` and ``exp`` straight off the token. A second
-        mint site that forgot the claim would produce links that work but say
-        "you have been invited" by nobody, which is the failure the claim
-        exists to fix. ``request_verify()`` couples minting with sending; this
-        decouples them, which is what the admin flows need.
-
-        ``invited_by`` is the inviter's display name, not their id: it is only
-        ever shown, and a token that outlives the inviter's account should
-        still read sensibly. Omitted for a plain verification link, where
-        nobody invited anyone.
+        Shared by bulk invite, resend and plain verification so the accept-invite
+        card always reads ``invited_by`` (display name, omitted for plain
+        verification) and ``exp`` off the token. Decouples minting from sending.
         """
         token_data: dict[str, object] = {
             "sub": str(user.id),
