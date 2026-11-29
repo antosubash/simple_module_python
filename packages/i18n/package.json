@@ -43,7 +43,7 @@
   },
   "dependencies": {
     "i18next": "^27.2.2",
-    "react-i18next": "^17.0.13"
+    "react-i18next": "^18.0.3"
   },
   "devDependencies": {
     "@simple-module-py/tsconfig": "0.0.51"
