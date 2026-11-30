@@ -21,8 +21,8 @@ def _demo_route(role: str) -> str:
     return f"/api/users/auth/demo/{role}"
 
 
-async def _props(client) -> dict:
-    return (await client.get(_LOGIN_PAGE, headers=_INERTIA)).json()["props"]
+async def _props(client, path: str = _LOGIN_PAGE) -> dict:
+    return (await client.get(path, headers=_INERTIA)).json()["props"]
 
 
 # ── the endpoint is absent unless configured ────────────────────────────────
@@ -124,7 +124,7 @@ async def test_signing_in_turns_the_banner_on(demo_client):
 
     await demo_client.post(_demo_route(USER_ROLE_NAME))
 
-    assert (await _props(demo_client))["demo"] == {"active": True, "readOnly": True}
+    assert (await _props(demo_client, "/users/me"))["demo"] == {"active": True, "readOnly": True}
 
 
 async def test_the_offer_and_the_session_are_separate_props(demo_client):

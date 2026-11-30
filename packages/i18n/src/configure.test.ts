@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, test } from 'vitest';
-import { configureI18n, t, updateI18n } from './index';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { configureI18n, t } from './index';
 
 describe('configureI18n', () => {
   beforeEach(() => {
@@ -36,9 +36,22 @@ describe('configureI18n', () => {
 });
 
 describe('updateI18n', () => {
-  test('swaps the active locale', () => {
-    configureI18n({ locale: 'en', messages: { hello: 'Hello' } });
-    updateI18n({ locale: 'es', messages: { hello: 'Hola' } });
-    expect(t('hello')).toBe('Hola');
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  test('syncs documentElement.lang on first boot and on locale switch', async () => {
+    vi.resetModules();
+    const doc = { documentElement: { lang: 'fr' } };
+    vi.stubGlobal('document', doc);
+
+    const fresh = await import('./index');
+    fresh.configureI18n({ locale: 'en', messages: { hello: 'Hello' } });
+    expect(doc.documentElement.lang).toBe('en');
+
+    fresh.updateI18n({ locale: 'de', messages: { hello: 'Hallo' } });
+    expect(fresh.t('hello')).toBe('Hallo');
+    expect(doc.documentElement.lang).toBe('de');
   });
 });

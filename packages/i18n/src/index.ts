@@ -39,11 +39,19 @@ interface ConfigureOptions {
 
 let configured = false;
 
+/** Keep `<html lang>` in step with the active locale on boot and Inertia visits. */
+function syncDocumentLang(locale: string): void {
+  if (typeof document !== 'undefined' && document.documentElement && locale) {
+    document.documentElement.lang = locale;
+  }
+}
+
 export function configureI18n(opts: ConfigureOptions): void {
   if (configured) {
     updateI18n(opts);
     return;
   }
+  syncDocumentLang(opts.locale);
   i18next.use(initReactI18next).init({
     lng: opts.locale,
     fallbackLng: opts.locale,
@@ -88,6 +96,7 @@ export function updateI18n(opts: ConfigureOptions): void {
   if (i18next.language !== opts.locale) {
     i18next.changeLanguage(opts.locale);
   }
+  syncDocumentLang(opts.locale);
 }
 
 /**

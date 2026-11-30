@@ -76,6 +76,7 @@ def test_runtime_fields_stay_unmarked() -> None:
         "maintenance_mode",
         "maintenance_message",
         "login_redirect_url",
+        "logout_redirect_url",
         "max_request_body_bytes",
         "rate_limit_public",
         "rate_limit_authenticated",

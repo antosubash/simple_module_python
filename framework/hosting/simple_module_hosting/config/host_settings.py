@@ -108,6 +108,9 @@ class HostSettings(BaseSettings):
     login_redirect_url: str = DEFAULT_LOGIN_REDIRECT_URL
     """Post-login destination for all providers; an absent Dashboard falls back to ``/``."""
 
+    logout_redirect_url: str = ""
+    """Users post-logout path; blank redirects to ``/`` when served, else ``/users/login``."""
+
     expose_required_permission: Literal["always", "admin_only", "never"] = Field(
         default="always",
         json_schema_extra={"group": "Security"},
@@ -133,6 +136,11 @@ class HostSettings(BaseSettings):
         if safe_next_or_none(value) is None:
             raise ValueError("login_redirect_url must be a same-site absolute path")
         return value
+
+    @field_validator("logout_redirect_url")
+    @classmethod
+    def _check_logout_redirect(cls, value: str) -> str:
+        return v.check_logout_redirect(value)
 
     auth_provider: str = Field(default=DEFAULT_AUTH_PROVIDER, json_schema_extra=_RESTART_AUTH)
     """Which auth provider module to activate.

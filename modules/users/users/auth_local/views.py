@@ -2,22 +2,26 @@
 
 from __future__ import annotations
 
-import json
 import uuid
-from ipaddress import IPv6Address, ip_address
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from simple_module_core.web.redirect_safety import SESSION_NEXT_KEY, safe_next_or_none
 from simple_module_db.engine.deps import get_db
 from simple_module_hosting.auth.api_equivalent import EXEMPT_LOGOUT, api_exempt
-from simple_module_hosting.auth.auth_policy import login_redirect_url
+from simple_module_hosting.auth.auth_policy import login_redirect_url, logout_redirect_url
 from simple_module_hosting.auth.csrf import get_csrf_token
 from simple_module_hosting.frontend.inertia_deps import InertiaDep
 from simple_module_inertia import InertiaResponse, always
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.responses import RedirectResponse
+from starlette.responses import Response
 
 from users.accounts.manager import UserManager, get_user_manager
+from users.auth_local._login_helpers import (
+    is_direct_loopback,
+    redirect_for_request,
+    safe_query_next,
+    signed_in_login_destination,
+)
 from users.auth_local.browser_guard import require_browser_origin
 from users.auth_local.browser_sessions import end_browser_session
 from users.auth_local.token_preview import decode_verify_token, preview_reset
@@ -56,30 +60,16 @@ def _mailer_delivers(request: Request) -> bool:
     return mailer_delivers(mailer, **request_mail_options(mailer, request))
 
 
-def _is_direct_loopback(request: Request) -> bool:
-    # Forwarding headers disqualify requests even after client-address rewriting.
-    if request.client is None or any(
-        name in {"forwarded", "x-real-ip"} or name.startswith("x-forwarded-")
-        for name in request.headers
-    ):
-        return False
-    try:
-        address = ip_address(request.client.host)
-    except ValueError:
-        return False
-    if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return address.is_loopback
-
-
 @router.get("/login", response_model=None)
-async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
+async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse | Response:
+    oauth_error = request.query_params.get("oauth_error")
+    if getattr(request.state, "user", None) is not None and oauth_error not in OAUTH_ERROR_CODES:
+        return redirect_for_request(request, signed_in_login_destination(request))
     users_state = request.app.state.users
     users_settings = users_state.settings
-    oauth_error = request.query_params.get("oauth_error")
     # Only direct loopback dev requests get click-to-fill credentials.
     dev_accounts: list[dict[str, str]] = []
-    if request.app.state.sm.settings.is_development and _is_direct_loopback(request):
+    if request.app.state.sm.settings.is_development and is_direct_loopback(request):
         resolved = resolve_bootstrap_credentials()
         for label, email_key, password_key in _DEV_ACCOUNT_SPECS:
             if resolved[email_key] and resolved[password_key]:
@@ -90,12 +80,7 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
                         "password": resolved[password_key],
                     }
                 )
-    raw_next = request.query_params.get("next")
-    query_next = (
-        safe_next_or_none(raw_next)
-        if raw_next and len(json.dumps(raw_next).encode()) <= 1024
-        else None
-    )
+    query_next = safe_query_next(request)
     if query_next is not None:
         request.session[SESSION_NEXT_KEY] = query_next
     response = await inertia.render(
@@ -144,13 +129,13 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse:
 )
 async def logout(
     request: Request, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)
-) -> RedirectResponse:
+) -> Response:
     """POST-only to resist cross-site `<img>` logout attacks — the menu's
     logout link submits this as an Inertia form."""
     cookie_name = await end_browser_session(request, db, background_tasks)
     # 303 forces the follow-up to GET — Inertia treats the redirect as a full
-    # navigation rather than replaying the POST.
-    response = RedirectResponse("/", status_code=303)
+    # navigation rather than replaying the POST; native targets get 409 Location.
+    response = redirect_for_request(request, logout_redirect_url(request.app, scope=request.scope))
     response.delete_cookie(cookie_name, path="/")
     return response
 

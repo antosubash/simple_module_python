@@ -25,8 +25,8 @@ def _install_probe(app):
 
 
 async def _assert_rotated(client, old):
-    # Reload the page through Inertia as Login.tsx's router.visit does.
-    page = await client.get("/users/login", headers=_INERTIA)
+    # Reload a signed-in page through Inertia as Login.tsx's router.visit does.
+    page = await client.get("/users/me", headers=_INERTIA)
     assert page.status_code == 200, page.text
     new = page.json()["props"]["csrfToken"]
     assert new != old
@@ -91,7 +91,7 @@ async def test_switching_users_discards_previous_context(users_app, anon_client)
             data={"username": "admin@example.com", "password": "AdminPass1!", "remember": "true"},
         )
     ).status_code == 204
-    old = (await anon_client.get("/users/login", headers=_INERTIA)).json()["props"]["csrfToken"]
+    old = (await anon_client.get("/users/me", headers=_INERTIA)).json()["props"]["csrfToken"]
     assert (
         await anon_client.post(
             "/api/users/auth/login",
@@ -108,7 +108,7 @@ async def test_demo_sign_in_rotates_token_and_restamps_marker(demo_app, demo_cli
     _install_probe(demo_app)
     old = (await demo_client.get(_PROBE)).json()["token"]
     assert (await demo_client.post("/api/users/auth/demo/user")).status_code == 204
-    props = (await demo_client.get("/users/login", headers=_INERTIA)).json()["props"]
+    props = (await demo_client.get("/users/me", headers=_INERTIA)).json()["props"]
     assert props["csrfToken"] != old
     assert props["demo"]["active"] is True
     session = (await demo_client.get(f"{_PROBE}/session")).json()

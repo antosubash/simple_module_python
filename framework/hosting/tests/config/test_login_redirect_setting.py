@@ -43,3 +43,17 @@ def test_invalid_stored_login_redirect_is_dropped_with_warning(value, caplog, mo
     assert warnings[0].levelno == logging.WARNING
     assert "Ignoring stored value for HostSettings.login_redirect_url" in warnings[0].message
     assert value not in warnings[0].message
+
+
+@pytest.mark.parametrize("value", UNSAFE_DESTINATIONS)
+def test_logout_redirect_rejects_off_site_destinations(value):
+    with pytest.raises(ValidationError, match="logout_redirect_url"):
+        HostSettings(_env_file=None, logout_redirect_url=value)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("", ""), ("  ", ""), (" /goodbye?ok=1 ", "/goodbye?ok=1")],
+)
+def test_logout_redirect_normalizes_blank_and_accepts_relative_path(value, expected):
+    assert HostSettings(_env_file=None, logout_redirect_url=value).logout_redirect_url == expected

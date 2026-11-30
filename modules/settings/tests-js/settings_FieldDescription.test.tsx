@@ -96,3 +96,28 @@ test('description IDs are unique per row and stable when the description moves c
   expect(control).toHaveAttribute('aria-describedby', descriptionId);
   expect(control).toHaveAccessibleDescription('Help for this setting.');
 });
+
+test('renders reST double backticks and Markdown single backticks as inline code', () => {
+  render(
+    row({
+      ...field,
+      description: 'Uses ``name`` and ``default_value`` (or `fallback`) when unset.',
+    }),
+  );
+  const control = screen.getByRole('textbox', { name: 'Setting' });
+  expect(control).toHaveAccessibleDescription(
+    'Uses name and default_value (or fallback) when unset.',
+  );
+  const descriptionId = control.getAttribute('aria-describedby');
+  const description = descriptionId ? document.getElementById(descriptionId) : null;
+  expect(description).not.toBeNull();
+  expect(description?.textContent).not.toContain('`');
+  const codes = Array.from(description?.querySelectorAll('code') ?? []).map((el) => el.textContent);
+  expect(codes).toEqual(['name', 'default_value', 'fallback']);
+});
+
+test('preserves unmatched backticks as plain text', () => {
+  render(row({ ...field, description: 'A lone ` backtick stays literal.' }));
+  const control = screen.getByRole('textbox', { name: 'Setting' });
+  expect(control).toHaveAccessibleDescription('A lone ` backtick stays literal.');
+});

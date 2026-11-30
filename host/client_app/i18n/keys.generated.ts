@@ -1248,6 +1248,10 @@ export const keys = {
           help: 'hosting.settings_form.fields.login_redirect_url.help',
           label: 'hosting.settings_form.fields.login_redirect_url.label',
         },
+        logout_redirect_url: {
+          help: 'hosting.settings_form.fields.logout_redirect_url.help',
+          label: 'hosting.settings_form.fields.logout_redirect_url.label',
+        },
         maintenance_message: {
           help: 'hosting.settings_form.fields.maintenance_message.help',
           label: 'hosting.settings_form.fields.maintenance_message.label',
