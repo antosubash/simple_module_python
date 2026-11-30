@@ -151,6 +151,7 @@ function Register({ require_verification = true }: RegisterProps) {
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             placeholder={t(keys.users.register.name_placeholder)}
+            maxLength={200}
             autoComplete="name"
           />
         </AuthField>
