@@ -25,6 +25,7 @@ from fastapi import FastAPI
 from pydantic_settings import BaseSettings
 
 from simple_module_core.settings.secret_fields import register_typed_secrets
+from simple_module_core.settings.settings_base import warn_ignored_env_vars
 
 __all__ = [
     "MODULE_SETTINGS_STATE_ATTR",
@@ -55,6 +56,7 @@ class ModuleSettingsRegistry:
             raise ValueError(f"{package!r} already registered")
         self._classes[package] = cls
         register_typed_secrets(package, cls)
+        warn_ignored_env_vars(cls, package=package)
         if manage_url:
             self._manage_urls[package] = manage_url
 
