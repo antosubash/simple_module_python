@@ -61,6 +61,9 @@ def branding_payload(settings: BrandingSettings) -> dict:
             if settings.banner_message
             else None
         ),
+        # None when unset, so the login page falls back to its default i18n copy (#1340).
+        "loginHeading": settings.login_heading or None,
+        "loginTagline": settings.login_tagline or None,
     }
 
 

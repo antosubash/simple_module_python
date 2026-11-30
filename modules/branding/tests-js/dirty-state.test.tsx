@@ -21,6 +21,8 @@ const BASELINE: BrandingForm = {
   bannerSeverity: 'info',
   footerText: '© 2026 Acme Corp',
   footerLinks: [{ label: 'Privacy', href: '/privacy' }],
+  loginHeading: '',
+  loginTagline: '',
 };
 
 describe('countBrandingChanges', () => {
@@ -88,6 +90,16 @@ describe('countBrandingChanges', () => {
     const form: BrandingForm = { ...baseline, bannerSeverity: 'danger' };
 
     expect(countBrandingChanges(form, baseline)).toBe(1);
+  });
+
+  test('login heading and tagline each count as a change', () => {
+    const form: BrandingForm = {
+      ...BASELINE,
+      loginHeading: 'Welcome',
+      loginTagline: 'Continue with your organisation account.',
+    };
+
+    expect(countBrandingChanges(form, BASELINE)).toBe(2);
   });
 });
 

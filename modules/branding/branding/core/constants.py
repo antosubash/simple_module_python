@@ -204,6 +204,33 @@ def clean_footer_href(value: str) -> str:
     return cleaned
 
 
+# ── Login page copy (#1340) ────────────────────────────────────────────
+# Optional heading and tagline for the login split-aside column. Blank means
+# "use the users module's default copy".
+MAX_LOGIN_HEADING_LEN: Final = 120
+MAX_LOGIN_TAGLINE_LEN: Final = 300
+
+
+def clean_login_heading(value: str) -> str:
+    """Trim + bound the login aside heading (shared by settings and update DTO)."""
+    cleaned = value.strip()
+    if len(cleaned) > MAX_LOGIN_HEADING_LEN:
+        raise ValueError(f"login_heading must be at most {MAX_LOGIN_HEADING_LEN} characters")
+    if any(ord(ch) < 0x20 for ch in cleaned):
+        raise ValueError("login_heading must not contain control characters")
+    return cleaned
+
+
+def clean_login_tagline(value: str) -> str:
+    """Trim + bound the login aside tagline (shared by settings and update DTO)."""
+    cleaned = value.strip()
+    if len(cleaned) > MAX_LOGIN_TAGLINE_LEN:
+        raise ValueError(f"login_tagline must be at most {MAX_LOGIN_TAGLINE_LEN} characters")
+    if any(ord(ch) < 0x20 for ch in cleaned):
+        raise ValueError("login_tagline must not contain control characters")
+    return cleaned
+
+
 # ── Per-tenant branding (#373) ─────────────────────────────────────────
 # The fields a tenant may override for itself, as ``branding.<field>`` rows at
 # settings' TENANT scope. Deliberately not the banner (the platform's channel
@@ -216,6 +243,8 @@ TENANT_FIELDS: Final = (
     "primary_color",
     "design_pack",
     "footer_text",
+    "login_heading",
+    "login_tagline",
     *TENANT_IMAGE_FIELDS,
 )
 #: ``/api/branding/tenant/{asset}`` — upload (POST) / clear (DELETE) one of the

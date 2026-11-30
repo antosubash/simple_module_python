@@ -80,12 +80,14 @@ still enforce authorization, and tenant routes must use the active tenant.
 ## Layout chrome and icons
 
 The app-level `LayoutComponentsProvider` supplies `UserMenu`, `Topbar`,
-`AppLayout`, and `ErrorLayout`. `UserMenu` and `Topbar` default to
+`AppLayout`, `ErrorLayout`, and `LoginAside`. `UserMenu` and `Topbar` default to
 `SidebarUserMenu` and `AppTopbar`; `AppLayout` replaces the signed-in non-admin
 shell used by `users/pages/Profile.tsx` (via `AppShellLayout`) and non-admin
 `ErrorPage` views; `ErrorLayout` overrides `ErrorShell` everywhere (taking
-precedence over both `AppLayout` and `AdminLayout`). Exported
-`LayoutComponents` describes these contracts.
+precedence over both `AppLayout` and `AdminLayout`); `LoginAside` replaces the
+default `AuthSplitAside` column on `users/pages/Login.tsx` while keeping the
+stock login form and OAuth flows intact. Exported `LayoutComponents` describes
+these contracts.
 
 ```tsx
 export function register(registry: ExtensionRegistry) {
@@ -93,6 +95,7 @@ export function register(registry: ExtensionRegistry) {
   registry.registerLayout('Topbar', MyTopbar);
   registry.registerLayout('AppLayout', MyAppShell);
   registry.registerLayout('ErrorLayout', MyErrorShell);
+  registry.registerLayout('LoginAside', MyLoginAside);
   registry.registerIcon('my_module.orbit', OrbitIcon);
 }
 ```

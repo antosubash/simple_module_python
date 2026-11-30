@@ -32,6 +32,8 @@ export interface LayoutComponents {
   AppLayout?: ShellLayoutComponent;
   /** Optional dedicated error-page shell overriding ErrorShell's built-in selection. */
   ErrorLayout?: ShellLayoutComponent;
+  /** Optional custom aside column for the login page's split shell. */
+  LoginAside?: ComponentType;
 }
 
 export type FieldType = 'bool' | 'int' | 'float' | 'string' | 'json';

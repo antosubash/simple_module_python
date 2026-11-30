@@ -50,6 +50,8 @@ _DESCRIPTIONS = {
     "primary_color": "Accent colour as #rrggbb. Delete the override to use the platform's.",
     "design_pack": "Design pack slug. Delete the override to use the platform's.",
     "footer_text": "Footer caption. Delete the override to show the platform's.",
+    "login_heading": "Login page heading. Delete the override to show the platform's.",
+    "login_tagline": "Login page tagline. Delete the override to show the platform's.",
     "logo_file_id": "Logo image.",
     "logo_dark_file_id": "Logo for dark surfaces; falls back to the tenant's own logo.",
     "favicon_file_id": "Browser tab icon.",

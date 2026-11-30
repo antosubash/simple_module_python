@@ -17,6 +17,7 @@ import { type BrandingForm, countBrandingChanges } from '../ui/components/dirty'
 import { FooterField } from '../ui/components/FooterField';
 import { isValidColor, normalizeHex } from '../ui/components/hex';
 import { ImageDropzones, type ImageKind } from '../ui/components/ImageDropzones';
+import { LoginCopyField } from '../ui/components/LoginCopyField';
 import { PresetField, type PresetOption } from '../ui/components/PresetField';
 import { PreviewTabs } from '../ui/components/PreviewTabs';
 import { api } from './api.generated';
@@ -61,6 +62,8 @@ function Manage(page: ManageProps) {
       bannerSeverity: (branding?.banner?.severity as BannerSeverity) ?? 'info',
       footerText: branding?.footerText ?? '',
       footerLinks: branding?.footerLinks ?? [],
+      loginHeading: branding?.loginHeading ?? '',
+      loginTagline: branding?.loginTagline ?? '',
     }),
     [branding],
   );
@@ -100,6 +103,8 @@ function Manage(page: ManageProps) {
               banner_severity: form.bannerSeverity,
               footer_text: form.footerText,
               footer_links: form.footerLinks,
+              login_heading: form.loginHeading,
+              login_tagline: form.loginTagline,
             },
           }),
         ),
@@ -225,6 +230,14 @@ function Manage(page: ManageProps) {
                 onTextChange={(footerText) => set({ footerText })}
                 links={form.footerLinks}
                 onChange={(footerLinks) => set({ footerLinks })}
+                disabled={locked}
+              />
+
+              <LoginCopyField
+                heading={form.loginHeading}
+                tagline={form.loginTagline}
+                onHeadingChange={(loginHeading) => set({ loginHeading })}
+                onTaglineChange={(loginTagline) => set({ loginTagline })}
                 disabled={locked}
               />
 

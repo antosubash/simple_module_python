@@ -51,7 +51,12 @@
     "footer_link_href_label": "Linkziel",
     "footer_link_href_placeholder": "/privacy",
     "footer_link_add_confirm": "Hinzufügen",
-    "footer_link_add_cancel": "Abbrechen"
+    "footer_link_add_cancel": "Abbrechen",
+    "login_copy_label": "Text der Anmeldeseite",
+    "login_heading_label": "Überschrift",
+    "login_heading_placeholder": "Willkommen zurück",
+    "login_tagline_label": "Untertitel",
+    "login_tagline_placeholder": "Melden Sie sich an, um fortzufahren."
   },
   "nav": {
     "branding": "Branding"
@@ -61,6 +66,8 @@
     "primary_color": "Akzentfarbe als #rrggbb. Zurücksetzen, um die Plattformfarbe zu verwenden.",
     "design_pack": "Designpaket-Kennung. Zurücksetzen, um das Designpaket der Plattform zu verwenden.",
     "footer_text": "Fußzeilentext. Zurücksetzen, um den Plattformtext anzuzeigen.",
+    "login_heading": "Überschrift der Anmeldeseite. Zurücksetzen, um die Plattformüberschrift anzuzeigen.",
+    "login_tagline": "Untertitel der Anmeldeseite. Zurücksetzen, um den Plattformtext anzuzeigen.",
     "logo_file_id": "Logobild.",
     "logo_dark_file_id": "Logo für dunkle Oberflächen; verwendet ersatzweise das eigene Logo dieser Organisation.",
     "favicon_file_id": "Symbol für den Browser-Tab."
@@ -70,6 +77,8 @@
     "primary_color": "Primärfarbe",
     "design_pack": "Design-Paket",
     "footer_text": "Fußzeilentext",
+    "login_heading": "Anmelde-Überschrift",
+    "login_tagline": "Anmelde-Untertitel",
     "logo_file_id": "Logo",
     "logo_dark_file_id": "Logo (dunkle Flächen)",
     "favicon_file_id": "Favicon"

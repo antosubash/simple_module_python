@@ -34,6 +34,11 @@ export const keys = {
       footer_links_label: 'branding.manage.footer_links_label',
       footer_text_placeholder: 'branding.manage.footer_text_placeholder',
       images_label: 'branding.manage.images_label',
+      login_copy_label: 'branding.manage.login_copy_label',
+      login_heading_label: 'branding.manage.login_heading_label',
+      login_heading_placeholder: 'branding.manage.login_heading_placeholder',
+      login_tagline_label: 'branding.manage.login_tagline_label',
+      login_tagline_placeholder: 'branding.manage.login_tagline_placeholder',
       logo_dark_label: 'branding.manage.logo_dark_label',
       logo_label: 'branding.manage.logo_label',
       preset_label: 'branding.manage.preset_label',
@@ -73,6 +78,8 @@ export const keys = {
       design_pack: 'branding.tenant_setting_labels.design_pack',
       favicon_file_id: 'branding.tenant_setting_labels.favicon_file_id',
       footer_text: 'branding.tenant_setting_labels.footer_text',
+      login_heading: 'branding.tenant_setting_labels.login_heading',
+      login_tagline: 'branding.tenant_setting_labels.login_tagline',
       logo_dark_file_id: 'branding.tenant_setting_labels.logo_dark_file_id',
       logo_file_id: 'branding.tenant_setting_labels.logo_file_id',
       primary_color: 'branding.tenant_setting_labels.primary_color',
@@ -82,6 +89,8 @@ export const keys = {
       design_pack: 'branding.tenant_settings.design_pack',
       favicon_file_id: 'branding.tenant_settings.favicon_file_id',
       footer_text: 'branding.tenant_settings.footer_text',
+      login_heading: 'branding.tenant_settings.login_heading',
+      login_tagline: 'branding.tenant_settings.login_tagline',
       logo_dark_file_id: 'branding.tenant_settings.logo_dark_file_id',
       logo_file_id: 'branding.tenant_settings.logo_file_id',
       primary_color: 'branding.tenant_settings.primary_color',
@@ -118,6 +127,11 @@ type ModuleTranslationResources = {
   readonly 'branding.manage.footer_links_label': '';
   readonly 'branding.manage.footer_text_placeholder': '';
   readonly 'branding.manage.images_label': '';
+  readonly 'branding.manage.login_copy_label': '';
+  readonly 'branding.manage.login_heading_label': '';
+  readonly 'branding.manage.login_heading_placeholder': '';
+  readonly 'branding.manage.login_tagline_label': '';
+  readonly 'branding.manage.login_tagline_placeholder': '';
   readonly 'branding.manage.logo_dark_label': '';
   readonly 'branding.manage.logo_label': '';
   readonly 'branding.manage.preset_label': '';
@@ -150,6 +164,8 @@ type ModuleTranslationResources = {
   readonly 'branding.tenant_setting_labels.design_pack': '';
   readonly 'branding.tenant_setting_labels.favicon_file_id': '';
   readonly 'branding.tenant_setting_labels.footer_text': '';
+  readonly 'branding.tenant_setting_labels.login_heading': '';
+  readonly 'branding.tenant_setting_labels.login_tagline': '';
   readonly 'branding.tenant_setting_labels.logo_dark_file_id': '';
   readonly 'branding.tenant_setting_labels.logo_file_id': '';
   readonly 'branding.tenant_setting_labels.primary_color': '';
@@ -157,6 +173,8 @@ type ModuleTranslationResources = {
   readonly 'branding.tenant_settings.design_pack': '';
   readonly 'branding.tenant_settings.favicon_file_id': '';
   readonly 'branding.tenant_settings.footer_text': '';
+  readonly 'branding.tenant_settings.login_heading': '';
+  readonly 'branding.tenant_settings.login_tagline': '';
   readonly 'branding.tenant_settings.logo_dark_file_id': '';
   readonly 'branding.tenant_settings.logo_file_id': '';
   readonly 'branding.tenant_settings.primary_color': '';

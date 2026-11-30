@@ -15,11 +15,15 @@ from branding.core.constants import (
     MAX_BANNER_MESSAGE_LEN,
     MAX_FOOTER_LINKS,
     MAX_FOOTER_TEXT_LEN,
+    MAX_LOGIN_HEADING_LEN,
+    MAX_LOGIN_TAGLINE_LEN,
     clean_app_name,
     clean_banner_message,
     clean_footer_href,
     clean_footer_label,
     clean_footer_text,
+    clean_login_heading,
+    clean_login_tagline,
 )
 
 
@@ -68,6 +72,10 @@ class BrandingOut(SQLModel):
     footer_text: str = ""
     #: Empty means the framework's own links are shown.
     footer_links: list[FooterLink] = Field(default_factory=list)
+    #: Empty means the login page uses its default i18n heading.
+    login_heading: str = ""
+    #: Empty means the login page uses its default i18n tagline.
+    login_tagline: str = ""
 
 
 class BrandingUpdate(SQLModel):
@@ -82,6 +90,20 @@ class BrandingUpdate(SQLModel):
     footer_text: str | None = Field(default=None, max_length=MAX_FOOTER_TEXT_LEN)
     #: Send ``[]`` to fall back to the framework's own links.
     footer_links: list[FooterLink] | None = Field(default=None)
+    #: Send ``""`` to fall back to the login page's default heading.
+    login_heading: str | None = Field(default=None, max_length=MAX_LOGIN_HEADING_LEN)
+    #: Send ``""`` to fall back to the login page's default tagline.
+    login_tagline: str | None = Field(default=None, max_length=MAX_LOGIN_TAGLINE_LEN)
+
+    @field_validator("login_heading")
+    @classmethod
+    def _bounded_login_heading(cls, value: str | None) -> str | None:
+        return None if value is None else clean_login_heading(value)
+
+    @field_validator("login_tagline")
+    @classmethod
+    def _bounded_login_tagline(cls, value: str | None) -> str | None:
+        return None if value is None else clean_login_tagline(value)
 
     @field_validator("footer_text")
     @classmethod
