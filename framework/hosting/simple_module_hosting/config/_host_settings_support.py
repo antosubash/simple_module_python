@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from ipaddress import ip_address
+from ipaddress import IPv4Address, ip_address
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -87,13 +87,13 @@ def _is_valid_frame_origin(token: str) -> bool:
     if not host:
         return False
     try:
-        ip_address(host)
-        return True
+        # Chromium discards bracketed IPv6 CSP host sources; only IPv4 literals are portable.
+        return isinstance(ip_address(host), IPv4Address)
     except ValueError:
         pass
     if host.startswith("*."):
         host = host[2:]
-    if not host or "*" in host:
+    if not host or len(host) > 253 or "*" in host:
         return False
     return all(_HOSTNAME_LABEL_RE.fullmatch(label) for label in host.split("."))
 

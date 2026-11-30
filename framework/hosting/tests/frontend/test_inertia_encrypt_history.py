@@ -130,3 +130,34 @@ async def test_explicit_opt_in_omitted_on_insecure_non_loopback_http(settings: S
         fluent_resp = await https_client.get("/_test/fluent-opt-in", headers=headers)
         assert fluent_resp.status_code == 200
         assert inertia_page(fluent_resp).encrypt_history is True
+
+
+async def test_config_default_encrypt_history_suppressed_on_insecure_http(
+    tmp_path: Any,
+) -> None:
+    import json
+
+    from fastapi.templating import Jinja2Templates
+    from simple_module_hosting.frontend.inertia_deps import apply_inertia_history_policy
+    from simple_module_inertia import Inertia, InertiaConfig
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/page",
+            "query_string": b"",
+            "headers": [(b"x-inertia", b"true"), (b"x-inertia-version", b"1")],
+            "scheme": "http",
+            "server": ("192.168.1.50", 80),
+        }
+    )
+    config = InertiaConfig(
+        templates=Jinja2Templates(directory=tmp_path),
+        version="1",
+        encrypt_history=True,
+    )
+    inertia = Inertia(request, config)
+    apply_inertia_history_policy(request, inertia)
+    response = await inertia.render("Test/ConfigDefault", {})
+    assert "encryptHistory" not in json.loads(response.body)

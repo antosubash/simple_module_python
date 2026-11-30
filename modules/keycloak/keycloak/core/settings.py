@@ -11,6 +11,12 @@ from simple_module_core.settings.environments import NON_PROD_ENVIRONMENTS
 from simple_module_core.settings.settings_base import DbBackedSettings
 from simple_module_core.settings.stored_settings import field_error
 
+_ENV_SERVER_URL = "SM_KEYCLOAK_SERVER_URL"
+_ENV_REALM = "SM_KEYCLOAK_REALM"
+_ENV_CLIENT_ID = "SM_KEYCLOAK_CLIENT_ID"
+_ENV_CLIENT_SECRET = "SM_KEYCLOAK_CLIENT_SECRET"
+_ENV_TRUST_TENANT_CLAIM = "SM_KEYCLOAK_TRUST_TENANT_CLAIM"
+
 
 class KeycloakSettings(DbBackedSettings):
     """Keycloak OIDC configuration."""
@@ -22,25 +28,25 @@ class KeycloakSettings(DbBackedSettings):
 
     consumed_env_vars: ClassVar[frozenset[str]] = frozenset(
         {
-            "SM_KEYCLOAK_SERVER_URL",
-            "SM_KEYCLOAK_REALM",
-            "SM_KEYCLOAK_CLIENT_ID",
-            "SM_KEYCLOAK_CLIENT_SECRET",
-            "SM_KEYCLOAK_TRUST_TENANT_CLAIM",
+            _ENV_SERVER_URL,
+            _ENV_REALM,
+            _ENV_CLIENT_ID,
+            _ENV_CLIENT_SECRET,
+            _ENV_TRUST_TENANT_CLAIM,
         }
     )
 
     server_url: str = Field(
-        default=env_str("SM_KEYCLOAK_SERVER_URL", ""), json_schema_extra={"requires_restart": True}
+        default=env_str(_ENV_SERVER_URL, ""), json_schema_extra={"requires_restart": True}
     )
     realm: str = Field(
-        default=env_str("SM_KEYCLOAK_REALM", ""), json_schema_extra={"requires_restart": True}
+        default=env_str(_ENV_REALM, ""), json_schema_extra={"requires_restart": True}
     )
     client_id: str = Field(
-        default=env_str("SM_KEYCLOAK_CLIENT_ID", ""), json_schema_extra={"requires_restart": True}
+        default=env_str(_ENV_CLIENT_ID, ""), json_schema_extra={"requires_restart": True}
     )
     client_secret: str = Field(
-        default=env_str("SM_KEYCLOAK_CLIENT_SECRET", ""),
+        default=env_str(_ENV_CLIENT_SECRET, ""),
         json_schema_extra={"requires_restart": True},
     )
 
@@ -49,7 +55,7 @@ class KeycloakSettings(DbBackedSettings):
     # edit lets them name their own tenant. Turn on only for a realm whose
     # protocol mapper users cannot influence; the ``tenants`` module's
     # resolver ignores the claim either way.
-    trust_tenant_claim: bool = env_bool("SM_KEYCLOAK_TRUST_TENANT_CLAIM", False)
+    trust_tenant_claim: bool = env_bool(_ENV_TRUST_TENANT_CLAIM, False)
 
     roles_claim_path: str = "realm_access.roles"
     jwks_cache_ttl_seconds: int = Field(
@@ -68,10 +74,10 @@ class KeycloakSettings(DbBackedSettings):
         if env in NON_PROD_ENVIRONMENTS:
             return self
         required = (
-            ("server_url", "SM_KEYCLOAK_SERVER_URL"),
-            ("realm", "SM_KEYCLOAK_REALM"),
-            ("client_id", "SM_KEYCLOAK_CLIENT_ID"),
-            ("client_secret", "SM_KEYCLOAK_CLIENT_SECRET"),
+            ("server_url", _ENV_SERVER_URL),
+            ("realm", _ENV_REALM),
+            ("client_id", _ENV_CLIENT_ID),
+            ("client_secret", _ENV_CLIENT_SECRET),
         )
         missing = [(field, var) for field, var in required if not getattr(self, field)]
         if missing:

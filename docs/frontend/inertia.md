@@ -252,7 +252,7 @@ landed owns its own `app.tsx` and must add the call itself.
 
 Authenticated Inertia pages enable Inertia's `encryptHistory` flag by default on HTTPS, `localhost`, and loopback (`127.0.0.1`, `::1`) origins so signing out clears browser history state instead of leaving previous pages' props readable via the Back button.
 
-When `encryptHistory` is active, **client code must not assume `window.history.state.page` is a plain page object**: Inertia keeps the outer `{ page }` wrapper but stores an encrypted `ArrayBuffer` (via Web Crypto `crypto.subtle`) at `history.state.page`. Spreading the outer `history.state` object can preserve the encrypted buffer, whereas code that reads `history.state.page.props` directly or pushes synthetic unencrypted entries expecting Inertia to restore them on `popstate` will break or fail to deserialize.
+When `encryptHistory` is active, **client code must not assume `window.history.state.page` is a plain page object**: Inertia keeps the outer `{ page }` wrapper but stores an encrypted `ArrayBuffer` (via Web Crypto `crypto.subtle`) at `history.state.page`. Reading `history.state.page.props` directly fails because the page payload is encrypted; spreading the outer `history.state` object preserves the buffer, and custom history entries only restore cleanly on `popstate` when their `{ page }` wrapper, page shape, and asset version match Inertia's expectations.
 
 If an app or a specific page manages `window.history.state` directly (for example pushing entries so Back closes a drawer or detail panel), opt out at either level:
 

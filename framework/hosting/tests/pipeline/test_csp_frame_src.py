@@ -34,6 +34,8 @@ def test_csp_frame_src_accepts_list_trims_and_deduplicates() -> None:
             "https://*.vimeo.com",
             "https://embeds.example.com:8443",
             "https://maxport.example.com:65535",
+            "https://" + "a" * 63 + ".example.com",
+            "https://" + ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61]),  # 253 chars
             "http://localhost:3000",
         ]
     )
@@ -43,6 +45,8 @@ def test_csp_frame_src_accepts_list_trims_and_deduplicates() -> None:
         "https://*.vimeo.com",
         "https://embeds.example.com:8443",
         "https://maxport.example.com:65535",
+        "https://" + "a" * 63 + ".example.com",
+        "https://" + ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61]),
         "http://localhost:3000",
     ]
 
@@ -98,6 +102,9 @@ def test_csp_frame_src_blank_env_var_is_empty(monkeypatch: pytest.MonkeyPatch) -
         ["https://example.com#"],
         ["https://foo_bar.example"],
         ["https://evil\\example.com"],
+        ["https://[::1]:8443"],
+        ["https://" + "a" * 64 + ".example.com"],
+        ["https://" + ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 62])],  # 254 chars
         ["javascript://example.com"],
         [""],
         "[not-valid-json",

@@ -53,9 +53,9 @@ def apply_inertia_history_policy(request: Request, inertia: Inertia) -> None:
         override = kwargs.get("encrypt_history")
         explicit_instance_choice = getattr(inertia, "_encrypt_history", None)
         if not _is_secure_browser_context(request):
-            # Never emit encryptHistory in insecure browser contexts (no crypto.subtle).
-            if override is True:
-                kwargs["encrypt_history"] = False
+            # Never emit encryptHistory in insecure browser contexts (no crypto.subtle),
+            # even if InertiaConfig.encrypt_history or a route opted in.
+            kwargs["encrypt_history"] = False
             if explicit_instance_choice is True:
                 inertia.encrypt_history(False)
         elif (
