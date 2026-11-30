@@ -77,9 +77,9 @@ satisfy `isinstance(directory, UserDirectory)`. Inherit `EmailLookupUserDirector
 to get its default `find_by_email`, or implement that method directly. Callers
 using an unknown provider can check `isinstance(directory, EmailLookupUserDirectory)`
 before calling it; otherwise use the existing
-`search(db, email, limit=1, exact_email=True)` contract. Third-party providers
-must accept `match_email` to support the new name-only search option; existing
-calls that omit it keep their previous behavior.
+`search(db, email, limit=1, exact_email=True)` contract. Third-party providers must accept `match_email` and `exclude_roles` (ignoring
+`exclude_roles` when they do not store roles); existing calls that omit them
+keep their previous behavior.
 
 ## Who uses it
 

@@ -23,6 +23,7 @@ configureI18n({
     [keys.users.common.email]: 'Email',
     [keys.users.common.roles]: 'Roles',
     [keys.users.edit.error_details]: 'Failed to update details',
+    [keys.users.edit.error_partial]: 'Details saved, but roles failed:',
     [keys.users.common.error_occurred]: 'An error occurred',
   },
 });
@@ -48,7 +49,7 @@ function DetailsHarness() {
         fullName={form.form.fullName}
         onEmailChange={form.setEmail}
         onFullNameChange={form.setFullName}
-        roles={[]}
+        roles={[{ id: 'r1', name: 'Editor' }]}
         selectedRoles={form.form.roles}
         onToggleRole={form.toggleRole}
         userId="u1"
@@ -174,7 +175,7 @@ describe('Admin DetailsCard 422 inline field errors (#1337)', () => {
   });
 
   it('reconciles form and baseline with server-trimmed full_name when roles PUT fails', async () => {
-    stubFetch((req) =>
+    const fetchMock = stubFetch((req) =>
       req.method === 'PATCH'
         ? json(200, { id: 'u1', email: 'alice@example.com', full_name: 'Trimmed Alice' })
         : json(403, { detail: 'Forbidden' }),
@@ -183,8 +184,16 @@ describe('Admin DetailsCard 422 inline field errors (#1337)', () => {
     render(<DetailsHarness />);
     const nameInput = screen.getByLabelText('Full name');
     fireEvent.change(nameInput, { target: { value: '  Trimmed Alice  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Editor' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(nameInput).toHaveValue('Trimmed Alice'));
+    expect(await screen.findByText(/Details saved, but roles failed:/)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map((c) => (c[0] as Request).method)).toEqual(['PATCH', 'PUT']);
+
+    // Retrying now sends only the roles PUT because details baseline is already reconciled.
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect((fetchMock.mock.calls[2]?.[0] as Request | undefined)?.method).toBe('PUT');
   });
 });
