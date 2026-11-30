@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from users.accounts.backend import cookie_login_response
 from users.accounts.db_adapter import get_access_token_db
 from users.accounts.manager import UserManager
+from users.accounts.session_ctx import invalidate_session_user_ctx
 from users.auth_local.browser_guard import require_browser_csrf
 from users.auth_local.browser_sessions import end_browser_session
 from users.auth_local.lockout import (
@@ -242,11 +243,13 @@ async def update_me(
     user_manager: UserManager = Depends(get_user_manager),
 ):
     """Update the currently authenticated user's profile."""
-    return await user_manager.update(
-        UserUpdate(**data.model_dump(exclude_unset=True)),  # ty: ignore[invalid-argument-type]
+    updated = await user_manager.update(
+        UserUpdate(**data.model_dump(exclude_unset=True, exclude_none=True)),  # ty: ignore[invalid-argument-type]
         user,
         request=request,
     )
+    invalidate_session_user_ctx(request, updated.id)
+    return updated
 
 
 # ── Self password + session revocation ───────────────────────────────────────

@@ -37,3 +37,29 @@ def test_full_name_enforces_max_length(schema_cls, base_payload):
 
     errors = exc_info.value.errors()
     assert any(e["loc"] == ("full_name",) and e["type"] == "string_too_long" for e in errors)
+
+
+def test_max_full_name_length_is_200():
+    assert MAX_FULL_NAME_LENGTH == 200
+
+
+@pytest.mark.parametrize(
+    ("schema_cls", "base_payload"),
+    [
+        (SelfProfileUpdate, {}),
+        (UserUpdate, {}),
+        (UserAdminCreate, {"email": "a@example.com", "password": "Password1!"}),
+        (UserDetailsUpdate, {"email": "a@example.com"}),
+    ],
+)
+def test_full_name_trims_and_rejects_blank(schema_cls, base_payload):
+    trimmed = schema_cls(**base_payload, full_name="  Alice Example  ")
+    assert trimmed.full_name == "Alice Example"
+
+    assert schema_cls(**base_payload, full_name=None).full_name is None
+
+    for blank in ("", "   ", "\t\n"):
+        with pytest.raises(ValidationError) as exc_info:
+            schema_cls(**base_payload, full_name=blank)
+        errors = exc_info.value.errors()
+        assert any(e["loc"] == ("full_name",) and e["type"] == "string_too_short" for e in errors)
