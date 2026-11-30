@@ -60,6 +60,218 @@ for one tenant or explicitly use `all_tenants()` / `execution_options(all_tenant
 for an installation-wide check. Add `execution_options(include_deleted=True)`
 only when the check also needs trashed rows. These opt-ins work at boot too (#815).
 
+## Upgrading an app across framework versions
+
+Module packages (`simple_module_users`, `simple_module_audit_log`, etc.) ship
+SQLModel models, **not** Alembic revisions. When `CHANGELOG.md` cites a
+revision ID such as `a1054e9c7b62`, `b1153e9c7b62`, `819d8c5714a5`, or
+`d3e9a5b7c124`, that ID identifies the **reference migration** in this
+repository's `host/migrations/versions/` — not a revision that downstream apps
+apply directly.
+
+When you upgrade an app across framework versions (for example from `0.0.45` to
+`0.0.51` or newer), your host's own Alembic history must pick up every installed
+module's schema changes since your previous version:
+
+1. **Back up the database** and read `CHANGELOG.md` for every version you are
+   crossing, noting any **Behaviour change** entries, data-upgrade recipes, and
+   items in [Schema changes Alembic autogenerate misses](#schema-changes-alembic-autogenerate-misses).
+2. **Bump package pins** with `uv run smpy update` (or update `pyproject.toml`
+   and `uv sync`), then run `uv run smpy doctor`. If `SM033` reports bundled
+   data recipes, prepare them (`uv run smpy migrations prepare <upgrade-id> --head <host-head-or-label@head>`),
+   review them, and **apply those prepared revisions to a disposable copy of
+   your existing database** by overriding `SM_DATABASE_URL` before running
+   `--autogenerate` against that copy — Alembic resolves its database URL from
+   app settings (so running `upgrade heads` without `SM_DATABASE_URL` would
+   mutate your configured database), and refuses to autogenerate while the
+   target database is behind any head (`Target database is not up to date`). See
+   [Upgrading a scaffolded host](../guide/upgrading.md).
+3. **Autogenerate a host revision** against the up-to-date disposable copy,
+   covering all remaining module schema changes at once:
+
+   ```bash
+   # Workspace host (from the repo root)
+   SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+     uv run --project host alembic -c host/alembic.ini upgrade heads
+   SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+     uv run --project host alembic -c host/alembic.ini revision --autogenerate -m "upgrade framework"
+   # Flat host
+   SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+     uv run alembic -c alembic.ini upgrade heads
+   SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+     uv run alembic -c alembic.ini revision --autogenerate -m "upgrade framework"
+   ```
+
+   If your host graph has multiple heads (for example after preparing a labelled
+   data recipe), pass `--head <rev_id>` for an unlabelled head or
+   `--head <label>@head` for an existing branch label. Only use the scaffold's
+   `SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" make migration LABEL=<existing-label> msg="upgrade framework"`
+   shortcut when `<existing-label>` is an **already-existing** branch label
+   (`smpy migrations new` creates a new independent root with `--head base` if
+   the label does not exist).
+4. **Inspect the generated revision** against the checklist below. Add any
+   partial/expression index updates, pre-migration conflict checks, data
+   backfills, or SQLite `batch_alter_table` wrappers that autogenerate cannot
+   emit.
+5. **Verify and apply:** test `upgrade heads` → `downgrade` → `upgrade heads`
+   against the disposable copy with `SM_DATABASE_URL` set (and against a
+   disposable PostgreSQL database if you deploy on Postgres), then deploy and
+   run the full chain in order against your target database:
+
+   ```bash
+   # Workspace host (from the repo root)
+   uv run --project host alembic -c host/alembic.ini upgrade heads
+   # Flat host
+   uv run alembic -c alembic.ini upgrade heads
+   uv run smpy doctor
+   ```
+
+### Schema changes Alembic autogenerate misses
+
+Autogenerate compares the live database against `build_module_metadata()`, which
+covers new tables, new/altered columns, and plain indexes/constraints. It does
+**not** reliably detect or emit the following changes — add them by hand (or
+call the shipped helpers from `users.contracts.migrations`, available from
+`simple_module_users >= 0.0.52` / unreleased at `0.0.51`) when upgrading across
+releases that introduce them:
+
+- **Expression and partial index changes** (for example `ix_users_user_email_lower`
+  becoming unique in `0.0.43` / `e731a1b2c3d4`, and becoming partial with
+  `WHERE email IS NOT NULL` in `0.0.51` / `d3e9a5b7c124`). On SQLite,
+  SQLAlchemy cannot reflect expression index definitions at all (neither
+  uniqueness nor `WHERE` predicates), and when existing index names are
+  inspectable, `SM026` (`INFO`) suppresses indexes that already exist by *name*
+  — so an existing index whose definition changed is silently skipped.
+  Alembic's autogenerate also misses `WHERE` predicate changes on expression
+  indexes on PostgreSQL. On `simple_module_users >= 0.0.52`, call
+  `recreate_user_email_lower_index` from `users.contracts.migrations` — always
+  **after** any `op.batch_alter_table("users_user")` block in both `upgrade()`
+  and `downgrade()` (SQLite batch rebuilds do not reflect expression indexes, so
+  running `batch_alter_table` after creating the index would silently drop it):
+
+  ```python
+  from alembic import op
+  from users.contracts.migrations import recreate_user_email_lower_index
+
+
+  def upgrade() -> None:
+      with op.batch_alter_table("users_user") as batch:
+          ...
+      recreate_user_email_lower_index(op, partial=True)
+
+
+  def downgrade() -> None:
+      # Before restoring NOT NULL email or pre-issuer OAuth uniqueness, guard
+      # against NULL emails, NULL account_email, issuer bindings, and
+      # cross-issuer (oauth_name, account_id) collisions — see
+      # host/migrations/versions/d3e9a5b7c124_users_oidc_issuer_and_nullable_email.py.
+      with op.batch_alter_table("users_user") as batch:
+          ...
+      # Restores the full unique index (for 0.0.43–0.0.50 baselines). If
+      # downgrading across 0.0.43 (e731a1b2c3d4), recreate a non-unique index
+      # inline with unique=False instead.
+      recreate_user_email_lower_index(op, partial=False)
+  ```
+
+  If you are targeting `simple_module_users <= 0.0.51` (before
+  `users.contracts.migrations` existed) or prefer inline Alembic operations
+  without importing the helper, place the drop + create **after** the
+  `batch_alter_table("users_user")` block inside `upgrade()` — and on SQLite,
+  ensure the batch rebuild and index replacement run inside an explicit
+  transaction (e.g. `BEGIN` / `begin_nested()`) so a failing `CREATE UNIQUE INDEX`
+  rolls back both the table rebuild and the `DROP INDEX`:
+
+  ```python
+  import sqlalchemy as sa
+  from alembic import op
+
+
+  def upgrade() -> None:
+      with op.batch_alter_table("users_user") as batch:
+          ...
+      op.drop_index("ix_users_user_email_lower", table_name="users_user", if_exists=True)
+      op.create_index(
+          "ix_users_user_email_lower",
+          "users_user",
+          [sa.text("lower(email)")],
+          unique=True,
+          sqlite_where=sa.text("email IS NOT NULL"),
+          postgresql_where=sa.text("email IS NOT NULL"),
+      )
+  ```
+
+- **Pre-migration uniqueness and data-integrity checks** (for example the
+  duplicate OAuth identity precheck in `0.0.50` / `b1153e9c7b62` before adding
+  `uq_users_oauth_account_identity`). Autogenerate emits `create_unique_constraint`,
+  which fails with a raw database integrity error if duplicate rows exist. On
+  `simple_module_users >= 0.0.52`, call `check_unique_oauth_identities(op)` from
+  `users.contracts.migrations` right before adding
+  `uq_users_oauth_account_identity` so the migration refuses cleanly with the
+  bounded list of conflicting links and remediation steps. If your upgrade adds
+  the `issuer` column (`0.0.51+`) and targets the issuer-scoped constraint
+  `(oauth_name, issuer, account_id)`, add and populate `issuer` before running
+  the precheck and creating the constraint (the helper automatically checks
+  `(oauth_name, issuer, account_id)` when `issuer` exists, and
+  `(oauth_name, account_id)` on pre-issuer schemas):
+
+  ```python
+  from alembic import op
+  from users.contracts.migrations import check_unique_oauth_identities
+
+
+  def upgrade() -> None:
+      # When jumping to 0.0.51+, add/populate users_oauth_account.issuer first
+      # so the precheck matches the target (oauth_name, issuer, account_id) key.
+      check_unique_oauth_identities(op)
+      with op.batch_alter_table("users_oauth_account") as batch:
+          ...
+  ```
+
+  On `simple_module_users <= 0.0.51` (before `users.contracts.migrations`
+  existed), run an inline duplicate check inside `upgrade()` right before
+  creating the constraint, matching your target key
+  (`(oauth_name, issuer, account_id)` once `issuer` exists, or
+  `(oauth_name, account_id)` before `issuer`):
+
+  ```python
+  import sqlalchemy as sa
+  from alembic import op
+
+
+  def upgrade() -> None:
+      if not op.get_context().as_sql:
+          bind = op.get_bind()
+          cols = {c["name"] for c in sa.inspect(bind).get_columns("users_oauth_account")}
+          key = "oauth_name, issuer, account_id" if "issuer" in cols else "oauth_name, account_id"
+          dups = bind.execute(
+              sa.text(
+                  f"SELECT {key}, count(*) FROM users_oauth_account "
+                  f"GROUP BY {key} HAVING count(*) > 1 LIMIT 20"
+              )
+          ).all()
+          if dups:
+              raise RuntimeError(f"Duplicate OAuth identities must be removed first: {dups}")
+      with op.batch_alter_table("users_oauth_account") as batch:
+          ...
+  ```
+
+- **Data backfills and destructive transitions:** autogenerate never emits
+  `UPDATE`/`DELETE` statements. Use
+  `uv run smpy migrations prepare <upgrade-id> --head <host-head-or-label@head>`
+  for bundled data recipes (`mail.settings_namespace_v1`,
+  `users.hashed_bearer_tokens_v1`), or write idempotent `op.execute(...)`
+  backfills before adding `NOT NULL` constraints.
+- **PostgreSQL `ENUM` changes and cleanup:** autogenerate does not add/remove
+  PostgreSQL enum values, and `op.drop_table` leaves `CREATE TYPE` behind on
+  Postgres. Call `drop_enums_if_postgres(op, ...)` from
+  `simple_module_db.schema.migration_portability` at the end of `downgrade()`.
+
+| Reference revision | Shipped in | What autogenerate misses | What to add in your app migration |
+|---|---|---|---|
+| `e731a1b2c3d4` | `0.0.43` | `ix_users_user_email_lower` non-unique → unique | Resolve case-variant email duplicates, then call `recreate_user_email_lower_index(op, partial=False)` (or `partial=True` if jumping straight to `0.0.51+`; use inline `drop_index` + `create_index` on `<= 0.0.51`); in `downgrade()` across `0.0.43`, recreate the index inline with `unique=False` |
+| `b1153e9c7b62` | `0.0.50` | Duplicate OAuth identity precheck before `uq_users_oauth_account_identity` | Call `users.contracts.migrations.check_unique_oauth_identities(op)` (`>= 0.0.52`) or run the inline duplicate query above before adding the unique constraint |
+| `d3e9a5b7c124` | `0.0.51` | `ix_users_user_email_lower` full → partial (`WHERE email IS NOT NULL`) | After `batch_alter_table("users_user")`, call `users.contracts.migrations.recreate_user_email_lower_index(op, partial=True)` in `upgrade()` and `partial=False` in `downgrade()` (`>= 0.0.52`), or use inline `drop_index` + `create_index` |
+
 ## The real graph
 
 The history is **not** a single linear chain. It has several roots and several heads, and `make migrate` runs `upgrade heads` for that reason. On `main` today:

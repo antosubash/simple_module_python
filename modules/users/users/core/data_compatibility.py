@@ -25,13 +25,26 @@ async def check_data_compatibility(db: AsyncSession) -> list[DataCompatibilityIs
     return issues + await _oauth_conflicts(db) + await _token_compatibility(db)
 
 
-def oauth_identity_conflicts_query() -> Select:
-    """Build the schema-independent preflight shared by SM033 and the migration."""
-    links = table(
-        "users_oauth_account", *(column(c) for c in ("id", "user_id", "oauth_name", "account_id"))
-    )
+OAUTH_CONFLICT_REMEDIATION = (
+    "Before upgrading, open each affected user's admin Edit page in the previous "
+    "app version (Users → user → Linked sign-ins → Remove) and remove the extra "
+    "links, keeping one link per identity. Stop old workers and retry migrations. "
+    "No links or users are removed automatically."
+)
+
+
+def oauth_identity_conflicts_query(*, has_issuer: bool = False) -> Select:
+    """Build the OAuth identity conflict query shared by SM033 and migrations (#1222)."""
+    link_cols = ("id", "user_id", "oauth_name", "account_id")
+    if has_issuer:
+        link_cols = ("id", "user_id", "oauth_name", "issuer", "account_id")
+    links = table("users_oauth_account", *(column(c) for c in link_cols))
     users = table("users_user", column("id"), column("email"))
-    identity = (links.c.oauth_name, links.c.account_id)
+    identity = (
+        (links.c.oauth_name, links.c.issuer, links.c.account_id)
+        if has_issuer
+        else (links.c.oauth_name, links.c.account_id)
+    )
     duplicates = select(*identity).group_by(*identity).having(func.count() > 1)
     return (
         select(*identity, links.c.user_id, users.c.email, links.c.id)
@@ -41,29 +54,31 @@ def oauth_identity_conflicts_query() -> Select:
     )
 
 
-def _oauth_identity_conflicts_scoped_query(*, has_issuer: bool) -> Select:
-    """Runtime SM033 conflict query, issuer-scoped once ``issuer`` exists (#1222)."""
-    if not has_issuer:
-        return oauth_identity_conflicts_query()
-    links = table(
-        "users_oauth_account",
-        *(column(c) for c in ("id", "user_id", "oauth_name", "issuer", "account_id")),
-    )
-    users = table("users_user", column("id"), column("email"))
-    identity = (links.c.oauth_name, links.c.issuer, links.c.account_id)
-    duplicates = select(*identity).group_by(*identity).having(func.count() > 1)
-    return (
-        select(
-            links.c.oauth_name,
-            links.c.account_id,
-            links.c.user_id,
-            users.c.email,
-            links.c.id,
+def format_oauth_identity_conflicts(
+    rows: list,
+    *,
+    has_issuer: bool,
+) -> tuple[str, str] | None:
+    """Format bounded OAuth conflict lines and scope label; returns ``None`` if empty."""
+    conflicts: dict[tuple[str, ...], list[str]] = {}
+    for row in rows[:DATA_COMPATIBILITY_REPORT_LIMIT]:
+        if has_issuer:
+            provider, issuer, account_id, user_id, email, link_id = row
+            key: tuple[str, ...] = (provider, issuer, account_id)
+        else:
+            provider, account_id, user_id, email, link_id = row
+            key = (provider, account_id)
+        conflicts.setdefault(key, []).append(f"{email!r} (user {user_id}, link {link_id})")
+    if not conflicts:
+        return None
+    scope = "(oauth_name, issuer, account_id)" if has_issuer else "(oauth_name, account_id)"
+    lines = [f"{identity!r}: " + "; ".join(owners) for identity, owners in conflicts.items()]
+    if len(rows) > DATA_COMPATIBILITY_REPORT_LIMIT:
+        lines.append(
+            f"More conflicting links exist; showing the first {DATA_COMPATIBILITY_REPORT_LIMIT}. "
+            "Resolve them and rerun to list more."
         )
-        .select_from(links.outerjoin(users, users.c.id == links.c.user_id))
-        .where(tuple_(*identity).in_(duplicates))
-        .order_by(*identity, links.c.user_id, links.c.id)
-    )
+    return scope, "\n".join(lines)
 
 
 async def _oauth_conflicts(db: AsyncSession) -> list[DataCompatibilityIssue]:
@@ -75,42 +90,25 @@ async def _oauth_conflicts(db: AsyncSession) -> list[DataCompatibilityIssue]:
             c["name"] == "issuer" for c in inspect(sync).get_columns("users_oauth_account")
         )
     )
-    rows = (
-        await db.execute(
-            _oauth_identity_conflicts_scoped_query(has_issuer=has_issuer).limit(
-                DATA_COMPATIBILITY_REPORT_LIMIT + 1
+    rows = list(
+        (
+            await db.execute(
+                oauth_identity_conflicts_query(has_issuer=has_issuer).limit(
+                    DATA_COMPATIBILITY_REPORT_LIMIT + 1
+                )
             )
-        )
-    ).all()
-    conflicts: dict[tuple[str, str], list[str]] = {}
-    for provider, account_id, user_id, email, link_id in rows[:DATA_COMPATIBILITY_REPORT_LIMIT]:
-        conflicts.setdefault((provider, account_id), []).append(
-            f"{email!r} (user {user_id}, link {link_id})"
-        )
-    if not conflicts:
+        ).all()
+    )
+    formatted = format_oauth_identity_conflicts(rows, has_issuer=has_issuer)
+    if formatted is None:
         return []
+    scope, body = formatted
     return [
         DataCompatibilityIssue(
             upgrade_id=UPGRADE_UNIQUE_OAUTH_IDENTITY,
             severity="error",
-            message="Duplicate OAuth identities (oauth_name, account_id):\n"
-            + "\n".join(
-                f"({provider!r}, {account_id!r}): " + "; ".join(owners)
-                for (provider, account_id), owners in conflicts.items()
-            )
-            + (
-                "\nMore conflicting links exist; "
-                f"showing the first {DATA_COMPATIBILITY_REPORT_LIMIT}. "
-                "Resolve them and rerun to list more."
-                if len(rows) > DATA_COMPATIBILITY_REPORT_LIMIT
-                else ""
-            ),
-            remediation_text=(
-                "Before upgrading, open each affected user's admin Edit page in the previous "
-                "app version (Users → user → Linked sign-ins → Remove) and remove the extra "
-                "links, keeping one link per identity. Stop old workers and retry migrations. "
-                "No links or users are removed automatically."
-            ),
+            message=f"Duplicate OAuth identities {scope}:\n{body}",
+            remediation_text=OAUTH_CONFLICT_REMEDIATION,
         )
     ]
 

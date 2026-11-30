@@ -51,6 +51,28 @@ The first prepared recipe for an unlabelled module declares `mail` or `users`;
 existing labels are reused without redeclaration. `--head` is required and must
 resolve to one current host head. No upstream roots are grafted onto your graph.
 
+## Generate a schema migration
+
+Module packages ship SQLModel models, not Alembic revisions — revision IDs
+named in `CHANGELOG.md` are reference migrations in the framework repository,
+not revisions applied by your app. After bumping package pins, if you prepared
+any data recipes above, review and apply them to a disposable copy of your
+existing database (using `SM_DATABASE_URL` so you do not mutate your configured
+database) before autogenerating a host revision for the remaining schema
+changes.
+
+Always inspect the generated revision against
+[Schema changes Alembic autogenerate misses](../database/migrations.md#schema-changes-alembic-autogenerate-misses)
+before applying it — in particular, partial/expression index updates (such as
+`ix_users_user_email_lower` gaining `WHERE email IS NOT NULL` in `0.0.51`) and
+pre-migration uniqueness checks (such as duplicate OAuth links before
+`uq_users_oauth_account_identity`) must be added using the helpers in
+`users.contracts.migrations` (`simple_module_users >= 0.0.52`) or inline
+Alembic ops (for `<= 0.0.51`). See
+[Upgrading an app across framework versions](../database/migrations.md#upgrading-an-app-across-framework-versions)
+for the exact workspace/flat-host commands, branch-selection rules, and
+migration snippets.
+
 ## Review and apply
 
 Review and keep the generated revision in your application's version control.

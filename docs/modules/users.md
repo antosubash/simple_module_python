@@ -320,8 +320,14 @@ SELECT id, email FROM users_user WHERE lower(email) IN
 
 Assign distinct addresses to those accounts before retrying;
 no accounts are automatically merged or deleted. Hosts with their own migration
-history must also replace `ix_users_user_email_lower` with a unique index on
-`lower(email)` after resolving conflicts.
+history must also replace `ix_users_user_email_lower` after resolving conflicts:
+use a full unique index on `lower(email)` when targeting `0.0.43`–`0.0.50`, or a
+partial unique index (`WHERE email IS NOT NULL`, reference revision
+`d3e9a5b7c124`) when targeting `0.0.51+` — call
+`recreate_user_email_lower_index(op, partial=...)` from
+`users.contracts.migrations` (`simple_module_users >= 0.0.52`) or use inline
+`op.drop_index` + `op.create_index` ops on older pins. See
+[Schema changes Alembic autogenerate misses](../database/migrations.md#schema-changes-alembic-autogenerate-misses).
 
 Both browser and bearer password logins run verification and dummy password work
 in worker threads so unrelated requests can continue during hashing (#737).

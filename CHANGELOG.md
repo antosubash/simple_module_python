@@ -11,6 +11,13 @@ All notable changes to this project are documented in this file. The format is b
 >
 > 0.0.28 through 0.0.37 were released before the release workflow cut this
 > file (#572), so their changes are listed under `[0.0.38]` (#584).
+>
+> **Migration note.** Module packages ship models, not Alembic revisions.
+> Revision IDs cited below (for example `b1153e9c7b62` or `d3e9a5b7c124`) are
+> reference migrations in this repository's `host/migrations/versions/`.
+> Downstream apps autogenerate their own revision after bumping pins and apply
+> any manual changes autogenerate cannot detect; see
+> `docs/database/migrations.md` and `docs/guide/upgrading.md`.
 
 ## [Unreleased]
 
@@ -22,6 +29,7 @@ All notable changes to this project are documented in this file. The format is b
 - Users: add `oauth_microsoft_display_name` (default `"Microsoft"`) on `UsersSettings` so apps can customize the Microsoft sign-in button label, matching `oauth_oidc_display_name` (#1338).
 - Branding / Users / UI: let apps brand the stock login page without overriding it — add optional `login_heading` and `login_tagline` fields to `BrandingSettings` (shared as `branding.loginHeading` / `branding.loginTagline` and editable at `/admin/branding` and per tenant), add a `LoginAside` layout override on `LayoutComponents` (`registry.registerLayout('LoginAside', ...)`), and export `LoginForm`, `WaitingOnYou`, `DemoSignIn`, `useLoginState`, and `signIn` from `@simple-module-py/users/ui` (`modules/users/users/ui/index.ts`) (#1340).
 - Hosting: `HostSettings.logout_redirect_url` (`SM_LOGOUT_REDIRECT_URL`, blank by default) configures the post-logout destination for local Users sign-out; when unset, `logout_redirect_url(app)` redirects to `/` if the host serves a root route and falls back to `/users/login` otherwise (#1330).
+- Users / Docs: document the app upgrade workflow across framework versions and the schema changes Alembic autogenerate misses (partial/expression indexes such as `ix_users_user_email_lower` gaining `WHERE email IS NOT NULL`, and pre-migration uniqueness checks), and export reusable Alembic helpers `check_unique_oauth_identities(op)` and `recreate_user_email_lower_index(op, *, partial=True)` from `users.contracts.migrations` (#1333).
 
 ### Changed
 
