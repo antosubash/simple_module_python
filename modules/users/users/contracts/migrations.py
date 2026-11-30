@@ -78,12 +78,12 @@ def _apply_email_lower_index(op: Any, *, partial: bool) -> None:
 def recreate_user_email_lower_index(op: Any, *, partial: bool = True) -> None:
     """Drop and recreate ``ix_users_user_email_lower`` portably on SQLite and PostgreSQL.
 
-    Alembic autogenerate does not detect when an existing expression index
-    becomes unique or gains a ``WHERE email IS NOT NULL`` partial predicate
-    (reference revision ``d3e9a5b7c124``). Call with ``partial=True`` in
-    ``upgrade()`` and ``partial=False`` in ``downgrade()`` — always **after**
-    any ``op.batch_alter_table("users_user")`` block, because SQLite batch
-    table rebuilds do not reflect expression indexes.
+    On SQLite, SQLAlchemy cannot reflect expression index definitions at all,
+    and Alembic autogenerate misses ``WHERE email IS NOT NULL`` partial
+    predicate changes on expression indexes (reference revision ``d3e9a5b7c124``).
+    Call with ``partial=True`` in ``upgrade()`` and ``partial=False`` in
+    ``downgrade()`` — always **after** any ``op.batch_alter_table("users_user")``
+    block, because SQLite batch table rebuilds do not reflect expression indexes.
 
     In online mode the drop + create runs inside a savepoint so a failing
     ``CREATE UNIQUE INDEX`` (e.g. case-variant duplicate emails) leaves the
@@ -93,7 +93,7 @@ def recreate_user_email_lower_index(op: Any, *, partial: bool = True) -> None:
         _apply_email_lower_index(op, partial=partial)
         return
     bind = op.get_bind()
-    if bind.dialect.name == "sqlite" and bind.in_transaction():
+    if bind.dialect.name == "sqlite":
         # SQLAlchemy's default pysqlite/aiosqlite driver opens a logical
         # transaction without emitting a physical BEGIN until DML runs.
         # Without BEGIN, releasing a savepoint commits the DDL immediately and

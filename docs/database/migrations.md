@@ -105,9 +105,10 @@ module's schema changes since your previous version:
    If your host graph has multiple heads (for example after preparing a labelled
    data recipe), pass `--head <rev_id>` for an unlabelled head or
    `--head <label>@head` for an existing branch label. Only use the scaffold's
-   `make migration LABEL=<existing-label> msg="upgrade framework"` shortcut when
-   `<existing-label>` is an **already-existing** branch label (`smpy migrations new`
-   creates a new independent root with `--head base` if the label does not exist).
+   `SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" make migration LABEL=<existing-label> msg="upgrade framework"`
+   shortcut when `<existing-label>` is an **already-existing** branch label
+   (`smpy migrations new` creates a new independent root with `--head base` if
+   the label does not exist).
 4. **Inspect the generated revision** against the checklist below. Add any
    partial/expression index updates, pre-migration conflict checks, data
    backfills, or SQLite `batch_alter_table` wrappers that autogenerate cannot
@@ -137,11 +138,12 @@ releases that introduce them:
 - **Expression and partial index changes** (for example `ix_users_user_email_lower`
   becoming unique in `0.0.43` / `e731a1b2c3d4`, and becoming partial with
   `WHERE email IS NOT NULL` in `0.0.51` / `d3e9a5b7c124`). On SQLite,
-  SQLAlchemy cannot reflect expression index definitions at all, and `SM026`
-  only warns when an expression index is missing by *name* — so an existing
-  index whose uniqueness or `WHERE` predicate changed is silently skipped.
+  SQLAlchemy cannot reflect expression index definitions at all (neither
+  uniqueness nor `WHERE` predicates), and when existing index names are
+  inspectable, `SM026` (`INFO`) suppresses indexes that already exist by *name*
+  — so an existing index whose definition changed is silently skipped.
   Alembic's autogenerate also misses `WHERE` predicate changes on expression
-  indexes. On `simple_module_users >= 0.0.52`, call
+  indexes on PostgreSQL. On `simple_module_users >= 0.0.52`, call
   `recreate_user_email_lower_index` from `users.contracts.migrations` — always
   **after** any `op.batch_alter_table("users_user")` block in both `upgrade()`
   and `downgrade()` (SQLite batch rebuilds do not reflect expression indexes, so
@@ -174,8 +176,10 @@ releases that introduce them:
   If you are targeting `simple_module_users <= 0.0.51` (before
   `users.contracts.migrations` existed) or prefer inline Alembic operations
   without importing the helper, place the drop + create **after** the
-  `batch_alter_table("users_user")` block inside `upgrade()` so a failed batch
-  rebuild never leaves the existing index dropped on SQLite:
+  `batch_alter_table("users_user")` block inside `upgrade()` — and on SQLite,
+  ensure the batch rebuild and index replacement run inside an explicit
+  transaction (e.g. `BEGIN` / `begin_nested()`) so a failing `CREATE UNIQUE INDEX`
+  rolls back both the table rebuild and the `DROP INDEX`:
 
   ```python
   import sqlalchemy as sa

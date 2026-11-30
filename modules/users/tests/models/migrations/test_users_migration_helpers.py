@@ -207,6 +207,11 @@ def test_recreate_user_email_lower_index_rolls_back_with_enclosing_sqlite_transa
                 recreate_user_email_lower_index(op, partial=True)
             tx.rollback()
         with engine.connect() as conn:
+            # Also verify a fresh connection (before autobegin) rolls back cleanly.
+            with Operations.context(MigrationContext.configure(conn)):
+                recreate_user_email_lower_index(op, partial=True)
+            conn.rollback()
+        with engine.connect() as conn:
             ddl = conn.scalar(
                 sa.text("SELECT sql FROM sqlite_master WHERE name='ix_users_user_email_lower'")
             )
