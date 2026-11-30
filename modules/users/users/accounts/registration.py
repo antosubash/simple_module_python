@@ -26,14 +26,15 @@ def registration_role(settings: UsersSettings, oauth_provider: str | None) -> st
     created through a provider in ``oauth_signup_providers`` gets
     ``oauth_signup_default_role`` (none when blank), even with signup open,
     so listing a provider never widens it (#874).
-    Any other OAuth-provisioned account gets ``user`` only with signup open:
-    with signups closed it waits for an admin (#543).
+    Any other OAuth-provisioned account gets ``signup_default_role`` (none when
+    blank) only with signup open: with signups closed it waits for an admin
+    (#543, #1332).
     """
     if oauth_provider is None:
         return settings.signup_default_role or None
     if oauth_provider in settings.oauth_signup_providers:
         return settings.oauth_signup_default_role or None
-    return USER_ROLE_NAME if settings.allow_signup else None
+    return (settings.signup_default_role or None) if settings.allow_signup else None
 
 
 async def attach_default_role(
