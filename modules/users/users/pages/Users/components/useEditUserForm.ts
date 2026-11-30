@@ -186,7 +186,11 @@ export function useEditUserForm(user: EditableUser) {
           }
           return;
         }
-        setBaseline((prev) => ({ ...prev, email: submittedEmail, fullName: submittedFullName }));
+        const savedEmail = resp.data?.email ?? submittedEmail;
+        const savedFullName =
+          resp.data && 'full_name' in resp.data ? (resp.data.full_name ?? '') : submittedFullName;
+        setBaseline((prev) => ({ ...prev, email: savedEmail, fullName: savedFullName }));
+        setForm((prev) => ({ ...prev, email: savedEmail, fullName: savedFullName }));
       }
       if (rolesDirty) {
         const resp = await apiResult(
@@ -221,14 +225,12 @@ export function useEditUserForm(user: EditableUser) {
 
   return {
     form,
-    setForm,
     setEmail,
     setFullName,
     dirtyCount,
     saving,
     error,
     fieldErrors,
-    clearFieldError,
     toggleRole,
     save,
     discard: () => {

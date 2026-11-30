@@ -172,4 +172,19 @@ describe('Admin DetailsCard 422 inline field errors (#1337)', () => {
     expect(emailInput).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryAllByRole('alert')).toHaveLength(0);
   });
+
+  it('reconciles form and baseline with server-trimmed full_name when roles PUT fails', async () => {
+    stubFetch((req) =>
+      req.method === 'PATCH'
+        ? json(200, { id: 'u1', email: 'alice@example.com', full_name: 'Trimmed Alice' })
+        : json(403, { detail: 'Forbidden' }),
+    );
+
+    render(<DetailsHarness />);
+    const nameInput = screen.getByLabelText('Full name');
+    fireEvent.change(nameInput, { target: { value: '  Trimmed Alice  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(nameInput).toHaveValue('Trimmed Alice'));
+  });
 });

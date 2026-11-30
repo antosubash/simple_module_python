@@ -65,3 +65,11 @@ def test_full_name_trims_and_rejects_blank(schema_cls, base_payload):
             schema_cls(**base_payload, full_name=blank)
         errors = exc_info.value.errors()
         assert any(e["loc"] == ("full_name",) and e["type"] == "string_too_short" for e in errors)
+
+
+def test_accept_invite_strips_before_length_and_allows_blank():
+    padded = AcceptInviteRequest(token="tok", password="Password1!", full_name="  " + "a" * 200)
+    assert padded.full_name == "a" * 200
+
+    blank = AcceptInviteRequest(token="tok", password="Password1!", full_name=" " * 205)
+    assert blank.full_name == ""

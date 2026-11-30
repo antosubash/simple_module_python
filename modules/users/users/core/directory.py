@@ -117,14 +117,12 @@ class UsersDirectory(EmailLookupUserDirectory):
         if exclude_ids:
             stmt = stmt.where(User.id.not_in(list(parse_user_ids(exclude_ids))))
         if exclude_roles:
-            role_names = [name for name in exclude_roles if name]
-            if role_names:
-                excluded_role_subq = (
-                    select(UserRole.user_id)
-                    .join(Role, Role.id == UserRole.role_id)
-                    .where(UserRole.user_id == User.id, Role.name.in_(role_names))
-                )
-                stmt = stmt.where(~exists(excluded_role_subq))
+            excluded_role_subq = (
+                select(UserRole.user_id)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(UserRole.user_id == User.id, Role.name.in_(list(exclude_roles)))
+            )
+            stmt = stmt.where(~exists(excluded_role_subq))
         if active_only:
             stmt = stmt.where(User.is_active.is_(True), User.disabled_at.is_(None))
         if exact_email:

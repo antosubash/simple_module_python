@@ -194,7 +194,10 @@ class LoginRequest(SQLModel):
 class AcceptInviteRequest(SQLModel):
     token: str
     password: str
-    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
+    full_name: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_FULL_NAME_LENGTH)]
+        | None
+    ) = None
     """What the invitee calls themselves. Optional because an admin may have
     filled it in when minting the invite, in which case the form pre-fills and
     a blank submit must not wipe it."""

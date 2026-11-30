@@ -43,6 +43,7 @@ function AcceptInvite({ token, invite, branding }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [fullNameError, setFullNameError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const nameErrorId = 'accept-invite-full-name-error';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -126,6 +127,7 @@ function AcceptInvite({ token, invite, branding }: Props) {
           htmlFor="full_name"
           label={t(keys.users.common.full_name)}
           error={fullNameError ?? undefined}
+          errorId={nameErrorId}
         >
           <Input
             id="full_name"
@@ -137,8 +139,10 @@ function AcceptInvite({ token, invite, branding }: Props) {
             }}
             placeholder={t(keys.users.common.name_placeholder)}
             maxLength={200}
+            disabled={loading}
             autoComplete="name"
             aria-invalid={!!fullNameError}
+            aria-describedby={fullNameError ? nameErrorId : undefined}
           />
         </AuthField>
         <PasswordFields
