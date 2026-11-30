@@ -109,8 +109,9 @@ describe('LoginForm', () => {
     expect(msLink).toHaveAttribute('data-native-link');
     expect(ghLink).toHaveAttribute('href', '/api/users/auth/github/login');
     expect(ghLink).toHaveAttribute('data-native-link');
-    expect(shouldInterceptNavigation(msLink, window.location)).toBe(false);
-    expect(shouldInterceptNavigation(ghLink, window.location)).toBe(false);
+    const currentUrl = new URL(window.location.href);
+    expect(shouldInterceptNavigation(msLink, currentUrl)).toBe(false);
+    expect(shouldInterceptNavigation(ghLink, currentUrl)).toBe(false);
     configureI18n({ locale: 'en', messages: {} });
   });
 });

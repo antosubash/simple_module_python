@@ -95,15 +95,15 @@ class BrandingUpdate(SQLModel):
     #: Send ``""`` to fall back to the login page's default tagline.
     login_tagline: str | None = Field(default=None, max_length=MAX_LOGIN_TAGLINE_LEN)
 
-    @field_validator("login_heading")
+    @field_validator("login_heading", mode="before")
     @classmethod
-    def _bounded_login_heading(cls, value: str | None) -> str | None:
-        return None if value is None else clean_login_heading(value)
+    def _bounded_login_heading(cls, value: object) -> object:
+        return clean_login_heading(value) if isinstance(value, str) else value
 
-    @field_validator("login_tagline")
+    @field_validator("login_tagline", mode="before")
     @classmethod
-    def _bounded_login_tagline(cls, value: str | None) -> str | None:
-        return None if value is None else clean_login_tagline(value)
+    def _bounded_login_tagline(cls, value: object) -> object:
+        return clean_login_tagline(value) if isinstance(value, str) else value
 
     @field_validator("footer_text")
     @classmethod

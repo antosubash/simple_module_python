@@ -6,6 +6,7 @@ import pytest
 from branding.contracts.schemas import BrandingUpdate
 from branding.core.constants import MAX_LOGIN_HEADING_LEN, MAX_LOGIN_TAGLINE_LEN
 from branding.core.settings import BrandingSettings
+from branding.core.tenant_branding import merge
 from branding.web.shared_props import branding_payload
 from httpx import AsyncClient
 from pydantic import ValidationError
@@ -27,6 +28,13 @@ class TestSettings:
         )
         assert settings.login_heading == _HEADING
         assert settings.login_tagline == _TAGLINE
+
+    def test_exact_max_length_is_accepted_even_when_padded(self) -> None:
+        max_h = "h" * MAX_LOGIN_HEADING_LEN
+        max_t = "t" * MAX_LOGIN_TAGLINE_LEN
+        settings = BrandingSettings(login_heading=f" {max_h} ", login_tagline=f" {max_t} ")
+        assert settings.login_heading == max_h
+        assert settings.login_tagline == max_t
 
     def test_too_long_is_rejected(self) -> None:
         with pytest.raises(ValidationError, match="at most"):
@@ -50,11 +58,32 @@ class TestUpdateDto:
         assert cleared.login_heading == ""
         assert cleared.login_tagline == ""
 
+    def test_exact_max_length_is_accepted_even_when_padded(self) -> None:
+        max_h = "h" * MAX_LOGIN_HEADING_LEN
+        max_t = "t" * MAX_LOGIN_TAGLINE_LEN
+        dto = BrandingUpdate(login_heading=f" {max_h} ", login_tagline=f" {max_t} ")
+        assert dto.login_heading == max_h
+        assert dto.login_tagline == max_t
+
     def test_too_long_is_rejected(self) -> None:
         with pytest.raises(ValidationError, match="at most"):
             BrandingUpdate(login_heading="x" * (MAX_LOGIN_HEADING_LEN + 1))
         with pytest.raises(ValidationError, match="at most"):
             BrandingUpdate(login_tagline="x" * (MAX_LOGIN_TAGLINE_LEN + 1))
+
+
+class TestTenantOverride:
+    def test_blank_and_whitespace_only_overrides_inherit_platform_copy(self) -> None:
+        system = BrandingSettings(login_heading=_HEADING, login_tagline=_TAGLINE)
+        resolved = merge(
+            system,
+            tenant_id="tenant-1",
+            overrides={"login_heading": "", "login_tagline": "   "},
+        )
+        assert resolved.settings.login_heading == _HEADING
+        assert resolved.settings.login_tagline == _TAGLINE
+        assert "login_heading" not in resolved.tenant_fields
+        assert "login_tagline" not in resolved.tenant_fields
 
 
 class TestSharedProp:

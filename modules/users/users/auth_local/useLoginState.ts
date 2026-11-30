@@ -64,13 +64,13 @@ export function useLoginState({
   const [demoPendingRole, setDemoPendingRole] = useState<string | null>(null);
   const [demoError, setDemoError] = useState<string | null>(null);
 
-  // Server-decided, deliberately. The post-login destination used to be read
-  // from `?next=` here, which let any crafted login link bounce the user to an
-  // arbitrary URL after signing in. AuthMiddleware now stashes the target in
-  // the session and the view sanitises it, so this prop is already safe.
+  // Server-decided, deliberately. Callers pass the server-validated redirect
+  // prop (sanitised `?next=` or session-stashed target from AuthMiddleware),
+  // never raw query parameters.
   const nextUrl = login_redirect_url;
 
   const submitLogin = (username: string, pwd: string) => {
+    setEmail(username);
     setError(null);
     setNeedsVerification(false);
     setLoading(true);
@@ -91,9 +91,8 @@ export function useLoginState({
       .finally(() => setLoading(false));
   };
 
-  // No credentials in the body: the role in the path is all the server
-  // needs, so the page never holds a password it could leak into a bug
-  // report, a screenshot or the browser's autofill store.
+  // Demo sign-in sends only the role in the path, never a password in the
+  // request body, so demo accounts never need credentials shipped to the client.
   const startDemo = (role: string) => {
     setDemoError(null);
     setError(null);

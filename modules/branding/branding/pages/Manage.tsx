@@ -78,7 +78,11 @@ function Manage(page: ManageProps) {
 
   const set = (patch: Partial<BrandingForm>) => setForm((current) => ({ ...current, ...patch }));
 
-  async function run(work: () => Promise<ApiResult<unknown>>, errorMsg: string) {
+  async function run<T>(
+    work: () => Promise<ApiResult<T>>,
+    errorMsg: string,
+    onSuccess?: (data: T) => void,
+  ) {
     setBusy(true);
     const result = await work();
     setBusy(false);
@@ -86,6 +90,7 @@ function Manage(page: ManageProps) {
       toast.error(result.detail ? `${errorMsg}: ${result.detail}` : errorMsg);
       return;
     }
+    onSuccess?.(result.data);
     toast.success(t(keys.branding.manage.saved_toast));
     router.reload();
   }
@@ -109,6 +114,18 @@ function Manage(page: ManageProps) {
           }),
         ),
       t(keys.branding.manage.error_toast),
+      (saved) =>
+        set({
+          appName: saved.app_name,
+          color: saved.primary_color,
+          designPack: saved.design_pack,
+          bannerMessage: saved.banner_message,
+          bannerSeverity: saved.banner_severity as BannerSeverity,
+          footerText: saved.footer_text,
+          footerLinks: saved.footer_links ?? [],
+          loginHeading: saved.login_heading ?? '',
+          loginTagline: saved.login_tagline ?? '',
+        }),
     );
 
   // The image routes take the kind as a path segment and the upload is
