@@ -43,12 +43,15 @@ def check_unique_oauth_identities(op: Any) -> None:
             )
         )
     ).all()
-    listed = [
-        f"({provider!r}, {account_id!r}): {email!r} (user {user_id}, link {link_id})"
-        for provider, account_id, user_id, email, link_id in conflicts[
-            :DATA_COMPATIBILITY_REPORT_LIMIT
-        ]
-    ]
+    listed: list[str] = []
+    for row in conflicts[:DATA_COMPATIBILITY_REPORT_LIMIT]:
+        if has_issuer:
+            provider, issuer, account_id, user_id, email, link_id = row
+            identity = f"({provider!r}, {issuer!r}, {account_id!r})"
+        else:
+            provider, account_id, user_id, email, link_id = row
+            identity = f"({provider!r}, {account_id!r})"
+        listed.append(f"{identity}: {email!r} (user {user_id}, link {link_id})")
     if len(conflicts) > DATA_COMPATIBILITY_REPORT_LIMIT:
         listed.append(
             f"More conflicting links exist; showing the first {DATA_COMPATIBILITY_REPORT_LIMIT}. "
@@ -66,14 +69,7 @@ def check_unique_oauth_identities(op: Any) -> None:
         )
 
 
-def recreate_user_email_lower_index(op: Any, *, partial: bool = True) -> None:
-    """Drop and recreate ``ix_users_user_email_lower`` portably on SQLite and PostgreSQL.
-
-    Alembic autogenerate does not detect when an existing expression index
-    becomes unique or gains a ``WHERE email IS NOT NULL`` partial predicate
-    (reference revision ``d3e9a5b7c124``). Call with ``partial=True`` in
-    ``upgrade()`` and ``partial=False`` in ``downgrade()``.
-    """
+def _apply_email_lower_index(op: Any, *, partial: bool) -> None:
     op.drop_index(_EMAIL_LOWER_INDEX, table_name=_USER_TABLE, if_exists=True)
     if partial:
         op.create_index(
@@ -91,6 +87,27 @@ def recreate_user_email_lower_index(op: Any, *, partial: bool = True) -> None:
             [sa.text("lower(email)")],
             unique=True,
         )
+
+
+def recreate_user_email_lower_index(op: Any, *, partial: bool = True) -> None:
+    """Drop and recreate ``ix_users_user_email_lower`` portably on SQLite and PostgreSQL.
+
+    Alembic autogenerate does not detect when an existing expression index
+    becomes unique or gains a ``WHERE email IS NOT NULL`` partial predicate
+    (reference revision ``d3e9a5b7c124``). Call with ``partial=True`` in
+    ``upgrade()`` and ``partial=False`` in ``downgrade()`` — always **after**
+    any ``op.batch_alter_table("users_user")`` block, because SQLite batch
+    table rebuilds do not reflect expression indexes.
+
+    In online mode the drop + create runs inside a savepoint so a failing
+    ``CREATE UNIQUE INDEX`` (e.g. case-variant duplicate emails) leaves the
+    previous index intact on SQLite as well as PostgreSQL.
+    """
+    if op.get_context().as_sql:
+        _apply_email_lower_index(op, partial=partial)
+        return
+    with op.get_bind().begin_nested():
+        _apply_email_lower_index(op, partial=partial)
 
 
 __all__ = [

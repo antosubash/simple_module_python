@@ -70,34 +70,43 @@ repository's `host/migrations/versions/` — not a revision that downstream apps
 apply directly.
 
 When you upgrade an app across framework versions (for example from `0.0.45` to
-`0.0.51`), your host's own Alembic history must pick up every installed
+`0.0.51` or newer), your host's own Alembic history must pick up every installed
 module's schema changes since your previous version:
 
 1. **Back up the database** and read `CHANGELOG.md` for every version you are
    crossing, noting any **Behaviour change** entries, data-upgrade recipes, and
    items in [Schema changes Alembic autogenerate misses](#schema-changes-alembic-autogenerate-misses).
 2. **Bump package pins** with `uv run smpy update` (or update `pyproject.toml`
-   and `uv sync`), then run `uv run smpy doctor`. Prepare any bundled data
-   recipes `SM033` reports (`uv run smpy migrations prepare ...`) before
-   generating schema changes. See [Upgrading a scaffolded host](../guide/upgrading.md).
+   and `uv sync`), then run `uv run smpy doctor`. If `SM033` reports bundled
+   data recipes, prepare them (`uv run smpy migrations prepare ...`), review
+   them, and **apply those prepared revisions to a disposable copy of your
+   existing database** (`upgrade heads`) before running `--autogenerate` against
+   that copy — Alembic refuses to autogenerate while the target database is
+   behind any head (`Target database is not up to date`). See
+   [Upgrading a scaffolded host](../guide/upgrading.md).
 3. **Autogenerate a host revision** covering all module schema changes at once:
 
    ```bash
-   uv run alembic -c host/alembic.ini revision --autogenerate -m "upgrade framework to 0.0.51"
+   # Workspace host (from the repo root)
+   uv run --project host alembic -c host/alembic.ini revision --autogenerate -m "upgrade framework"
+   # Flat host
+   uv run alembic -c alembic.ini revision --autogenerate -m "upgrade framework"
    ```
 
-   (Or `make migration msg="..."` in a scaffolded app; flat hosts use
-   `alembic.ini` instead of `host/alembic.ini`.)
+   If your host graph has multiple heads (for example after preparing a labelled
+   data recipe), pass `--head <label>@head` (or `--head <rev_id>`) — or use the
+   scaffold's `make migration LABEL=<label> msg="upgrade framework"` target,
+   which requires `LABEL`.
 4. **Inspect the generated revision** against the checklist below. Add any
    partial/expression index updates, pre-migration conflict checks, data
    backfills, or SQLite `batch_alter_table` wrappers that autogenerate cannot
    emit.
 5. **Verify and apply:** test `upgrade heads` → `downgrade` → `upgrade heads`
-   against a disposable database (and against PostgreSQL if you deploy on
-   Postgres), then run:
+   against the disposable database (and against PostgreSQL if you deploy on
+   Postgres), then deploy and run the full chain in order:
 
    ```bash
-   uv run alembic -c host/alembic.ini upgrade heads
+   uv run --project host alembic -c host/alembic.ini upgrade heads
    uv run smpy doctor
    ```
 
@@ -106,17 +115,22 @@ module's schema changes since your previous version:
 Autogenerate compares the live database against `build_module_metadata()`, which
 covers new tables, new/altered columns, and plain indexes/constraints. It does
 **not** reliably detect or emit the following changes — add them by hand (or
-call the shipped helpers) when upgrading across releases that introduce them:
+call the shipped helpers from `users.contracts.migrations`, available from
+`simple_module_users >= 0.0.52` / unreleased at `0.0.51`) when upgrading across
+releases that introduce them:
 
 - **Expression and partial index changes** (for example `ix_users_user_email_lower`
-  becoming unique in `e731a1b2c3d4`, and becoming partial with
+  becoming unique in `0.0.43` / `e731a1b2c3d4`, and becoming partial with
   `WHERE email IS NOT NULL` in `0.0.51` / `d3e9a5b7c124`). On SQLite,
   SQLAlchemy cannot reflect expression index definitions at all, and `SM026`
   only warns when an expression index is missing by *name* — so an existing
   index whose uniqueness or `WHERE` predicate changed is silently skipped.
   Alembic's autogenerate also misses `WHERE` predicate changes on expression
-  indexes. Call `recreate_user_email_lower_index` from
-  `users.contracts.migrations` (or drop and recreate the index explicitly):
+  indexes. On `simple_module_users >= 0.0.52`, call
+  `recreate_user_email_lower_index` from `users.contracts.migrations` — always
+  **after** any `op.batch_alter_table("users_user")` block in both `upgrade()`
+  and `downgrade()` (SQLite batch rebuilds do not reflect expression indexes, so
+  running `batch_alter_table` after creating the index would silently drop it):
 
   ```python
   from alembic import op
@@ -124,22 +138,29 @@ call the shipped helpers) when upgrading across releases that introduce them:
 
 
   def upgrade() -> None:
-      ...
+      with op.batch_alter_table("users_user") as batch:
+          ...
       recreate_user_email_lower_index(op, partial=True)
 
 
   def downgrade() -> None:
+      with op.batch_alter_table("users_user") as batch:
+          ...
       recreate_user_email_lower_index(op, partial=False)
-      ...
   ```
 
-  If you prefer inline Alembic operations without importing the helper:
+  If you are targeting `simple_module_users <= 0.0.51` (before
+  `users.contracts.migrations` existed) or prefer inline Alembic operations
+  without importing the helper:
 
   ```python
   import sqlalchemy as sa
   from alembic import op
 
+  # Drop before a SQLite batch_alter_table("users_user") rebuild, then recreate after it:
   op.drop_index("ix_users_user_email_lower", table_name="users_user", if_exists=True)
+  with op.batch_alter_table("users_user") as batch:
+      ...
   op.create_index(
       "ix_users_user_email_lower",
       "users_user",
@@ -153,10 +174,11 @@ call the shipped helpers) when upgrading across releases that introduce them:
 - **Pre-migration uniqueness and data-integrity checks** (for example the
   duplicate OAuth identity precheck in `0.0.50` / `b1153e9c7b62` before adding
   `uq_users_oauth_account_identity`). Autogenerate emits `create_unique_constraint`,
-  which fails with a raw database integrity error if duplicate rows exist. Call
-  `check_unique_oauth_identities(op)` from `users.contracts.migrations` right
-  before adding `uq_users_oauth_account_identity` so the migration refuses
-  cleanly with the bounded list of conflicting links and remediation steps:
+  which fails with a raw database integrity error if duplicate rows exist. On
+  `simple_module_users >= 0.0.52`, call `check_unique_oauth_identities(op)` from
+  `users.contracts.migrations` right before adding
+  `uq_users_oauth_account_identity` so the migration refuses cleanly with the
+  bounded list of conflicting links and remediation steps:
 
   ```python
   from alembic import op
@@ -167,6 +189,25 @@ call the shipped helpers) when upgrading across releases that introduce them:
       check_unique_oauth_identities(op)
       with op.batch_alter_table("users_oauth_account") as batch:
           ...
+  ```
+
+  On `simple_module_users <= 0.0.51` (before `users.contracts.migrations`
+  existed), run an inline duplicate check before the constraint:
+
+  ```python
+  import sqlalchemy as sa
+  from alembic import op
+
+  if not op.get_context().as_sql:
+      bind = op.get_bind()
+      dups = bind.execute(
+          sa.text(
+              "SELECT oauth_name, account_id, count(*) FROM users_oauth_account "
+              "GROUP BY oauth_name, account_id HAVING count(*) > 1 LIMIT 20"
+          )
+      ).all()
+      if dups:
+          raise RuntimeError(f"Duplicate OAuth identities must be removed first: {dups}")
   ```
 
 - **Data backfills and destructive transitions:** autogenerate never emits
@@ -181,9 +222,9 @@ call the shipped helpers) when upgrading across releases that introduce them:
 
 | Reference revision | Shipped in | What autogenerate misses | What to add in your app migration |
 |---|---|---|---|
-| `e731a1b2c3d4` | `0.0.45` | `ix_users_user_email_lower` non-unique → unique | Resolve case-variant email duplicates, then call `recreate_user_email_lower_index(op, partial=False)` (or `partial=True` if jumping straight to `0.0.51+`) |
-| `b1153e9c7b62` | `0.0.50` | Duplicate OAuth identity precheck before `uq_users_oauth_account_identity` | Call `users.contracts.migrations.check_unique_oauth_identities(op)` before adding the unique constraint |
-| `d3e9a5b7c124` | `0.0.51` | `ix_users_user_email_lower` full → partial (`WHERE email IS NOT NULL`) | Call `users.contracts.migrations.recreate_user_email_lower_index(op, partial=True)` in `upgrade()` and `partial=False` in `downgrade()` |
+| `e731a1b2c3d4` | `0.0.43` | `ix_users_user_email_lower` non-unique → unique | Resolve case-variant email duplicates, then call `recreate_user_email_lower_index(op, partial=False)` (or `partial=True` if jumping straight to `0.0.51+`; use inline `drop_index` + `create_index` on `<= 0.0.51`) |
+| `b1153e9c7b62` | `0.0.50` | Duplicate OAuth identity precheck before `uq_users_oauth_account_identity` | Call `users.contracts.migrations.check_unique_oauth_identities(op)` (`>= 0.0.52`) or run the inline duplicate query above before adding the unique constraint |
+| `d3e9a5b7c124` | `0.0.51` | `ix_users_user_email_lower` full → partial (`WHERE email IS NOT NULL`) | After `batch_alter_table("users_user")`, call `users.contracts.migrations.recreate_user_email_lower_index(op, partial=True)` in `upgrade()` and `partial=False` in `downgrade()` (`>= 0.0.52`), or use inline `drop_index` + `create_index` |
 
 ## The real graph
 

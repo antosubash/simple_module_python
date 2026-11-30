@@ -323,7 +323,9 @@ no accounts are automatically merged or deleted. Hosts with their own migration
 history must also replace `ix_users_user_email_lower` with a partial unique
 index on `lower(email)` (`WHERE email IS NOT NULL` since `0.0.51`, reference
 revision `d3e9a5b7c124`) after resolving conflicts — call
-`recreate_user_email_lower_index(op)` from `users.contracts.migrations`. See
+`recreate_user_email_lower_index(op)` from `users.contracts.migrations`
+(`simple_module_users >= 0.0.52`) or use inline `op.drop_index` +
+`op.create_index` ops on older pins. See
 [Schema changes Alembic autogenerate misses](../database/migrations.md#schema-changes-alembic-autogenerate-misses).
 
 Both browser and bearer password logins run verification and dummy password work

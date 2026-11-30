@@ -55,6 +55,7 @@ def _oauth_identity_conflicts_scoped_query(*, has_issuer: bool) -> Select:
     return (
         select(
             links.c.oauth_name,
+            links.c.issuer,
             links.c.account_id,
             links.c.user_id,
             users.c.email,
@@ -82,21 +83,25 @@ async def _oauth_conflicts(db: AsyncSession) -> list[DataCompatibilityIssue]:
             )
         )
     ).all()
-    conflicts: dict[tuple[str, str], list[str]] = {}
-    for provider, account_id, user_id, email, link_id in rows[:DATA_COMPATIBILITY_REPORT_LIMIT]:
-        conflicts.setdefault((provider, account_id), []).append(
-            f"{email!r} (user {user_id}, link {link_id})"
-        )
+    conflicts: dict[tuple[str, ...], list[str]] = {}
+    for row in rows[:DATA_COMPATIBILITY_REPORT_LIMIT]:
+        if has_issuer:
+            provider, issuer, account_id, user_id, email, link_id = row
+            key: tuple[str, ...] = (provider, issuer, account_id)
+        else:
+            provider, account_id, user_id, email, link_id = row
+            key = (provider, account_id)
+        conflicts.setdefault(key, []).append(f"{email!r} (user {user_id}, link {link_id})")
     if not conflicts:
         return []
+    scope = "(oauth_name, issuer, account_id)" if has_issuer else "(oauth_name, account_id)"
     return [
         DataCompatibilityIssue(
             upgrade_id=UPGRADE_UNIQUE_OAUTH_IDENTITY,
             severity="error",
-            message="Duplicate OAuth identities (oauth_name, account_id):\n"
+            message=f"Duplicate OAuth identities {scope}:\n"
             + "\n".join(
-                f"({provider!r}, {account_id!r}): " + "; ".join(owners)
-                for (provider, account_id), owners in conflicts.items()
+                f"{identity!r}: " + "; ".join(owners) for identity, owners in conflicts.items()
             )
             + (
                 "\nMore conflicting links exist; "
