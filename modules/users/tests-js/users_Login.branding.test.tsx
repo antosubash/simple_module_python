@@ -3,8 +3,23 @@ import { configureI18n, keys } from '@simple-module-py/i18n';
 import { ExtensionRegistry, ExtensionsProvider } from '@simple-module-py/ui/extensions';
 import { LayoutComponentsProvider } from '@simple-module-py/ui/layouts/LayoutComponentsProvider';
 import type { BrandingShared } from '@simple-module-py/ui/types';
-import { render, screen } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const apiMocks = vi.hoisted(() => ({
+  signIn: vi.fn(),
+  apiPost: vi.fn(),
+}));
+
+vi.mock('../users/ui/utils/signIn', () => ({
+  signIn: (...args: unknown[]) => apiMocks.signIn(...args),
+}));
+
+vi.mock('../users/pages/api.generated', () => ({
+  api: {
+    POST: (...args: unknown[]) => apiMocks.apiPost(...args),
+  },
+}));
 
 const pageState = vi.hoisted(() => ({
   branding: {
@@ -105,5 +120,35 @@ describe('users Login branding and extension hooks', () => {
     expect(typeof usersUi.WaitingOnYou).toBe('function');
     expect(typeof usersUi.DemoSignIn).toBe('function');
     expect(typeof usersUi.signIn).toBe('function');
+  });
+
+  it('syncs email on direct submitLogin so verification resend targets the submitted address', async () => {
+    apiMocks.signIn.mockResolvedValueOnce({ status: 400, detail: 'LOGIN_USER_NOT_VERIFIED' });
+    apiMocks.apiPost.mockResolvedValueOnce({
+      response: new Response(null, { status: 202 }),
+      data: undefined,
+      error: undefined,
+    });
+
+    const { result } = renderHook(() =>
+      usersUi.useLoginState({ login_redirect_url: '/dashboard', oauth_error: null }),
+    );
+    expect(result.current.email).toBe('');
+
+    await act(async () => {
+      result.current.submitLogin('unverified@example.com', 'secret');
+      await Promise.resolve();
+    });
+    expect(result.current.needsVerification).toBe(true);
+    expect(result.current.email).toBe('unverified@example.com');
+
+    await act(async () => {
+      result.current.handleResendVerification();
+      await Promise.resolve();
+    });
+    expect(apiMocks.apiPost).toHaveBeenCalledWith('/api/users/auth/request-verify-token', {
+      body: { email: 'unverified@example.com' },
+    });
+    expect(result.current.resent).toBe(true);
   });
 });

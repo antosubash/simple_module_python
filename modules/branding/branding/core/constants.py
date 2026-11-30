@@ -139,11 +139,7 @@ def _clean_bounded_text(value: str, field_name: str, max_len: int) -> str:
 
 
 def clean_footer_text(value: str) -> str:
-    """Trim + bound the footer caption (shared by the settings and update DTO).
-
-    The caption is rendered into HTML and into transactional email headers;
-    a stray newline breaks the latter outright.
-    """
+    """Trim + bound the single-line footer caption (shared by settings and update DTO)."""
     return _clean_bounded_text(value, "footer_text", MAX_FOOTER_TEXT_LEN)
 
 

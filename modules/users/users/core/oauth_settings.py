@@ -38,15 +38,16 @@ _MAX_DOMAIN_LEN = 253
 def normalize_domain(domain: str) -> str:
     """Lowercase, IDNA-encoded bare hostname used for exact domain comparison."""
     value = domain.strip().lower()
-    # Allow a single trailing FQDN dot (e.g. "example.com.") but never "example..".
-    if value.endswith("."):
-        value = value[:-1]
     if not value:
         raise ValueError(f"not a domain: {domain!r}")
     try:
         ascii_domain = value.encode("idna").decode("ascii")
     except UnicodeError as exc:
         raise ValueError(f"not a domain: {domain!r}") from exc
+    # Allow a single trailing FQDN root dot (including IDNA dot equivalents such
+    # as U+3002/U+FF0E/U+FF61, which IDNA maps to ".") but never doubled dots.
+    if ascii_domain.endswith("."):
+        ascii_domain = ascii_domain[:-1]
     if not ascii_domain or len(ascii_domain) > _MAX_DOMAIN_LEN:
         raise ValueError(f"not a domain: {domain!r}")
     if not all(_DOMAIN_LABEL_RE.fullmatch(label) for label in ascii_domain.split(".")):
