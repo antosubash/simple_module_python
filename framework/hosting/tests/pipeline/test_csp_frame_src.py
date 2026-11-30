@@ -26,6 +26,8 @@ def test_csp_frame_src_defaults_empty() -> None:
 
 
 def test_csp_frame_src_accepts_list_trims_and_deduplicates() -> None:
+    max_label = "https://" + "a" * 63 + ".example.com"
+    max_host = "https://" + ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61])  # 253 chars
     cfg = HostSettings(
         csp_frame_src=[
             "  https://www.youtube.com  ",
@@ -34,8 +36,8 @@ def test_csp_frame_src_accepts_list_trims_and_deduplicates() -> None:
             "https://*.vimeo.com",
             "https://embeds.example.com:8443",
             "https://maxport.example.com:65535",
-            "https://" + "a" * 63 + ".example.com",
-            "https://" + ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61]),  # 253 chars
+            max_label,
+            max_host,
             "http://localhost:3000",
         ]
     )
@@ -45,8 +47,8 @@ def test_csp_frame_src_accepts_list_trims_and_deduplicates() -> None:
         "https://*.vimeo.com",
         "https://embeds.example.com:8443",
         "https://maxport.example.com:65535",
-        "https://" + "a" * 63 + ".example.com",
-        "https://" + ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61]),
+        max_label,
+        max_host,
         "http://localhost:3000",
     ]
 
@@ -103,6 +105,7 @@ def test_csp_frame_src_blank_env_var_is_empty(monkeypatch: pytest.MonkeyPatch) -
         ["https://foo_bar.example"],
         ["https://evil\\example.com"],
         ["https://[::1]:8443"],
+        ["https://[v1.foo]"],
         ["https://" + "a" * 64 + ".example.com"],
         ["https://" + ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 62])],  # 254 chars
         ["javascript://example.com"],

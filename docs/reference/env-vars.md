@@ -61,7 +61,7 @@ settings can change live unless pinned by the environment. See [Settings](/frame
 | `SM_AUTH_PROVIDER` | `users` | Auth provider to activate when both Users and Keycloak are installed. Restart required. |
 | `SM_AUTH_PUBLIC_PATHS` | `[]` | JSON array of anonymous-access path prefixes. Modules can declare method-aware public routes with `register_public_routes`. Restart required. |
 | `SM_EXPOSE_REQUIRED_PERMISSION` | `always` | Whether 403 responses and error pages include the missing permission name: `always`, `admin_only` (only under `/admin` and `/api/admin`), or `never`. Runtime. |
-| `SM_CSP_FRAME_SRC` | `[]` | JSON array or comma-separated list of external origins allowed in CSP `frame-src` for iframe embeds (for example `https://www.youtube.com,https://www.youtube-nocookie.com`). Leaves `script-src` and `default-src` unchanged. Runtime. |
+| `SM_CSP_FRAME_SRC` | `[]` | JSON array or comma-separated list of external `http(s)://` origins allowed in CSP `frame-src` for iframe embeds (for example `https://www.youtube.com,https://www.youtube-nocookie.com`; DNS hostnames up to 63 chars/label and 253 total or IPv4 literals — bracketed IPv6 literals are rejected). Leaves `script-src` and `default-src` unchanged. Runtime. |
 | `SM_INERTIA_ENCRYPT_HISTORY` | `true` | Encrypt Inertia browser history state on authenticated pages over HTTPS and localhost. Set to `false` to opt out host-wide. Runtime. |
 | `SM_I18N_DEFAULT_LOCALE` | `en` | Default locale. Must be in the supported locales. Restart required. |
 | `SM_I18N_SUPPORTED_LOCALES` | `["en"]` | JSON array of enabled locales. Restart required. |

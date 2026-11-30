@@ -65,7 +65,7 @@ _HOSTNAME_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?
 
 def _is_valid_frame_origin(token: str) -> bool:
     """Return True for host-bearing ``http(s)://`` origins (optional ``*.`` and port)."""
-    if any(ch in token for ch in ("?", "#", "\\")):
+    if any(ch in token for ch in ("?", "#", "\\", "[", "]")):
         return False
     parsed = urlsplit(token)
     scheme = parsed.scheme.lower()
