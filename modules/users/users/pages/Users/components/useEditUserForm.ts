@@ -2,7 +2,7 @@ import type { PendingVisit } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import { useLeaveGuard } from '@simple-module-py/ui/hooks/useLeaveGuard';
-import { apiResult, NETWORK_FAILURE } from '@simple-module-py/ui/lib/api';
+import { apiResult, type FieldErrors, NETWORK_FAILURE } from '@simple-module-py/ui/lib/api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { adminFailureMessage } from '../../../ui/utils/failureMessage';
@@ -54,6 +54,7 @@ export function useEditUserForm(user: EditableUser) {
   const [baseline, setBaseline] = useState<FormState>(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   // Re-seed after a server reload, or the form would keep showing pre-save
   // values against a record that has already moved on.
@@ -61,7 +62,16 @@ export function useEditUserForm(user: EditableUser) {
     setForm(initial);
     setBaseline(initial);
     setError(null);
+    setFieldErrors({});
   }, [initial]);
+
+  const clearFieldError = useCallback((field: string) => {
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const { [field]: _, ...rest } = prev;
+      return rest;
+    });
+  }, []);
 
   const emailDirty = form.email !== baseline.email;
   const nameDirty = form.fullName !== baseline.fullName;
@@ -114,6 +124,7 @@ export function useEditUserForm(user: EditableUser) {
   async function save() {
     setSaving(true);
     setError(null);
+    setFieldErrors({});
     savingRef.current = true;
     try {
       // Only the parts that changed — sending roles untouched would rewrite
@@ -129,19 +140,23 @@ export function useEditUserForm(user: EditableUser) {
             params: { path: { user_id: user.id } },
             body: {
               ...(form.email !== baseline.email ? { email: form.email } : {}),
-              ...(form.fullName !== baseline.fullName ? { full_name: form.fullName || null } : {}),
+              ...(form.fullName !== baseline.fullName ? { full_name: form.fullName } : {}),
             },
           }),
         );
         if (!resp.ok) {
-          setError(
-            adminFailureMessage(
-              resp,
-              t(keys.users.edit.error_details),
-              t(keys.users.common.error_occurred),
-              t,
-            ),
-          );
+          const nextFieldErrors = resp.fieldErrors ?? {};
+          setFieldErrors(nextFieldErrors);
+          if (!nextFieldErrors.email && !nextFieldErrors.full_name) {
+            setError(
+              adminFailureMessage(
+                resp,
+                t(keys.users.edit.error_details),
+                t(keys.users.common.error_occurred),
+                t,
+              ),
+            );
+          }
           return;
         }
         setBaseline((prev) => ({ ...prev, email: form.email, fullName: form.fullName }));
@@ -183,8 +198,14 @@ export function useEditUserForm(user: EditableUser) {
     dirtyCount,
     saving,
     error,
+    fieldErrors,
+    clearFieldError,
     toggleRole,
     save,
-    discard: () => setForm(baseline),
+    discard: () => {
+      setForm(baseline);
+      setError(null);
+      setFieldErrors({});
+    },
   };
 }

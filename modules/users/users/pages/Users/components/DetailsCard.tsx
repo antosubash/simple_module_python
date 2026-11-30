@@ -4,7 +4,9 @@ import { SectionTitle } from '@simple-module-py/ui/components/SectionTitle';
 import { Card, CardContent } from '@simple-module-py/ui/components/ui/card';
 import { Input } from '@simple-module-py/ui/components/ui/input';
 import { Label } from '@simple-module-py/ui/components/ui/label';
+import type { FieldErrors } from '@simple-module-py/ui/lib/api';
 import { TOUCH_TARGET_CLASS } from '@simple-module-py/ui/lib/utils';
+import { useId } from 'react';
 import { type Role, RolePicker } from './RolePicker';
 
 interface Props {
@@ -18,6 +20,7 @@ interface Props {
   userId: string;
   hasPermissionsModule: boolean;
   error?: string | null;
+  fieldErrors?: FieldErrors;
 }
 
 /**
@@ -38,8 +41,14 @@ export function DetailsCard({
   userId,
   hasPermissionsModule,
   error,
+  fieldErrors,
 }: Props) {
   const { t } = useT();
+  const nameErrorId = useId();
+  const emailErrorId = useId();
+  const fullNameError = fieldErrors?.full_name;
+  const emailError = fieldErrors?.email;
+
   return (
     <Card className="border-border">
       <CardContent className="pt-5">
@@ -55,7 +64,15 @@ export function DetailsCard({
               value={fullName}
               onChange={(e) => onFullNameChange(e.target.value)}
               placeholder={t(keys.users.details_card.name_placeholder)}
+              maxLength={200}
+              aria-invalid={!!fullNameError}
+              aria-describedby={fullNameError ? nameErrorId : undefined}
             />
+            {fullNameError && (
+              <p id={nameErrorId} role="alert" className="text-xs text-destructive">
+                {fullNameError}
+              </p>
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="edit-email" className="text-sm font-medium text-muted-foreground">
@@ -67,7 +84,14 @@ export function DetailsCard({
               value={email}
               onChange={(e) => onEmailChange(e.target.value)}
               autoComplete="off"
+              aria-invalid={!!emailError}
+              aria-describedby={emailError ? emailErrorId : undefined}
             />
+            {emailError && (
+              <p id={emailErrorId} role="alert" className="text-xs text-destructive">
+                {emailError}
+              </p>
+            )}
           </div>
         </div>
 
