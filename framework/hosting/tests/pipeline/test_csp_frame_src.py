@@ -33,6 +33,7 @@ def test_csp_frame_src_accepts_list_trims_and_deduplicates() -> None:
             "https://www.youtube.com",
             "https://*.vimeo.com",
             "https://embeds.example.com:8443",
+            "https://maxport.example.com:65535",
             "http://localhost:3000",
         ]
     )
@@ -41,6 +42,7 @@ def test_csp_frame_src_accepts_list_trims_and_deduplicates() -> None:
         "https://www.youtube-nocookie.com",
         "https://*.vimeo.com",
         "https://embeds.example.com:8443",
+        "https://maxport.example.com:65535",
         "http://localhost:3000",
     ]
 
@@ -89,6 +91,13 @@ def test_csp_frame_src_blank_env_var_is_empty(monkeypatch: pytest.MonkeyPatch) -
         ["https://example.com/embed"],
         ["https://user@example.com"],
         ["https://example.com:99999"],
+        ["https://example.com:65536"],
+        ["https://example.com:0"],
+        ["https://example.com:"],
+        ["https://example.com?"],
+        ["https://example.com#"],
+        ["https://foo_bar.example"],
+        ["https://evil\\example.com"],
         ["javascript://example.com"],
         [""],
         "[not-valid-json",
@@ -160,3 +169,41 @@ async def test_csp_frame_src_unset_omits_frame_src_and_updates_live(settings: Se
         app.state.host.settings = app.state.host.settings.model_copy(update={"csp_frame_src": []})
         cleared = _parse_csp((await client.get("/health/live")).headers["Content-Security-Policy"])
         assert "frame-src" not in cleared
+
+
+async def test_mounted_subapp_inherits_host_csp_frame_src_and_live_updates(
+    settings: Settings,
+) -> None:
+    from fastapi import FastAPI
+
+    prod_settings = settings.model_copy(
+        update={
+            "environment": "production",
+            "secret_key": "a" * 48,
+            "auth_public_paths": ["/sub"],
+            "csp_frame_src": ["https://www.youtube.com"],
+        }
+    )
+    app = create_app(prod_settings)
+    child = FastAPI()
+
+    @child.get("/ping")
+    async def _ping() -> dict[str, bool]:
+        return {"ok": True}
+
+    app.mount("/sub", child)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="https://app.example",
+    ) as client:
+        resp = await client.get("/sub/ping")
+        assert resp.status_code == 200
+        csp = _parse_csp(resp.headers["Content-Security-Policy"])
+        assert csp["frame-src"] == ["'self'", "blob:", "https://www.youtube.com"]
+
+        app.state.host.settings = app.state.host.settings.model_copy(
+            update={"csp_frame_src": ["https://player.vimeo.com"]}
+        )
+        updated = _parse_csp((await client.get("/sub/ping")).headers["Content-Security-Policy"])
+        assert updated["frame-src"] == ["'self'", "blob:", "https://player.vimeo.com"]

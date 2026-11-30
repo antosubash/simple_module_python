@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from ipaddress import ip_address
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -58,26 +60,42 @@ def check_native_prefixes(value: list[str]) -> list[str]:
     return cleaned
 
 
+_HOSTNAME_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+
+
 def _is_valid_frame_origin(token: str) -> bool:
     """Return True for host-bearing ``http(s)://`` origins (optional ``*.`` and port)."""
+    if any(ch in token for ch in ("?", "#", "\\")):
+        return False
     parsed = urlsplit(token)
     scheme = parsed.scheme.lower()
     if scheme not in {"http", "https"} or not token.lower().startswith(f"{scheme}://"):
         return False
-    if not parsed.netloc or parsed.username is not None or parsed.password is not None:
+    if not parsed.netloc or parsed.netloc.endswith(":"):
+        return False
+    if parsed.username is not None or parsed.password is not None:
         return False
     if parsed.path or parsed.query or parsed.fragment:
         return False
     try:
-        _ = parsed.port
+        port = parsed.port
     except ValueError:
+        return False
+    if port is not None and not (1 <= port <= 65535):
         return False
     host = parsed.hostname
     if not host:
         return False
+    try:
+        ip_address(host)
+        return True
+    except ValueError:
+        pass
     if host.startswith("*."):
         host = host[2:]
-    return bool(host) and "*" not in host
+    if not host or "*" in host:
+        return False
+    return all(_HOSTNAME_LABEL_RE.fullmatch(label) for label in host.split("."))
 
 
 def normalize_csp_frame_src(value: Any) -> list[str]:

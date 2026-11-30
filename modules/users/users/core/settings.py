@@ -18,7 +18,11 @@ from simple_module_core.settings.url_validation import validate_http_base_url
 
 from users.accounts.session_version_cache import SESSION_VERSION_TTL_SECONDS
 from users.core._signup_role import _validate_signup_role
-from users.core.constants import USER_ROLE_NAME
+from users.core.constants import (
+    BOOTSTRAP_ENV_KEYS,
+    BOOTSTRAP_PASSWORD_GENERATED_ENV_KEY,
+    USER_ROLE_NAME,
+)
 from users.core.oauth_settings import OAuthSettings
 
 logger = logging.getLogger("users.settings")
@@ -38,13 +42,7 @@ class _UsersCoreSettings(DbBackedSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
     consumed_env_vars: ClassVar[frozenset[str]] = frozenset(
-        {
-            "SM_USERS_BOOTSTRAP_EMAIL",
-            "SM_USERS_BOOTSTRAP_PASSWORD",
-            "SM_USERS_BOOTSTRAP_USER_EMAIL",
-            "SM_USERS_BOOTSTRAP_USER_PASSWORD",
-            "SM_USERS_BOOTSTRAP_PASSWORD_GENERATED",
-        }
+        (*BOOTSTRAP_ENV_KEYS.values(), BOOTSTRAP_PASSWORD_GENERATED_ENV_KEY)
     )
 
     # Self-service signup

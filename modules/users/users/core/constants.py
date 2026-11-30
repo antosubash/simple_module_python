@@ -100,3 +100,13 @@ UPGRADE_UNIQUE_OAUTH_IDENTITY = "users.unique_oauth_identity_v1"
 
 OAUTH_IDENTITY_CONSTRAINT_NAME = "uq_users_oauth_account_identity"
 DATA_COMPATIBILITY_REPORT_LIMIT = 20
+
+# Maps each provisioning credential to its documented environment variable.
+# Shared between the bootstrap reader, settings env-warning allowlist, and test fixtures.
+BOOTSTRAP_ENV_KEYS: dict[str, str] = {
+    "bootstrap_email": "SM_USERS_BOOTSTRAP_EMAIL",
+    "bootstrap_password": "SM_USERS_BOOTSTRAP_PASSWORD",
+    "bootstrap_user_email": "SM_USERS_BOOTSTRAP_USER_EMAIL",
+    "bootstrap_user_password": "SM_USERS_BOOTSTRAP_USER_PASSWORD",
+}
+BOOTSTRAP_PASSWORD_GENERATED_ENV_KEY = "SM_USERS_BOOTSTRAP_PASSWORD_GENERATED"

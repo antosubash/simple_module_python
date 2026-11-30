@@ -150,8 +150,12 @@ def install_middleware(app: FastAPI, settings: Settings, csp_registry: CspSource
     if settings.is_development:
         security_kwargs["strict_transport_security"] = None
     # Providers registered via ``registry.add_provider`` follow DB-backed
-    # settings, so the middleware evaluates them per response (#434).
-    csp_registry.add_provider(_host_csp_frame_src_provider)
+    # settings, so the middleware evaluates them per response (#434). Bind the
+    # host app so mounted subapps (which replace ``scope["app"]``) still inherit
+    # the host's live frame allowlist.
+    csp_registry.add_provider(
+        lambda _req_app, _host_app=app: _host_csp_frame_src_provider(_host_app)
+    )
     app.add_middleware(SecurityHeadersMiddleware, csp_registry=csp_registry, **security_kwargs)
     # Compress response bodies. Added here so it sits inside CorrelationId and
     # RequestLogging (which set headers and read request state) but outside

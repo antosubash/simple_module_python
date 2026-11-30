@@ -52,12 +52,17 @@ def apply_inertia_history_policy(request: Request, inertia: Inertia) -> None:
             inertia.clear_history()
         override = kwargs.get("encrypt_history")
         explicit_instance_choice = getattr(inertia, "_encrypt_history", None)
-        if (
+        if not _is_secure_browser_context(request):
+            # Never emit encryptHistory in insecure browser contexts (no crypto.subtle).
+            if override is True:
+                kwargs["encrypt_history"] = False
+            if explicit_instance_choice is True:
+                inertia.encrypt_history(False)
+        elif (
             override is None
             and explicit_instance_choice is None
             and _host_encrypt_history_enabled(request)
             and getattr(request.state, "user", None) is not None
-            and _is_secure_browser_context(request)
         ):
             inertia.encrypt_history()
         response = await original_render(*args, **kwargs)

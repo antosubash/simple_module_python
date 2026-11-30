@@ -266,7 +266,7 @@ return await inertia.render(
 )
 ```
 
-- **Host-wide** — set `SM_INERTIA_ENCRYPT_HISTORY=false` (or toggle `inertia_encrypt_history` under Host → Security in the admin settings UI; applies live). Disabling it host-wide means logout no longer invalidates stored page props via key disposal, so previously visited pages' props can remain recoverable through Back navigation after sign-out. Individual routes can still opt back in with `encrypt_history=True`.
+- **Host-wide** — set `SM_INERTIA_ENCRYPT_HISTORY=false` (or toggle `inertia_encrypt_history` under Host → Security in the admin settings UI; applies live). Logout still clears history for previously encrypted entries and opted-in pages, but entries written in plaintext while disabled can remain recoverable through Back navigation after sign-out. Individual routes can still opt back in with `encrypt_history=True`.
 
 ## CSRF
 

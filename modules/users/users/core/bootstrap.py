@@ -17,20 +17,13 @@ from users.core.constants import (
     ADMIN_ROLE_DESCRIPTION,
     ADMIN_ROLE_ID,
     ADMIN_ROLE_NAME,
+    BOOTSTRAP_ENV_KEYS,
+    BOOTSTRAP_PASSWORD_GENERATED_ENV_KEY,
     USER_ROLE_DESCRIPTION,
     USER_ROLE_ID,
     USER_ROLE_NAME,
 )
 from users.models import Role, User, UserRole
-
-# Maps each provisioning credential to its documented environment variable.
-# Shared between the bootstrap function and the test fixture that isolates it.
-BOOTSTRAP_ENV_KEYS: dict[str, str] = {
-    "bootstrap_email": "SM_USERS_BOOTSTRAP_EMAIL",
-    "bootstrap_password": "SM_USERS_BOOTSTRAP_PASSWORD",
-    "bootstrap_user_email": "SM_USERS_BOOTSTRAP_USER_EMAIL",
-    "bootstrap_user_password": "SM_USERS_BOOTSTRAP_USER_PASSWORD",
-}
 
 logger = logging.getLogger("users.bootstrap")
 
@@ -256,7 +249,7 @@ async def bootstrap_admin_from_env(app: FastAPI) -> None:
 
         try:
             result = await create_admin(session, email=email, password=password)
-            if result.created and os.environ.get("SM_USERS_BOOTSTRAP_PASSWORD_GENERATED") == "1":
+            if result.created and os.environ.get(BOOTSTRAP_PASSWORD_GENERATED_ENV_KEY) == "1":
                 logger.warning(
                     "first-boot admin created; store this password securely: %s / %s",
                     email,

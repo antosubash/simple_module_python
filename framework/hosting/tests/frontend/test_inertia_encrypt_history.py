@@ -48,6 +48,12 @@ def _app_with_test_routes(settings: Settings, *, authenticated: bool = True) -> 
         inertia.encrypt_history(False)
         return await inertia.render("Test/FluentOptOut", {})
 
+    @app.get("/_test/fluent-opt-in", response_model=None)
+    async def _fluent_opt_in_page(request: Request, inertia: InertiaDep) -> Any:
+        _set_user(request)
+        inertia.encrypt_history(True)
+        return await inertia.render("Test/FluentOptIn", {})
+
     return app
 
 
@@ -95,3 +101,32 @@ async def test_host_opt_out_and_per_response_opt_in_and_live_toggle(settings: Se
         after_resp = await client.get("/_test/default", headers=headers)
         assert after_resp.status_code == 200
         assert inertia_page(after_resp).encrypt_history is True
+
+
+async def test_explicit_opt_in_omitted_on_insecure_non_loopback_http(settings: Settings) -> None:
+    app = _app_with_test_routes(settings.model_copy(update={"inertia_encrypt_history": False}))
+    headers = inertia_headers(app)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://192.168.1.50:8000",
+    ) as insecure_client:
+        kw_resp = await insecure_client.get("/_test/opt-in", headers=headers)
+        assert kw_resp.status_code == 200
+        assert inertia_page(kw_resp).encrypt_history is False
+
+        fluent_resp = await insecure_client.get("/_test/fluent-opt-in", headers=headers)
+        assert fluent_resp.status_code == 200
+        assert inertia_page(fluent_resp).encrypt_history is False
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="https://app.example",
+    ) as https_client:
+        kw_resp = await https_client.get("/_test/opt-in", headers=headers)
+        assert kw_resp.status_code == 200
+        assert inertia_page(kw_resp).encrypt_history is True
+
+        fluent_resp = await https_client.get("/_test/fluent-opt-in", headers=headers)
+        assert fluent_resp.status_code == 200
+        assert inertia_page(fluent_resp).encrypt_history is True
