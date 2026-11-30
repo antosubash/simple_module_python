@@ -1,6 +1,7 @@
 import { keys, useT } from '@simple-module-py/i18n';
 import { useEffect, useId, useRef } from 'react';
 import { useSettingsText } from '../utils/field-text';
+import { renderInlineCode } from '../utils/inline-code';
 import { FieldInput, type FieldMeta } from './FieldInput';
 import { FieldSource } from './FieldSource';
 
@@ -133,7 +134,7 @@ export function ModuleFieldRow({
               id={descriptionId}
               className="mt-1 [overflow-wrap:anywhere] text-[13px] leading-snug text-muted-foreground"
             >
-              {help}
+              {renderInlineCode(help)}
             </p>
           )}
           {field.requires_restart && modified && (

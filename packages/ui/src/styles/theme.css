@@ -54,7 +54,7 @@
   --color-violet-value: oklch(0.3 0.08 300);
 
   /* Typography */
-  --font-display: "Sora", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Sora", "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
 

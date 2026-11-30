@@ -61,6 +61,17 @@ class TestCreateHost:
         assert "'!./pages/**/*.test.tsx'" in pages_ts
         assert "'!./pages/**/*.spec.tsx'" in pages_ts
 
+    async def test_index_html_loads_sora_font_and_dynamic_locale(self, tmp_path):
+        """Scaffolded hosts declare the active locale on <html> and load Sora."""
+        from simple_module_cli.scaffold.scaffolding import create_host
+
+        dest = tmp_path / "demo"
+        create_host(dest, name="demo-host", modules=[])
+        index_html = (dest / "templates" / "index.html").read_text(encoding="utf-8")
+        assert "<html lang=\"{{ request.state.locale or 'en' }}\">" in index_html
+        assert "family=Sora:" in index_html
+        assert "family=DM+Sans:" in index_html
+
     async def test_package_json_carries_host_name(self, tmp_path):
         """client_app/package.json has its `name` prefixed with the host name."""
         from simple_module_cli.scaffold.scaffolding import create_host
