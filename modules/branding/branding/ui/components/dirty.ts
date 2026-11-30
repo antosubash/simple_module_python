@@ -22,6 +22,8 @@ export interface BrandingForm {
   bannerSeverity: BannerSeverity;
   footerText: string;
   footerLinks: FooterLink[];
+  loginHeading: string;
+  loginTagline: string;
 }
 
 function sameLinks(a: FooterLink[], b: FooterLink[]): boolean {
@@ -48,5 +50,7 @@ export function countBrandingChanges(form: BrandingForm, baseline: BrandingForm)
   if (form.bannerSeverity !== baseline.bannerSeverity && form.bannerMessage) count += 1;
   if (form.footerText !== baseline.footerText) count += 1;
   if (!sameLinks(form.footerLinks, baseline.footerLinks)) count += 1;
+  if (form.loginHeading !== baseline.loginHeading) count += 1;
+  if (form.loginTagline !== baseline.loginTagline) count += 1;
   return count;
 }

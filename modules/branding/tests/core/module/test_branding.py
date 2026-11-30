@@ -67,6 +67,10 @@ def test_branding_payload_unset() -> None:
         # None = the admin set no links, so the frontend keeps the framework's
         # own BRAND_FOOTER_LINKS.
         "footerLinks": None,
+        # None = the admin set no login copy, so the login page uses its
+        # default i18n heading and tagline.
+        "loginHeading": None,
+        "loginTagline": None,
     }
 
 

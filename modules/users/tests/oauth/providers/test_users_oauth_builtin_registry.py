@@ -72,3 +72,26 @@ def test_incomplete_oidc_configuration_is_hidden():
     _build_oauth_clients(app)
     assert app.state.users.oauth_clients == {}
     assert app.state.users.oauth_providers == []
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        ("Microsoft", "Microsoft"),
+        ("IIASA", "IIASA"),
+        ("   ", "Microsoft"),
+        ("", "Microsoft"),
+    ],
+)
+def test_microsoft_display_name_is_configurable(configured, expected):
+    from users.core.startup import _build_oauth_clients
+
+    settings = UsersSettings(
+        oauth_microsoft_client_id="ms-id",
+        oauth_microsoft_client_secret="ms-secret",
+        oauth_microsoft_display_name=configured,
+    )
+    app = FastAPI()
+    app.state.users = SimpleNamespace(settings=settings)
+    _build_oauth_clients(app)
+    assert app.state.users.oauth_providers == [{"name": "microsoft", "display_name": expected}]

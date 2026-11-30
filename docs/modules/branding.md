@@ -42,7 +42,7 @@ Every JSON endpoint — including the reads — requires `branding.manage`; they
 | `DELETE /api/branding/logo-dark` | → `BrandingOut` (dark logo cleared) |
 | `DELETE /api/branding/favicon` | → `BrandingOut` (favicon cleared) |
 
-`PUT /` only touches the text fields (`app_name`, `primary_color`, `design_pack`, `banner_message`, `banner_severity`); images are set and cleared through their dedicated upload/delete routes. A `design_pack` slug that no installed module registered is rejected with `422` — accepting it would put `"<slug>-root"` on the document with no stylesheet behind it, so the site would look unchanged with nothing in the UI explaining why.
+`PUT /` only touches the text fields (`app_name`, `primary_color`, `design_pack`, `banner_message`, `banner_severity`, `footer_text`, `footer_links`, `login_heading`, `login_tagline`); images are set and cleared through their dedicated upload/delete routes. A `design_pack` slug that no installed module registered is rejected with `422` — accepting it would put `"<slug>-root"` on the document with no stylesheet behind it, so the site would look unchanged with nothing in the UI explaining why.
 
 ### API (tenant)
 
@@ -132,8 +132,8 @@ from branding.contracts import BrandingOut, BrandingUpdate
 
 | Class | Purpose |
 |---|---|
-| `BrandingOut` | Current branding with images resolved to URLs: `app_name`, `primary_color`, `design_pack`, `logo_url`, `logo_dark_url`, `favicon_url`, `banner_message`, `banner_severity`. |
-| `BrandingUpdate` | Editable text fields, all optional: `app_name`, `primary_color`, `design_pack`, `banner_message`, `banner_severity`. |
+| `BrandingOut` | Current branding with images resolved to URLs: `app_name`, `primary_color`, `design_pack`, `logo_url`, `logo_dark_url`, `favicon_url`, `banner_message`, `banner_severity`, `footer_text`, `footer_links`, `login_heading`, `login_tagline`. |
+| `BrandingUpdate` | Editable text fields, all optional: `app_name`, `primary_color`, `design_pack`, `banner_message`, `banner_severity`, `footer_text`, `footer_links`, `login_heading`, `login_tagline`. |
 
 `BrandingUpdate` is the strict one. An unknown `banner_severity` is a clear `422` here, while the settings validator normalises it to `info` — settings hydrate from the DB, where a hand-edited row must degrade to a readable banner rather than stop the app from booting. `design_pack` and `primary_color` are shape-checked in the DTO for the same reason: a malformed value becomes a `422` instead of a `500` when `BrandingSettings` re-validates.
 
@@ -156,6 +156,8 @@ DB-backed via `register_module_settings`; pydantic defaults seed at boot. Edited
 | `banner_message` | `""` | Site-wide announcement text (≤ 500 chars); `""` ⇒ no banner. |
 | `banner_severity` | `"info"` | One of `info`, `warning`, `danger`. Unknown values normalise to `info`. |
 | `footer_links` | `[]` | Up to 6 `{label, href}` links shown in the site footer; `[]` ⇒ show the framework's own links. |
+| `login_heading` | `""` | Optional login split-aside heading (≤ 120 chars, no control characters); `""` ⇒ login page uses its default i18n copy. |
+| `login_tagline` | `""` | Optional login split-aside tagline (≤ 300 chars, no control characters); `""` ⇒ login page uses its default i18n copy. |
 
 `app_name` rejects control characters, not just blanks: the name is used in HTML titles and — critically — email `Subject` headers, where an embedded CR/LF would survive a bare `strip()` and then raise, breaking every transactional email.
 
@@ -235,20 +237,25 @@ On startup the module registers a shared-props provider (`register_inertia_share
     "logoDarkUrl": "/api/branding/logo-dark?v=<file id>",
     "faviconUrl": "/api/branding/favicon?v=<file id>",
     "banner": { "message": "Maintenance at 22:00 UTC", "severity": "warning" },
-    "footerLinks": [{ "label": "Handbook", "href": "https://acme.example.org/handbook" }]
+    "footerLinks": [{ "label": "Handbook", "href": "https://acme.example.org/handbook" }],
+    "loginHeading": "Welcome to Acme",
+    "loginTagline": "Sign in with your workspace account."
   }
 }
 ```
 
-`primaryColor` and `designPack` are `null` when unset; the three image URLs are `null` when no file is configured. `banner` is `null` when no message is set, so the frontend renders nothing at all rather than an empty bar. `footerLinks` is `null` when none are configured, which is what tells the frontend to keep the framework's own links rather than render an empty row.
+`primaryColor`, `designPack`, `loginHeading`, and `loginTagline` are `null` when unset; the three image URLs are `null` when no file is configured. `banner` is `null` when no message is set, so the frontend renders nothing at all rather than an empty bar. `footerLinks` is `null` when none are configured, which is what tells the frontend to keep the framework's own links rather than render an empty row.
 
 The provider is defensive — it returns `{}` if branding state isn't mounted yet, so a half-booted app never errors a render. Because changes go through the settings store, a save hot-reloads `app.state.branding.settings`; the next render reflects the new values without a restart.
 
 ## Per-tenant branding
 
 With `multi_tenant` on, a tenant can override part of the theme for itself
-(#373): `app_name`, `primary_color`, `design_pack`, `footer_text` and the three
-images. Each is a settings key (`branding.<field>`) declared
+(#373): `app_name`, `primary_color`, `design_pack`, `footer_text`,
+`login_heading`, `login_tagline` and the three images. Clearing system
+`login_heading`/`login_tagline` restores the login page's translated defaults,
+while a blank or whitespace-only tenant override inherits the platform copy.
+Each is a settings key (`branding.<field>`) declared
 `tenant_overridable`, stored at settings' TENANT scope, and edited by tenant
 owners/admins on the organisation settings page (`/tenants/settings`) — scalars
 through `/api/settings/tenant/current/{key}`, images through

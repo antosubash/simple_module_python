@@ -54,6 +54,30 @@ describe('branding Manage publish', () => {
     expect(toast.success).toHaveBeenCalledWith(keys.branding.manage.saved_toast);
   });
 
+  it('reconciles trimmed login copy returned by PUT so saved fields stay clean', async () => {
+    stub(200, {
+      app_name: 'Acme',
+      primary_color: '',
+      design_pack: '',
+      banner_message: '',
+      banner_severity: 'info',
+      footer_text: '',
+      footer_links: [],
+      login_heading: 'Welcome',
+      login_tagline: 'Sign in here',
+    });
+    render(<Manage {...props()} />);
+    const headingInput = screen.getByLabelText(keys.branding.manage.login_heading_label);
+    const taglineInput = screen.getByLabelText(keys.branding.manage.login_tagline_label);
+    fireEvent.change(headingInput, { target: { value: '  Welcome  ' } });
+    fireEvent.change(taglineInput, { target: { value: '  Sign in here  ' } });
+    fireEvent.click(screen.getByRole('button', { name: keys.branding.manage.publish }));
+
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(headingInput).toHaveValue('Welcome');
+    expect(taglineInput).toHaveValue('Sign in here');
+  });
+
   it('shows the server detail after the translated prefix on failure', async () => {
     stub(400, { detail: 'bad colour' });
     render(<Manage {...props()} />);

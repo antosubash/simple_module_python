@@ -15,7 +15,7 @@ export interface OAuthProvider {
   icon?: string;
 }
 
-interface LoginFormProps {
+export interface LoginFormProps {
   email: string;
   onEmailChange: (next: string) => void;
   password: string;
@@ -130,7 +130,7 @@ export function LoginForm({
           </div>
           {oauthProviders.map((provider) => (
             <Button key={provider.name} type="button" variant="outline" size="lg" asChild>
-              <a href={`/api/users/auth/${provider.name}/login`}>
+              <a href={`/api/users/auth/${provider.name}/login`} data-native-link>
                 {provider.icon && <NavIcon name={provider.icon} className="size-4" />}
                 {t(keys.users.login.continue_with, {
                   name: provider.label_key

@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { configureI18n, keys } from '@simple-module-py/i18n';
+import { shouldInterceptNavigation } from '@simple-module-py/ui/lib/spa-links';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -85,5 +86,32 @@ describe('LoginForm', () => {
   test('renders no alert without an error', () => {
     render(<LoginForm {...baseProps} error={null} />);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('marks OAuth provider links with data-native-link so SPA interception skips them', () => {
+    configureI18n({
+      locale: 'en',
+      messages: { [keys.users.login.continue_with]: 'Continue with {name}' },
+    });
+    render(
+      <LoginForm
+        {...baseProps}
+        error={null}
+        oauthProviders={[
+          { name: 'microsoft', display_name: 'IIASA' },
+          { name: 'github', display_name: 'GitHub' },
+        ]}
+      />,
+    );
+    const msLink = screen.getByRole('link', { name: 'Continue with IIASA' }) as HTMLAnchorElement;
+    const ghLink = screen.getByRole('link', { name: 'Continue with GitHub' }) as HTMLAnchorElement;
+    expect(msLink).toHaveAttribute('href', '/api/users/auth/microsoft/login');
+    expect(msLink).toHaveAttribute('data-native-link');
+    expect(ghLink).toHaveAttribute('href', '/api/users/auth/github/login');
+    expect(ghLink).toHaveAttribute('data-native-link');
+    const currentUrl = new URL(window.location.href);
+    expect(shouldInterceptNavigation(msLink, currentUrl)).toBe(false);
+    expect(shouldInterceptNavigation(ghLink, currentUrl)).toBe(false);
+    configureI18n({ locale: 'en', messages: {} });
   });
 });

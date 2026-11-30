@@ -44,6 +44,16 @@ export interface BrandingShared {
    * `/admin/branding`; a deployment that never touches it keeps today's footer.
    */
   footerLinks: { label: string; href: string }[] | null;
+  /**
+   * Optional login split-aside heading set by an administrator, or `null` when
+   * unset — in which case the login page uses its default i18n copy.
+   */
+  loginHeading?: string | null;
+  /**
+   * Optional login split-aside tagline set by an administrator, or `null` when
+   * unset — in which case the login page uses its default i18n copy.
+   */
+  loginTagline?: string | null;
 }
 
 export interface I18nSharedProps {

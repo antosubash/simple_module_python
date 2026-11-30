@@ -51,7 +51,12 @@
     "footer_link_href_label": "Link target",
     "footer_link_href_placeholder": "/privacy",
     "footer_link_add_confirm": "Add",
-    "footer_link_add_cancel": "Cancel"
+    "footer_link_add_cancel": "Cancel",
+    "login_copy_label": "Sign-in page copy",
+    "login_heading_label": "Heading",
+    "login_heading_placeholder": "Welcome back",
+    "login_tagline_label": "Tagline",
+    "login_tagline_placeholder": "Sign in to continue to your workspace."
   },
   "nav": {
     "branding": "Branding"
@@ -61,6 +66,8 @@
     "primary_color": "Accent colour as #rrggbb. Reset to use the platform's.",
     "design_pack": "Design pack slug. Reset to use the platform's.",
     "footer_text": "Footer caption. Reset to show the platform's.",
+    "login_heading": "Login page heading. Reset to show the platform's.",
+    "login_tagline": "Login page tagline. Reset to show the platform's.",
     "logo_file_id": "Logo image.",
     "logo_dark_file_id": "Logo for dark surfaces; falls back to this organisation's own logo.",
     "favicon_file_id": "Browser tab icon."
@@ -70,6 +77,8 @@
     "primary_color": "Primary colour",
     "design_pack": "Design pack",
     "footer_text": "Footer text",
+    "login_heading": "Login heading",
+    "login_tagline": "Login tagline",
     "logo_file_id": "Logo",
     "logo_dark_file_id": "Logo (dark surfaces)",
     "favicon_file_id": "Favicon"

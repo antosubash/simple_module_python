@@ -24,6 +24,8 @@ from branding.core.constants import (
     clean_app_name,
     clean_banner_message,
     clean_footer_text,
+    clean_login_heading,
+    clean_login_tagline,
     normalize_banner_severity,
 )
 
@@ -54,6 +56,19 @@ class BrandingSettings(DbBackedSettings):
     # [] = show the framework's own links, so a deployment that never touches
     # this keeps the footer it has today.
     footer_links: list[FooterLink] = Field(default_factory=list)
+    # "" = show the users module's default login aside heading / tagline (#1340).
+    login_heading: str = ""
+    login_tagline: str = ""
+
+    @field_validator("login_heading")
+    @classmethod
+    def _bounded_login_heading(cls, value: str) -> str:
+        return clean_login_heading(value)
+
+    @field_validator("login_tagline")
+    @classmethod
+    def _bounded_login_tagline(cls, value: str) -> str:
+        return clean_login_tagline(value)
 
     @field_validator("footer_text")
     @classmethod

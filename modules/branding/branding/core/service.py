@@ -42,6 +42,8 @@ def to_out(settings: BrandingSettings) -> BrandingOut:
         banner_severity=settings.banner_severity,
         footer_text=settings.footer_text,
         footer_links=list(settings.footer_links),
+        login_heading=settings.login_heading,
+        login_tagline=settings.login_tagline,
     )
 
 

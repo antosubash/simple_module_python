@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
-from users.core.oauth_settings import is_tenant_guid
+from users.core.oauth_settings import DEFAULT_MICROSOFT_DISPLAY_NAME, is_tenant_guid
 from users.oauth.oidc_retry import OidcDiscovery
 from users.oauth.providers import OAuthProvider
 
@@ -48,7 +48,7 @@ def _microsoft(settings: UsersSettings) -> OAuthProvider | None:
         return None
     return OAuthProvider(
         "microsoft",
-        "Microsoft",
+        settings.oauth_microsoft_display_name.strip() or DEFAULT_MICROSOFT_DISPLAY_NAME,
         _microsoft_client(settings),
         trust_email=settings.oauth_microsoft_trust_tenant_upn
         and is_tenant_guid(settings.oauth_microsoft_tenant),

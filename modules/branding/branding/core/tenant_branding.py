@@ -159,7 +159,7 @@ def merge(system: BrandingSettings, tenant_id: str, overrides: dict[str, str]) -
     beside its own logo, so the inherited dark logo is dropped and dark
     surfaces fall back to the tenant's logo.
     """
-    good = {name: value for name, value in overrides.items() if value != ""}
+    good = {name: value for name, value in overrides.items() if value.strip() != ""}
     base: dict[str, Any] = system.model_dump()
     while good:
         try:

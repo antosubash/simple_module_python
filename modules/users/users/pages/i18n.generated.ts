@@ -516,6 +516,10 @@ export const keys = {
           help: 'users.settings_form.fields.oauth_microsoft_discovery_url.help',
           label: 'users.settings_form.fields.oauth_microsoft_discovery_url.label',
         },
+        oauth_microsoft_display_name: {
+          help: 'users.settings_form.fields.oauth_microsoft_display_name.help',
+          label: 'users.settings_form.fields.oauth_microsoft_display_name.label',
+        },
         oauth_microsoft_tenant: {
           help: 'users.settings_form.fields.oauth_microsoft_tenant.help',
           label: 'users.settings_form.fields.oauth_microsoft_tenant.label',
@@ -1055,6 +1059,8 @@ type ModuleTranslationResources = {
   readonly 'users.settings_form.fields.oauth_microsoft_client_secret.label': '';
   readonly 'users.settings_form.fields.oauth_microsoft_discovery_url.help': '';
   readonly 'users.settings_form.fields.oauth_microsoft_discovery_url.label': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_display_name.help': '';
+  readonly 'users.settings_form.fields.oauth_microsoft_display_name.label': '';
   readonly 'users.settings_form.fields.oauth_microsoft_tenant.help': '';
   readonly 'users.settings_form.fields.oauth_microsoft_tenant.label': '';
   readonly 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.help': '';

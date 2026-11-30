@@ -17,6 +17,7 @@ import { type BrandingForm, countBrandingChanges } from '../ui/components/dirty'
 import { FooterField } from '../ui/components/FooterField';
 import { isValidColor, normalizeHex } from '../ui/components/hex';
 import { ImageDropzones, type ImageKind } from '../ui/components/ImageDropzones';
+import { LoginCopyField } from '../ui/components/LoginCopyField';
 import { PresetField, type PresetOption } from '../ui/components/PresetField';
 import { PreviewTabs } from '../ui/components/PreviewTabs';
 import { api } from './api.generated';
@@ -61,6 +62,8 @@ function Manage(page: ManageProps) {
       bannerSeverity: (branding?.banner?.severity as BannerSeverity) ?? 'info',
       footerText: branding?.footerText ?? '',
       footerLinks: branding?.footerLinks ?? [],
+      loginHeading: branding?.loginHeading ?? '',
+      loginTagline: branding?.loginTagline ?? '',
     }),
     [branding],
   );
@@ -75,7 +78,11 @@ function Manage(page: ManageProps) {
 
   const set = (patch: Partial<BrandingForm>) => setForm((current) => ({ ...current, ...patch }));
 
-  async function run(work: () => Promise<ApiResult<unknown>>, errorMsg: string) {
+  async function run<T>(
+    work: () => Promise<ApiResult<T>>,
+    errorMsg: string,
+    onSuccess?: (data: T) => void,
+  ) {
     setBusy(true);
     const result = await work();
     setBusy(false);
@@ -83,6 +90,7 @@ function Manage(page: ManageProps) {
       toast.error(result.detail ? `${errorMsg}: ${result.detail}` : errorMsg);
       return;
     }
+    onSuccess?.(result.data);
     toast.success(t(keys.branding.manage.saved_toast));
     router.reload();
   }
@@ -100,10 +108,27 @@ function Manage(page: ManageProps) {
               banner_severity: form.bannerSeverity,
               footer_text: form.footerText,
               footer_links: form.footerLinks,
+              login_heading: form.loginHeading,
+              login_tagline: form.loginTagline,
             },
           }),
         ),
       t(keys.branding.manage.error_toast),
+      (saved) => {
+        if (!saved) return;
+        setForm((current) => ({
+          ...current,
+          appName: saved.app_name ?? current.appName,
+          color: saved.primary_color ?? current.color,
+          designPack: saved.design_pack ?? current.designPack,
+          bannerMessage: saved.banner_message ?? current.bannerMessage,
+          bannerSeverity: (saved.banner_severity as BannerSeverity) ?? current.bannerSeverity,
+          footerText: saved.footer_text ?? current.footerText,
+          footerLinks: saved.footer_links ?? current.footerLinks,
+          loginHeading: saved.login_heading ?? current.loginHeading,
+          loginTagline: saved.login_tagline ?? current.loginTagline,
+        }));
+      },
     );
 
   // The image routes take the kind as a path segment and the upload is
@@ -225,6 +250,14 @@ function Manage(page: ManageProps) {
                 onTextChange={(footerText) => set({ footerText })}
                 links={form.footerLinks}
                 onChange={(footerLinks) => set({ footerLinks })}
+                disabled={locked}
+              />
+
+              <LoginCopyField
+                heading={form.loginHeading}
+                tagline={form.loginTagline}
+                onHeadingChange={(loginHeading) => set({ loginHeading })}
+                onTaglineChange={(loginTagline) => set({ loginTagline })}
                 disabled={locked}
               />
 

@@ -128,16 +128,19 @@ def clean_app_name(value: str) -> str:
 MAX_FOOTER_TEXT_LEN: Final = 200
 
 
-def clean_footer_text(value: str) -> str:
-    """Trim + bound the footer caption (shared by the settings and update DTO)."""
+def _clean_bounded_text(value: str, field_name: str, max_len: int) -> str:
+    """Trim, bound, and reject ASCII control characters for a single-line branding string."""
     cleaned = value.strip()
-    if len(cleaned) > MAX_FOOTER_TEXT_LEN:
-        raise ValueError(f"footer_text must be at most {MAX_FOOTER_TEXT_LEN} characters")
-    # The caption is rendered into HTML and into transactional email headers;
-    # a stray newline breaks the latter outright.
+    if len(cleaned) > max_len:
+        raise ValueError(f"{field_name} must be at most {max_len} characters")
     if any(ord(ch) < 0x20 for ch in cleaned):
-        raise ValueError("footer_text must not contain control characters")
+        raise ValueError(f"{field_name} must not contain control characters")
     return cleaned
+
+
+def clean_footer_text(value: str) -> str:
+    """Trim + bound the single-line footer caption (shared by settings and update DTO)."""
+    return _clean_bounded_text(value, "footer_text", MAX_FOOTER_TEXT_LEN)
 
 
 # ── Footer links ───────────────────────────────────────────────────────
@@ -204,6 +207,23 @@ def clean_footer_href(value: str) -> str:
     return cleaned
 
 
+# ── Login page copy (#1340) ────────────────────────────────────────────
+# Optional heading and tagline for the login split-aside column. Blank means
+# "use the users module's default copy".
+MAX_LOGIN_HEADING_LEN: Final = 120
+MAX_LOGIN_TAGLINE_LEN: Final = 300
+
+
+def clean_login_heading(value: str) -> str:
+    """Trim + bound the login aside heading (shared by settings and update DTO)."""
+    return _clean_bounded_text(value, "login_heading", MAX_LOGIN_HEADING_LEN)
+
+
+def clean_login_tagline(value: str) -> str:
+    """Trim + bound the login aside tagline (shared by settings and update DTO)."""
+    return _clean_bounded_text(value, "login_tagline", MAX_LOGIN_TAGLINE_LEN)
+
+
 # ── Per-tenant branding (#373) ─────────────────────────────────────────
 # The fields a tenant may override for itself, as ``branding.<field>`` rows at
 # settings' TENANT scope. Deliberately not the banner (the platform's channel
@@ -216,6 +236,8 @@ TENANT_FIELDS: Final = (
     "primary_color",
     "design_pack",
     "footer_text",
+    "login_heading",
+    "login_tagline",
     *TENANT_IMAGE_FIELDS,
 )
 #: ``/api/branding/tenant/{asset}`` — upload (POST) / clear (DELETE) one of the

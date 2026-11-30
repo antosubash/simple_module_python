@@ -186,6 +186,16 @@ export interface components {
             footer_text: string;
             /** Footer Links */
             footer_links?: components["schemas"]["FooterLink"][];
+            /**
+             * Login Heading
+             * @default
+             */
+            login_heading: string;
+            /**
+             * Login Tagline
+             * @default
+             */
+            login_tagline: string;
         };
         /**
          * BrandingUpdate
@@ -206,6 +216,10 @@ export interface components {
             footer_text?: string | null;
             /** Footer Links */
             footer_links?: components["schemas"]["FooterLink"][] | null;
+            /** Login Heading */
+            login_heading?: string | null;
+            /** Login Tagline */
+            login_tagline?: string | null;
         };
         /**
          * FooterLink

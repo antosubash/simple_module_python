@@ -8590,6 +8590,16 @@
             },
             "type": "array",
             "title": "Footer Links"
+          },
+          "login_heading": {
+            "type": "string",
+            "title": "Login Heading",
+            "default": ""
+          },
+          "login_tagline": {
+            "type": "string",
+            "title": "Login Tagline",
+            "default": ""
           }
         },
         "type": "object",
@@ -8683,6 +8693,30 @@
               }
             ],
             "title": "Footer Links"
+          },
+          "login_heading": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login Heading"
+          },
+          "login_tagline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login Tagline"
           }
         },
         "type": "object",

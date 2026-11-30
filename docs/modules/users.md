@@ -196,7 +196,7 @@ Edit the remaining settings under Users at `/admin/settings/`:
 | Field | Default |
 |---|---|
 | `allow_signup` | `False` |
-| `signup_default_role` | `"user"` — existing role for local self-signup; blank or a missing role grants none |
+| `signup_default_role` | `"user"` — existing role for local self-signup and OAuth signups under `allow_signup` (when the provider is not in `oauth_signup_providers`); blank or a missing role grants none |
 | `require_verification` | `True` |
 | `reset_password_token_lifetime_seconds` | `3600` |
 | `verification_token_lifetime_seconds` | `604_800` (7 days) |
@@ -221,7 +221,7 @@ Edit the remaining settings under Users at `/admin/settings/`:
 | `demo_read_only` | `True` |
 | `oauth_google_client_id` / `oauth_google_client_secret` | `""` — Google OAuth |
 | `oauth_github_client_id` / `oauth_github_client_secret` | `""` — GitHub OAuth |
-| `oauth_microsoft_client_id` / `oauth_microsoft_client_secret` / `oauth_microsoft_tenant` | `""` / `""` / `"common"` — Microsoft (Entra ID) |
+| `oauth_microsoft_client_id` / `oauth_microsoft_client_secret` / `oauth_microsoft_tenant` / `oauth_microsoft_display_name` | `""` / `""` / `"common"` / `"Microsoft"` — Microsoft (Entra ID); `oauth_microsoft_display_name` sets the sign-in button label |
 | `oauth_microsoft_trust_tenant_upn` | `False` — treat a member's UPN (the `upn` claim, else `preferred_username`) as a verified email; only with a tenant GUID (see [Signing in pre-approved staff with Microsoft](#signing-in-pre-approved-staff-with-microsoft)) |
 | `oauth_microsoft_discovery_url` | `""` — development/testing only: take Microsoft's endpoints from this discovery document, for a local IdP (see [Microsoft sign-in without Entra](#microsoft-sign-in-without-entra-development)) |
 | `oauth_signup_providers` / `oauth_signup_default_role` | `[]` / `""` — providers that create accounts on first sign-in with `allow_signup` off, and the role those accounts get (see [Provisioning accounts through SSO](#provisioning-accounts-through-sso)) |
@@ -809,7 +809,15 @@ With `allow_signup` off, an OAuth sign-in for an identity nobody holds is refuse
 
 - `oauth_signup_providers` (for example `["microsoft"]`): a first sign-in through a listed provider creates the account, as an external (SSO-only) user, when the provider proved the email. An unproven email is refused even with `allow_signup` on, so listing a provider never widens what it can do. For Microsoft that means turning on the trusted-tenant policy above; GitHub needs a verified primary email; generic OIDC needs `email_verified: true`.
 - `oauth_signup_default_role`: the role those accounts get, with `allow_signup` on too: a listed provider's accounts use this setting independently of local self-signup's `signup_default_role`. Blank (the default) means none: the account signs in but holds no permissions until an admin grants a role. Every account the provider creates gets this role, so name one whose permissions you would give to anyone in that directory; `admin` is refused, and a name with no matching role is logged and grants nothing.
-- Local registration (`POST /api/users/auth/register`, `/users/register`, the "Sign up" links) still follows `allow_signup` alone. Its `signup_default_role` defaults to `user`; set it to an existing role such as `labeller` to grant that role on signup. The role is looked up, never created: a missing role logs a warning and grants nothing, as with `oauth_signup_default_role`. Blank also grants none, and `admin` is refused. Configure it in the admin settings editor; it applies to new accounts, leaving existing assignments unchanged. Providers that are not listed keep the old rule: they create accounts only with `allow_signup` on, and those accounts get the `user` role.
+- Local registration (`POST /api/users/auth/register`, `/users/register`, the "Sign up" links) still follows `allow_signup` alone. Its `signup_default_role` defaults to `user`; set it to an existing role such as `labeller` to grant that role on signup. The role is looked up, never created: a missing role logs a warning and grants nothing, as with `oauth_signup_default_role`. Blank also grants none, and `admin` is refused. Configure it in the admin settings editor; it applies to new accounts, leaving existing assignments unchanged. Providers that are not in `oauth_signup_providers` create accounts only with `allow_signup` on, and those accounts also receive `signup_default_role` (none when blank).
+
+### Customising the login page
+
+You can brand `/users/login` without replacing the page:
+
+1. **Heading and tagline via Branding:** set `login_heading` and `login_tagline` in `/admin/branding` (or `BrandingSettings`). When set, the default `AuthSplitAside` column renders them in place of the built-in `users.login.aside_heading` / `users.login.aside_body` copy.
+2. **Custom split aside via the extension registry:** register a `LoginAside` component with `registry.registerLayout('LoginAside', MyLoginAside)` in your host's extension setup (see [Frontend extension points](../frontend/extensions.md)). This replaces the left-hand column with your own illustration or layout while keeping `LoginForm`, OAuth buttons, CSRF, `oauth_error`, verification resend, and demo sign-in intact.
+3. **Composing a custom login page:** when you do need to override `Users/Login`, import `LoginForm`, `WaitingOnYou`, `DemoSignIn`, `useLoginState`, and `signIn` from `@simple-module-py/users/ui` (`modules/users/users/ui/index.ts`) instead of re-implementing login state and OAuth links.
 
 ### Trusted email domains
 
