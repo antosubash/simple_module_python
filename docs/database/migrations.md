@@ -118,7 +118,10 @@ module's schema changes since your previous version:
    run the full chain in order against your target database:
 
    ```bash
+   # Workspace host (from the repo root)
    uv run --project host alembic -c host/alembic.ini upgrade heads
+   # Flat host
+   uv run alembic -c alembic.ini upgrade heads
    uv run smpy doctor
    ```
 
@@ -162,29 +165,35 @@ releases that introduce them:
       # host/migrations/versions/d3e9a5b7c124_users_oidc_issuer_and_nullable_email.py.
       with op.batch_alter_table("users_user") as batch:
           ...
+      # Restores the full unique index (for 0.0.43–0.0.50 baselines). If
+      # downgrading across 0.0.43 (e731a1b2c3d4), recreate a non-unique index
+      # inline with unique=False instead.
       recreate_user_email_lower_index(op, partial=False)
   ```
 
   If you are targeting `simple_module_users <= 0.0.51` (before
   `users.contracts.migrations` existed) or prefer inline Alembic operations
-  without importing the helper:
+  without importing the helper, place the drop + create **after** the
+  `batch_alter_table("users_user")` block inside `upgrade()` so a failed batch
+  rebuild never leaves the existing index dropped on SQLite:
 
   ```python
   import sqlalchemy as sa
   from alembic import op
 
-  # Drop before a SQLite batch_alter_table("users_user") rebuild, then recreate after it:
-  op.drop_index("ix_users_user_email_lower", table_name="users_user", if_exists=True)
-  with op.batch_alter_table("users_user") as batch:
-      ...
-  op.create_index(
-      "ix_users_user_email_lower",
-      "users_user",
-      [sa.text("lower(email)")],
-      unique=True,
-      sqlite_where=sa.text("email IS NOT NULL"),
-      postgresql_where=sa.text("email IS NOT NULL"),
-  )
+
+  def upgrade() -> None:
+      with op.batch_alter_table("users_user") as batch:
+          ...
+      op.drop_index("ix_users_user_email_lower", table_name="users_user", if_exists=True)
+      op.create_index(
+          "ix_users_user_email_lower",
+          "users_user",
+          [sa.text("lower(email)")],
+          unique=True,
+          sqlite_where=sa.text("email IS NOT NULL"),
+          postgresql_where=sa.text("email IS NOT NULL"),
+      )
   ```
 
 - **Pre-migration uniqueness and data-integrity checks** (for example the
@@ -215,7 +224,8 @@ releases that introduce them:
   ```
 
   On `simple_module_users <= 0.0.51` (before `users.contracts.migrations`
-  existed), run an inline duplicate check matching your target constraint
+  existed), run an inline duplicate check inside `upgrade()` right before
+  creating the constraint, matching your target key
   (`(oauth_name, issuer, account_id)` once `issuer` exists, or
   `(oauth_name, account_id)` before `issuer`):
 
@@ -223,18 +233,22 @@ releases that introduce them:
   import sqlalchemy as sa
   from alembic import op
 
-  if not op.get_context().as_sql:
-      bind = op.get_bind()
-      cols = {c["name"] for c in sa.inspect(bind).get_columns("users_oauth_account")}
-      key = "oauth_name, issuer, account_id" if "issuer" in cols else "oauth_name, account_id"
-      dups = bind.execute(
-          sa.text(
-              f"SELECT {key}, count(*) FROM users_oauth_account "
-              f"GROUP BY {key} HAVING count(*) > 1 LIMIT 20"
-          )
-      ).all()
-      if dups:
-          raise RuntimeError(f"Duplicate OAuth identities must be removed first: {dups}")
+
+  def upgrade() -> None:
+      if not op.get_context().as_sql:
+          bind = op.get_bind()
+          cols = {c["name"] for c in sa.inspect(bind).get_columns("users_oauth_account")}
+          key = "oauth_name, issuer, account_id" if "issuer" in cols else "oauth_name, account_id"
+          dups = bind.execute(
+              sa.text(
+                  f"SELECT {key}, count(*) FROM users_oauth_account "
+                  f"GROUP BY {key} HAVING count(*) > 1 LIMIT 20"
+              )
+          ).all()
+          if dups:
+              raise RuntimeError(f"Duplicate OAuth identities must be removed first: {dups}")
+      with op.batch_alter_table("users_oauth_account") as batch:
+          ...
   ```
 
 - **Data backfills and destructive transitions:** autogenerate never emits
@@ -250,7 +264,7 @@ releases that introduce them:
 
 | Reference revision | Shipped in | What autogenerate misses | What to add in your app migration |
 |---|---|---|---|
-| `e731a1b2c3d4` | `0.0.43` | `ix_users_user_email_lower` non-unique → unique | Resolve case-variant email duplicates, then call `recreate_user_email_lower_index(op, partial=False)` (or `partial=True` if jumping straight to `0.0.51+`; use inline `drop_index` + `create_index` on `<= 0.0.51`) |
+| `e731a1b2c3d4` | `0.0.43` | `ix_users_user_email_lower` non-unique → unique | Resolve case-variant email duplicates, then call `recreate_user_email_lower_index(op, partial=False)` (or `partial=True` if jumping straight to `0.0.51+`; use inline `drop_index` + `create_index` on `<= 0.0.51`); in `downgrade()` across `0.0.43`, recreate the index inline with `unique=False` |
 | `b1153e9c7b62` | `0.0.50` | Duplicate OAuth identity precheck before `uq_users_oauth_account_identity` | Call `users.contracts.migrations.check_unique_oauth_identities(op)` (`>= 0.0.52`) or run the inline duplicate query above before adding the unique constraint |
 | `d3e9a5b7c124` | `0.0.51` | `ix_users_user_email_lower` full → partial (`WHERE email IS NOT NULL`) | After `batch_alter_table("users_user")`, call `users.contracts.migrations.recreate_user_email_lower_index(op, partial=True)` in `upgrade()` and `partial=False` in `downgrade()` (`>= 0.0.52`), or use inline `drop_index` + `create_index` |
 

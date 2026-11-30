@@ -13,7 +13,11 @@ from typing import Any
 import sqlalchemy as sa
 
 from users.core.constants import DATA_COMPATIBILITY_REPORT_LIMIT
-from users.core.data_compatibility import _oauth_identity_conflicts_scoped_query
+from users.core.data_compatibility import (
+    OAUTH_CONFLICT_REMEDIATION,
+    format_oauth_identity_conflicts,
+    oauth_identity_conflicts_query,
+)
 
 _USER_TABLE = "users_user"
 _OAUTH_TABLE = "users_oauth_account"
@@ -36,36 +40,18 @@ def check_unique_oauth_identities(op: Any) -> None:
     if not inspector.has_table(_OAUTH_TABLE):
         return
     has_issuer = any(col["name"] == "issuer" for col in inspector.get_columns(_OAUTH_TABLE))
-    conflicts = (
+    conflicts = list(
         bind.execute(
-            _oauth_identity_conflicts_scoped_query(has_issuer=has_issuer).limit(
+            oauth_identity_conflicts_query(has_issuer=has_issuer).limit(
                 DATA_COMPATIBILITY_REPORT_LIMIT + 1
             )
-        )
-    ).all()
-    listed: list[str] = []
-    for row in conflicts[:DATA_COMPATIBILITY_REPORT_LIMIT]:
-        if has_issuer:
-            provider, issuer, account_id, user_id, email, link_id = row
-            identity = f"({provider!r}, {issuer!r}, {account_id!r})"
-        else:
-            provider, account_id, user_id, email, link_id = row
-            identity = f"({provider!r}, {account_id!r})"
-        listed.append(f"{identity}: {email!r} (user {user_id}, link {link_id})")
-    if len(conflicts) > DATA_COMPATIBILITY_REPORT_LIMIT:
-        listed.append(
-            f"More conflicting links exist; showing the first {DATA_COMPATIBILITY_REPORT_LIMIT}. "
-            "Resolve them and rerun to list more."
-        )
-    if listed:
-        scope = "(oauth_name, issuer, account_id)" if has_issuer else "(oauth_name, account_id)"
+        ).all()
+    )
+    formatted = format_oauth_identity_conflicts(conflicts, has_issuer=has_issuer)
+    if formatted is not None:
+        scope, body = formatted
         raise RuntimeError(
-            f"Cannot enforce unique OAuth identities {scope}:\n"
-            + "\n".join(listed)
-            + "\nBefore upgrading, open each affected user's admin Edit page in the previous "
-            "app version (Users → user → Linked sign-ins → Remove) and remove the extra "
-            "links, keeping one link per identity. Stop old workers and retry migrations. "
-            "No links or users are removed automatically."
+            f"Cannot enforce unique OAuth identities {scope}:\n{body}\n{OAUTH_CONFLICT_REMEDIATION}"
         )
 
 
@@ -108,12 +94,14 @@ def recreate_user_email_lower_index(op: Any, *, partial: bool = True) -> None:
         return
     bind = op.get_bind()
     if bind.dialect.name == "sqlite" and bind.in_transaction():
-        # SQLAlchemy's default pysqlite driver opens a logical transaction
-        # without emitting a physical BEGIN until DML runs. Without BEGIN,
-        # releasing a savepoint commits the DDL immediately and defeats an
-        # outer rollback if a later step in the same revision fails.
-        raw = getattr(bind.connection, "dbapi_connection", None)
-        if raw is not None and not getattr(raw, "in_transaction", True):
+        # SQLAlchemy's default pysqlite/aiosqlite driver opens a logical
+        # transaction without emitting a physical BEGIN until DML runs.
+        # Without BEGIN, releasing a savepoint commits the DDL immediately and
+        # defeats an outer rollback if a later step in the same revision fails.
+        driver_conn = getattr(bind.connection, "driver_connection", None) or getattr(
+            bind.connection, "dbapi_connection", None
+        )
+        if driver_conn is not None and not getattr(driver_conn, "in_transaction", False):
             bind.exec_driver_sql("BEGIN")
     with bind.begin_nested():
         _apply_email_lower_index(op, partial=partial)

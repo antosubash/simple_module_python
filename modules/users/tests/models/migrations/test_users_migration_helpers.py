@@ -6,6 +6,7 @@ from alembic import op
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import create_async_engine
 from users.contracts.migrations import (
     check_unique_oauth_identities,
     recreate_user_email_lower_index,
@@ -214,6 +215,34 @@ def test_recreate_user_email_lower_index_rolls_back_with_enclosing_sqlite_transa
             assert "WHERE" not in ddl.upper()
     finally:
         engine.dispose()
+
+
+async def test_recreate_user_email_lower_index_rolls_back_with_aiosqlite_transaction():
+    engine = create_async_engine("sqlite+aiosqlite://")
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("CREATE TABLE users_user (email VARCHAR(320))"))
+            await conn.execute(
+                sa.text("CREATE INDEX ix_users_user_email_lower ON users_user (lower(email))")
+            )
+        async with engine.connect() as conn:
+            tx = await conn.begin()
+            await conn.run_sync(lambda sync_conn: _run_recreate_in_context(sync_conn, partial=True))
+            await tx.rollback()
+        async with engine.connect() as conn:
+            ddl = await conn.scalar(
+                sa.text("SELECT sql FROM sqlite_master WHERE name='ix_users_user_email_lower'")
+            )
+            assert ddl is not None
+            assert "UNIQUE" not in ddl.upper()
+            assert "WHERE" not in ddl.upper()
+    finally:
+        await engine.dispose()
+
+
+def _run_recreate_in_context(sync_conn: sa.Connection, *, partial: bool) -> None:
+    with Operations.context(MigrationContext.configure(sync_conn)):
+        recreate_user_email_lower_index(op, partial=partial)
 
 
 def test_recreate_user_email_lower_index_survives_sqlite_batch_alter_roundtrip():
