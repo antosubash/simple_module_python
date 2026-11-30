@@ -32,12 +32,16 @@ def test_csp_frame_src_accepts_list_trims_and_deduplicates() -> None:
             "https://www.youtube-nocookie.com",
             "https://www.youtube.com",
             "https://*.vimeo.com",
+            "https://embeds.example.com:8443",
+            "http://localhost:3000",
         ]
     )
     assert cfg.csp_frame_src == [
         "https://www.youtube.com",
         "https://www.youtube-nocookie.com",
         "https://*.vimeo.com",
+        "https://embeds.example.com:8443",
+        "http://localhost:3000",
     ]
 
 
@@ -77,6 +81,15 @@ def test_csp_frame_src_blank_env_var_is_empty(monkeypatch: pytest.MonkeyPatch) -
         ["https://a.example https://b.example"],
         ["'unsafe-inline'"],
         ["*"],
+        ["https:"],
+        ["https://"],
+        ["https://*."],
+        ["https://*"],
+        ["https://a.*.example.com"],
+        ["https://example.com/embed"],
+        ["https://user@example.com"],
+        ["https://example.com:99999"],
+        ["javascript://example.com"],
         [""],
         "[not-valid-json",
     ],

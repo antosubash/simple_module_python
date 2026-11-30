@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI
-from simple_module_core.modules.app_state import get_body_limits
+from simple_module_core.modules.app_state import get_body_limits, get_host_services
 from simple_module_db import CommitBeforeResponseMiddleware
 from simple_module_inertia import InertiaMiddleware
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
@@ -121,10 +121,9 @@ def install_inner_middleware(
 
 
 def _host_csp_frame_src_provider(app: Any) -> list[tuple[str, str]]:
-    if app is None:
+    if app is None or not hasattr(app, "state"):
         return []
-    host = getattr(getattr(app, "state", None), "host", None)
-    host_settings = getattr(host, "settings", None)
+    host_settings = getattr(get_host_services(app), "settings", None)
     origins = getattr(host_settings, "csp_frame_src", ())
     return [("frame-src", origin) for origin in origins]
 

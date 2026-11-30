@@ -208,3 +208,29 @@ def test_register_module_settings_warns_once_at_boot_not_on_reinstantiation(
     msg = caplog.records[0].getMessage()
     assert "SM_PAGEBUILDER_ENABLED" in msg
     assert "pagebuilder.enabled" in msg
+
+
+def test_warn_ignored_env_vars_skips_declared_consumed_env_vars(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from typing import ClassVar
+
+    class _SeededDbSettings(DbBackedSettings):
+        consumed_env_vars: ClassVar[frozenset[str]] = frozenset(
+            {"SM_AUTH_CLIENT_SECRET", "SM_AUTH_BOOTSTRAP_EMAIL"}
+        )
+        client_secret: str = ""
+        retries: int = 3
+
+    env = {
+        "SM_AUTH_CLIENT_SECRET": "live-secret",
+        "sm_auth_bootstrap_email": "admin@example.com",
+        "SM_AUTH_RETRIES": "9",
+        "SM_AUTH_OBSOLETE": "1",
+    }
+    with caplog.at_level(logging.WARNING, logger="simple_module_core.settings.settings_base"):
+        warned = warn_ignored_env_vars(_SeededDbSettings, package="auth", environ=env)
+
+    assert warned == ["SM_AUTH_OBSOLETE", "SM_AUTH_RETRIES"]
+    messages = [r.getMessage() for r in caplog.records]
+    assert all("CLIENT_SECRET" not in m and "bootstrap_email" not in m.lower() for m in messages)

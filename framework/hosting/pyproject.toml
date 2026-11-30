@@ -29,6 +29,8 @@ dependencies = [
     # it directly — out-of-tree hosts have nothing else pulling it in.
     "itsdangerous>=2.0,<3",
     "jinja2>=3.1,<4",
+    # HostSettings uses NoDecode (added in pydantic-settings 2.7.0).
+    "pydantic-settings>=2.7,<3",
     "simple_module_core==0.0.51",
     "simple_module_db==0.0.51",
     "simple_module_inertia==0.0.51",

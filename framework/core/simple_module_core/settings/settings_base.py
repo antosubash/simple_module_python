@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Mapping
+from typing import ClassVar
 
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
@@ -39,6 +40,11 @@ class DbBackedSettings(BaseSettings):
     """A ``BaseSettings`` whose values come from the constructor and the DB only."""
 
     model_config = SettingsConfigDict(extra="ignore")
+
+    # Env var names (uppercase) intentionally consumed by this settings class
+    # (e.g. import-time defaults or sibling bootstrap helpers) so
+    # ``warn_ignored_env_vars`` does not falsely flag them as dead.
+    consumed_env_vars: ClassVar[frozenset[str]] = frozenset()
 
     @classmethod
     def settings_customise_sources(
@@ -92,10 +98,18 @@ def warn_ignored_env_vars(
         if isinstance(info.alias, str) and info.alias:
             field_lookup[info.alias.upper()] = name
 
+    consumed = {
+        name.strip().upper()
+        for name in getattr(cls, "consumed_env_vars", ())
+        if isinstance(name, str) and name.strip()
+    }
+
     env = os.environ if environ is None else environ
     warned: list[str] = []
     for env_key in sorted(env):
         upper_key = env_key.upper()
+        if upper_key in consumed:
+            continue
         matched_prefix = next(
             (p for p in prefixes if upper_key.startswith(p) and len(upper_key) > len(p)),
             None,

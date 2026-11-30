@@ -6,6 +6,7 @@ from ipaddress import ip_address
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
+from simple_module_core.modules.app_state import get_host_services
 from simple_module_inertia import INERTIA_HEADER, Inertia, is_inertia_request
 
 from simple_module_hosting.auth.token_guard import GATE_PAGE, mark_token_gate
@@ -32,11 +33,11 @@ def _is_secure_browser_context(request: Request) -> bool:
 
 
 def _host_encrypt_history_enabled(request: Request) -> bool:
-    app = getattr(request, "app", None)
-    if app is None:
+    scope = getattr(request, "scope", None)
+    app = scope.get("app") if isinstance(scope, dict) else getattr(request, "app", None)
+    if app is None or not hasattr(app, "state"):
         return True
-    host = getattr(getattr(app, "state", None), "host", None)
-    host_settings = getattr(host, "settings", None)
+    host_settings = getattr(get_host_services(app), "settings", None)
     return bool(getattr(host_settings, "inertia_encrypt_history", True))
 
 

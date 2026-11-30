@@ -8,6 +8,7 @@ discovery URL. ``generic`` works with any OIDC provider given a ``discovery_url`
 from __future__ import annotations
 
 import os
+from typing import ClassVar
 
 from pydantic import Field, model_validator
 from pydantic_settings import SettingsConfigDict
@@ -27,6 +28,17 @@ class OidcSettings(DbBackedSettings):
     """Generic OIDC configuration with per-provider presets."""
 
     model_config = SettingsConfigDict(extra="ignore")
+
+    consumed_env_vars: ClassVar[frozenset[str]] = frozenset(
+        {
+            "SM_OIDC_PROVIDER",
+            "SM_OIDC_DISCOVERY_URL",
+            "SM_OIDC_TENANT_ID",
+            "SM_OIDC_CLIENT_ID",
+            "SM_OIDC_CLIENT_SECRET",
+            "SM_OIDC_ROLES_CLAIM_PATH",
+        }
+    )
 
     provider: str = Field(
         default=env_str("SM_OIDC_PROVIDER", "generic"), json_schema_extra={"requires_restart": True}

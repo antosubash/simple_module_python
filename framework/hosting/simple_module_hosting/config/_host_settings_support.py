@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from pydantic_core import PydanticCustomError
 from simple_module_core.modules.discovery import DEFAULT_AUTH_PROVIDER
@@ -57,6 +58,28 @@ def check_native_prefixes(value: list[str]) -> list[str]:
     return cleaned
 
 
+def _is_valid_frame_origin(token: str) -> bool:
+    """Return True for host-bearing ``http(s)://`` origins (optional ``*.`` and port)."""
+    parsed = urlsplit(token)
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"} or not token.lower().startswith(f"{scheme}://"):
+        return False
+    if not parsed.netloc or parsed.username is not None or parsed.password is not None:
+        return False
+    if parsed.path or parsed.query or parsed.fragment:
+        return False
+    try:
+        _ = parsed.port
+    except ValueError:
+        return False
+    host = parsed.hostname
+    if not host:
+        return False
+    if host.startswith("*."):
+        host = host[2:]
+    return bool(host) and "*" not in host
+
+
 def normalize_csp_frame_src(value: Any) -> list[str]:
     """Parse JSON/comma-separated origins and validate each CSP ``frame-src`` token."""
     from simple_module_core.web.csp import is_valid_source
@@ -84,10 +107,10 @@ def normalize_csp_frame_src(value: Any) -> list[str]:
         if not isinstance(entry, str):
             raise ValueError(f"csp_frame_src entry {entry!r} must be a string")
         token = entry.strip()
-        if not is_valid_source("frame-src", token):
+        if not is_valid_source("frame-src", token) or not _is_valid_frame_origin(token):
             raise ValueError(
                 f"csp_frame_src entry {entry!r} is not a valid CSP frame-src origin "
-                "(no whitespace, ';', ',', quotes, or bare '*')"
+                "(expected http(s)://<host>[:port] with optional '*.' subdomain wildcard)"
             )
         if token not in cleaned:
             cleaned.append(token)

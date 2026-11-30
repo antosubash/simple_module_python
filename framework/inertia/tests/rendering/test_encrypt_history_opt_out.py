@@ -54,3 +54,32 @@ async def test_render_flag_overrides_config_and_fluent_calls(tmp_path: Path) -> 
     inertia_fluent_off.encrypt_history(False)
     resp_fluent = await inertia_fluent_off.render("Batches/Index", {})
     assert "encryptHistory" not in json.loads(resp_fluent.body)
+
+
+def test_inertia_config_preserves_positional_site_slot(tmp_path: Path) -> None:
+    from simple_module_inertia.assets.head import SiteInfo
+
+    def resolver(_request: Request) -> SiteInfo:
+        return SiteInfo(base_url="https://app.example", app_name="App")
+
+    cfg = InertiaConfig(
+        Jinja2Templates(directory=tmp_path),
+        "development",
+        "1.0",
+        "http://localhost:5173",
+        "http://localhost:13714",
+        False,
+        "",
+        "src",
+        "index.html",
+        "main.js",
+        False,
+        False,
+        "messages",
+        "errors",
+        "",
+        {},
+        resolver,
+    )
+    assert cfg.site is resolver
+    assert cfg.encrypt_history is False

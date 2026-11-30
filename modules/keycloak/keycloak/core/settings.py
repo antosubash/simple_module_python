@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 from pydantic import Field, model_validator
 from pydantic_settings import SettingsConfigDict
 from simple_module_core.settings.dotenv import env_bool, env_str
@@ -17,6 +19,16 @@ class KeycloakSettings(DbBackedSettings):
     # only source: omitting ``env_prefix`` would leave pydantic-settings
     # reading each field from its bare name — GH #283.
     model_config = SettingsConfigDict(extra="ignore")
+
+    consumed_env_vars: ClassVar[frozenset[str]] = frozenset(
+        {
+            "SM_KEYCLOAK_SERVER_URL",
+            "SM_KEYCLOAK_REALM",
+            "SM_KEYCLOAK_CLIENT_ID",
+            "SM_KEYCLOAK_CLIENT_SECRET",
+            "SM_KEYCLOAK_TRUST_TENANT_CLAIM",
+        }
+    )
 
     server_url: str = Field(
         default=env_str("SM_KEYCLOAK_SERVER_URL", ""), json_schema_extra={"requires_restart": True}

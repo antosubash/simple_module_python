@@ -250,13 +250,13 @@ landed owns its own `app.tsx` and must add the call itself.
 
 ## History encryption (`encryptHistory`)
 
-Authenticated Inertia pages enable Inertia's `encryptHistory` flag by default on HTTPS and localhost origins so signing out clears browser history state instead of leaving previous pages' props readable via the Back button.
+Authenticated Inertia pages enable Inertia's `encryptHistory` flag by default on HTTPS, `localhost`, and loopback (`127.0.0.1`, `::1`) origins so signing out clears browser history state instead of leaving previous pages' props readable via the Back button.
 
-When `encryptHistory` is active, **client code must not assume `window.history.state` contains a plain `{ page }` object**: Inertia replaces the stored history payload with an encrypted `ArrayBuffer` (via Web Crypto `crypto.subtle`). Code that reads `history.state.page`, spreads `history.state` into `history.pushState` / `history.replaceState`, or pushes synthetic history entries expecting Inertia to restore them on `popstate` will break or fail to deserialize.
+When `encryptHistory` is active, **client code must not assume `window.history.state.page` is a plain page object**: Inertia keeps the outer `{ page }` wrapper but stores an encrypted `ArrayBuffer` (via Web Crypto `crypto.subtle`) at `history.state.page`. Spreading the outer `history.state` object can preserve the encrypted buffer, whereas code that reads `history.state.page.props` directly or pushes synthetic unencrypted entries expecting Inertia to restore them on `popstate` will break or fail to deserialize.
 
 If an app or a specific page manages `window.history.state` directly (for example pushing entries so Back closes a drawer or detail panel), opt out at either level:
 
-- **Per response** — pass `encrypt_history=False` to `inertia.render(...)` (or call `inertia.encrypt_history(False)` before rendering):
+- **Per response** — pass `encrypt_history=False` to `inertia.render(...)` (or call `inertia.encrypt_history(False)` before rendering). That page's props stay unencrypted in browser history, so they can remain recoverable via Back navigation after logout:
 
 ```python
 return await inertia.render(
@@ -266,7 +266,7 @@ return await inertia.render(
 )
 ```
 
-- **Host-wide** — set `SM_INERTIA_ENCRYPT_HISTORY=false` (or toggle `inertia_encrypt_history` under Host → Security in the admin settings UI; applies live). Individual routes can still opt back in with `encrypt_history=True`.
+- **Host-wide** — set `SM_INERTIA_ENCRYPT_HISTORY=false` (or toggle `inertia_encrypt_history` under Host → Security in the admin settings UI; applies live). Disabling it host-wide means logout no longer invalidates stored page props via key disposal, so previously visited pages' props can remain recoverable through Back navigation after sign-out. Individual routes can still opt back in with `encrypt_history=True`.
 
 ## CSRF
 
