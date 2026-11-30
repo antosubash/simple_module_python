@@ -94,7 +94,8 @@ def _targets_native_page(request: Request, url: str) -> bool:
         bare = prefix.rstrip("/")
         if path == bare or path.startswith(f"{bare}/"):
             return True
-    return is_frontend_route(request.app, path, request.scope)
+    raw_path = unquote(urlsplit(url).path) or "/"
+    return is_frontend_route(request.app, raw_path, request.scope)
 
 
 def redirect_for_request(request: Request, url: str) -> Response:

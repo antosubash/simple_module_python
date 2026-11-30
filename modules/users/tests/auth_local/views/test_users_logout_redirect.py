@@ -97,6 +97,18 @@ async def test_inertia_logout_uses_location_for_root_frontend_route(
         "X-Inertia": "true",
         "Origin": "http://testserver",
     }
+
+    # Trailing slash is preserved when probing the frontend vs a non-trailing Inertia route.
+    @users_app.get("/_test/report")
+    async def _report() -> dict[str, bool]:
+        return {"ok": True}
+
+    trailing = await admin_client.get(
+        "/users/login?next=/_test/report/", headers=headers, follow_redirects=False
+    )
+    assert trailing.status_code == 409
+    assert trailing.headers["X-Inertia-Location"] == "/_test/report/"
+
     resp = await admin_client.post("/users/logout", headers=headers, follow_redirects=False)
     assert resp.status_code == 409
     assert resp.headers["X-Inertia-Location"] == "/"
