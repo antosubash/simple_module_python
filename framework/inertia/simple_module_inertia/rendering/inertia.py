@@ -36,7 +36,7 @@ class Inertia:
         self._req = InertiaRequest.from_headers(request.headers, request.method)
         self._version = resolved_version(config)
         self._shared: dict[str, Any] = {}
-        self._encrypt_history = False
+        self._encrypt_history: bool | None = None
         self._clear_history = False
         self._preserve_fragment = False
         if self._is_stale():
@@ -63,8 +63,8 @@ class Inertia:
             {"message": message, "category": category}
         )
 
-    def encrypt_history(self) -> Inertia:
-        self._encrypt_history = True
+    def encrypt_history(self, enabled: bool = True) -> Inertia:
+        self._encrypt_history = enabled
         return self
 
     def clear_history(self) -> Inertia:
@@ -104,6 +104,8 @@ class Inertia:
         component: str,
         props: dict[str, Any] | BaseModel | None = None,
         head: Head | None = None,
+        *,
+        encrypt_history: bool | None = None,
     ) -> InertiaResponse:
         page_props: dict[str, Any] = (
             props.model_dump() if isinstance(props, BaseModel) else dict(props or {})
@@ -123,13 +125,19 @@ class Inertia:
             page_props[HEAD_PROP] = tags
 
         resolved = await resolve_props(page_props, self._shared, component, self._req)
+        if encrypt_history is not None:
+            should_encrypt = encrypt_history
+        elif self._encrypt_history is not None:
+            should_encrypt = self._encrypt_history
+        else:
+            should_encrypt = self._config.encrypt_history
         page = build_page(
             component=component,
             resolved=resolved,
             url=str(self._request.url),
             version=self._version,
             errors=errors,
-            encrypt_history=self._encrypt_history,
+            encrypt_history=should_encrypt,
             clear_history=self._clear_history,
             preserve_fragment=self._preserve_fragment,
         )

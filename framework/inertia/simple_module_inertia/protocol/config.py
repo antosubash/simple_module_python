@@ -35,6 +35,8 @@ class InertiaConfig:
     flash_error_key: str = "errors"
     assets_prefix: str = ""
     extra_template_context: dict[str, Any] = field(default_factory=dict)
+    encrypt_history: bool = False
+    """Default ``encryptHistory`` flag when a render does not specify one."""
     site: SiteResolver | None = None
     """Per-request ``SiteInfo`` (public base URL, app name) for server-rendered
     ``<head>`` tags. Read on every render so an edited setting applies live."""

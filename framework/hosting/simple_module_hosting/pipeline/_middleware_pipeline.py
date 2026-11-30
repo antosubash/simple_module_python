@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI
 from simple_module_core.modules.app_state import get_body_limits
@@ -120,6 +120,15 @@ def install_inner_middleware(
         mod.register_middleware(app)
 
 
+def _host_csp_frame_src_provider(app: Any) -> list[tuple[str, str]]:
+    if app is None:
+        return []
+    host = getattr(getattr(app, "state", None), "host", None)
+    host_settings = getattr(host, "settings", None)
+    origins = getattr(host_settings, "csp_frame_src", ())
+    return [("frame-src", origin) for origin in origins]
+
+
 def install_middleware(app: FastAPI, settings: Settings, csp_registry: CspSourceRegistry) -> None:
     """Finish outer layers, then apply named stages and host overrides."""
     # Outside the default/after_tenant stages and cache guard, so it normalises
@@ -143,6 +152,7 @@ def install_middleware(app: FastAPI, settings: Settings, csp_registry: CspSource
         security_kwargs["strict_transport_security"] = None
     # Providers registered via ``registry.add_provider`` follow DB-backed
     # settings, so the middleware evaluates them per response (#434).
+    csp_registry.add_provider(_host_csp_frame_src_provider)
     app.add_middleware(SecurityHeadersMiddleware, csp_registry=csp_registry, **security_kwargs)
     # Compress response bodies. Added here so it sits inside CorrelationId and
     # RequestLogging (which set headers and read request state) but outside

@@ -248,6 +248,26 @@ page still resolves instead of raising the error modal.
 `smpy new` wires this into the app template. An app scaffolded before this
 landed owns its own `app.tsx` and must add the call itself.
 
+## History encryption (`encryptHistory`)
+
+Authenticated Inertia pages enable Inertia's `encryptHistory` flag by default on HTTPS and localhost origins so signing out clears browser history state instead of leaving previous pages' props readable via the Back button.
+
+When `encryptHistory` is active, **client code must not assume `window.history.state` contains a plain `{ page }` object**: Inertia replaces the stored history payload with an encrypted `ArrayBuffer` (via Web Crypto `crypto.subtle`). Code that reads `history.state.page`, spreads `history.state` into `history.pushState` / `history.replaceState`, or pushes synthetic history entries expecting Inertia to restore them on `popstate` will break or fail to deserialize.
+
+If an app or a specific page manages `window.history.state` directly (for example pushing entries so Back closes a drawer or detail panel), opt out at either level:
+
+- **Per response** — pass `encrypt_history=False` to `inertia.render(...)` (or call `inertia.encrypt_history(False)` before rendering):
+
+```python
+return await inertia.render(
+    "Batches/Browse",
+    props={"batches": batches},
+    encrypt_history=False,
+)
+```
+
+- **Host-wide** — set `SM_INERTIA_ENCRYPT_HISTORY=false` (or toggle `inertia_encrypt_history` under Host → Security in the admin settings UI; applies live). Individual routes can still opt back in with `encrypt_history=True`.
+
 ## CSRF
 
 The baseline is `SameSite=Lax` on the session cookie:

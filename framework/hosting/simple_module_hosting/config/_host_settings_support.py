@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import json
+from typing import TYPE_CHECKING, Any
 
 from pydantic_core import PydanticCustomError
 from simple_module_core.modules.discovery import DEFAULT_AUTH_PROVIDER
@@ -53,6 +54,43 @@ def check_native_prefixes(value: list[str]) -> list[str]:
     for prefix in cleaned:
         if not prefix.startswith("/"):
             raise ValueError(f"native_link_prefixes entry {prefix!r} must start with '/'")
+    return cleaned
+
+
+def normalize_csp_frame_src(value: Any) -> list[str]:
+    """Parse JSON/comma-separated origins and validate each CSP ``frame-src`` token."""
+    from simple_module_core.web.csp import is_valid_source
+
+    items: Any
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return []
+        if stripped.startswith("["):
+            try:
+                items = json.loads(stripped)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"csp_frame_src invalid JSON array: {exc.msg}") from exc
+        else:
+            items = [part.strip() for part in stripped.split(",") if part.strip()]
+    else:
+        items = value
+
+    if not isinstance(items, list):
+        raise ValueError("csp_frame_src must be a list of origin strings")
+
+    cleaned: list[str] = []
+    for entry in items:
+        if not isinstance(entry, str):
+            raise ValueError(f"csp_frame_src entry {entry!r} must be a string")
+        token = entry.strip()
+        if not is_valid_source("frame-src", token):
+            raise ValueError(
+                f"csp_frame_src entry {entry!r} is not a valid CSP frame-src origin "
+                "(no whitespace, ';', ',', quotes, or bare '*')"
+            )
+        if token not in cleaned:
+            cleaned.append(token)
     return cleaned
 
 

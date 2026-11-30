@@ -31,6 +31,15 @@ def _is_secure_browser_context(request: Request) -> bool:
         return False
 
 
+def _host_encrypt_history_enabled(request: Request) -> bool:
+    app = getattr(request, "app", None)
+    if app is None:
+        return True
+    host = getattr(getattr(app, "state", None), "host", None)
+    host_settings = getattr(host, "settings", None)
+    return bool(getattr(host_settings, "inertia_encrypt_history", True))
+
+
 def apply_inertia_history_policy(request: Request, inertia: Inertia) -> None:
     """Apply post-logout history clearing and encryption only when rendering a page."""
     original_render = inertia.render
@@ -40,7 +49,15 @@ def apply_inertia_history_policy(request: Request, inertia: Inertia) -> None:
         should_clear = isinstance(session, dict) and bool(session.get(SESSION_CLEAR_HISTORY_KEY))
         if should_clear:
             inertia.clear_history()
-        if getattr(request.state, "user", None) is not None and _is_secure_browser_context(request):
+        override = kwargs.get("encrypt_history")
+        explicit_instance_choice = getattr(inertia, "_encrypt_history", None)
+        if (
+            override is None
+            and explicit_instance_choice is None
+            and _host_encrypt_history_enabled(request)
+            and getattr(request.state, "user", None) is not None
+            and _is_secure_browser_context(request)
+        ):
             inertia.encrypt_history()
         response = await original_render(*args, **kwargs)
         if should_clear and isinstance(session, dict):

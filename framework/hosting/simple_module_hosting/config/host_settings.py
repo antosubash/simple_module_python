@@ -13,10 +13,10 @@ be rebuilt later. The lifespan then hydrates again so runtime edits land on
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, DotEnvSettingsSource, SettingsConfigDict
+from pydantic_settings import BaseSettings, DotEnvSettingsSource, NoDecode, SettingsConfigDict
 from simple_module_core.modules.discovery import DEFAULT_AUTH_PROVIDER
 from simple_module_core.settings.dotenv import find_env_file
 from simple_module_core.web.redirect_safety import non_empty_redirect, safe_next_or_none
@@ -88,20 +88,10 @@ class HostSettings(BaseSettings):
     log_level: str = Field(default="INFO", json_schema_extra=_RESTART_LOGGING)
     log_format: Literal["json", "text"] = Field(default="json", json_schema_extra=_RESTART_LOGGING)
 
-    # Trust the X-Forwarded-* headers from a fronting reverse proxy. Unset by
-    # default (no proxy trusted). Set to ``*`` to trust any peer (correct when
-    # the container is only reachable through a single proxy), or a comma-
-    # separated list of proxy IPs / CIDRs. Drives uvicorn's
-    # ProxyHeadersMiddleware so request.url.scheme reflects X-Forwarded-Proto
-    # and request logs record the real client IP rather than the proxy's.
-    # Recommended behind a TLS-terminating proxy, not required for
-    # Inertia: the page url is root-relative, so pushState can't see a
-    # cross-scheme url regardless (it used to throw a SecurityError on every
-    # page — GH #223). Still required for anything else that reads
-    # request.url.scheme or calls request.url_for(...) to build an absolute
-    # url, e.g. OAuth's callback_url and the locale cookie's `secure` flag —
-    # left unset behind such a proxy, an OAuth redirect_uri ships as http://
-    # and most providers reject it.
+    # Trust X-Forwarded-* from a fronting reverse proxy (unset by default; ``*``
+    # trusts any peer, or a comma-separated list of IPs/CIDRs). Drives uvicorn's
+    # ProxyHeadersMiddleware so request.url.scheme and client IPs reflect the
+    # proxy (needed for OAuth callback URLs and secure cookies behind TLS).
     trusted_proxy: str | None = Field(default=None, json_schema_extra=_RESTART_GUARD)
 
     session_cookie_secure: bool | None = Field(default=None, json_schema_extra=_RESTART_SECURITY)
@@ -122,12 +112,19 @@ class HostSettings(BaseSettings):
         default="always",
         json_schema_extra={"group": "Security"},
     )
-    """When to include the missing permission name in 403 responses and error pages.
+    """When to include the missing permission name in 403 responses and error pages."""
 
-    ``always`` keeps the existing behaviour, ``admin_only`` omits it outside
-    ``/admin`` routes so end-user error pages do not disclose internal
-    permission strings, and ``never`` omits it everywhere.
-    """
+    csp_frame_src: Annotated[list[str], NoDecode] = Field(
+        default=[],
+        json_schema_extra={"group": "Security"},
+    )
+    """External origins permitted in CSP ``frame-src`` (e.g. YouTube/Vimeo embeds)."""
+
+    inertia_encrypt_history: bool = Field(
+        default=True,
+        json_schema_extra={"group": "Security"},
+    )
+    """Encrypt browser history state on authenticated Inertia pages in secure contexts."""
 
     @field_validator("login_redirect_url")
     @classmethod
@@ -237,6 +234,11 @@ class HostSettings(BaseSettings):
     @classmethod
     def _check_rate(cls, value: str) -> str:
         return v.check_rate(value)
+
+    @field_validator("csp_frame_src", mode="before")
+    @classmethod
+    def _normalize_csp_frame_src(cls, value: Any) -> list[str]:
+        return v.normalize_csp_frame_src(value)
 
     @field_validator("native_link_prefixes", mode="after")
     @classmethod

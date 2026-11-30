@@ -1151,6 +1151,10 @@ export const keys = {
           help: 'hosting.settings_form.fields.cors_max_age.help',
           label: 'hosting.settings_form.fields.cors_max_age.label',
         },
+        csp_frame_src: {
+          help: 'hosting.settings_form.fields.csp_frame_src.help',
+          label: 'hosting.settings_form.fields.csp_frame_src.label',
+        },
         db_connect_timeout: {
           help: 'hosting.settings_form.fields.db_connect_timeout.help',
           label: 'hosting.settings_form.fields.db_connect_timeout.label',
@@ -1211,6 +1215,10 @@ export const keys = {
         i18n_supported_locales: {
           help: 'hosting.settings_form.fields.i18n_supported_locales.help',
           label: 'hosting.settings_form.fields.i18n_supported_locales.label',
+        },
+        inertia_encrypt_history: {
+          help: 'hosting.settings_form.fields.inertia_encrypt_history.help',
+          label: 'hosting.settings_form.fields.inertia_encrypt_history.label',
         },
         log_format: {
           choices: {
