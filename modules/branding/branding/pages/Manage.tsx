@@ -114,18 +114,21 @@ function Manage(page: ManageProps) {
           }),
         ),
       t(keys.branding.manage.error_toast),
-      (saved) =>
-        set({
-          appName: saved.app_name,
-          color: saved.primary_color,
-          designPack: saved.design_pack,
-          bannerMessage: saved.banner_message,
-          bannerSeverity: saved.banner_severity as BannerSeverity,
-          footerText: saved.footer_text,
-          footerLinks: saved.footer_links ?? [],
-          loginHeading: saved.login_heading ?? '',
-          loginTagline: saved.login_tagline ?? '',
-        }),
+      (saved) => {
+        if (!saved) return;
+        setForm((current) => ({
+          ...current,
+          appName: saved.app_name ?? current.appName,
+          color: saved.primary_color ?? current.color,
+          designPack: saved.design_pack ?? current.designPack,
+          bannerMessage: saved.banner_message ?? current.bannerMessage,
+          bannerSeverity: (saved.banner_severity as BannerSeverity) ?? current.bannerSeverity,
+          footerText: saved.footer_text ?? current.footerText,
+          footerLinks: saved.footer_links ?? current.footerLinks,
+          loginHeading: saved.login_heading ?? current.loginHeading,
+          loginTagline: saved.login_tagline ?? current.loginTagline,
+        }));
+      },
     );
 
   // The image routes take the kind as a path segment and the upload is
