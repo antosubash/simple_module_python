@@ -15,6 +15,7 @@ from simple_module_hosting.auth.permissions import RequiresPermission
 from simple_module_hosting.frontend.pagination import page_params
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from users.accounts.session_ctx import invalidate_session_user_ctx
 from users.admin.api_detail import detail_router
 from users.admin.events import publish_admin_event
 from users.admin.links import admin_link_base
@@ -160,20 +161,20 @@ async def admin_create_user(
 async def admin_update_user(
     user_id: uuid.UUID,
     data: UserDetailsUpdate,
+    request: Request,
     service: UserService = Depends(get_user_service),
 ):
     """Update a user's email and full name."""
     try:
+        has_name = "full_name" in data.model_fields_set
         user = await service.update_details(
-            user_id,
-            data.email,
-            data.full_name,
-            update_full_name="full_name" in data.model_fields_set,
+            user_id, data.email, data.full_name, update_full_name=has_name
         )
     except UserNotFoundError:
         raise HTTPException(status_code=404, detail="User not found") from None
     except EmailAlreadyExistsError:
         raise HTTPException(status_code=409, detail=_DUPLICATE_EMAIL) from None
+    invalidate_session_user_ctx(request, user.id)
     return service.to_list_item(user)
 
 

@@ -78,6 +78,7 @@ class CacheDirectory(EmailLookupUserDirectory):
         limit: int,
         include_ids: Collection[str] | None = None,
         exclude_ids: Collection[str] = (),
+        exclude_roles: Collection[str] | None = None,
         active_only: bool = False,
         exact_email: bool = False,
         match_email: bool = True,
@@ -85,7 +86,8 @@ class CacheDirectory(EmailLookupUserDirectory):
         stmt = select(*self._columns).order_by(self.model.email)
         if exclude_ids:
             stmt = stmt.where(self.model.id.not_in(list(parse_user_ids(exclude_ids))))
-        # Cache entries represent signed-in users; this provider has no activity flag.
+        # Cache entries represent signed-in users; this provider has no activity flag
+        # and keeps roles in the IdP, so ``active_only`` and ``exclude_roles`` are ignored.
         if exact_email:
             stmt = stmt.where(func.lower(self.model.email) == (term or "").strip().lower())
         elif term and term.strip():

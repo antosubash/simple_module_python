@@ -66,7 +66,7 @@ describe.each(['en', 'de'])('users admin errors (%s)', (locale) => {
       const { result } = renderHook(() => useEditUserForm(user));
       act(() => {
         result.current.toggleRole('Admin');
-        if (detailsDirty) result.current.setForm((prev) => ({ ...prev, fullName: 'New name' }));
+        if (detailsDirty) result.current.setFullName('New name');
       });
       await act(async () => result.current.save());
       const reason =

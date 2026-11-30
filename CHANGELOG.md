@@ -30,6 +30,7 @@ All notable changes to this project are documented in this file. The format is b
 - Branding / Users / UI: let apps brand the stock login page without overriding it — add optional `login_heading` and `login_tagline` fields to `BrandingSettings` (shared as `branding.loginHeading` / `branding.loginTagline` and editable at `/admin/branding` and per tenant), add a `LoginAside` layout override on `LayoutComponents` (`registry.registerLayout('LoginAside', ...)`), and export `LoginForm`, `WaitingOnYou`, `DemoSignIn`, `useLoginState`, and `signIn` from `@simple-module-py/users/ui` (`modules/users/users/ui/index.ts`) (#1340).
 - Hosting: `HostSettings.logout_redirect_url` (`SM_LOGOUT_REDIRECT_URL`, blank by default) configures the post-logout destination for local Users sign-out; when unset, `logout_redirect_url(app)` redirects to `/` if the host serves a root route and falls back to `/users/login` otherwise (#1330).
 - Users / Docs: document the app upgrade workflow across framework versions and the schema changes Alembic autogenerate misses (partial/expression indexes such as `ix_users_user_email_lower` gaining `WHERE email IS NOT NULL`, and pre-migration uniqueness checks), and export reusable Alembic helpers `check_unique_oauth_identities(op)` and `recreate_user_email_lower_index(op, *, partial=True)` from `users.contracts.migrations` (#1333).
+- Users / Core: `UserDirectory.search(..., exclude_roles=...)` (implemented in SQL via `NOT EXISTS` in `UsersDirectory.search` before `LIMIT` is applied; accepted as a no-op by `NullUserDirectory` and OIDC/Keycloak `CacheDirectory`, which do not store roles) lets callers exclude users holding specified roles without post-limit filtering (#1313).
 
 ### Changed
 
@@ -43,6 +44,10 @@ All notable changes to this project are documented in this file. The format is b
 - UI / CLI scaffold: `--font-display` now falls back to `"DM Sans"` before system fonts, and the scaffolded `templates/index.html` now loads `Sora` and `JetBrains Mono` alongside `DM Sans` and sets `<html lang="{{ request.state.locale or 'en' }}">` (#1330).
 - i18n: `configureI18n` and `updateI18n` now synchronize `document.documentElement.lang` with the active locale on boot and Inertia locale switches (#1330).
 - Users: `POST /users/logout` now uses `logout_redirect_url(app)` so hosts without a `/` route do not 404 after sign-out, and `GET /users/login` redirects already signed-in users (unless displaying a recognized `oauth_error`) in `?next=` → saved session destination → `login_redirect_url` order, guarding against self-redirects and falling back to `/users/me` when the host default resolves to `/` without a root route (#1330).
+- Users: invalidate the cached browser-session `user_ctx` on `PATCH /api/users/me` and on `PATCH /api/users/admin/{user_id}` when editing the currently signed-in user, so shared `auth.user` props reflect updated name and email on the next request (#1314).
+- Users: unify `MAX_FULL_NAME_LENGTH` to 200 characters across server schemas and client inputs, trim leading/trailing whitespace, and reject blank, whitespace-only, or over-limit `full_name` values with 422 field errors instead of storing blank strings or returning 500 (`AcceptInviteRequest` keeps the admin-supplied pre-filled name when left blank) (#1315, #1335).
+- Users: render Profile page card titles (`Details`, `Password`, `Sessions`, `Preferences`) as `<h2>` headings under the `<h1>` page title so the heading hierarchy no longer skips a level (#1316).
+- Users: display inline 422 field validation errors for `email` and `full_name` on the admin user edit Details card instead of collapsing them into a generic failure banner (#1337).
 
 ## [0.0.51] — 2026-11-29
 

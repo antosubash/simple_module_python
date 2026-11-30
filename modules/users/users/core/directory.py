@@ -27,7 +27,7 @@ from simple_module_db.queries.user_directory_sql import (
     search_rows,
     to_directory_user,
 )
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import String, cast, exists, func, select
 
 from users.models import Role, User, UserRole
 
@@ -108,6 +108,7 @@ class UsersDirectory(EmailLookupUserDirectory):
         limit: int,
         include_ids: Collection[str] | None = None,
         exclude_ids: Collection[str] = (),
+        exclude_roles: Collection[str] | None = None,
         active_only: bool = False,
         exact_email: bool = False,
         match_email: bool = True,
@@ -115,6 +116,13 @@ class UsersDirectory(EmailLookupUserDirectory):
         stmt = select(*_COLUMNS).order_by(User.email)
         if exclude_ids:
             stmt = stmt.where(User.id.not_in(list(parse_user_ids(exclude_ids))))
+        if exclude_roles:
+            excluded_role_subq = (
+                select(UserRole.user_id)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(UserRole.user_id == User.id, Role.name.in_(list(exclude_roles)))
+            )
+            stmt = stmt.where(~exists(excluded_role_subq))
         if active_only:
             stmt = stmt.where(User.is_active.is_(True), User.disabled_at.is_(None))
         if exact_email:

@@ -52,6 +52,7 @@ export function CreateUserFields({
           value={fullName}
           onChange={(e) => onFullNameChange(e.target.value)}
           placeholder={t(keys.users.create_fields.name_placeholder)}
+          maxLength={200}
         />
       </div>
 

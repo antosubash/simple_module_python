@@ -41,11 +41,14 @@ function AcceptInvite({ token, invite, branding }: Props) {
   const [confirm, setConfirm] = useState('');
   const [mismatch, setMismatch] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fullNameError, setFullNameError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const nameErrorId = 'accept-invite-full-name-error';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setFullNameError(null);
     if (password !== confirm) {
       setMismatch(true);
       return;
@@ -69,6 +72,8 @@ function AcceptInvite({ token, invite, branding }: Props) {
           router.visit(homeUrl);
         } else if (res.detail === 'INVITE_BAD_TOKEN') {
           setError(t(keys.users.accept_invite.error_bad_token));
+        } else if (res.fieldErrors.full_name) {
+          setFullNameError(res.fieldErrors.full_name);
         } else {
           setError(res.detail || t(keys.users.accept_invite.error_failed));
         }
@@ -118,14 +123,26 @@ function AcceptInvite({ token, invite, branding }: Props) {
         {t(keys.users.accept_invite.heading)}
       </h1>
       <form onSubmit={handleSubmit} className="space-y-4">
-        <AuthField htmlFor="full_name" label={t(keys.users.common.full_name)}>
+        <AuthField
+          htmlFor="full_name"
+          label={t(keys.users.common.full_name)}
+          error={fullNameError ?? undefined}
+          errorId={nameErrorId}
+        >
           <Input
             id="full_name"
             type="text"
             value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
+            onChange={(e) => {
+              setFullName(e.target.value);
+              if (fullNameError) setFullNameError(null);
+            }}
             placeholder={t(keys.users.common.name_placeholder)}
+            maxLength={200}
+            disabled={loading}
             autoComplete="name"
+            aria-invalid={!!fullNameError}
+            aria-describedby={fullNameError ? nameErrorId : undefined}
           />
         </AuthField>
         <PasswordFields

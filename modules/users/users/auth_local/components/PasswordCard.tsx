@@ -76,7 +76,7 @@ export function PasswordCard() {
   return (
     <Card className="border-border">
       <CardContent className="pt-5">
-        <SectionTitle>{t(keys.users.profile.password_title)}</SectionTitle>
+        <SectionTitle as="h2">{t(keys.users.profile.password_title)}</SectionTitle>
         <form onSubmit={submit} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-2">

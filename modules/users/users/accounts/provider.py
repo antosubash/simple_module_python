@@ -29,6 +29,7 @@ from starlette.requests import Request
 
 # Re-exported: the cache lives in its own module (see its docstring), but
 # ``users.accounts.provider`` is where callers reach for it.
+from users.accounts.session_ctx import SESSION_USER_CTX_KEY as _SESSION_USER_CTX_KEY
 from users.accounts.session_version_cache import (  # noqa: F401
     SESSION_VERSION_TTL_SECONDS,
     clear_session_version_cache,
@@ -41,10 +42,6 @@ from users.accounts.session_version_cache import (  # noqa: F401
 from users.core.constants import SESSION_DEMO_KEY, SESSION_USER_ID_KEY, SESSION_VERSION_KEY
 
 logger = logging.getLogger(__name__)
-
-# Not in ``users.core.constants``: nothing outside this file writes it, and the
-# shape it holds is this provider's own caching detail.
-_SESSION_USER_CTX_KEY = "user_ctx"
 
 
 def _stamped_version(session) -> int:

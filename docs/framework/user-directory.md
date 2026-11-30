@@ -20,7 +20,7 @@ found = await directory.get_many(db, ["3f0c…", "celery-worker"])  # {id: Direc
 | Member | Returns |
 |---|---|
 | `get_many(db, ids, *, with_roles=False)` | `{id: DirectoryUser}` keyed by **your** id strings. Ids that are not uuids or name nobody are absent, never an error. Implementations chunk (`GET_MANY_CHUNK`, 500 ids per query). |
-| `search(db, term, *, limit, include_ids=None, exclude_ids=(), active_only=False, exact_email=False, match_email=True)` | Users ordered by email. Filters apply before the limit: optional allowed ids, excluded ids, usable accounts only, or exact case-insensitive email instead of name/email substring. `match_email=False` searches full names only. Defaults keep the unrestricted search. |
+| `search(db, term, *, limit, include_ids=None, exclude_ids=(), exclude_roles=None, active_only=False, exact_email=False, match_email=True)` | Users ordered by email. Filters apply before the limit: optional allowed ids, excluded ids, excluded role names (applied in SQL by the local `users` provider; ignored by OIDC/Keycloak caches, which do not store roles), usable accounts only, or exact case-insensitive email instead of name/email substring. `match_email=False` searches full names only. Defaults keep the unrestricted search. |
 | `find_by_email(db, email)` | One `DirectoryUser` or `None`, using a case-insensitive exact email match. Available on every built-in directory through the optional `EmailLookupUserDirectory` protocol. |
 | `match_ids(term)` | An **unexecuted** `SELECT` of the matching text ids, for use as an unbounded subquery (the audit log's Actor filter). `None` when the provider cannot express it. |
 | `stats(db, *, active_window)` | `DirectoryStats(total, active_since, created_this_month)`; a `None` field means "cannot say", not zero. |
@@ -77,9 +77,9 @@ satisfy `isinstance(directory, UserDirectory)`. Inherit `EmailLookupUserDirector
 to get its default `find_by_email`, or implement that method directly. Callers
 using an unknown provider can check `isinstance(directory, EmailLookupUserDirectory)`
 before calling it; otherwise use the existing
-`search(db, email, limit=1, exact_email=True)` contract. Third-party providers
-must accept `match_email` to support the new name-only search option; existing
-calls that omit it keep their previous behavior.
+`search(db, email, limit=1, exact_email=True)` contract. Third-party providers must accept `match_email` and `exclude_roles` (ignoring
+`exclude_roles` when they do not store roles); existing calls that omit them
+keep their previous behavior.
 
 ## Who uses it
 

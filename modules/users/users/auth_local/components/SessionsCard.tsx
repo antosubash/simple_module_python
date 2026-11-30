@@ -64,7 +64,7 @@ export function SessionsCard({ lastLoginAt }: Props) {
   return (
     <Card className="border-border">
       <CardContent className="pt-5">
-        <SectionTitle>{t(keys.users.profile.sessions_title)}</SectionTitle>
+        <SectionTitle as="h2">{t(keys.users.profile.sessions_title)}</SectionTitle>
         <div className="flex items-center gap-3 text-sm">
           <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
           <div className="min-w-0 flex-1">

@@ -2,7 +2,7 @@ import type { PendingVisit } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import { useLeaveGuard } from '@simple-module-py/ui/hooks/useLeaveGuard';
-import { apiResult, NETWORK_FAILURE } from '@simple-module-py/ui/lib/api';
+import { apiResult, type FieldErrors, NETWORK_FAILURE } from '@simple-module-py/ui/lib/api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { adminFailureMessage } from '../../../ui/utils/failureMessage';
@@ -48,12 +48,15 @@ export function useEditUserForm(user: EditableUser) {
   );
 
   const [form, setForm] = useState<FormState>(initial);
+  const formRef = useRef(form);
+  formRef.current = form;
   // What is currently persisted. Starts at the server's values and advances
   // per section as each save lands, so "unsaved changes" stays truthful even
   // when only part of a save succeeded.
   const [baseline, setBaseline] = useState<FormState>(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   // Re-seed after a server reload, or the form would keep showing pre-save
   // values against a record that has already moved on.
@@ -61,7 +64,32 @@ export function useEditUserForm(user: EditableUser) {
     setForm(initial);
     setBaseline(initial);
     setError(null);
+    setFieldErrors({});
   }, [initial]);
+
+  const clearFieldError = useCallback((field: string) => {
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const { [field]: _, ...rest } = prev;
+      return rest;
+    });
+  }, []);
+
+  const setEmail = useCallback(
+    (email: string) => {
+      setForm((prev) => ({ ...prev, email }));
+      clearFieldError('email');
+    },
+    [clearFieldError],
+  );
+
+  const setFullName = useCallback(
+    (fullName: string) => {
+      setForm((prev) => ({ ...prev, fullName }));
+      clearFieldError('full_name');
+    },
+    [clearFieldError],
+  );
 
   const emailDirty = form.email !== baseline.email;
   const nameDirty = form.fullName !== baseline.fullName;
@@ -114,6 +142,7 @@ export function useEditUserForm(user: EditableUser) {
   async function save() {
     setSaving(true);
     setError(null);
+    setFieldErrors({});
     savingRef.current = true;
     try {
       // Only the parts that changed — sending roles untouched would rewrite
@@ -124,27 +153,44 @@ export function useEditUserForm(user: EditableUser) {
       // "unsaved" — it is already persisted, and saying otherwise invites the
       // admin to redo work or distrust the indicator entirely.
       if (detailsDirty) {
+        const submittedEmail = form.email;
+        const submittedFullName = form.fullName;
         const resp = await apiResult(
           api.PATCH('/api/users/admin/{user_id}', {
             params: { path: { user_id: user.id } },
             body: {
-              ...(form.email !== baseline.email ? { email: form.email } : {}),
-              ...(form.fullName !== baseline.fullName ? { full_name: form.fullName || null } : {}),
+              ...(emailDirty ? { email: submittedEmail } : {}),
+              ...(nameDirty ? { full_name: submittedFullName } : {}),
             },
           }),
         );
         if (!resp.ok) {
-          setError(
-            adminFailureMessage(
-              resp,
-              t(keys.users.edit.error_details),
-              t(keys.users.common.error_occurred),
-              t,
-            ),
-          );
+          const { fieldErrors: rawFieldErrors } = resp;
+          const nextFieldErrors: FieldErrors = {};
+          if (rawFieldErrors.email && formRef.current.email === submittedEmail) {
+            nextFieldErrors.email = rawFieldErrors.email;
+          }
+          if (rawFieldErrors.full_name && formRef.current.fullName === submittedFullName) {
+            nextFieldErrors.full_name = rawFieldErrors.full_name;
+          }
+          setFieldErrors(nextFieldErrors);
+          if (!rawFieldErrors.email && !rawFieldErrors.full_name) {
+            setError(
+              adminFailureMessage(
+                resp,
+                t(keys.users.edit.error_details),
+                t(keys.users.common.error_occurred),
+                t,
+              ),
+            );
+          }
           return;
         }
-        setBaseline((prev) => ({ ...prev, email: form.email, fullName: form.fullName }));
+        const savedEmail = resp.data?.email ?? submittedEmail;
+        const savedFullName =
+          resp.data && 'full_name' in resp.data ? (resp.data.full_name ?? '') : submittedFullName;
+        setBaseline((prev) => ({ ...prev, email: savedEmail, fullName: savedFullName }));
+        setForm((prev) => ({ ...prev, email: savedEmail, fullName: savedFullName }));
       }
       if (rolesDirty) {
         const resp = await apiResult(
@@ -179,12 +225,18 @@ export function useEditUserForm(user: EditableUser) {
 
   return {
     form,
-    setForm,
+    setEmail,
+    setFullName,
     dirtyCount,
     saving,
     error,
+    fieldErrors,
     toggleRole,
     save,
-    discard: () => setForm(baseline),
+    discard: () => {
+      setForm(baseline);
+      setError(null);
+      setFieldErrors({});
+    },
   };
 }

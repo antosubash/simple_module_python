@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Annotated
 
 from fastapi_users.schemas import CreateUpdateDictModel
-from pydantic import ConfigDict, EmailStr
+from pydantic import ConfigDict, EmailStr, StringConstraints
 from sqlmodel import Field, SQLModel
 
 MAX_BULK_INVITE_BODY_ADDRESSES = 1000
@@ -21,11 +22,18 @@ MAX_INVITE_MESSAGE_LENGTH = 1000
 paragraph of context, short enough that it cannot be used to stuff arbitrary
 content into outbound mail."""
 
-MAX_FULL_NAME_LENGTH = 255
+MAX_FULL_NAME_LENGTH = 200
 """Ceiling on a user's display name across profile, invite and admin forms.
 
-Matches the ``VARCHAR(255)`` column on ``users_user.full_name`` so oversized
-inputs fail cleanly with 422 instead of a database truncation error."""
+Shared by client inputs and server schemas (safely inside the ``VARCHAR(255)``
+column on ``users_user.full_name``) so oversized inputs fail cleanly with 422
+instead of a database truncation error."""
+
+FullNameStr = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_FULL_NAME_LENGTH),
+]
+"""Trimmed, non-blank display name up to :data:`MAX_FULL_NAME_LENGTH` chars."""
 
 USER_STATES = ("active", "unverified", "invited", "disabled")
 """What a row in the users table *is*, as one word.
@@ -63,19 +71,19 @@ class UserCreate(CreateUpdateDictModel, SQLModel):
     is_active: bool | None = True
     is_superuser: bool | None = False
     is_verified: bool | None = False
-    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
+    full_name: FullNameStr | None = None
 
 
 class UserUpdate(CreateUpdateDictModel, SQLModel):
     password: str | None = None
     email: EmailStr | None = None
-    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
+    full_name: FullNameStr | None = None
 
 
 # Admin + invite + self profile
 class UserInvite(SQLModel):
     email: EmailStr
-    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
+    full_name: FullNameStr | None = None
     role_names: list[str] = []
 
 
@@ -127,13 +135,13 @@ class BulkInviteResponse(SQLModel):
 class UserAdminCreate(SQLModel):
     email: EmailStr
     password: str
-    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
+    full_name: FullNameStr | None = None
     role_names: list[str] = []
 
 
 class UserDetailsUpdate(SQLModel):
     email: EmailStr | None = None
-    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
+    full_name: FullNameStr | None = None
 
 
 class UserListItem(SQLModel):
@@ -186,7 +194,10 @@ class LoginRequest(SQLModel):
 class AcceptInviteRequest(SQLModel):
     token: str
     password: str
-    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
+    full_name: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_FULL_NAME_LENGTH)]
+        | None
+    ) = None
     """What the invitee calls themselves. Optional because an admin may have
     filled it in when minting the invite, in which case the form pre-fills and
     a blank submit must not wipe it."""
@@ -197,7 +208,7 @@ class PasswordResetLink(SQLModel):
 
 
 class SelfProfileUpdate(SQLModel):
-    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
+    full_name: FullNameStr | None = None
 
 
 class SelfPasswordChange(SQLModel):

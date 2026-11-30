@@ -106,14 +106,16 @@ function Edit({
           <DetailsCard
             email={form.form.email}
             fullName={form.form.fullName}
-            onEmailChange={(email) => form.setForm((prev) => ({ ...prev, email }))}
-            onFullNameChange={(fullName) => form.setForm((prev) => ({ ...prev, fullName }))}
+            onEmailChange={form.setEmail}
+            onFullNameChange={form.setFullName}
             roles={roles}
             selectedRoles={form.form.roles}
             onToggleRole={form.toggleRole}
             userId={user.id}
             hasPermissionsModule={has_permissions_module}
+            disabled={form.saving}
             error={form.error}
+            fieldErrors={form.fieldErrors}
           />
 
           <AccountCard

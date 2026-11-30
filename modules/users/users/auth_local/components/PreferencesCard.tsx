@@ -76,7 +76,7 @@ export function PreferencesCard() {
   return (
     <Card className="border-border">
       <CardContent className="pt-5">
-        <SectionTitle>{t(keys.users.profile.preferences_title)}</SectionTitle>
+        <SectionTitle as="h2">{t(keys.users.profile.preferences_title)}</SectionTitle>
         <div className="space-y-3">
           {i18n && (
             <div className="flex items-center justify-between gap-4 text-sm">

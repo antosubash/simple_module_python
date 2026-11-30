@@ -94,6 +94,7 @@ class UserDirectory(Protocol):
         limit: int,
         include_ids: Collection[str] | None = None,
         exclude_ids: Collection[str] = (),
+        exclude_roles: Collection[str] | None = None,
         active_only: bool = False,
         exact_email: bool = False,
         match_email: bool = True,
@@ -101,6 +102,8 @@ class UserDirectory(Protocol):
         """Users matching *term*, with every filter applied before *limit*.
 
         ``include_ids=None`` is unrestricted; an empty collection matches nobody.
+        ``exclude_roles`` drops users holding any of those role names before
+        ``limit`` is applied (ignored by providers that do not store roles).
         ``active_only`` excludes disabled accounts too. ``exact_email`` matches
         only the complete email (case insensitive), never a name or substring.
         ``match_email=False`` restricts substring matching to full names, without
@@ -157,6 +160,7 @@ class NullUserDirectory(EmailLookupUserDirectory):
         limit: int,
         include_ids: Collection[str] | None = None,
         exclude_ids: Collection[str] = (),
+        exclude_roles: Collection[str] | None = None,
         active_only: bool = False,
         exact_email: bool = False,
         match_email: bool = True,

@@ -2,9 +2,12 @@ import { Link } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import { SectionTitle } from '@simple-module-py/ui/components/SectionTitle';
 import { Card, CardContent } from '@simple-module-py/ui/components/ui/card';
+import { FieldError } from '@simple-module-py/ui/components/ui/field';
 import { Input } from '@simple-module-py/ui/components/ui/input';
 import { Label } from '@simple-module-py/ui/components/ui/label';
+import type { FieldErrors } from '@simple-module-py/ui/lib/api';
 import { TOUCH_TARGET_CLASS } from '@simple-module-py/ui/lib/utils';
+import { useId } from 'react';
 import { type Role, RolePicker } from './RolePicker';
 
 interface Props {
@@ -17,7 +20,9 @@ interface Props {
   onToggleRole: (roleName: string) => void;
   userId: string;
   hasPermissionsModule: boolean;
+  disabled?: boolean;
   error?: string | null;
+  fieldErrors?: FieldErrors;
 }
 
 /**
@@ -37,9 +42,16 @@ export function DetailsCard({
   onToggleRole,
   userId,
   hasPermissionsModule,
+  disabled,
   error,
+  fieldErrors,
 }: Props) {
   const { t } = useT();
+  const nameErrorId = useId();
+  const emailErrorId = useId();
+  const fullNameError = fieldErrors?.full_name;
+  const emailError = fieldErrors?.email;
+
   return (
     <Card className="border-border">
       <CardContent className="pt-5">
@@ -55,7 +67,14 @@ export function DetailsCard({
               value={fullName}
               onChange={(e) => onFullNameChange(e.target.value)}
               placeholder={t(keys.users.details_card.name_placeholder)}
+              maxLength={200}
+              disabled={disabled}
+              aria-invalid={!!fullNameError}
+              aria-describedby={fullNameError ? nameErrorId : undefined}
             />
+            <FieldError id={nameErrorId} className="text-xs">
+              {fullNameError}
+            </FieldError>
           </div>
           <div className="space-y-2">
             <Label htmlFor="edit-email" className="text-sm font-medium text-muted-foreground">
@@ -67,7 +86,13 @@ export function DetailsCard({
               value={email}
               onChange={(e) => onEmailChange(e.target.value)}
               autoComplete="off"
+              disabled={disabled}
+              aria-invalid={!!emailError}
+              aria-describedby={emailError ? emailErrorId : undefined}
             />
+            <FieldError id={emailErrorId} className="text-xs">
+              {emailError}
+            </FieldError>
           </div>
         </div>
 
