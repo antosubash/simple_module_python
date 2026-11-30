@@ -8,13 +8,15 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import create_engine
 from users.core.directory import UsersDirectory
-from users.models import User
+from users.models import Role, User, UserRole
 
 
 @pytest.fixture
 def directory_db():
     engine = create_engine("sqlite://")
     User.__table__.create(engine)
+    Role.__table__.create(engine)
+    UserRole.__table__.create(engine)
     with engine.connect() as connection:
         yield SimpleNamespace(execute=AsyncMock(side_effect=connection.execute)), connection
     engine.dispose()
@@ -24,6 +26,18 @@ def insert_user(connection, email, **kwargs):
     uid = uuid.uuid4()
     connection.execute(User.__table__.insert().values(id=uid, email=email, **kwargs))
     return str(uid)
+
+
+def insert_role(connection, name: str) -> uuid.UUID:
+    rid = uuid.uuid4()
+    connection.execute(Role.__table__.insert().values(id=rid, name=name))
+    return rid
+
+
+def assign_role(connection, user_id: str, role_id: uuid.UUID) -> None:
+    connection.execute(
+        UserRole.__table__.insert().values(user_id=uuid.UUID(user_id), role_id=role_id)
+    )
 
 
 async def test_eligible_member_after_200_foreign_matches(directory_db):
@@ -118,3 +132,45 @@ async def test_large_member_filter_chunks_queries_and_keeps_global_limit(directo
         len(stmt.compile(compile_kwargs={"render_postcompile": True}).params) <= 505
         for stmt in statements
     )
+
+
+async def test_exclude_roles_filters_before_limit(directory_db):
+    db, connection = directory_db
+    guest_role = insert_role(connection, "geowiki_guest")
+    member_role = insert_role(connection, "member")
+    bot_role = insert_role(connection, "bot")
+
+    for n in range(5):
+        guest_id = insert_user(
+            connection, f"a-demo-guest{n}@example.com", full_name=f"Demo Guest {n}"
+        )
+        assign_role(connection, guest_id, guest_role)
+
+    # A user holding BOTH an excluded role and an allowed role is still excluded.
+    dual_id = insert_user(connection, "b-demo-dual@example.com", full_name="Demo Dual")
+    assign_role(connection, dual_id, guest_role)
+    assign_role(connection, dual_id, member_role)
+
+    bot_id = insert_user(connection, "c-demo-bot@example.com", full_name="Demo Bot")
+    assign_role(connection, bot_id, bot_role)
+
+    real_member = insert_user(connection, "y-demo-real@example.com", full_name="Demo Member")
+    assign_role(connection, real_member, member_role)
+    real_roleless = insert_user(connection, "z-demo-plain@example.com", full_name="Demo Plain")
+
+    directory = UsersDirectory()
+
+    found = await directory.search(db, "demo", limit=2, exclude_roles=["geowiki_guest", "bot"])
+    assert [u.id for u in found] == [real_member, real_roleless]
+
+    # Single role exclusion leaves the bot and real users eligible (ordered by email).
+    found_with_bot = await directory.search(db, "demo", limit=2, exclude_roles=("geowiki_guest",))
+    assert [u.id for u in found_with_bot] == [bot_id, real_member]
+
+    # None or empty exclude_roles does not filter out guests.
+    unfiltered = await directory.search(db, "demo", limit=2, exclude_roles=None)
+    assert len(unfiltered) == 2
+    assert unfiltered[0].email == "a-demo-guest0@example.com"
+    assert [u.id for u in await directory.search(db, "demo", limit=2, exclude_roles=())] == [
+        u.id for u in unfiltered
+    ]
