@@ -620,6 +620,10 @@
         "label": "Tenant",
         "help": "Use common for any account, organizations for work or school accounts only, or a directory ID to allow one organization."
       },
+      "oauth_microsoft_display_name": {
+        "label": "Button label",
+        "help": "Name shown on the sign-in button."
+      },
       "oauth_microsoft_trust_tenant_upn": {
         "label": "Trust member sign-in names as verified email",
         "help": "Treat a member's sign-in name as a verified email so it links to an invited or verified local account. Only works when the tenant is a directory ID. Guests stay unverified."

@@ -620,6 +620,10 @@
         "label": "Tenant",
         "help": "common für beliebige Konten, organizations nur für Arbeits- oder Schulkonten, oder eine Verzeichnis-ID, um eine einzelne Organisation zuzulassen."
       },
+      "oauth_microsoft_display_name": {
+        "label": "Beschriftung der Schaltfläche",
+        "help": "Name, der auf der Anmelde-Schaltfläche angezeigt wird."
+      },
       "oauth_microsoft_trust_tenant_upn": {
         "label": "Anmeldenamen von Mitgliedern als bestätigte E-Mail behandeln",
         "help": "Den Anmeldenamen eines Mitglieds als bestätigte E-Mail-Adresse behandeln, sodass er mit einem eingeladenen oder bestätigten lokalen Konto verknüpft wird. Wirkt nur, wenn der Tenant eine Verzeichnis-ID ist. Gäste bleiben unbestätigt."

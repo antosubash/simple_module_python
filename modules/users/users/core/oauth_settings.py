@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import uuid
 
 from pydantic import Field, field_validator, model_validator
@@ -29,16 +30,27 @@ DOMAIN_TRUST_PROVIDERS = frozenset({"microsoft", "oidc"})
 # Microsoft's fixed "consumers" tenant (personal accounts): a GUID, but not one directory.
 MICROSOFT_CONSUMERS_TENANT = uuid.UUID("9188040d-6c67-4c5b-b112-36a304b66dad")
 
+_DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_MAX_DOMAIN_LEN = 253
+
 
 def normalize_domain(domain: str) -> str:
-    """Lowercase, IDNA-encoded form used for exact domain comparison."""
-    value = domain.strip().rstrip(".").lower()
-    if not value or "@" in value or "*" in value or value.startswith("."):
+    """Lowercase, IDNA-encoded bare hostname used for exact domain comparison."""
+    value = domain.strip().lower()
+    # Allow a single trailing FQDN dot (e.g. "example.com.") but never "example..".
+    if value.endswith("."):
+        value = value[:-1]
+    if not value:
         raise ValueError(f"not a domain: {domain!r}")
     try:
-        return value.encode("idna").decode("ascii")
+        ascii_domain = value.encode("idna").decode("ascii")
     except UnicodeError as exc:
         raise ValueError(f"not a domain: {domain!r}") from exc
+    if not ascii_domain or len(ascii_domain) > _MAX_DOMAIN_LEN:
+        raise ValueError(f"not a domain: {domain!r}")
+    if not all(_DOMAIN_LABEL_RE.match(label) for label in ascii_domain.split(".")):
+        raise ValueError(f"not a domain: {domain!r}")
+    return ascii_domain
 
 
 def is_tenant_guid(tenant: str) -> bool:
@@ -86,6 +98,9 @@ class OAuthSettings(DbBackedSettings):
     )
     oauth_microsoft_tenant: str = Field(
         default="common", json_schema_extra={"group": "Microsoft OAuth"}
+    )
+    oauth_microsoft_display_name: str = Field(
+        default="Microsoft", json_schema_extra={"group": "Microsoft OAuth"}
     )
     # Treat a member account's UPN (the ID token's ``upn`` claim, else ``preferred_username``) as a
     # verified email, so it links to an invited or verified local account (#873).

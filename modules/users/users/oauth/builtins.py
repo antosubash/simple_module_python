@@ -48,7 +48,7 @@ def _microsoft(settings: UsersSettings) -> OAuthProvider | None:
         return None
     return OAuthProvider(
         "microsoft",
-        "Microsoft",
+        settings.oauth_microsoft_display_name.strip() or "Microsoft",
         _microsoft_client(settings),
         trust_email=settings.oauth_microsoft_trust_tenant_upn
         and is_tenant_guid(settings.oauth_microsoft_tenant),

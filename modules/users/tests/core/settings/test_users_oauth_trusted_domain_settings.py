@@ -36,6 +36,9 @@ def test_domains_are_normalised_per_provider():
         {"google": ["a.org"]},
         {"oidc": ["*.a.org"]},
         {"oidc": [".a.org"]},
+        {"oidc": ["https://iiasa.ac.at"]},
+        {"microsoft": ["iiasa.ac.at/path"]},
+        {"microsoft": ["iiasa.ac.at:443"]},
     ],
 )
 def test_bad_entries_are_rejected(value):
