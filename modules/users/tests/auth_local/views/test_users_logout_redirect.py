@@ -1,10 +1,12 @@
-"""POST /users/logout redirect destination and Host-route safety tests."""
-
-from __future__ import annotations
+"""POST /users/logout redirect destination, native Inertia location, and session next tests."""
 
 from types import SimpleNamespace
 
+from fastapi import Request
+from simple_module_core.web.redirect_safety import SESSION_NEXT_KEY
+from simple_module_hosting.auth.auth_policy import login_redirect_url
 from simple_module_hosting.config.host_settings import HostSettings
+from simple_module_test.web.inertia import inertia_headers
 from starlette.routing import Host, Router
 
 
@@ -41,3 +43,65 @@ async def test_logout_honors_configured_logout_redirect_url(users_app, admin_cli
         assert resp.headers["location"] == "/bye"
     finally:
         users_app.state.host = previous
+
+
+async def test_inertia_logout_and_signed_in_login_use_location_for_native_targets(
+    users_app, admin_client
+):
+    previous = users_app.state.host
+    users_app.state.host = SimpleNamespace(
+        settings=HostSettings(logout_redirect_url="/spa", native_link_prefixes=["/spa"])
+    )
+    try:
+        headers = {
+            **inertia_headers(users_app),
+            "X-Inertia": "true",
+            "Origin": "http://testserver",
+        }
+        login_resp = await admin_client.get(
+            "/users/login?next=/spa/home", headers=headers, follow_redirects=False
+        )
+        assert login_resp.status_code == 409
+        assert login_resp.headers["X-Inertia-Location"] == "/spa/home"
+
+        logout_resp = await admin_client.post(
+            "/users/logout", headers=headers, follow_redirects=False
+        )
+        assert logout_resp.status_code == 409
+        assert logout_resp.headers["X-Inertia-Location"] == "/spa"
+        assert "set-cookie" in logout_resp.headers
+    finally:
+        users_app.state.host = previous
+
+
+async def test_signed_in_login_session_next_precedence_and_consumption(users_app, admin_client):
+    @users_app.get("/_test/seed-next")
+    async def _seed_next(request: Request, target: str) -> dict[str, str]:
+        request.session[SESSION_NEXT_KEY] = target
+        return {"seeded": target}
+
+    # Saved session target wins when ?next= is absent, and is consumed on first redirect.
+    assert (
+        await admin_client.get("/_test/seed-next?target=/users/me?from=session")
+    ).status_code == 200
+    first = await admin_client.get("/users/login", follow_redirects=False)
+    assert first.status_code == 303
+    assert first.headers["location"] == "/users/me?from=session"
+
+    second = await admin_client.get("/users/login", follow_redirects=False)
+    assert second.status_code == 303
+    assert second.headers["location"] == login_redirect_url(users_app, "Users")
+
+    # Explicit ?next= wins over a saved session target and still consumes the saved target.
+    assert (
+        await admin_client.get("/_test/seed-next?target=/users/me?from=session")
+    ).status_code == 200
+    override = await admin_client.get(
+        "/users/login?next=/users/me?from=query", follow_redirects=False
+    )
+    assert override.status_code == 303
+    assert override.headers["location"] == "/users/me?from=query"
+
+    after_override = await admin_client.get("/users/login", follow_redirects=False)
+    assert after_override.status_code == 303
+    assert after_override.headers["location"] == login_redirect_url(users_app, "Users")

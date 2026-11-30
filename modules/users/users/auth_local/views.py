@@ -13,11 +13,12 @@ from simple_module_hosting.auth.csrf import get_csrf_token
 from simple_module_hosting.frontend.inertia_deps import InertiaDep
 from simple_module_inertia import InertiaResponse, always
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.responses import RedirectResponse
+from starlette.responses import Response
 
 from users.accounts.manager import UserManager, get_user_manager
 from users.auth_local._login_helpers import (
     is_direct_loopback,
+    redirect_for_request,
     safe_query_next,
     signed_in_login_destination,
 )
@@ -60,10 +61,10 @@ def _mailer_delivers(request: Request) -> bool:
 
 
 @router.get("/login", response_model=None)
-async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse | RedirectResponse:
+async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse | Response:
     oauth_error = request.query_params.get("oauth_error")
     if getattr(request.state, "user", None) is not None and oauth_error not in OAUTH_ERROR_CODES:
-        return RedirectResponse(signed_in_login_destination(request), status_code=303)
+        return redirect_for_request(request, signed_in_login_destination(request))
     users_state = request.app.state.users
     users_settings = users_state.settings
     # Only direct loopback dev requests get click-to-fill credentials.
@@ -128,15 +129,13 @@ async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse |
 )
 async def logout(
     request: Request, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)
-) -> RedirectResponse:
+) -> Response:
     """POST-only to resist cross-site `<img>` logout attacks — the menu's
     logout link submits this as an Inertia form."""
     cookie_name = await end_browser_session(request, db, background_tasks)
     # 303 forces the follow-up to GET — Inertia treats the redirect as a full
-    # navigation rather than replaying the POST.
-    response = RedirectResponse(
-        logout_redirect_url(request.app, scope=request.scope), status_code=303
-    )
+    # navigation rather than replaying the POST; native targets get 409 Location.
+    response = redirect_for_request(request, logout_redirect_url(request.app, scope=request.scope))
     response.delete_cookie(cookie_name, path="/")
     return response
 

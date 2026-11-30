@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from simple_module_core.settings.environments import NON_PROD_ENVIRONMENTS
-from starlette.routing import Host, Match
+from starlette.routing import Host, Match, Mount
 
 from simple_module_hosting.config._host_settings_support import DEFAULT_LOGIN_REDIRECT_URL
 from simple_module_hosting.config.settings import Settings
@@ -48,22 +48,23 @@ def _root_probe(scope: Mapping[str, Any] | None) -> dict[str, Any]:
 
 
 def _router_serves_root(router: Any, scope: Mapping[str, Any] | None) -> bool:
+    partial = False
     for route in router.routes:
         probe = _root_probe(scope)
         match, child_scope = route.matches(probe)
         if match == Match.FULL:
-            if isinstance(route, Host):
+            if isinstance(route, (Host, Mount)):
                 child_router = getattr(route.app, "router", route.app)
                 if hasattr(child_router, "routes"):
-                    if _router_serves_root(child_router, {**probe, **child_scope}):
-                        return True
-                    continue
+                    return _router_serves_root(child_router, {**probe, **child_scope})
             return True
+        if match == Match.PARTIAL:
+            partial = True
+    if partial:
+        return False
     low_priority = getattr(router, "_match_low_priority", None)
     if low_priority is not None:
-        match = low_priority(_root_probe(scope))[0]
-        if match == Match.FULL:
-            return True
+        return low_priority(_root_probe(scope))[0] == Match.FULL
     return False
 
 

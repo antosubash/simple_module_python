@@ -56,40 +56,60 @@ def test_logout_destination_falls_back_to_login_without_root_route():
     assert logout_redirect_url(app) == "/"
 
 
-def test_logout_destination_handles_starlette_host_routes():
-    from starlette.routing import Host, Router
+async def test_logout_destination_handles_starlette_host_and_mount_routes():
+    from httpx import ASGITransport, AsyncClient
+    from starlette.routing import Host, Mount, Router
 
-    host_router = Router()
     app = FastAPI()
     app.state.host = SimpleNamespace(settings=HostSettings())
-    app.router.routes.insert(0, Host("other.example", app=host_router))
+    app.router.routes.insert(0, Host("other.example", app=Router()))
 
     # Does not crash with KeyError('headers') even when scope is omitted.
     assert logout_redirect_url(app) == "/users/login"
 
-    # Matching Host router without a root route still falls back to login.
-    scope = {"type": "http", "headers": [(b"host", b"other.example")]}
-    assert logout_redirect_url(app, scope=scope) == "/users/login"
-
-    # When a root route exists after the Host route, non-matching hosts still find it.
+    # Outer GET / is shadowed when the matching Host router has no root route.
     @app.get("/")
     async def root():
         return {"ok": True}
 
-    assert (
-        logout_redirect_url(app, scope={"type": "http", "headers": [(b"host", b"app.test")]}) == "/"
-    )
+    matched_scope = {"type": "http", "headers": [(b"host", b"other.example")]}
+    assert logout_redirect_url(app, scope=matched_scope) == "/users/login"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://other.example") as c:
+        assert (await c.get("/")).status_code == 404
+
+    # Non-matching host still resolves to the outer GET /.
+    other_scope = {"type": "http", "headers": [(b"host", b"app.test")]}
+    assert logout_redirect_url(app, scope=other_scope) == "/"
+
+    # A root Mount whose child router has no root route also returns 404 -> /users/login.
+    mount_app = FastAPI()
+    mount_app.state.host = SimpleNamespace(settings=HostSettings())
+    mount_app.router.routes.append(Mount("/", app=Router()))
+    assert logout_redirect_url(mount_app) == "/users/login"
+    async with AsyncClient(transport=ASGITransport(app=mount_app), base_url="http://test") as c:
+        assert (await c.get("/")).status_code == 404
 
 
-def test_logout_destination_detects_low_priority_frontend_route():
-    from starlette.routing import Match
+async def test_logout_destination_detects_real_frontend_and_respects_partial_match(tmp_path):
+    from httpx import ASGITransport, AsyncClient
 
+    (tmp_path / "index.html").write_text("<html>ok</html>", encoding="utf-8")
     app = FastAPI()
     app.state.host = SimpleNamespace(settings=HostSettings())
-    app.router._match_low_priority = lambda scope: (  # type: ignore[attr-defined]
-        (Match.FULL, scope) if scope.get("path") == "/" else (Match.NONE, {})
-    )
+    app.frontend("/", directory=str(tmp_path))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        assert (await c.get("/")).status_code == 200
     assert logout_redirect_url(app) == "/"
+
+    # A POST / route produces Match.PARTIAL for GET / -> 405, shadowing the frontend.
+    @app.post("/")
+    async def post_root():
+        return {"ok": True}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        assert (await c.get("/")).status_code == 405
+    assert logout_redirect_url(app) == "/users/login"
 
 
 @pytest.mark.parametrize(

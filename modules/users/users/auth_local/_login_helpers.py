@@ -10,10 +10,11 @@ from urllib.parse import unquote, urlsplit
 from fastapi import Request
 from simple_module_core.web.redirect_safety import SESSION_NEXT_KEY, safe_next_or_none
 from simple_module_hosting.auth.auth_policy import has_root_route, login_redirect_url
+from simple_module_hosting.frontend._spa_mount import native_prefixes
+from simple_module_inertia.protocol.response import location as inertia_location
+from starlette.responses import RedirectResponse, Response
 
-from users.core.constants import LOGIN_PAGE_PATH
-
-_SIGNED_IN_FALLBACK = "/users/me"
+from users.core.constants import LOGIN_PAGE_PATH, PROFILE_PAGE_PATH
 
 
 def is_direct_loopback(request: Request) -> bool:
@@ -54,17 +55,38 @@ def signed_in_login_destination(request: Request) -> str:
 
     Precedence: safe ``?next=`` query param → saved session destination →
     ``host.login_redirect_url``. Self-redirects to ``/users/login`` (including
-    dot-segments and percent-encoded paths) are rejected; when the implicit ``/``
-    fallback has no GET route, falls back to ``/users/me``.
+    dot-segments and percent-encoded paths) are rejected; when the host default
+    resolves to bare ``/`` without a GET root route (or to ``/users/login``),
+    falls back to ``/users/me``.
     """
     query_next = _not_login_page(safe_query_next(request))
     session_next = _not_login_page(safe_next_or_none(request.session.pop(SESSION_NEXT_KEY, None)))
-    if query_next or session_next:
-        return query_next or session_next or _SIGNED_IN_FALLBACK
+    if query_next is not None:
+        return query_next
+    if session_next is not None:
+        return session_next
 
     host_target = _not_login_page(login_redirect_url(request.app, "Users"))
     if host_target is None or (
         host_target == "/" and not has_root_route(request.app, request.scope)
     ):
-        return _SIGNED_IN_FALLBACK
+        return PROFILE_PAGE_PATH
     return host_target
+
+
+def _targets_native_page(request: Request, url: str) -> bool:
+    path = urlsplit(url).path or "/"
+    for prefix in native_prefixes(request.app):
+        if prefix == "/":
+            return True
+        bare = prefix.rstrip("/")
+        if path == bare or path.startswith(f"{bare}/"):
+            return True
+    return False
+
+
+def redirect_for_request(request: Request, url: str) -> Response:
+    """Return 409 ``X-Inertia-Location`` for Inertia visits to native pages, else 303."""
+    if request.headers.get("x-inertia") == "true" and _targets_native_page(request, url):
+        return inertia_location(url)
+    return RedirectResponse(url, status_code=303)

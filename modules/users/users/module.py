@@ -14,7 +14,13 @@ from simple_module_core.web.menu import MenuItem, MenuRegistry, MenuSection
 from simple_module_core.web.public_routes import PublicRouteRegistry
 from simple_module_core.web.setup_steps import SetupRegistry
 
-from users.core.constants import ADMIN_ROLE_NAME, PUBLIC_PATH_PREFIXES, USER_ROLE_NAME, Permissions
+from users.core.constants import (
+    ADMIN_ROLE_NAME,
+    PROFILE_PAGE_PATH,
+    PUBLIC_PATH_PREFIXES,
+    USER_ROLE_NAME,
+    Permissions,
+)
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -28,7 +34,7 @@ _MODULE_DEPENDENCY_SETTINGS = "Settings"
 
 # Menu URLs
 _URL_USERS_ADMIN = "/admin/users/"
-_URL_USERS_ME = "/users/me"
+_URL_USERS_ME = PROFILE_PAGE_PATH
 _URL_USERS_LOGOUT = "/users/logout"
 
 # Menu icons

@@ -64,6 +64,7 @@ ALLOWED_SORT = frozenset({"email", "last_login_at", "created_at"})
 ALLOWED_ORDER = frozenset({"asc", "desc"})
 
 LOGIN_PAGE_PATH = "/users/login"
+PROFILE_PAGE_PATH = "/users/me"
 
 # Anonymous-allowed prefixes (login, registration, reset, token endpoints),
 # registered in ``UsersModule.register_public_routes``.

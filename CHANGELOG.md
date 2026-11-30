@@ -34,7 +34,7 @@ All notable changes to this project are documented in this file. The format is b
 - Settings UI: field descriptions now render reST double-backtick (`` ``code`` ``) and Markdown single-backtick (`` `code` ``) spans as inline `<code>` elements instead of literal backticks (#1330).
 - UI / CLI scaffold: `--font-display` now falls back to `"DM Sans"` before system fonts, and the scaffolded `templates/index.html` now loads `Sora` and `JetBrains Mono` alongside `DM Sans` and sets `<html lang="{{ request.state.locale or 'en' }}">` (#1330).
 - i18n: `configureI18n` and `updateI18n` now synchronize `document.documentElement.lang` with the active locale on boot and Inertia locale switches (#1330).
-- Users: `POST /users/logout` now uses `logout_redirect_url(app)` so hosts without a `/` route do not 404 after sign-out, and `GET /users/login` redirects already signed-in users (unless displaying a recognized `oauth_error`) in `?next=` → saved session destination → `login_redirect_url` order, falling back to `/users/me` when no root route exists (#1330).
+- Users: `POST /users/logout` now uses `logout_redirect_url(app)` so hosts without a `/` route do not 404 after sign-out, and `GET /users/login` redirects already signed-in users (unless displaying a recognized `oauth_error`) in `?next=` → saved session destination → `login_redirect_url` order, guarding against self-redirects and falling back to `/users/me` when the host default resolves to `/` without a root route (#1330).
 
 ## [0.0.51] — 2026-11-29
 
