@@ -64,6 +64,19 @@ async def test_inertia_logout_and_signed_in_login_use_location_for_native_target
         assert login_resp.status_code == 409
         assert login_resp.headers["X-Inertia-Location"] == "/spa/home"
 
+        # Dot-segment paths and Unicode destinations normalize & percent-encode safely.
+        dot_resp = await admin_client.get(
+            "/users/login?next=/other/../spa/home", headers=headers, follow_redirects=False
+        )
+        assert dot_resp.status_code == 409
+        assert dot_resp.headers["X-Inertia-Location"] == "/other/../spa/home"
+
+        unicode_resp = await admin_client.get(
+            "/users/login", params={"next": "/spa/東京"}, headers=headers, follow_redirects=False
+        )
+        assert unicode_resp.status_code == 409
+        assert unicode_resp.headers["X-Inertia-Location"] == "/spa/%E6%9D%B1%E4%BA%AC"
+
         logout_resp = await admin_client.post(
             "/users/logout", headers=headers, follow_redirects=False
         )
@@ -72,6 +85,22 @@ async def test_inertia_logout_and_signed_in_login_use_location_for_native_target
         assert "set-cookie" in logout_resp.headers
     finally:
         users_app.state.host = previous
+
+
+async def test_inertia_logout_uses_location_for_root_frontend_route(
+    users_app, admin_client, tmp_path
+):
+    (tmp_path / "index.html").write_text("<html>landing</html>", encoding="utf-8")
+    users_app.frontend("/", directory=str(tmp_path))
+    headers = {
+        **inertia_headers(users_app),
+        "X-Inertia": "true",
+        "Origin": "http://testserver",
+    }
+    resp = await admin_client.post("/users/logout", headers=headers, follow_redirects=False)
+    assert resp.status_code == 409
+    assert resp.headers["X-Inertia-Location"] == "/"
+    assert "set-cookie" in resp.headers
 
 
 async def test_signed_in_login_session_next_precedence_and_consumption(users_app, admin_client):

@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import FastAPI
 from simple_module_core.settings.environments import NON_PROD_ENVIRONMENTS
 from starlette.routing import Host, Match, Mount
+from starlette.staticfiles import StaticFiles
 
 from simple_module_hosting.config._host_settings_support import DEFAULT_LOGIN_REDIRECT_URL
 from simple_module_hosting.config.settings import Settings
@@ -34,43 +35,51 @@ def login_redirect_url(app: FastAPI, provider: str) -> str:
     return "/"
 
 
-def _root_probe(scope: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Build an isolated ``GET /`` ASGI scope without FastAPI's per-request state."""
+def _get_probe(scope: Mapping[str, Any] | None, path: str = "/") -> dict[str, Any]:
+    """Build an isolated ``GET <path>`` ASGI scope without FastAPI's per-request state."""
     probe: dict[str, Any] = (
         {k: v for k, v in scope.items() if k != "fastapi"} if scope is not None else {}
     )
     probe["type"] = "http"
     probe["method"] = "GET"
-    probe["path"] = "/"
+    probe["path"] = path
     probe.setdefault("root_path", "")
     probe.setdefault("headers", [])
     return probe
 
 
-def _router_serves_root(router: Any, scope: Mapping[str, Any] | None) -> bool:
+def _router_route_kind(router: Any, scope: Mapping[str, Any] | None, path: str = "/") -> str | None:
+    """Return ``'route'``, ``'frontend'``, or ``None`` for ``GET <path>``."""
     partial = False
     for route in router.routes:
-        probe = _root_probe(scope)
+        probe = _get_probe(scope, path)
         match, child_scope = route.matches(probe)
         if match == Match.FULL:
             if isinstance(route, (Host, Mount)):
+                if isinstance(route, Mount) and isinstance(route.app, StaticFiles):
+                    return "route" if getattr(route.app, "html", False) else None
                 child_router = getattr(route.app, "router", route.app)
                 if hasattr(child_router, "routes"):
-                    return _router_serves_root(child_router, {**probe, **child_scope})
-            return True
+                    return _router_route_kind(child_router, {**probe, **child_scope}, path)
+            return "route"
         if match == Match.PARTIAL:
             partial = True
     if partial:
-        return False
+        return None
     low_priority = getattr(router, "_match_low_priority", None)
-    if low_priority is not None:
-        return low_priority(_root_probe(scope))[0] == Match.FULL
-    return False
+    if low_priority is not None and low_priority(_get_probe(scope, path))[0] == Match.FULL:
+        return "frontend"
+    return None
 
 
 def has_root_route(app: FastAPI, scope: Mapping[str, Any] | None = None) -> bool:
     """Return True when the app registers a GET route, mount, or frontend serving ``/``."""
-    return _router_serves_root(app.router, scope)
+    return _router_route_kind(app.router, scope, "/") is not None
+
+
+def is_frontend_route(app: FastAPI, path: str, scope: Mapping[str, Any] | None = None) -> bool:
+    """Return True when ``GET <path>`` resolves to a FastAPI low-priority frontend route."""
+    return _router_route_kind(app.router, scope, path) == "frontend"
 
 
 def logout_redirect_url(

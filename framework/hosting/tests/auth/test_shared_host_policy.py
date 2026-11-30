@@ -89,6 +89,16 @@ async def test_logout_destination_handles_starlette_host_and_mount_routes():
     async with AsyncClient(transport=ASGITransport(app=mount_app), base_url="http://test") as c:
         assert (await c.get("/")).status_code == 404
 
+    # A StaticFiles(html=False) mount at / returns 404 for GET / -> /users/login.
+    from starlette.staticfiles import StaticFiles
+
+    static_app = FastAPI()
+    static_app.state.host = SimpleNamespace(settings=HostSettings())
+    static_app.mount("/", StaticFiles(directory=".", html=False))
+    assert logout_redirect_url(static_app) == "/users/login"
+    async with AsyncClient(transport=ASGITransport(app=static_app), base_url="http://test") as c:
+        assert (await c.get("/")).status_code == 404
+
 
 async def test_logout_destination_detects_real_frontend_and_respects_partial_match(tmp_path):
     from httpx import ASGITransport, AsyncClient
