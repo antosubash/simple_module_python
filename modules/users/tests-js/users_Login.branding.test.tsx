@@ -7,12 +7,7 @@ import { act, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const apiMocks = vi.hoisted(() => ({
-  signIn: vi.fn(),
   apiPost: vi.fn(),
-}));
-
-vi.mock('../users/ui/utils/signIn', () => ({
-  signIn: (...args: unknown[]) => apiMocks.signIn(...args),
 }));
 
 vi.mock('../users/pages/api.generated', () => ({
@@ -123,12 +118,17 @@ describe('users Login branding and extension hooks', () => {
   });
 
   it('syncs email on direct submitLogin so verification resend targets the submitted address', async () => {
-    apiMocks.signIn.mockResolvedValueOnce({ status: 400, detail: 'LOGIN_USER_NOT_VERIFIED' });
-    apiMocks.apiPost.mockResolvedValueOnce({
-      response: new Response(null, { status: 202 }),
-      data: undefined,
-      error: undefined,
-    });
+    apiMocks.apiPost
+      .mockResolvedValueOnce({
+        response: new Response(null, { status: 400 }),
+        data: undefined,
+        error: { detail: 'LOGIN_USER_NOT_VERIFIED' },
+      })
+      .mockResolvedValueOnce({
+        response: new Response(null, { status: 202 }),
+        data: undefined,
+        error: undefined,
+      });
 
     const { result } = renderHook(() =>
       usersUi.useLoginState({ login_redirect_url: '/dashboard', oauth_error: null }),

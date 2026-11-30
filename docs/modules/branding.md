@@ -237,12 +237,14 @@ On startup the module registers a shared-props provider (`register_inertia_share
     "logoDarkUrl": "/api/branding/logo-dark?v=<file id>",
     "faviconUrl": "/api/branding/favicon?v=<file id>",
     "banner": { "message": "Maintenance at 22:00 UTC", "severity": "warning" },
-    "footerLinks": [{ "label": "Handbook", "href": "https://acme.example.org/handbook" }]
+    "footerLinks": [{ "label": "Handbook", "href": "https://acme.example.org/handbook" }],
+    "loginHeading": "Welcome to Acme",
+    "loginTagline": "Sign in with your workspace account."
   }
 }
 ```
 
-`primaryColor` and `designPack` are `null` when unset; the three image URLs are `null` when no file is configured. `banner` is `null` when no message is set, so the frontend renders nothing at all rather than an empty bar. `footerLinks` is `null` when none are configured, which is what tells the frontend to keep the framework's own links rather than render an empty row.
+`primaryColor`, `designPack`, `loginHeading`, and `loginTagline` are `null` when unset; the three image URLs are `null` when no file is configured. `banner` is `null` when no message is set, so the frontend renders nothing at all rather than an empty bar. `footerLinks` is `null` when none are configured, which is what tells the frontend to keep the framework's own links rather than render an empty row.
 
 The provider is defensive — it returns `{}` if branding state isn't mounted yet, so a half-booted app never errors a render. Because changes go through the settings store, a save hot-reloads `app.state.branding.settings`; the next render reflects the new values without a restart.
 
