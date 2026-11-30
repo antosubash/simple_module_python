@@ -27,40 +27,24 @@ async def check_data_compatibility(db: AsyncSession) -> list[DataCompatibilityIs
 
 def oauth_identity_conflicts_query() -> Select:
     """Build the schema-independent preflight shared by SM033 and the migration."""
-    links = table(
-        "users_oauth_account", *(column(c) for c in ("id", "user_id", "oauth_name", "account_id"))
-    )
-    users = table("users_user", column("id"), column("email"))
-    identity = (links.c.oauth_name, links.c.account_id)
-    duplicates = select(*identity).group_by(*identity).having(func.count() > 1)
-    return (
-        select(*identity, links.c.user_id, users.c.email, links.c.id)
-        .select_from(links.outerjoin(users, users.c.id == links.c.user_id))
-        .where(tuple_(*identity).in_(duplicates))
-        .order_by(*identity, links.c.user_id, links.c.id)
-    )
+    return _oauth_identity_conflicts_scoped_query(has_issuer=False)
 
 
 def _oauth_identity_conflicts_scoped_query(*, has_issuer: bool) -> Select:
     """Runtime SM033 conflict query, issuer-scoped once ``issuer`` exists (#1222)."""
-    if not has_issuer:
-        return oauth_identity_conflicts_query()
-    links = table(
-        "users_oauth_account",
-        *(column(c) for c in ("id", "user_id", "oauth_name", "issuer", "account_id")),
-    )
+    link_cols = ("id", "user_id", "oauth_name", "account_id")
+    if has_issuer:
+        link_cols = ("id", "user_id", "oauth_name", "issuer", "account_id")
+    links = table("users_oauth_account", *(column(c) for c in link_cols))
     users = table("users_user", column("id"), column("email"))
-    identity = (links.c.oauth_name, links.c.issuer, links.c.account_id)
+    identity = (
+        (links.c.oauth_name, links.c.issuer, links.c.account_id)
+        if has_issuer
+        else (links.c.oauth_name, links.c.account_id)
+    )
     duplicates = select(*identity).group_by(*identity).having(func.count() > 1)
     return (
-        select(
-            links.c.oauth_name,
-            links.c.issuer,
-            links.c.account_id,
-            links.c.user_id,
-            users.c.email,
-            links.c.id,
-        )
+        select(*identity, links.c.user_id, users.c.email, links.c.id)
         .select_from(links.outerjoin(users, users.c.id == links.c.user_id))
         .where(tuple_(*identity).in_(duplicates))
         .order_by(*identity, links.c.user_id, links.c.id)

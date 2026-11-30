@@ -192,6 +192,30 @@ def test_recreate_user_email_lower_index_preserves_original_on_failure():
         engine.dispose()
 
 
+def test_recreate_user_email_lower_index_rolls_back_with_enclosing_sqlite_transaction():
+    engine = sa.create_engine("sqlite://")
+    try:
+        with engine.begin() as conn:
+            conn.execute(sa.text("CREATE TABLE users_user (email VARCHAR(320))"))
+            conn.execute(
+                sa.text("CREATE INDEX ix_users_user_email_lower ON users_user (lower(email))")
+            )
+        with engine.connect() as conn:
+            tx = conn.begin()
+            with Operations.context(MigrationContext.configure(conn)):
+                recreate_user_email_lower_index(op, partial=True)
+            tx.rollback()
+        with engine.connect() as conn:
+            ddl = conn.scalar(
+                sa.text("SELECT sql FROM sqlite_master WHERE name='ix_users_user_email_lower'")
+            )
+            assert ddl is not None
+            assert "UNIQUE" not in ddl.upper()
+            assert "WHERE" not in ddl.upper()
+    finally:
+        engine.dispose()
+
+
 def test_recreate_user_email_lower_index_survives_sqlite_batch_alter_roundtrip():
     engine = sa.create_engine("sqlite://")
     try:

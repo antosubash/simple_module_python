@@ -78,32 +78,44 @@ module's schema changes since your previous version:
    items in [Schema changes Alembic autogenerate misses](#schema-changes-alembic-autogenerate-misses).
 2. **Bump package pins** with `uv run smpy update` (or update `pyproject.toml`
    and `uv sync`), then run `uv run smpy doctor`. If `SM033` reports bundled
-   data recipes, prepare them (`uv run smpy migrations prepare ...`), review
-   them, and **apply those prepared revisions to a disposable copy of your
-   existing database** (`upgrade heads`) before running `--autogenerate` against
-   that copy — Alembic refuses to autogenerate while the target database is
-   behind any head (`Target database is not up to date`). See
+   data recipes, prepare them (`uv run smpy migrations prepare <upgrade-id> --head <host-head-or-label@head>`),
+   review them, and **apply those prepared revisions to a disposable copy of
+   your existing database** by overriding `SM_DATABASE_URL` before running
+   `--autogenerate` against that copy — Alembic resolves its database URL from
+   app settings (so running `upgrade heads` without `SM_DATABASE_URL` would
+   mutate your configured database), and refuses to autogenerate while the
+   target database is behind any head (`Target database is not up to date`). See
    [Upgrading a scaffolded host](../guide/upgrading.md).
-3. **Autogenerate a host revision** covering all module schema changes at once:
+3. **Autogenerate a host revision** against the up-to-date disposable copy,
+   covering all remaining module schema changes at once:
 
    ```bash
    # Workspace host (from the repo root)
-   uv run --project host alembic -c host/alembic.ini revision --autogenerate -m "upgrade framework"
+   SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+     uv run --project host alembic -c host/alembic.ini upgrade heads
+   SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+     uv run --project host alembic -c host/alembic.ini revision --autogenerate -m "upgrade framework"
    # Flat host
-   uv run alembic -c alembic.ini revision --autogenerate -m "upgrade framework"
+   SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+     uv run alembic -c alembic.ini upgrade heads
+   SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+     uv run alembic -c alembic.ini revision --autogenerate -m "upgrade framework"
    ```
 
    If your host graph has multiple heads (for example after preparing a labelled
-   data recipe), pass `--head <label>@head` (or `--head <rev_id>`) — or use the
-   scaffold's `make migration LABEL=<label> msg="upgrade framework"` target,
-   which requires `LABEL`.
+   data recipe), pass `--head <rev_id>` for an unlabelled head or
+   `--head <label>@head` for an existing branch label. Only use the scaffold's
+   `make migration LABEL=<existing-label> msg="upgrade framework"` shortcut when
+   `<existing-label>` is an **already-existing** branch label (`smpy migrations new`
+   creates a new independent root with `--head base` if the label does not exist).
 4. **Inspect the generated revision** against the checklist below. Add any
    partial/expression index updates, pre-migration conflict checks, data
    backfills, or SQLite `batch_alter_table` wrappers that autogenerate cannot
    emit.
 5. **Verify and apply:** test `upgrade heads` → `downgrade` → `upgrade heads`
-   against the disposable database (and against PostgreSQL if you deploy on
-   Postgres), then deploy and run the full chain in order:
+   against the disposable copy with `SM_DATABASE_URL` set (and against a
+   disposable PostgreSQL database if you deploy on Postgres), then deploy and
+   run the full chain in order against your target database:
 
    ```bash
    uv run --project host alembic -c host/alembic.ini upgrade heads
@@ -144,6 +156,10 @@ releases that introduce them:
 
 
   def downgrade() -> None:
+      # Before restoring NOT NULL email or pre-issuer OAuth uniqueness, guard
+      # against NULL emails, NULL account_email, issuer bindings, and
+      # cross-issuer (oauth_name, account_id) collisions — see
+      # host/migrations/versions/d3e9a5b7c124_users_oidc_issuer_and_nullable_email.py.
       with op.batch_alter_table("users_user") as batch:
           ...
       recreate_user_email_lower_index(op, partial=False)
@@ -178,7 +194,12 @@ releases that introduce them:
   `simple_module_users >= 0.0.52`, call `check_unique_oauth_identities(op)` from
   `users.contracts.migrations` right before adding
   `uq_users_oauth_account_identity` so the migration refuses cleanly with the
-  bounded list of conflicting links and remediation steps:
+  bounded list of conflicting links and remediation steps. If your upgrade adds
+  the `issuer` column (`0.0.51+`) and targets the issuer-scoped constraint
+  `(oauth_name, issuer, account_id)`, add and populate `issuer` before running
+  the precheck and creating the constraint (the helper automatically checks
+  `(oauth_name, issuer, account_id)` when `issuer` exists, and
+  `(oauth_name, account_id)` on pre-issuer schemas):
 
   ```python
   from alembic import op
@@ -186,13 +207,17 @@ releases that introduce them:
 
 
   def upgrade() -> None:
+      # When jumping to 0.0.51+, add/populate users_oauth_account.issuer first
+      # so the precheck matches the target (oauth_name, issuer, account_id) key.
       check_unique_oauth_identities(op)
       with op.batch_alter_table("users_oauth_account") as batch:
           ...
   ```
 
   On `simple_module_users <= 0.0.51` (before `users.contracts.migrations`
-  existed), run an inline duplicate check before the constraint:
+  existed), run an inline duplicate check matching your target constraint
+  (`(oauth_name, issuer, account_id)` once `issuer` exists, or
+  `(oauth_name, account_id)` before `issuer`):
 
   ```python
   import sqlalchemy as sa
@@ -200,10 +225,12 @@ releases that introduce them:
 
   if not op.get_context().as_sql:
       bind = op.get_bind()
+      cols = {c["name"] for c in sa.inspect(bind).get_columns("users_oauth_account")}
+      key = "oauth_name, issuer, account_id" if "issuer" in cols else "oauth_name, account_id"
       dups = bind.execute(
           sa.text(
-              "SELECT oauth_name, account_id, count(*) FROM users_oauth_account "
-              "GROUP BY oauth_name, account_id HAVING count(*) > 1 LIMIT 20"
+              f"SELECT {key}, count(*) FROM users_oauth_account "
+              f"GROUP BY {key} HAVING count(*) > 1 LIMIT 20"
           )
       ).all()
       if dups:
@@ -211,7 +238,8 @@ releases that introduce them:
   ```
 
 - **Data backfills and destructive transitions:** autogenerate never emits
-  `UPDATE`/`DELETE` statements. Use `uv run smpy migrations prepare <upgrade-id>`
+  `UPDATE`/`DELETE` statements. Use
+  `uv run smpy migrations prepare <upgrade-id> --head <host-head-or-label@head>`
   for bundled data recipes (`mail.settings_namespace_v1`,
   `users.hashed_bearer_tokens_v1`), or write idempotent `op.execute(...)`
   backfills before adding `NOT NULL` constraints.

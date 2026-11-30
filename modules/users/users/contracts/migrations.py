@@ -106,7 +106,16 @@ def recreate_user_email_lower_index(op: Any, *, partial: bool = True) -> None:
     if op.get_context().as_sql:
         _apply_email_lower_index(op, partial=partial)
         return
-    with op.get_bind().begin_nested():
+    bind = op.get_bind()
+    if bind.dialect.name == "sqlite" and bind.in_transaction():
+        # SQLAlchemy's default pysqlite driver opens a logical transaction
+        # without emitting a physical BEGIN until DML runs. Without BEGIN,
+        # releasing a savepoint commits the DDL immediately and defeats an
+        # outer rollback if a later step in the same revision fails.
+        raw = getattr(bind.connection, "dbapi_connection", None)
+        if raw is not None and not getattr(raw, "in_transaction", True):
+            bind.exec_driver_sql("BEGIN")
+    with bind.begin_nested():
         _apply_email_lower_index(op, partial=partial)
 
 

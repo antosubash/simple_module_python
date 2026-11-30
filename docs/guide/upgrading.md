@@ -57,20 +57,27 @@ Module packages ship SQLModel models, not Alembic revisions — revision IDs
 named in `CHANGELOG.md` are reference migrations in the framework repository,
 not revisions applied by your app. After bumping package pins, if you prepared
 any data recipes above, review and **apply those prepared revisions to a
-disposable copy of your existing database** (`upgrade heads`) first — Alembic
-refuses to autogenerate while the target database is behind any head. Then
-autogenerate a revision against that up-to-date copy for all remaining module
-schema changes:
+disposable copy of your existing database** (with `SM_DATABASE_URL` pointed at
+the copy so you do not mutate your configured database) — Alembic refuses to
+autogenerate while the target database is behind any head. Then autogenerate a
+revision against that up-to-date copy for all remaining module schema changes:
 
 ```bash
-# Workspace host (pass --head <label>@head if your graph has multiple heads)
-uv run --project host alembic -c host/alembic.ini revision --autogenerate -m "upgrade framework"
+# Workspace host (pass --head <rev_id> for an unlabelled head or --head <label>@head for an existing label)
+SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+  uv run --project host alembic -c host/alembic.ini upgrade heads
+SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+  uv run --project host alembic -c host/alembic.ini revision --autogenerate -m "upgrade framework"
 # Flat host
-uv run alembic -c alembic.ini revision --autogenerate -m "upgrade framework"
+SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+  uv run alembic -c alembic.ini upgrade heads
+SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
+  uv run alembic -c alembic.ini revision --autogenerate -m "upgrade framework"
 ```
 
-(Or `make migration LABEL=<label> msg="upgrade framework"` in a scaffolded
-host.)
+(Only use `make migration LABEL=<existing-label> msg="upgrade framework"` when
+`<existing-label>` is an already-existing branch label; a new label starts an
+independent root.)
 
 Always open the generated revision and check it against
 [Schema changes Alembic autogenerate misses](../database/migrations.md#schema-changes-alembic-autogenerate-misses)
