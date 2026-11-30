@@ -45,6 +45,17 @@ def check_public_base_url(value: str) -> str:
     return value
 
 
+def check_logout_redirect(value: str) -> str:
+    from simple_module_core.web.redirect_safety import safe_next_or_none
+
+    cleaned = value.strip()
+    if not cleaned:
+        return ""
+    if safe_next_or_none(cleaned) is None:
+        raise ValueError("logout_redirect_url must be a same-site absolute path")
+    return cleaned
+
+
 def check_rate(value: str) -> str:
     from simple_module_core.web.rate_limit import parse_rate
 

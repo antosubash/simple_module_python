@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
-from simple_module_hosting.auth.auth_policy import login_redirect_url
+from simple_module_hosting.auth.auth_policy import login_redirect_url, logout_redirect_url
 from simple_module_hosting.config.host_settings import HostSettings
 from simple_module_hosting.pipeline.public_urls import public_origin
 
@@ -37,6 +37,23 @@ def test_host_normalizes_blank_login_destination(value):
 
 def test_host_preserves_valid_login_destination():
     assert HostSettings(login_redirect_url="/home/").login_redirect_url == "/home/"
+
+
+def test_logout_destination_falls_back_to_login_without_root_route():
+    app = FastAPI()
+    app.state.host = SimpleNamespace(settings=HostSettings())
+    assert logout_redirect_url(app) == "/users/login"
+
+    app.state.host.settings = HostSettings(logout_redirect_url="/goodbye")
+    assert logout_redirect_url(app) == "/goodbye"
+
+    app.state.host.settings = HostSettings()
+
+    @app.get("/")
+    async def root():
+        return {"ok": True}
+
+    assert logout_redirect_url(app) == "/"
 
 
 @pytest.mark.parametrize(

@@ -110,6 +110,10 @@
         "label": "Page after sign-in",
         "help": "Where users land after signing in. Must be a path on this site, such as /dashboard."
       },
+      "logout_redirect_url": {
+        "label": "Page after sign-out",
+        "help": "Where users land after signing out. Leave blank to redirect to / when the host serves a root page, or /users/login otherwise."
+      },
       "expose_required_permission": {
         "label": "Show missing permission on 403",
         "help": "Controls whether 403 responses and error pages name the required permission string.",

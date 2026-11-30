@@ -873,6 +873,8 @@ const resources = {
     'hosting.settings_form.fields.log_level.label': '',
     'hosting.settings_form.fields.login_redirect_url.help': '',
     'hosting.settings_form.fields.login_redirect_url.label': '',
+    'hosting.settings_form.fields.logout_redirect_url.help': '',
+    'hosting.settings_form.fields.logout_redirect_url.label': '',
     'hosting.settings_form.fields.maintenance_message.help': '',
     'hosting.settings_form.fields.maintenance_message.label': '',
     'hosting.settings_form.fields.maintenance_mode.help': '',

@@ -96,8 +96,8 @@ async def test_encrypt_history_gated_on_secure_browser_context(users_app, admin_
 
 
 async def test_api_logout_also_sets_clear_history_for_browser_session(users_app, admin_client):
-    login_page = await admin_client.get("/users/login", headers=inertia_headers(users_app))
-    csrf_token = inertia_page(login_page).props["csrfToken"]
+    profile_page = await admin_client.get("/users/me", headers=inertia_headers(users_app))
+    csrf_token = inertia_page(profile_page).props["csrfToken"]
     logout_resp = await admin_client.post(
         "/api/users/auth/logout",
         headers={"Origin": "http://testserver", "X-CSRF-Token": csrf_token},
@@ -151,3 +151,52 @@ async def test_clear_history_key_is_preserved_across_sign_in(users_app):
     from simple_module_hosting.pipeline.session import sign_in_preserved_keys
 
     assert SESSION_CLEAR_HISTORY_KEY in sign_in_preserved_keys(users_app)
+
+
+async def test_signed_in_user_visiting_login_is_redirected(users_app, admin_client):
+    from simple_module_hosting.auth.auth_policy import login_redirect_url
+
+    expected = login_redirect_url(users_app, "Users")
+    resp = await admin_client.get("/users/login", follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"] == expected
+
+    with_next = await admin_client.get(
+        "/users/login?next=/users/me?tab=security", follow_redirects=False
+    )
+    assert with_next.status_code == 303
+    assert with_next.headers["location"] == "/users/me?tab=security"
+
+    # Self-redirect or unsafe next falls back to the host login destination.
+    self_loop = await admin_client.get("/users/login?next=/users/login", follow_redirects=False)
+    assert self_loop.status_code == 303
+    assert self_loop.headers["location"] == expected
+
+    unsafe = await admin_client.get("/users/login?next=//evil.example", follow_redirects=False)
+    assert unsafe.status_code == 303
+    assert unsafe.headers["location"] == expected
+
+
+async def test_logout_redirects_to_login_when_host_has_no_root_route(users_app, admin_client):
+    resp = await admin_client.post(
+        "/users/logout", headers={"Origin": "http://testserver"}, follow_redirects=False
+    )
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/users/login"
+
+
+async def test_logout_honors_configured_logout_redirect_url(users_app, admin_client):
+    from types import SimpleNamespace
+
+    from simple_module_hosting.config.host_settings import HostSettings
+
+    previous = users_app.state.host
+    users_app.state.host = SimpleNamespace(settings=HostSettings(logout_redirect_url="/bye"))
+    try:
+        resp = await admin_client.post(
+            "/users/logout", headers={"Origin": "http://testserver"}, follow_redirects=False
+        )
+        assert resp.status_code == 303
+        assert resp.headers["location"] == "/bye"
+    finally:
+        users_app.state.host = previous
