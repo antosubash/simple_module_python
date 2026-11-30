@@ -71,7 +71,7 @@ class UserCreate(CreateUpdateDictModel, SQLModel):
     is_active: bool | None = True
     is_superuser: bool | None = False
     is_verified: bool | None = False
-    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
+    full_name: FullNameStr | None = None
 
 
 class UserUpdate(CreateUpdateDictModel, SQLModel):
@@ -83,7 +83,7 @@ class UserUpdate(CreateUpdateDictModel, SQLModel):
 # Admin + invite + self profile
 class UserInvite(SQLModel):
     email: EmailStr
-    full_name: str | None = Field(default=None, max_length=MAX_FULL_NAME_LENGTH)
+    full_name: FullNameStr | None = None
     role_names: list[str] = []
 
 

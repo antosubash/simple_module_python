@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import { SectionTitle } from '@simple-module-py/ui/components/SectionTitle';
 import { Card, CardContent } from '@simple-module-py/ui/components/ui/card';
+import { FieldError } from '@simple-module-py/ui/components/ui/field';
 import { Input } from '@simple-module-py/ui/components/ui/input';
 import { Label } from '@simple-module-py/ui/components/ui/label';
 import type { FieldErrors } from '@simple-module-py/ui/lib/api';
@@ -19,6 +20,7 @@ interface Props {
   onToggleRole: (roleName: string) => void;
   userId: string;
   hasPermissionsModule: boolean;
+  disabled?: boolean;
   error?: string | null;
   fieldErrors?: FieldErrors;
 }
@@ -40,6 +42,7 @@ export function DetailsCard({
   onToggleRole,
   userId,
   hasPermissionsModule,
+  disabled,
   error,
   fieldErrors,
 }: Props) {
@@ -65,14 +68,13 @@ export function DetailsCard({
               onChange={(e) => onFullNameChange(e.target.value)}
               placeholder={t(keys.users.details_card.name_placeholder)}
               maxLength={200}
+              disabled={disabled}
               aria-invalid={!!fullNameError}
               aria-describedby={fullNameError ? nameErrorId : undefined}
             />
-            {fullNameError && (
-              <p id={nameErrorId} role="alert" className="text-xs text-destructive">
-                {fullNameError}
-              </p>
-            )}
+            <FieldError id={nameErrorId} className="text-xs">
+              {fullNameError}
+            </FieldError>
           </div>
           <div className="space-y-2">
             <Label htmlFor="edit-email" className="text-sm font-medium text-muted-foreground">
@@ -84,14 +86,13 @@ export function DetailsCard({
               value={email}
               onChange={(e) => onEmailChange(e.target.value)}
               autoComplete="off"
+              disabled={disabled}
               aria-invalid={!!emailError}
               aria-describedby={emailError ? emailErrorId : undefined}
             />
-            {emailError && (
-              <p id={emailErrorId} role="alert" className="text-xs text-destructive">
-                {emailError}
-              </p>
-            )}
+            <FieldError id={emailErrorId} className="text-xs">
+              {emailError}
+            </FieldError>
           </div>
         </div>
 

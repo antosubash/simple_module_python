@@ -166,8 +166,9 @@ async def admin_update_user(
 ):
     """Update a user's email and full name."""
     try:
+        has_name = "full_name" in data.model_fields_set
         user = await service.update_details(
-            user_id, data.email, data.full_name, update_full_name=data.full_name is not None
+            user_id, data.email, data.full_name, update_full_name=has_name
         )
     except UserNotFoundError:
         raise HTTPException(status_code=404, detail="User not found") from None

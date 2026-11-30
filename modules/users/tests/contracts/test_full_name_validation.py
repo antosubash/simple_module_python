@@ -48,6 +48,8 @@ def test_max_full_name_length_is_200():
     [
         (SelfProfileUpdate, {}),
         (UserUpdate, {}),
+        (UserCreate, {"email": "a@example.com", "password": "Password1!"}),
+        (UserInvite, {"email": "a@example.com"}),
         (UserAdminCreate, {"email": "a@example.com", "password": "Password1!"}),
         (UserDetailsUpdate, {"email": "a@example.com"}),
     ],

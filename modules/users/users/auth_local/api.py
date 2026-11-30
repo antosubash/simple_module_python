@@ -244,7 +244,7 @@ async def update_me(
 ):
     """Update the currently authenticated user's profile."""
     updated = await user_manager.update(
-        UserUpdate(**data.model_dump(exclude_unset=True, exclude_none=True)),  # ty: ignore[invalid-argument-type]
+        UserUpdate(**data.model_dump(exclude_unset=True)),  # ty: ignore[invalid-argument-type]
         user,
         request=request,
     )

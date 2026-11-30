@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { configureI18n, keys } from '@simple-module-py/i18n';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@inertiajs/react', () => ({
@@ -46,19 +46,14 @@ function DetailsHarness() {
       <DetailsCard
         email={form.form.email}
         fullName={form.form.fullName}
-        onEmailChange={(email) => {
-          form.setForm((prev) => ({ ...prev, email }));
-          form.clearFieldError('email');
-        }}
-        onFullNameChange={(fullName) => {
-          form.setForm((prev) => ({ ...prev, fullName }));
-          form.clearFieldError('full_name');
-        }}
+        onEmailChange={form.setEmail}
+        onFullNameChange={form.setFullName}
         roles={[]}
         selectedRoles={form.form.roles}
         onToggleRole={form.toggleRole}
         userId="u1"
         hasPermissionsModule={false}
+        disabled={form.saving}
         error={form.error}
         fieldErrors={form.fieldErrors}
       />
@@ -137,5 +132,44 @@ describe('Admin DetailsCard 422 inline field errors (#1337)', () => {
     expect(alert).toHaveTextContent('String should have at least 1 character');
     const req = fetchMock.mock.calls[0]?.[0] as Request;
     expect(await req.clone().json()).toEqual({ full_name: '' });
+  });
+
+  it('ignores stale 422 field errors if the field changed while save was in flight', async () => {
+    let resolveResp: ((res: Response) => void) | undefined;
+    const fetchMock = stubFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveResp = resolve;
+        }),
+    );
+
+    render(<DetailsHarness />);
+    const emailInput = screen.getByLabelText('Email');
+
+    fireEvent.change(emailInput, { target: { value: 'bad@' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(emailInput).toBeDisabled();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    // Simulate a programmatic/in-flight value change before the 422 settles.
+    fireEvent.change(emailInput, { target: { value: 'fixed@example.com' } });
+
+    await act(async () => {
+      resolveResp?.(
+        json(422, {
+          detail: [
+            {
+              loc: ['body', 'email'],
+              msg: 'value is not a valid email address',
+              type: 'value_error',
+            },
+          ],
+        }),
+      );
+    });
+
+    await waitFor(() => expect(emailInput).not.toBeDisabled());
+    expect(emailInput).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
   });
 });

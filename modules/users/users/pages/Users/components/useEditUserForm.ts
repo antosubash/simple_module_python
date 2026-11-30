@@ -48,6 +48,8 @@ export function useEditUserForm(user: EditableUser) {
   );
 
   const [form, setForm] = useState<FormState>(initial);
+  const formRef = useRef(form);
+  formRef.current = form;
   // What is currently persisted. Starts at the server's values and advances
   // per section as each save lands, so "unsaved changes" stays truthful even
   // when only part of a save succeeded.
@@ -72,6 +74,22 @@ export function useEditUserForm(user: EditableUser) {
       return rest;
     });
   }, []);
+
+  const setEmail = useCallback(
+    (email: string) => {
+      setForm((prev) => ({ ...prev, email }));
+      clearFieldError('email');
+    },
+    [clearFieldError],
+  );
+
+  const setFullName = useCallback(
+    (fullName: string) => {
+      setForm((prev) => ({ ...prev, fullName }));
+      clearFieldError('full_name');
+    },
+    [clearFieldError],
+  );
 
   const emailDirty = form.email !== baseline.email;
   const nameDirty = form.fullName !== baseline.fullName;
@@ -135,19 +153,28 @@ export function useEditUserForm(user: EditableUser) {
       // "unsaved" — it is already persisted, and saying otherwise invites the
       // admin to redo work or distrust the indicator entirely.
       if (detailsDirty) {
+        const submittedEmail = form.email;
+        const submittedFullName = form.fullName;
         const resp = await apiResult(
           api.PATCH('/api/users/admin/{user_id}', {
             params: { path: { user_id: user.id } },
             body: {
-              ...(form.email !== baseline.email ? { email: form.email } : {}),
-              ...(form.fullName !== baseline.fullName ? { full_name: form.fullName } : {}),
+              ...(emailDirty ? { email: submittedEmail } : {}),
+              ...(nameDirty ? { full_name: submittedFullName } : {}),
             },
           }),
         );
         if (!resp.ok) {
-          const nextFieldErrors = resp.fieldErrors ?? {};
+          const { fieldErrors: rawFieldErrors } = resp;
+          const nextFieldErrors: FieldErrors = {};
+          if (rawFieldErrors.email && formRef.current.email === submittedEmail) {
+            nextFieldErrors.email = rawFieldErrors.email;
+          }
+          if (rawFieldErrors.full_name && formRef.current.fullName === submittedFullName) {
+            nextFieldErrors.full_name = rawFieldErrors.full_name;
+          }
           setFieldErrors(nextFieldErrors);
-          if (!nextFieldErrors.email && !nextFieldErrors.full_name) {
+          if (!rawFieldErrors.email && !rawFieldErrors.full_name) {
             setError(
               adminFailureMessage(
                 resp,
@@ -159,7 +186,7 @@ export function useEditUserForm(user: EditableUser) {
           }
           return;
         }
-        setBaseline((prev) => ({ ...prev, email: form.email, fullName: form.fullName }));
+        setBaseline((prev) => ({ ...prev, email: submittedEmail, fullName: submittedFullName }));
       }
       if (rolesDirty) {
         const resp = await apiResult(
@@ -195,6 +222,8 @@ export function useEditUserForm(user: EditableUser) {
   return {
     form,
     setForm,
+    setEmail,
+    setFullName,
     dirtyCount,
     saving,
     error,

@@ -10,7 +10,14 @@ from users.models import Role, User, UserRole
 _pw = PasswordHelper()
 
 
-async def _make_user(session, email, password="SecurePass1!", verified=True, role_names=None):
+async def _make_user(
+    session,
+    email,
+    password="SecurePass1!",
+    verified=True,
+    role_names=None,
+    full_name: str | None = None,
+):
     from sqlalchemy import select
 
     user = User(
@@ -20,6 +27,7 @@ async def _make_user(session, email, password="SecurePass1!", verified=True, rol
         is_active=True,
         is_superuser=False,
         is_verified=verified,
+        full_name=full_name,
     )
     session.add(user)
     await session.flush()
@@ -34,6 +42,14 @@ async def _make_user(session, email, password="SecurePass1!", verified=True, rol
     await session.commit()
     await session.refresh(user)
     return user
+
+
+async def _login(client, email: str, password: str = "SecurePass1!") -> None:
+    resp = await client.post(
+        "/api/users/auth/login",
+        data={"username": email, "password": password},
+    )
+    assert resp.status_code == 204
 
 
 def _build_service(session, users_app_empty):

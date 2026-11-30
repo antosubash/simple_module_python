@@ -96,7 +96,7 @@ function Register({ require_verification = true }: RegisterProps) {
     // `is_active`/`is_superuser`/`is_verified` keys, which a sign-up must not send.
     apiFetch('/api/users/auth/register', {
       method: 'POST',
-      json: { email, password, full_name: fullName },
+      json: { email, password, ...(fullName.trim() ? { full_name: fullName } : {}) },
     })
       .then((res) => {
         if (res.status === 201) {
