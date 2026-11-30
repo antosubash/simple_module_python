@@ -8,6 +8,7 @@ discovery URL. ``generic`` works with any OIDC provider given a ``discovery_url`
 from __future__ import annotations
 
 import os
+from typing import ClassVar
 
 from pydantic import Field, model_validator
 from pydantic_settings import SettingsConfigDict
@@ -23,29 +24,48 @@ from oidc.core.presets import get_preset
 _UNSET = "__unset__"
 
 
+_ENV_PROVIDER = "SM_OIDC_PROVIDER"
+_ENV_DISCOVERY_URL = "SM_OIDC_DISCOVERY_URL"
+_ENV_TENANT_ID = "SM_OIDC_TENANT_ID"
+_ENV_CLIENT_ID = "SM_OIDC_CLIENT_ID"
+_ENV_CLIENT_SECRET = "SM_OIDC_CLIENT_SECRET"
+_ENV_ROLES_CLAIM_PATH = "SM_OIDC_ROLES_CLAIM_PATH"
+
+
 class OidcSettings(DbBackedSettings):
     """Generic OIDC configuration with per-provider presets."""
 
     model_config = SettingsConfigDict(extra="ignore")
 
+    consumed_env_vars: ClassVar[frozenset[str]] = frozenset(
+        {
+            _ENV_PROVIDER,
+            _ENV_DISCOVERY_URL,
+            _ENV_TENANT_ID,
+            _ENV_CLIENT_ID,
+            _ENV_CLIENT_SECRET,
+            _ENV_ROLES_CLAIM_PATH,
+        }
+    )
+
     provider: str = Field(
-        default=env_str("SM_OIDC_PROVIDER", "generic"), json_schema_extra={"requires_restart": True}
+        default=env_str(_ENV_PROVIDER, "generic"), json_schema_extra={"requires_restart": True}
     )
 
     # Endpoint discovery. ``discovery_url`` wins; otherwise the preset derives it
     # from ``tenant_id`` (Entra). The well-known doc supplies all endpoints + issuer.
     discovery_url: str = Field(
-        default=env_str("SM_OIDC_DISCOVERY_URL", ""), json_schema_extra={"requires_restart": True}
+        default=env_str(_ENV_DISCOVERY_URL, ""), json_schema_extra={"requires_restart": True}
     )
     tenant_id: str = Field(
-        default=env_str("SM_OIDC_TENANT_ID", ""), json_schema_extra={"requires_restart": True}
+        default=env_str(_ENV_TENANT_ID, ""), json_schema_extra={"requires_restart": True}
     )
 
     client_id: str = Field(
-        default=env_str("SM_OIDC_CLIENT_ID", ""), json_schema_extra={"requires_restart": True}
+        default=env_str(_ENV_CLIENT_ID, ""), json_schema_extra={"requires_restart": True}
     )
     client_secret: str = Field(
-        default=env_str("SM_OIDC_CLIENT_SECRET", ""), json_schema_extra={"requires_restart": True}
+        default=env_str(_ENV_CLIENT_SECRET, ""), json_schema_extra={"requires_restart": True}
     )
 
     # Bearer authentication is opt-in; browser ID tokens always use client_id.
@@ -70,7 +90,7 @@ class OidcSettings(DbBackedSettings):
     name_claim: str = _UNSET
     # Env-seedable: the first admin can only sign in once roles are mapped, and
     # the Settings UI that edits this needs an admin. A stored value still wins.
-    roles_claim_path: str = env_str("SM_OIDC_ROLES_CLAIM_PATH", _UNSET)
+    roles_claim_path: str = env_str(_ENV_ROLES_CLAIM_PATH, _UNSET)
 
     jwks_cache_ttl_seconds: int = Field(
         default=3600, ge=0, json_schema_extra={"requires_restart": True}

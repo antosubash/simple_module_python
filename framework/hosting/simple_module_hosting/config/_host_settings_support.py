@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import json
+import re
+from ipaddress import IPv4Address, ip_address
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from pydantic_core import PydanticCustomError
 from simple_module_core.modules.discovery import DEFAULT_AUTH_PROVIDER
@@ -53,6 +57,81 @@ def check_native_prefixes(value: list[str]) -> list[str]:
     for prefix in cleaned:
         if not prefix.startswith("/"):
             raise ValueError(f"native_link_prefixes entry {prefix!r} must start with '/'")
+    return cleaned
+
+
+_HOSTNAME_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+
+
+def _is_valid_frame_origin(token: str) -> bool:
+    """Return True for host-bearing ``http(s)://`` origins (optional ``*.`` and port)."""
+    if any(ch in token for ch in ("?", "#", "\\", "[", "]")):
+        return False
+    parsed = urlsplit(token)
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"} or not token.lower().startswith(f"{scheme}://"):
+        return False
+    if not parsed.netloc or parsed.netloc.endswith(":"):
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    if parsed.path or parsed.query or parsed.fragment:
+        return False
+    try:
+        port = parsed.port
+    except ValueError:
+        return False
+    if port is not None and not (1 <= port <= 65535):
+        return False
+    host = parsed.hostname
+    if not host:
+        return False
+    try:
+        # Chromium discards bracketed IPv6 CSP host sources; only IPv4 literals are portable.
+        return isinstance(ip_address(host), IPv4Address)
+    except ValueError:
+        pass
+    if host.startswith("*."):
+        host = host[2:]
+    if not host or len(host) > 253 or "*" in host:
+        return False
+    return all(_HOSTNAME_LABEL_RE.fullmatch(label) for label in host.split("."))
+
+
+def normalize_csp_frame_src(value: Any) -> list[str]:
+    """Parse JSON/comma-separated origins and validate each CSP ``frame-src`` token."""
+    from simple_module_core.web.csp import is_valid_source
+
+    items: Any
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return []
+        if stripped.startswith("["):
+            try:
+                items = json.loads(stripped)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"csp_frame_src invalid JSON array: {exc.msg}") from exc
+        else:
+            items = [part.strip() for part in stripped.split(",") if part.strip()]
+    else:
+        items = value
+
+    if not isinstance(items, list):
+        raise ValueError("csp_frame_src must be a list of origin strings")
+
+    cleaned: list[str] = []
+    for entry in items:
+        if not isinstance(entry, str):
+            raise ValueError(f"csp_frame_src entry {entry!r} must be a string")
+        token = entry.strip()
+        if not is_valid_source("frame-src", token) or not _is_valid_frame_origin(token):
+            raise ValueError(
+                f"csp_frame_src entry {entry!r} is not a valid CSP frame-src origin "
+                "(expected http(s)://<host>[:port] with optional '*.' subdomain wildcard)"
+            )
+        if token not in cleaned:
+            cleaned.append(token)
     return cleaned
 
 

@@ -116,3 +116,18 @@ def test_roles_claim_path_is_seeded_from_env_for_the_first_admin():
         [sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True
     )
     assert out.stdout.strip() == "realm_access.roles"
+
+
+def test_warn_ignored_env_vars_skips_active_oidc_env_vars():
+    from simple_module_core.settings.settings_base import warn_ignored_env_vars
+
+    warned = warn_ignored_env_vars(
+        OidcSettings,
+        package="oidc",
+        environ={
+            "SM_OIDC_CLIENT_SECRET": "live-secret",
+            "SM_OIDC_ROLES_CLAIM_PATH": "roles",
+            "SM_OIDC_OBSOLETE_FLAG": "1",
+        },
+    )
+    assert warned == ["SM_OIDC_OBSOLETE_FLAG"]

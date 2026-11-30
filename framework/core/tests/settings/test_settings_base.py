@@ -12,9 +12,14 @@ one silently reconfigures the app.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
-from pydantic_settings import BaseSettings
-from simple_module_core.settings.settings_base import DbBackedSettings
+from fastapi import FastAPI
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from simple_module_core.settings.module_settings import register_module_settings
+from simple_module_core.settings.settings_base import DbBackedSettings, warn_ignored_env_vars
 from simple_module_core.settings.url_validation import validate_http_base_url
 
 
@@ -108,3 +113,124 @@ def test_core_http_base_url_preserves_trimmed_input(value: str, expected: str) -
 def test_core_http_base_url_errors_identify_callers_field(value: str) -> None:
     with pytest.raises(ValueError, match="link_base must be an absolute http\\(s\\) URL"):
         validate_http_base_url(value, "link_base")
+
+
+class _PrefixedDbSettings(DbBackedSettings):
+    model_config = SettingsConfigDict(env_prefix="SM_AI_", extra="ignore")
+
+    api_key: str = ""
+    model_name: str = Field(default="gpt-5", alias="model")
+
+
+class _EnvBackedSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="SM_WORKER_", extra="ignore")
+
+    broker_url: str = "redis://localhost:6379/0"
+
+
+def test_warn_ignored_env_vars_matches_package_prefix_and_redacts_values(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    secret_val = "super-secret-value-never-log-me"
+    monkeypatch.setenv("SM_MAIL_PASSWORD", secret_val)
+    monkeypatch.setenv("sm_mail_retries", "12")
+    monkeypatch.setenv("SM_MAIL_LEGACY_FLAG", "yes")
+    monkeypatch.setenv("SM_OTHER_PASSWORD", "unrelated")
+    monkeypatch.setenv("PASSWORD", "bare-unrelated")
+
+    with caplog.at_level(logging.WARNING, logger="simple_module_core.settings.settings_base"):
+        warned = warn_ignored_env_vars(_Example, package="mail")
+
+    assert warned == ["SM_MAIL_LEGACY_FLAG", "SM_MAIL_PASSWORD", "sm_mail_retries"]
+    assert len(caplog.records) == 3
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("SM_MAIL_PASSWORD" in m and "mail.password" in m for m in messages)
+    assert any("sm_mail_retries" in m and "mail.retries" in m for m in messages)
+    assert any("SM_MAIL_LEGACY_FLAG" in m and "mail (_Example)" in m for m in messages)
+    assert all(secret_val not in m for m in messages)
+
+
+def test_warn_ignored_env_vars_uses_explicit_env_prefix_and_aliases(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    env = {
+        "SM_AI_API_KEY": "sk-secret",
+        "sm_ai_model": "claude",
+        "SM_AI_UNKNOWN": "1",
+        "SM_AI_": "empty-suffix",
+    }
+    with caplog.at_level(logging.WARNING, logger="simple_module_core.settings.settings_base"):
+        warned = warn_ignored_env_vars(_PrefixedDbSettings, environ=env)
+
+    assert warned == ["SM_AI_API_KEY", "SM_AI_UNKNOWN", "sm_ai_model"]
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("SM_AI_API_KEY" in m and "_PrefixedDbSettings.api_key" in m for m in messages)
+    assert any("sm_ai_model" in m and "_PrefixedDbSettings.model_name" in m for m in messages)
+    assert any("SM_AI_UNKNOWN" in m and "_PrefixedDbSettings" in m for m in messages)
+    assert all("sk-secret" not in m for m in messages)
+
+
+def test_warn_ignored_env_vars_handles_sm_prefixed_package_name(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    env = {"SM_AI_PASSWORD": "x", "SM_SM_AI_BACKEND": "y"}
+    with caplog.at_level(logging.WARNING, logger="simple_module_core.settings.settings_base"):
+        warned = warn_ignored_env_vars(_Example, package="sm_ai", environ=env)
+
+    assert warned == ["SM_AI_PASSWORD", "SM_SM_AI_BACKEND"]
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("SM_AI_PASSWORD" in m and "sm_ai.password" in m for m in messages)
+    assert any("SM_SM_AI_BACKEND" in m and "sm_ai.backend" in m for m in messages)
+
+
+def test_warn_ignored_env_vars_skips_non_db_backed_and_unprefixed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    env = {"SM_WORKER_BROKER_URL": "redis://prod/0", "PASSWORD": "bare"}
+    with caplog.at_level(logging.WARNING, logger="simple_module_core.settings.settings_base"):
+        assert warn_ignored_env_vars(_EnvBackedSettings, package="worker", environ=env) == []
+        assert warn_ignored_env_vars(_Example, environ=env) == []
+    assert caplog.records == []
+
+
+def test_register_module_settings_warns_once_at_boot_not_on_reinstantiation(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("SM_PAGEBUILDER_ENABLED", "true")
+    app = FastAPI()
+
+    with caplog.at_level(logging.WARNING, logger="simple_module_core.settings.settings_base"):
+        register_module_settings(app, "pagebuilder", _Example, lambda s: s)
+        _Example()
+        _Example(enabled=True)
+
+    assert len(caplog.records) == 1
+    msg = caplog.records[0].getMessage()
+    assert "SM_PAGEBUILDER_ENABLED" in msg
+    assert "pagebuilder.enabled" in msg
+
+
+def test_warn_ignored_env_vars_skips_declared_consumed_env_vars(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from typing import ClassVar
+
+    class _SeededDbSettings(DbBackedSettings):
+        consumed_env_vars: ClassVar[frozenset[str]] = frozenset(
+            {"SM_AUTH_CLIENT_SECRET", "SM_AUTH_BOOTSTRAP_EMAIL"}
+        )
+        client_secret: str = ""
+        retries: int = 3
+
+    env = {
+        "SM_AUTH_CLIENT_SECRET": "live-secret",
+        "sm_auth_bootstrap_email": "admin@example.com",
+        "SM_AUTH_RETRIES": "9",
+        "SM_AUTH_OBSOLETE": "1",
+    }
+    with caplog.at_level(logging.WARNING, logger="simple_module_core.settings.settings_base"):
+        warned = warn_ignored_env_vars(_SeededDbSettings, package="auth", environ=env)
+
+    assert warned == ["SM_AUTH_OBSOLETE", "SM_AUTH_RETRIES"]
+    messages = [r.getMessage() for r in caplog.records]
+    assert all("CLIENT_SECRET" not in m and "bootstrap_email" not in m.lower() for m in messages)

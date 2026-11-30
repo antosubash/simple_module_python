@@ -9,7 +9,7 @@ Token signing keys live in runtime state, derived from the resolved host root ke
 from __future__ import annotations
 
 import logging
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
@@ -18,7 +18,11 @@ from simple_module_core.settings.url_validation import validate_http_base_url
 
 from users.accounts.session_version_cache import SESSION_VERSION_TTL_SECONDS
 from users.core._signup_role import _validate_signup_role
-from users.core.constants import USER_ROLE_NAME
+from users.core.constants import (
+    BOOTSTRAP_ENV_KEYS,
+    BOOTSTRAP_PASSWORD_GENERATED_ENV_KEY,
+    USER_ROLE_NAME,
+)
 from users.core.oauth_settings import OAuthSettings
 
 logger = logging.getLogger("users.settings")
@@ -36,6 +40,10 @@ class _UsersCoreSettings(DbBackedSettings):
     # only source: omitting ``env_prefix`` would leave pydantic-settings
     # reading each field from its bare name — GH #283.
     model_config = SettingsConfigDict(extra="ignore")
+
+    consumed_env_vars: ClassVar[frozenset[str]] = frozenset(
+        (*BOOTSTRAP_ENV_KEYS.values(), BOOTSTRAP_PASSWORD_GENERATED_ENV_KEY)
+    )
 
     # Self-service signup
     allow_signup: bool = False

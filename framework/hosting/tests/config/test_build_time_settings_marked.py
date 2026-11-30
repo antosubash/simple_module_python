@@ -85,5 +85,7 @@ def test_runtime_fields_stay_unmarked() -> None:
         "cors_allow_headers",
         "cors_expose_headers",
         "cors_max_age",
+        "csp_frame_src",
+        "inertia_encrypt_history",
     }
     assert not (live & _marked())

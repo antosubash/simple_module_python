@@ -119,6 +119,14 @@
           "never": "Nunca"
         }
       },
+      "csp_frame_src": {
+        "label": "Orígenes permitidos para incrustaciones (CSP frame-src)",
+        "help": "Orígenes externos permitidos dentro de iframes (por ejemplo, https://www.youtube.com o https://www.youtube-nocookie.com). No modifica script-src ni default-src."
+      },
+      "inertia_encrypt_history": {
+        "label": "Cifrar el historial del navegador",
+        "help": "Cifra el estado de las páginas de Inertia en el historial del navegador para usuarios autenticados sobre HTTPS y localhost. Desactívelo si el código del cliente lee o escribe window.history.state directamente."
+      },
       "auth_provider": {
         "label": "Proveedor de autenticación",
         "help": "Qué módulo de inicio de sesión está activo cuando hay varios instalados, por ejemplo users o keycloak."

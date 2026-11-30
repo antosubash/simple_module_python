@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI
-from simple_module_core.modules.app_state import get_body_limits
+from simple_module_core.modules.app_state import get_body_limits, get_host_services
 from simple_module_db import CommitBeforeResponseMiddleware
 from simple_module_inertia import InertiaMiddleware
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
@@ -120,6 +120,14 @@ def install_inner_middleware(
         mod.register_middleware(app)
 
 
+def _host_csp_frame_src_provider(app: Any) -> list[tuple[str, str]]:
+    if app is None or not hasattr(app, "state"):
+        return []
+    host_settings = getattr(get_host_services(app), "settings", None)
+    origins = getattr(host_settings, "csp_frame_src", ())
+    return [("frame-src", origin) for origin in origins]
+
+
 def install_middleware(app: FastAPI, settings: Settings, csp_registry: CspSourceRegistry) -> None:
     """Finish outer layers, then apply named stages and host overrides."""
     # Outside the default/after_tenant stages and cache guard, so it normalises
@@ -142,7 +150,12 @@ def install_middleware(app: FastAPI, settings: Settings, csp_registry: CspSource
     if settings.is_development:
         security_kwargs["strict_transport_security"] = None
     # Providers registered via ``registry.add_provider`` follow DB-backed
-    # settings, so the middleware evaluates them per response (#434).
+    # settings, so the middleware evaluates them per response (#434). Bind the
+    # host app so mounted subapps (which replace ``scope["app"]``) still inherit
+    # the host's live frame allowlist.
+    csp_registry.add_provider(
+        lambda _req_app, _host_app=app: _host_csp_frame_src_provider(_host_app)
+    )
     app.add_middleware(SecurityHeadersMiddleware, csp_registry=csp_registry, **security_kwargs)
     # Compress response bodies. Added here so it sits inside CorrelationId and
     # RequestLogging (which set headers and read request state) but outside

@@ -248,6 +248,26 @@ page still resolves instead of raising the error modal.
 `smpy new` wires this into the app template. An app scaffolded before this
 landed owns its own `app.tsx` and must add the call itself.
 
+## History encryption (`encryptHistory`)
+
+Authenticated Inertia pages enable Inertia's `encryptHistory` flag by default on HTTPS, `localhost`, and loopback (`127.0.0.1`, `::1`) origins so signing out clears browser history state instead of leaving previous pages' props readable via the Back button.
+
+When `encryptHistory` is active, **client code must not assume `window.history.state.page` is a plain page object**: Inertia keeps the outer `{ page }` wrapper but stores an encrypted `ArrayBuffer` (via Web Crypto `crypto.subtle`) at `history.state.page`. Reading `history.state.page.props` directly fails because the page payload is encrypted; spreading the outer `history.state` object preserves the buffer, and custom history entries only restore cleanly on `popstate` when their `{ page }` wrapper, page shape, and asset version match Inertia's expectations.
+
+If an app or a specific page manages `window.history.state` directly (for example pushing entries so Back closes a drawer or detail panel), opt out at either level:
+
+- **Per response** — pass `encrypt_history=False` to `inertia.render(...)` (or call `inertia.encrypt_history(False)` before rendering). That page's props stay unencrypted in browser history, so they can remain recoverable via Back navigation after logout:
+
+```python
+return await inertia.render(
+    "Batches/Browse",
+    props={"batches": batches},
+    encrypt_history=False,
+)
+```
+
+- **Host-wide** — set `SM_INERTIA_ENCRYPT_HISTORY=false` (or toggle `inertia_encrypt_history` under Host → Security in the admin settings UI; applies live). Logout still clears history for previously encrypted entries and opted-in pages, but entries written in plaintext while disabled can remain recoverable through Back navigation after sign-out. Individual routes can still opt back in with `encrypt_history=True`.
+
 ## CSRF
 
 The baseline is `SameSite=Lax` on the session cookie:

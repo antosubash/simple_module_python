@@ -119,6 +119,14 @@
           "never": "Never"
         }
       },
+      "csp_frame_src": {
+        "label": "Allowed embed origins (CSP frame-src)",
+        "help": "External origins allowed inside iframes (such as https://www.youtube.com or https://www.youtube-nocookie.com). Leaves script-src and default-src unchanged."
+      },
+      "inertia_encrypt_history": {
+        "label": "Encrypt browser history",
+        "help": "Encrypt Inertia page state stored in browser history on authenticated pages over HTTPS and localhost. Turn off if client code reads or writes window.history.state directly."
+      },
       "auth_provider": {
         "label": "Authentication provider",
         "help": "Which sign-in module is active when several are installed, for example users or keycloak."

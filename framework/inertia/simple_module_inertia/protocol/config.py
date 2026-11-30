@@ -38,6 +38,8 @@ class InertiaConfig:
     site: SiteResolver | None = None
     """Per-request ``SiteInfo`` (public base URL, app name) for server-rendered
     ``<head>`` tags. Read on every render so an edited setting applies live."""
+    encrypt_history: bool = False
+    """Default ``encryptHistory`` flag when a render does not specify one."""
 
 
 def resolved_version(config: InertiaConfig) -> str:
