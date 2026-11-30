@@ -21,7 +21,7 @@ All notable changes to this project are documented in this file. The format is b
 - Inertia / Hosting: `HostSettings.inertia_encrypt_history` (`SM_INERTIA_ENCRYPT_HISTORY`, default `true`, live runtime setting), `InertiaConfig.encrypt_history`, `inertia.encrypt_history(enabled=...)`, and per-response `inertia.render(..., encrypt_history=True|False|None)` allow opting out of (or back into) Inertia history encryption host-wide or per page, with `history.state` guidance added to `docs/frontend/inertia.md` (#1334).
 - Users: add `oauth_microsoft_display_name` (default `"Microsoft"`) on `UsersSettings` so apps can customize the Microsoft sign-in button label, matching `oauth_oidc_display_name` (#1338).
 - Branding / Users / UI: let apps brand the stock login page without overriding it — add optional `login_heading` and `login_tagline` fields to `BrandingSettings` (shared as `branding.loginHeading` / `branding.loginTagline` and editable at `/admin/branding` and per tenant), add a `LoginAside` layout override on `LayoutComponents` (`registry.registerLayout('LoginAside', ...)`), and export `LoginForm`, `WaitingOnYou`, `DemoSignIn`, `useLoginState`, and `signIn` from `@simple-module-py/users/ui` (`modules/users/users/ui/index.ts`) (#1340).
-- Hosting: `HostSettings.logout_redirect_url` (blank by default) configures the post-logout destination; when unset, `logout_redirect_url(app)` redirects to `/` if the host serves a root route and falls back to `/users/login` otherwise (#1330).
+- Hosting: `HostSettings.logout_redirect_url` (`SM_LOGOUT_REDIRECT_URL`, blank by default) configures the post-logout destination for local Users sign-out; when unset, `logout_redirect_url(app)` redirects to `/` if the host serves a root route and falls back to `/users/login` otherwise (#1330).
 
 ### Changed
 
@@ -34,7 +34,7 @@ All notable changes to this project are documented in this file. The format is b
 - Settings UI: field descriptions now render reST double-backtick (`` ``code`` ``) and Markdown single-backtick (`` `code` ``) spans as inline `<code>` elements instead of literal backticks (#1330).
 - UI / CLI scaffold: `--font-display` now falls back to `"DM Sans"` before system fonts, and the scaffolded `templates/index.html` now loads `Sora` and `JetBrains Mono` alongside `DM Sans` and sets `<html lang="{{ request.state.locale or 'en' }}">` (#1330).
 - i18n: `configureI18n` and `updateI18n` now synchronize `document.documentElement.lang` with the active locale on boot and Inertia locale switches (#1330).
-- Users: `POST /users/logout` now uses `logout_redirect_url(app)` so hosts without a `/` route do not 404 after sign-out, and `GET /users/login` redirects already signed-in users to their safe `?next=` target or `login_redirect_url` (#1330).
+- Users: `POST /users/logout` now uses `logout_redirect_url(app)` so hosts without a `/` route do not 404 after sign-out, and `GET /users/login` redirects already signed-in users (unless displaying a recognized `oauth_error`) in `?next=` → saved session destination → `login_redirect_url` order, falling back to `/users/me` when no root route exists (#1330).
 
 ## [0.0.51] — 2026-11-29
 

@@ -111,8 +111,8 @@
         "help": "Wohin Benutzer nach der Anmeldung gelangen. Muss ein Pfad dieser Website sein, zum Beispiel /dashboard."
       },
       "logout_redirect_url": {
-        "label": "Seite nach der Abmeldung",
-        "help": "Wohin Benutzer nach der Abmeldung gelangen. Leer lassen, um zu / weiterzuleiten, wenn eine Startseite existiert, sonst zu /users/login."
+        "label": "Seite nach der Abmeldung (Users)",
+        "help": "Wohin die lokale Users-Abmeldung führt. Leer lassen, um zu / weiterzuleiten, wenn eine Startseite existiert, sonst zu /users/login."
       },
       "expose_required_permission": {
         "label": "Fehlende Berechtigung bei 403 anzeigen",

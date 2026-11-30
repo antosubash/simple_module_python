@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from fastapi import FastAPI
 from simple_module_core.settings.environments import NON_PROD_ENVIRONMENTS
-from starlette.routing import Match
+from starlette.routing import Host, Match
 
 from simple_module_hosting.config._host_settings_support import DEFAULT_LOGIN_REDIRECT_URL
 from simple_module_hosting.config.settings import Settings
@@ -31,18 +34,51 @@ def login_redirect_url(app: FastAPI, provider: str) -> str:
     return "/"
 
 
-def _has_root_route(app: FastAPI) -> bool:
-    """Return True when the app registers a GET route or mount serving ``/``."""
-    scope = {"type": "http", "method": "GET", "path": "/", "root_path": ""}
-    for route in app.routes:
-        match, _ = route.matches(scope)
+def _root_probe(scope: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Build an isolated ``GET /`` ASGI scope without FastAPI's per-request state."""
+    probe: dict[str, Any] = (
+        {k: v for k, v in scope.items() if k != "fastapi"} if scope is not None else {}
+    )
+    probe["type"] = "http"
+    probe["method"] = "GET"
+    probe["path"] = "/"
+    probe.setdefault("root_path", "")
+    probe.setdefault("headers", [])
+    return probe
+
+
+def _router_serves_root(router: Any, scope: Mapping[str, Any] | None) -> bool:
+    for route in router.routes:
+        probe = _root_probe(scope)
+        match, child_scope = route.matches(probe)
+        if match == Match.FULL:
+            if isinstance(route, Host):
+                child_router = getattr(route.app, "router", route.app)
+                if hasattr(child_router, "routes"):
+                    if _router_serves_root(child_router, {**probe, **child_scope}):
+                        return True
+                    continue
+            return True
+    low_priority = getattr(router, "_match_low_priority", None)
+    if low_priority is not None:
+        match = low_priority(_root_probe(scope))[0]
         if match == Match.FULL:
             return True
     return False
 
 
-def logout_redirect_url(app: FastAPI, *, fallback: str = _DEFAULT_LOGOUT_FALLBACK) -> str:
-    """Resolve the post-logout destination.
+def has_root_route(app: FastAPI, scope: Mapping[str, Any] | None = None) -> bool:
+    """Return True when the app registers a GET route, mount, or frontend serving ``/``."""
+    return _router_serves_root(app.router, scope)
+
+
+def logout_redirect_url(
+    app: FastAPI,
+    *,
+    fallback: str = _DEFAULT_LOGOUT_FALLBACK,
+    scope: Mapping[str, Any] | None = None,
+) -> str:
+    """Resolve the post-logout destination for local Users sign-out.
 
     An explicit ``host.logout_redirect_url`` always wins. When left blank,
     redirects to ``/`` if the host serves a root route, otherwise ``fallback``
@@ -53,4 +89,4 @@ def logout_redirect_url(app: FastAPI, *, fallback: str = _DEFAULT_LOGOUT_FALLBAC
     destination = getattr(settings, "logout_redirect_url", "") or ""
     if destination:
         return destination
-    return "/" if _has_root_route(app) else fallback
+    return "/" if has_root_route(app, scope) else fallback

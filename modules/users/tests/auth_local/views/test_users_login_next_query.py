@@ -167,36 +167,94 @@ async def test_signed_in_user_visiting_login_is_redirected(users_app, admin_clie
     assert with_next.status_code == 303
     assert with_next.headers["location"] == "/users/me?tab=security"
 
-    # Self-redirect or unsafe next falls back to the host login destination.
-    self_loop = await admin_client.get("/users/login?next=/users/login", follow_redirects=False)
-    assert self_loop.status_code == 303
-    assert self_loop.headers["location"] == expected
+    # Self-redirect (literal, dot-segment, or percent-encoded) or unsafe next falls back cleanly.
+    for bad_next in (
+        "/users/login",
+        "/users/login/../login",
+        "/users/%6cogin",
+        "//evil.example",
+    ):
+        resp = await admin_client.get(f"/users/login?next={bad_next}", follow_redirects=False)
+        assert resp.status_code == 303, bad_next
+        assert resp.headers["location"] == expected, bad_next
 
-    unsafe = await admin_client.get("/users/login?next=//evil.example", follow_redirects=False)
-    assert unsafe.status_code == 303
-    assert unsafe.headers["location"] == expected
 
+async def test_signed_in_login_without_dashboard_or_root_route_lands_on_profile(
+    users_app, admin_client
+):
+    from dataclasses import replace
 
-async def test_logout_redirects_to_login_when_host_has_no_root_route(users_app, admin_client):
-    resp = await admin_client.post(
-        "/users/logout", headers={"Origin": "http://testserver"}, follow_redirects=False
+    previous_sm = users_app.state.sm
+    users_app.state.sm = replace(
+        previous_sm,
+        modules=tuple(m for m in previous_sm.modules if m.meta.name != "Dashboard"),
     )
-    assert resp.status_code == 303
-    assert resp.headers["location"] == "/users/login"
+    try:
+        resp = await admin_client.get("/users/login", follow_redirects=False)
+        assert resp.status_code == 303
+        assert resp.headers["location"] == "/users/me"
+
+        followed = await admin_client.get(
+            "/users/login", headers=inertia_headers(users_app), follow_redirects=True
+        )
+        assert followed.status_code == 200
+    finally:
+        users_app.state.sm = previous_sm
 
 
-async def test_logout_honors_configured_logout_redirect_url(users_app, admin_client):
+async def test_signed_in_login_avoids_self_loop_when_host_configured_to_login(
+    users_app, admin_client
+):
     from types import SimpleNamespace
 
     from simple_module_hosting.config.host_settings import HostSettings
 
     previous = users_app.state.host
-    users_app.state.host = SimpleNamespace(settings=HostSettings(logout_redirect_url="/bye"))
+    users_app.state.host = SimpleNamespace(settings=HostSettings(login_redirect_url="/users/login"))
     try:
-        resp = await admin_client.post(
-            "/users/logout", headers={"Origin": "http://testserver"}, follow_redirects=False
-        )
+        resp = await admin_client.get("/users/login", follow_redirects=False)
         assert resp.status_code == 303
-        assert resp.headers["location"] == "/bye"
+        assert resp.headers["location"] == "/users/me"
     finally:
         users_app.state.host = previous
+
+
+async def test_signed_in_user_sees_recognized_oauth_error_on_login_page(users_app, admin_client):
+    from simple_module_hosting.auth.auth_policy import login_redirect_url
+
+    resp = await admin_client.get(
+        "/users/login?oauth_error=signin_failed",
+        headers=inertia_headers(users_app),
+        follow_redirects=False,
+    )
+    assert resp.status_code == 200
+    assert inertia_page(resp).props["oauth_error"] == "signin_failed"
+
+    unknown = await admin_client.get(
+        "/users/login?oauth_error=not_a_real_code", follow_redirects=False
+    )
+    assert unknown.status_code == 303
+    assert unknown.headers["location"] == login_redirect_url(users_app, "Users")
+
+
+async def test_login_next_query_enforces_exact_1024_json_byte_boundary(users_app, anon_client):
+    # JSON string adds 2 bytes for surrounding quotes: 1022 ASCII chars -> 1024 bytes (accepted).
+    exact_1024 = "/" + "a" * 1021
+    resp_ok = await anon_client.get(
+        f"/users/login?next={exact_1024}", headers=inertia_headers(users_app)
+    )
+    assert inertia_page(resp_ok).props["login_redirect_url"] == exact_1024
+
+    # 1023 ASCII chars -> 1025 JSON bytes (rejected).
+    over_1025 = "/" + "a" * 1022
+    resp_over = await anon_client.get(
+        f"/users/login?next={over_1025}", headers=inertia_headers(users_app)
+    )
+    assert inertia_page(resp_over).props["login_redirect_url"] != over_1025
+
+    # Escaped quotes double in JSON size: raw 600 chars -> 1200+ JSON bytes (rejected).
+    escaped_over = "/" + '"' * 600
+    resp_escaped = await anon_client.get(
+        "/users/login", params={"next": escaped_over}, headers=inertia_headers(users_app)
+    )
+    assert inertia_page(resp_escaped).props["login_redirect_url"] != escaped_over

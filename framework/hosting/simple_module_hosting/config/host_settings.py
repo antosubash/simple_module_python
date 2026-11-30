@@ -109,7 +109,7 @@ class HostSettings(BaseSettings):
     """Post-login destination for all providers; an absent Dashboard falls back to ``/``."""
 
     logout_redirect_url: str = ""
-    """Post-logout destination; blank redirects to ``/`` when served, else ``/users/login``."""
+    """Users post-logout path; blank redirects to ``/`` when served, else ``/users/login``."""
 
     expose_required_permission: Literal["always", "admin_only", "never"] = Field(
         default="always",

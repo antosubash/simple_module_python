@@ -111,8 +111,8 @@
         "help": "Where users land after signing in. Must be a path on this site, such as /dashboard."
       },
       "logout_redirect_url": {
-        "label": "Page after sign-out",
-        "help": "Where users land after signing out. Leave blank to redirect to / when the host serves a root page, or /users/login otherwise."
+        "label": "Page after sign-out (Users)",
+        "help": "Where Users local-auth sign-out lands. Leave blank to redirect to / when the host serves a root page, or /users/login otherwise."
       },
       "expose_required_permission": {
         "label": "Show missing permission on 403",

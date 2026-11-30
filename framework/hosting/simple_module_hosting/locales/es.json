@@ -111,8 +111,8 @@
         "help": "Adónde llegan los usuarios tras iniciar sesión. Debe ser una ruta de este sitio, como /dashboard."
       },
       "logout_redirect_url": {
-        "label": "Página tras cerrar sesión",
-        "help": "Adónde llegan los usuarios tras cerrar sesión. Déjalo vacío para redirigir a / si el sitio tiene una página raíz, o a /users/login en caso contrario."
+        "label": "Página tras cerrar sesión (Users)",
+        "help": "Adónde lleva el cierre de sesión local de Users. Déjalo vacío para redirigir a / si el sitio tiene una página raíz, o a /users/login en caso contrario."
       },
       "expose_required_permission": {
         "label": "Mostrar permiso faltante en 403",

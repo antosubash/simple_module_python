@@ -61,11 +61,11 @@ def _mailer_delivers(request: Request) -> bool:
 
 @router.get("/login", response_model=None)
 async def login_page(request: Request, inertia: InertiaDep) -> InertiaResponse | RedirectResponse:
-    if getattr(request.state, "user", None) is not None:
+    oauth_error = request.query_params.get("oauth_error")
+    if getattr(request.state, "user", None) is not None and oauth_error not in OAUTH_ERROR_CODES:
         return RedirectResponse(signed_in_login_destination(request), status_code=303)
     users_state = request.app.state.users
     users_settings = users_state.settings
-    oauth_error = request.query_params.get("oauth_error")
     # Only direct loopback dev requests get click-to-fill credentials.
     dev_accounts: list[dict[str, str]] = []
     if request.app.state.sm.settings.is_development and is_direct_loopback(request):
@@ -134,7 +134,9 @@ async def logout(
     cookie_name = await end_browser_session(request, db, background_tasks)
     # 303 forces the follow-up to GET — Inertia treats the redirect as a full
     # navigation rather than replaying the POST.
-    response = RedirectResponse(logout_redirect_url(request.app), status_code=303)
+    response = RedirectResponse(
+        logout_redirect_url(request.app, scope=request.scope), status_code=303
+    )
     response.delete_cookie(cookie_name, path="/")
     return response
 

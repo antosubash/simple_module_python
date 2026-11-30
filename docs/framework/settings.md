@@ -142,6 +142,10 @@ changing it needs a restart. `host.login_redirect_url` is the live post-login
 destination for Users, Keycloak and OIDC. It defaults to `/dashboard/`; without
 Dashboard it falls back to `/`. Safe saved deep links (including a validated
 `/users/login?next=...` query parameter) still take precedence.
+`host.logout_redirect_url` is the live post-logout destination for local Users
+sign-out (`POST /users/logout`). It accepts blank or a same-site absolute path
+and defaults to blank, which redirects to `/` when the host serves a root route
+or `/users/login` otherwise.
 `host.expose_required_permission` (`"always"`, `"admin_only"`, or `"never"`)
 controls whether 403 responses and error pages include the missing permission
 string.
