@@ -22,7 +22,9 @@ from collections.abc import Callable
 
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from simple_module_core.runtime.signed_urls import SIGNATURE_PARAM
 
+from simple_module_hosting.auth.token_guard import GATE_SIGNED_URL
 from simple_module_hosting.pipeline._route_access import (
     API_PREFIX,
     is_public_operation,
@@ -34,6 +36,7 @@ __all__ = [
     "API_OPENAPI_URL",
     "BEARER_SCHEME",
     "SESSION_SCHEME",
+    "SIGNED_URL_SCHEME",
     "add_security",
     "dedupe_operation_ids",
     "install_openapi_filter",
@@ -46,6 +49,7 @@ logger = logging.getLogger(__name__)
 API_OPENAPI_URL = "/api/openapi.json"
 BEARER_SCHEME = "bearerAuth"
 SESSION_SCHEME = "sessionCookie"
+SIGNED_URL_SCHEME = "signedUrl"
 
 
 def openapi_served(*, is_development: bool, openapi_public: bool) -> bool:
@@ -95,14 +99,16 @@ def _security_schemes() -> dict:
         # Personal access tokens, service keys, IdP (Keycloak) access tokens.
         BEARER_SCHEME: {"type": "http", "scheme": "bearer"},
         SESSION_SCHEME: {"type": "apiKey", "in": "cookie", "name": SESSION_COOKIE_NAME},
+        SIGNED_URL_SCHEME: {"type": "apiKey", "in": "query", "name": SIGNATURE_PARAM},
     }
 
 
 def add_security(app: FastAPI, schema: dict) -> None:
-    """Declare the two schemes and set ``security`` and ``x-sm-token`` per operation.
+    """Declare the security schemes and set ``security`` and ``x-sm-token`` per operation.
 
     ``[]`` marks an operation anonymous callers reach (OpenAPI's way of
-    overriding a global requirement); every other one accepts either scheme.
+    overriding a global requirement); signed-URL routes declare ``signedUrl``;
+    every other one accepts either bearer or session auth.
     """
     schema.setdefault("components", {}).setdefault("securitySchemes", {}).update(
         _security_schemes()
@@ -117,11 +123,21 @@ def add_security(app: FastAPI, schema: dict) -> None:
             if not isinstance(operation, dict):
                 continue
             operation["x-sm-token"] = op.admits_tokens
-            operation["security"] = (
-                []
-                if is_public_operation(app, method, op.path)
-                else [{BEARER_SCHEME: []}, {SESSION_SCHEME: []}]
-            )
+            if GATE_SIGNED_URL in op.gate_kinds:
+                operation["security"] = (
+                    [{SIGNED_URL_SCHEME: []}]
+                    if is_public_operation(app, method, op.path)
+                    else [
+                        {BEARER_SCHEME: [], SIGNED_URL_SCHEME: []},
+                        {SESSION_SCHEME: [], SIGNED_URL_SCHEME: []},
+                    ]
+                )
+            else:
+                operation["security"] = (
+                    []
+                    if is_public_operation(app, method, op.path)
+                    else [{BEARER_SCHEME: []}, {SESSION_SCHEME: []}]
+                )
 
 
 def install_openapi_filter(app: FastAPI) -> None:

@@ -17,11 +17,12 @@ and is read from the DB by ``_preapp_config.merge_host_settings`` before
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from simple_module_core.settings.dotenv import absolutize_sqlite_url, find_env_file
 from simple_module_core.settings.environments import NON_PROD_ENVIRONMENTS
 
@@ -31,7 +32,9 @@ PLACEHOLDER_SECRET_KEY = "change-me-in-production"
 class BootstrapSettings(BaseSettings):
     """Pre-DB bootstrap environment knobs."""
 
-    model_config = SettingsConfigDict(env_prefix="SM_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="SM_", env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
 
     def __init__(self, **values: Any) -> None:
         # Discover the project `.env` per instantiation (a handful of stat
@@ -63,6 +66,9 @@ class BootstrapSettings(BaseSettings):
 
     environment: str = "development"
     secret_key: str = PLACEHOLDER_SECRET_KEY
+    previous_secret_keys: Annotated[tuple[str, ...], NoDecode] = ()
+    """Optional retired signing secrets (``SM_PREVIOUS_SECRET_KEYS``, JSON array
+    or comma-separated) accepted for verification only during key rotation."""
     vite_dev_url: str = "http://localhost:5050"
     debug: bool = False
 
@@ -72,6 +78,28 @@ class BootstrapSettings(BaseSettings):
     """Optional Redis for the shared rate limiter (``SM_REDIS_URL``). Env only —
     it carries credentials and the limiter is built before the DB is read. Unset
     means per-worker in-process counters."""
+
+    @field_validator("previous_secret_keys", mode="before")
+    @classmethod
+    def _parse_previous_secret_keys(cls, value: Any) -> tuple[str, ...]:
+        if value is None:
+            return ()
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return ()
+            if stripped.startswith("["):
+                parsed = json.loads(stripped)
+                if not isinstance(parsed, list):
+                    raise ValueError("previous_secret_keys JSON value must be a list of strings")
+                items: Any = parsed
+            else:
+                return tuple(part.strip() for part in stripped.split(",") if part.strip())
+        else:
+            items = value
+        # Preserve exact bytes for JSON arrays and programmatic sequences so
+        # rotating a whitespace-bearing secret_key keeps existing links valid.
+        return tuple(item for item in items if isinstance(item, str) and item.strip())
 
     @property
     def is_development(self) -> bool:
@@ -102,5 +130,13 @@ class BootstrapSettings(BaseSettings):
                 f"SM_SECRET_KEY must be set to a non-default value when "
                 f"SM_ENVIRONMENT={self.environment!r}. Generate one with "
                 "`python -c 'import secrets; print(secrets.token_urlsafe(48))'`."
+            )
+        if (
+            self.environment not in NON_PROD_ENVIRONMENTS
+            and PLACEHOLDER_SECRET_KEY in self.previous_secret_keys
+        ):
+            raise ValueError(
+                f"SM_PREVIOUS_SECRET_KEYS must not contain the placeholder secret when "
+                f"SM_ENVIRONMENT={self.environment!r}."
             )
         return self

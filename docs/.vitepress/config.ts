@@ -130,6 +130,7 @@ export default defineConfig({
             { text: "Principal resolvers", link: "/framework/principal-resolvers" },
             { text: "User directory", link: "/framework/user-directory" },
             { text: "Public routes", link: "/framework/public-routes" },
+            { text: "Signed URLs", link: "/framework/signed-urls" },
             { text: "Legacy SPA mounts", link: "/framework/spa-mounts" },
             { text: "CORS", link: "/framework/cors" },
             { text: "Deprecations", link: "/framework/deprecations" },

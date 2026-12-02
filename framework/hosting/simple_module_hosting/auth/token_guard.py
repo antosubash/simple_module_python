@@ -66,6 +66,17 @@ GATE_PAGE = "page"
 GATE_SESSION = "session"
 """A session-only route: it refuses tokens itself, even behind a permission."""
 
+GATE_SIGNED_URL = "signed_url"
+"""A signed-URL route: authenticates via HMAC query signature, never an API token."""
+
+SIGNED_URL_HEADERS_STATE_KEY = "signed_url_response_headers"
+"""ASGI ``scope['state']`` marker ensuring signed-URL responses emit privacy headers."""
+
+SIGNED_URL_RESPONSE_HEADERS: dict[str, str] = {
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "private, no-store",
+}
+
 _POLICY_ATTR = "_sm_token_policy"
 
 
@@ -150,11 +161,26 @@ def dependant_gate_kinds(dependant: Any) -> set[str]:
 
 def gate_kinds_admit_tokens(kinds: Set[str]) -> bool:
     """Whether a route with these dependency gates admits API tokens."""
-    if GATE_PAGE in kinds or GATE_SESSION in kinds:
+    if GATE_PAGE in kinds or GATE_SESSION in kinds or GATE_SIGNED_URL in kinds:
         return False
     if GATE_ALLOW in kinds:
         return True
     return GATE_PERMISSION in kinds
+
+
+def _route_policy(route: Any) -> tuple[bool, bool]:
+    """Return cached ``(admits_tokens, is_signed_url)`` for *route*."""
+    cached = getattr(route, _POLICY_ATTR, None)
+    if isinstance(cached, tuple) and len(cached) == 2:
+        return cached
+    dependant = getattr(route, "dependant", None)
+    if dependant is None:
+        return False, False
+    kinds = dependant_gate_kinds(dependant)
+    policy = (gate_kinds_admit_tokens(kinds), GATE_SIGNED_URL in kinds)
+    with contextlib.suppress(AttributeError, TypeError):  # a slotted/frozen route
+        setattr(route, _POLICY_ATTR, policy)
+    return policy
 
 
 def route_admits_tokens(route: Any) -> bool:
@@ -163,16 +189,7 @@ def route_admits_tokens(route: Any) -> bool:
     Computed from the route's dependency tree and cached on the route object;
     anything unexpected answers ``False`` (refuse).
     """
-    cached = getattr(route, _POLICY_ATTR, None)
-    if isinstance(cached, bool):
-        return cached
-    dependant = getattr(route, "dependant", None)
-    if dependant is None:
-        return False
-    admits = gate_kinds_admit_tokens(dependant_gate_kinds(dependant))
-    with contextlib.suppress(AttributeError, TypeError):  # a slotted/frozen route
-        setattr(route, _POLICY_ATTR, admits)
-    return admits
+    return _route_policy(route)[0]
 
 
 def is_token_principal(user: Any) -> bool:
@@ -218,9 +235,12 @@ def effective_route(scope: Any) -> Any:
 
 async def token_route_guard(request: HTTPConnection) -> None:
     """App-wide dependency enforcing the rule in this module's docstring."""
+    admits, is_signed_url = _route_policy(effective_route(request.scope))
+    if is_signed_url:
+        request.scope.setdefault("state", {})[SIGNED_URL_HEADERS_STATE_KEY] = True
     if not is_token_principal(getattr(request.state, "user", None)):
-        return  # the common case: one attribute read, no tree inspection
-    if route_admits_tokens(effective_route(request.scope)):
+        return
+    if admits:
         return
     await _refuse_token(request)
 
@@ -252,6 +272,9 @@ __all__ = [
     "GATE_PAGE",
     "GATE_PERMISSION",
     "GATE_SESSION",
+    "GATE_SIGNED_URL",
+    "SIGNED_URL_HEADERS_STATE_KEY",
+    "SIGNED_URL_RESPONSE_HEADERS",
     "TOKEN_GATE_ATTR",
     "Authenticated",
     "TokenAllowed",

@@ -9,6 +9,10 @@ from starlette.datastructures import MutableHeaders
 from starlette.routing import get_route_path
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from simple_module_hosting.auth.token_guard import (
+    SIGNED_URL_HEADERS_STATE_KEY,
+    SIGNED_URL_RESPONSE_HEADERS,
+)
 from simple_module_hosting.pipeline._csp_dynamic import DynamicCsp
 
 if TYPE_CHECKING:
@@ -221,6 +225,9 @@ class SecurityHeadersMiddleware:
                 # there would replace a stricter policy the cached 200 carried.
                 if not is_not_modified:
                     headers.setdefault(_HEADER_REFERRER_POLICY, _REFERRER_STRICT_ORIGIN)
+                if (scope.get("state") or {}).get(SIGNED_URL_HEADERS_STATE_KEY):
+                    for header_name, header_value in SIGNED_URL_RESPONSE_HEADERS.items():
+                        headers[header_name] = header_value
                 # A 304 refreshes the cached response's headers: a new nonce there
                 # would no longer match the cached body, so keep the cached CSP.
                 if not exempt_active and self.csp and not is_not_modified:

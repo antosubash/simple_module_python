@@ -24,6 +24,7 @@ Users reset and verification keys are derived from it; no secret env variable is
 | `SM_DEBUG` | `false` | Enables debug mode, including tracebacks in HTTP responses. |
 | `SM_VITE_DEV_URL` | `http://localhost:5050` | Vite HMR origin for development. Host and scaffolded Vite configs derive their port and origin from this URL. `smpy dev` supplies its selected URL to both children. |
 | `SM_SECRET_KEY` | generated when unset | Session signing key. If unset, the framework reuses the stored key or generates and saves one. A fresh DB without the settings table uses a temporary key until persistence is possible. An explicit key wins and stays out of the DB. Production rejects the literal placeholder `change-me-in-production`. |
+| `SM_PREVIOUS_SECRET_KEYS` | `()` | Optional retired signing secrets (JSON array or comma-separated) accepted for verification only during key rotation (for example, signed URLs). Minting always uses `SM_SECRET_KEY`. Production rejects `change-me-in-production`. |
 | `SM_MODULES_ENABLED` | unset | JSON array of metadata names or explicit `ep:<entry_point_name>` selectors. Unset loads all installed modules. An empty array loads none. |
 | `SM_PROJECT_ROOT` | discovered | Overrides project-root discovery for `.env` and relative SQLite paths. Otherwise discovery walks up from the working directory and stops at repository or home-directory boundaries. |
 
