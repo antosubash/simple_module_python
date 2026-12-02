@@ -175,6 +175,8 @@ class InProcessScheduler:
         if not shutdown_jobs:
             return
 
+        caller_task = asyncio.current_task()
+        base_cancelling = caller_task.cancelling() if caller_task is not None else 0
         for job in shutdown_jobs:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -196,6 +198,10 @@ class InProcessScheduler:
                     self._shutdown_timeout,
                 )
                 return
+            except asyncio.CancelledError:
+                if caller_task is not None and caller_task.cancelling() > base_cancelling:
+                    raise
+                logger.exception("Shutdown job %r raised an uncaught CancelledError", job.name)
 
 
 __all__ = [

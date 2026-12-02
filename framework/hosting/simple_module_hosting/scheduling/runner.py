@@ -30,6 +30,9 @@ from simple_module_hosting.observability.sentry import (
 )
 from simple_module_hosting.scheduling._helpers import (
     accepts_context,
+    cancelled_since,
+    deadline_reached,
+    record_skip,
     release_lease_safely,
     report_schedule_exception,
     resolve_tenant_ids,
@@ -53,9 +56,9 @@ async def _invoke_in_session(
     cid: str,
     now: datetime,
     deadline: asyncio.Timeout,
+    task: asyncio.Task[object] | None,
+    base_cancelling: int,
 ) -> None:
-    task = asyncio.current_task()
-    base_cancelling = task.cancelling() if task is not None else 0
     async with independent_session(app) as db:
         ctx = ScheduleContext(
             app=app, db=db, job=job, tenant_id=tenant_id, correlation_id=cid, now=now
@@ -64,8 +67,8 @@ async def _invoke_in_session(
             await job.handler(ctx)
         else:
             await job.handler()
-        if deadline.expired() or (task is not None and task.cancelling() > base_cancelling):
-            # Prevent a handler that swallowed CancelledError from committing.
+        if deadline_reached(deadline) or cancelled_since(task, base_cancelling):
+            # Prevent a handler that swallowed cancellation or overran from committing.
             raise asyncio.CancelledError
 
 
@@ -77,49 +80,46 @@ async def _execute_job_body(
     started_at: datetime,
     tenant_results: dict[str, str],
     deadline: asyncio.Timeout,
+    task: asyncio.Task[object] | None,
+    base_cancelling: int,
 ) -> None:
     if job.scope == "platform":
         with no_tenant():
             await _invoke_in_session(
-                app, job, tenant_id=None, cid=cid, now=started_at, deadline=deadline
+                app,
+                job,
+                tenant_id=None,
+                cid=cid,
+                now=started_at,
+                deadline=deadline,
+                task=task,
+                base_cancelling=base_cancelling,
             )
         return
 
     tenant_ids = await resolve_tenant_ids(app)
     for tid in tenant_ids:
+        if deadline_reached(deadline) or cancelled_since(task, base_cancelling):
+            raise asyncio.CancelledError
         with execution_context(public={"schedule": job.name}), tenant_context(tid):
             try:
                 await _invoke_in_session(
-                    app, job, tenant_id=tid, cid=cid, now=started_at, deadline=deadline
+                    app,
+                    job,
+                    tenant_id=tid,
+                    cid=cid,
+                    now=started_at,
+                    deadline=deadline,
+                    task=task,
+                    base_cancelling=base_cancelling,
                 )
             except Exception as exc:
-                if deadline.expired():
+                if deadline_reached(deadline) or cancelled_since(task, base_cancelling):
                     raise
                 tenant_results[tid] = type(exc).__name__
                 report_schedule_exception(exc, job_name=job.name, tenant_id=tid)
             else:
                 tenant_results[tid] = "ok"
-
-
-def _record_skip(
-    state: ScheduleState,
-    name: str,
-    status: ScheduleRunStatus,
-    *,
-    started_at: datetime,
-    cid: str,
-    error: str | None = None,
-) -> ScheduleRunResult:
-    result = ScheduleRunResult(
-        name=name,
-        status=status,
-        started_at=started_at,
-        finished_at=utcnow(),
-        correlation_id=cid,
-        error=error,
-    )
-    state.record_run(result)
-    return result
 
 
 async def run_scheduled_job(
@@ -147,7 +147,7 @@ async def run_scheduled_job(
             resolved.name,
             type(exc).__name__,
         )
-        return _record_skip(
+        return record_skip(
             state,
             resolved.name,
             "skipped_lease_error",
@@ -160,7 +160,7 @@ async def run_scheduled_job(
         logger.warning(
             "Skipping scheduled job %r: lease %r not acquired", resolved.name, handle.name
         )
-        return _record_skip(state, resolved.name, "skipped_locked", started_at=started_at, cid=cid)
+        return record_skip(state, resolved.name, "skipped_locked", started_at=started_at, cid=cid)
 
     run_seq = state.next_seq()
     base_timeout = (
@@ -176,7 +176,7 @@ async def run_scheduled_job(
             resolved.name,
             resolved.ttl,
         )
-        return _record_skip(
+        return record_skip(
             state,
             resolved.name,
             "skipped_lease_error",
@@ -191,6 +191,8 @@ async def run_scheduled_job(
     tenant_results: dict[str, str] = {}
     status: ScheduleRunStatus = "succeeded"
     error: str | None = None
+    task = asyncio.current_task()
+    base_cancelling = task.cancelling() if task is not None else 0
     try:
         with (
             no_tenant(),
@@ -207,17 +209,11 @@ async def run_scheduled_job(
                         started_at=started_at,
                         tenant_results=tenant_results,
                         deadline=deadline,
+                        task=task,
+                        base_cancelling=base_cancelling,
                     )
-            except TimeoutError as exc:
-                if deadline.expired():
-                    status = "timed_out"
-                    error = f"timed out after {effective_timeout:.2f}s"
-                else:
-                    status = "failed"
-                    error = type(exc).__name__
-                report_schedule_exception(exc, job_name=resolved.name, tenant_id=None)
             except Exception as exc:
-                if deadline.expired():
+                if deadline_reached(deadline):
                     status = "timed_out"
                     error = f"timed out after {effective_timeout:.2f}s"
                 else:
@@ -225,7 +221,7 @@ async def run_scheduled_job(
                     error = type(exc).__name__
                 report_schedule_exception(exc, job_name=resolved.name, tenant_id=None)
             else:
-                if deadline.expired():
+                if deadline_reached(deadline):
                     status = "timed_out"
                     error = f"timed out after {effective_timeout:.2f}s"
                 else:

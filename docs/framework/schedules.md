@@ -95,9 +95,11 @@ uv run smpy schedule run --app host.main:create_app --job billing.cleanup_expire
 External schedulers (Kubernetes `CronJob`, systemd timers, `cron`) manage
 cadence across invocations; `smpy schedule run` runs each matched job once per
 invocation and exits non-zero on `failed`, `timed_out`, or
-`skipped_lease_error`. `smpy schedule list --json` writes allowlisted job
-metadata as a JSON envelope (`ok`, `count`, `schedules`, `error`) to `stdout`
-and routes framework output/logs to `stderr`.
+`skipped_lease_error`. `smpy schedule list` inspects the app offline (without
+reading or writing the database, so DB-only `auth_provider` or `customize()`
+overrides are not evaluated); `--json` writes allowlisted job metadata as a
+JSON envelope (`ok`, `count`, `schedules`, `error`) to `stdout` and routes
+framework output/logs to `stderr`.
 
 ## Opt-in in-process runner
 

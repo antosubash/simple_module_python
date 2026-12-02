@@ -121,7 +121,7 @@ def list_schedules(
     ] = False,
     app_factory: _AppOption = None,
 ) -> None:
-    """List every scheduled job registered by the host and its modules."""
+    """List every scheduled job registered by the host and its modules (offline inspection)."""
     if json_output:
         with redirect_stdout_to_stderr():
             code, payload = _collect_schedule_list(app_factory)
@@ -148,8 +148,11 @@ async def _execute_one_shot(host_app: Any, job_name: str | None) -> list[Any]:
     from simple_module_hosting.scheduling.runner import run_due_schedules
 
     async with host_app.router.lifespan_context(host_app):
-        if getattr(host_app.state, "deferred_data_compatibility", None) or getattr(
-            host_app.state, "deferred_startup", None
+        migration = getattr(host_app.state, "migration", None)
+        if (
+            getattr(host_app.state, "deferred_data_compatibility", None)
+            or getattr(host_app.state, "deferred_startup", None)
+            or (isinstance(migration, dict) and migration.get("is_current") is False)
         ):
             raise RuntimeError(
                 "first-run database migrations or module startup are still pending; "

@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
+from datetime import datetime
 from typing import Any
 
 from fastapi import FastAPI
 from simple_module_core.access.tenancy import TenancyMode, active_tenants
 from simple_module_core.runtime.correlation import correlation_id
-from simple_module_core.runtime.schedule import ScheduleHandler
+from simple_module_core.runtime.datetimes import utcnow
+from simple_module_core.runtime.schedule import (
+    ScheduleHandler,
+    ScheduleRunResult,
+    ScheduleRunStatus,
+)
 from simple_module_db.scoping.tenancy import no_tenant
 
 from simple_module_hosting.observability.sentry import is_enabled as sentry_is_enabled
 from simple_module_hosting.pipeline.tenancy import single_tenant_id, tenancy_mode
+from simple_module_hosting.scheduling.state import ScheduleState
 
 logger = logging.getLogger(__name__)
 
@@ -76,3 +84,37 @@ async def release_lease_safely(handle: Any) -> None:
             getattr(handle, "name", "?"),
             type(exc).__name__,
         )
+
+
+def deadline_reached(deadline: asyncio.Timeout) -> bool:
+    """True when *deadline* has fired or the loop clock has passed its target time."""
+    if deadline.expired():
+        return True
+    when = deadline.when()
+    return when is not None and asyncio.get_running_loop().time() >= when
+
+
+def cancelled_since(task: asyncio.Task[object] | None, base_cancelling: int) -> bool:
+    """True if *task* received a new cancellation request since *base_cancelling*."""
+    return task is not None and task.cancelling() > base_cancelling
+
+
+def record_skip(
+    state: ScheduleState,
+    name: str,
+    status: ScheduleRunStatus,
+    *,
+    started_at: datetime,
+    cid: str,
+    error: str | None = None,
+) -> ScheduleRunResult:
+    result = ScheduleRunResult(
+        name=name,
+        status=status,
+        started_at=started_at,
+        finished_at=utcnow(),
+        correlation_id=cid,
+        error=error,
+    )
+    state.record_run(result)
+    return result

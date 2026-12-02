@@ -217,6 +217,7 @@ def build_lifespan(modules: Sequence, *, dispose_database: bool = True) -> Calla
                 has_deferred = bool(
                     getattr(app.state, "deferred_data_compatibility", None)
                     or app.state.deferred_startup
+                    or migration.get("is_current") is False
                 )
                 if not has_deferred:
                     scheduler.start()
