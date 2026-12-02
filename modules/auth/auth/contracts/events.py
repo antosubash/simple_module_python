@@ -10,7 +10,7 @@ from auth.contracts.tokens import AUTH_KIND_SESSION
 
 
 def session_logout_event(
-    user: UserContext | None,
+    user: UserContext | None = None,
     *,
     local_account: bool,
 ) -> UserLoggedOut | None:
