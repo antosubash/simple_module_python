@@ -119,6 +119,11 @@ def register_oauth_routes(api_router: APIRouter) -> None:
         "/{provider}/login",
         response_class=RedirectResponse,
         status_code=status.HTTP_302_FOUND,
+        responses={
+            status.HTTP_303_SEE_OTHER: {
+                "description": "Redirect to sign-in page on OAuth refusal",
+            },
+        },
     )
     async def begin(request: Request, provider: str) -> RedirectResponse:
         """Generate a state nonce, stash it in the session, redirect to the IdP."""
@@ -147,7 +152,7 @@ def register_oauth_routes(api_router: APIRouter) -> None:
         "/{provider}/callback",
         name=_CALLBACK_ROUTE_NAME,
         response_class=RedirectResponse,
-        status_code=status.HTTP_302_FOUND,
+        status_code=status.HTTP_303_SEE_OTHER,
     )
     async def callback(
         request: Request,

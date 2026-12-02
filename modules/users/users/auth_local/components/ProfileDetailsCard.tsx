@@ -24,6 +24,8 @@ import type { ProfileUser } from './profile-user';
  * this app does not have — an editable box that silently refuses is worse than
  * a field that plainly is not one.
  */
+const MAX_FULL_NAME_LENGTH = 200;
+
 export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
   const { t } = useT();
   const nameId = useId();
@@ -94,14 +96,14 @@ export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
                 }}
                 placeholder={t(keys.users.common.name_placeholder)}
                 required
-                maxLength={200}
+                maxLength={MAX_FULL_NAME_LENGTH}
                 disabled={saving}
                 aria-invalid={!!fullNameError}
                 aria-describedby={fullNameError ? `${nameErrorId} ${nameHintId}` : nameHintId}
                 className="max-lg:min-h-11"
               />
               <p id={nameHintId} className="text-xs text-muted-foreground">
-                {t(keys.users.profile.full_name_hint)}
+                {t(keys.users.profile.full_name_hint, { max: MAX_FULL_NAME_LENGTH })}
               </p>
               {fullNameError && (
                 <p id={nameErrorId} role="alert" className="text-xs text-destructive">

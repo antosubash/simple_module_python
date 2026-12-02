@@ -7373,6 +7373,9 @@
           "302": {
             "description": "Successful Response"
           },
+          "303": {
+            "description": "Redirect to sign-in page on OAuth refusal"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -7441,7 +7444,7 @@
           }
         ],
         "responses": {
-          "302": {
+          "303": {
             "description": "Successful Response"
           },
           "422": {

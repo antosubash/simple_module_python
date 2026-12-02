@@ -19,7 +19,7 @@ configureI18n({
     'users.profile.sign_out_everywhere': 'Sign out everywhere',
     'users.profile.sign_out_confirm_action': 'Sign out',
     'users.profile.change_password': 'Change password',
-    'users.profile.full_name_hint': 'Up to 200 characters.',
+    'users.profile.full_name_hint': 'Up to {max} characters.',
     'users.profile.toast_updated': 'Profile updated',
   },
 });

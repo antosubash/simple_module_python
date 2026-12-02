@@ -277,7 +277,7 @@
     "toast_updated": "Profil aktualisiert",
     "toast_failed": "Profil konnte nicht aktualisiert werden",
     "details_title": "Details",
-    "full_name_hint": "Maximal 200 Zeichen.",
+    "full_name_hint": "Maximal {max} Zeichen.",
     "save_details": "Details speichern",
     "password_title": "Passwort",
     "password_current": "Aktuell",

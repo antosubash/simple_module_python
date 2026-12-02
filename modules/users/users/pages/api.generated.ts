@@ -2086,6 +2086,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Redirect to sign-in page on OAuth refusal */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -2112,7 +2119,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            302: {
+            303: {
                 headers: {
                     [name: string]: unknown;
                 };

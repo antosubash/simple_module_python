@@ -13,6 +13,7 @@ that must be resolvable at import time for route-handler signatures.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 from auth.web.deps import CurrentUser
@@ -88,17 +89,32 @@ async def get_user_service(
     return UserService(db, user_manager, request.app, actor=actor, request=request)
 
 
-def type_null_json_responses(router: APIRouter) -> APIRouter:
-    """Declare ``{"type": "null"}`` on stock fastapi-users routes that return ``None``.
+_NULL_JSON_AUTH_PATHS: frozenset[str] = frozenset(
+    {"/forgot-password", "/reset-password", "/request-verify-token"}
+)
+
+
+def type_null_json_responses(
+    router: APIRouter,
+    *,
+    paths: Collection[str] = _NULL_JSON_AUTH_PATHS,
+) -> APIRouter:
+    """Declare ``{"type": "null"}`` on named stock fastapi-users routes that return ``None``.
 
     ``fastapi-users`` leaves ``response_model`` unset on endpoints such as
     ``/forgot-password``, ``/reset-password`` and ``/request-verify-token`` even
     though they return ``None`` (JSON ``null``). FastAPI then emits an empty
     ``application/json`` schema ``{}``, which ``smpy gen`` flags as an untyped
-    response (#1348).
+    response (#1348). Scoping to explicit ``paths`` prevents accidentally
+    labelling a raw ``Response`` route as JSON ``null``.
     """
+    target_paths = set(paths)
     for route in router.routes:
-        if isinstance(route, APIRoute) and route.response_field is None:
+        if (
+            isinstance(route, APIRoute)
+            and route.path in target_paths
+            and route.response_field is None
+        ):
             code = route.status_code or 200
             route.responses.setdefault(
                 code,
