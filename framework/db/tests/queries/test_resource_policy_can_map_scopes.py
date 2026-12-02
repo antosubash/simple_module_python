@@ -109,6 +109,11 @@ async def test_fast_path_enforces_tenant_and_soft_delete_scopes(db_session, scop
         assert set(admin_map) == {t1_active.id}
         assert await resolve_can(db_session, SCOPED_POLICY, owner, ScopedDoc, t2_other) is None
         assert await resolve_can(db_session, SCOPED_POLICY, admin, ScopedDoc, t1_deleted) is None
+        # NULL soft-delete flag is excluded (matches SQL ``is_deleted IS FALSE``).
+        null_flag = ScopedDoc(owner_id=OWNER, visibility="public")
+        null_flag.tenant_id = "t1"
+        null_flag.is_deleted = None  # type: ignore[assignment]
+        assert await resolve_can(db_session, SCOPED_POLICY, owner, ScopedDoc, null_flag) is None
 
     # Inside all_tenants(): both tenants' active rows are included, soft-deleted still omitted.
     with all_tenants():

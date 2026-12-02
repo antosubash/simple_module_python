@@ -69,6 +69,14 @@ def _resolve_model_scopes(
     return active, has_custom
 
 
+def _has_unloaded_columns(row: Any, column_keys: frozenset[str]) -> bool:
+    try:
+        state = inspect(row)
+    except NoInspectionAvailable:
+        return False
+    return bool(state.unloaded & column_keys)
+
+
 def _inspect_row(row: Any, pk_attr: str, column_keys: frozenset[str]) -> tuple[Any, bool]:
     """Return ``(row_id, has_unloaded_columns)`` without triggering lazy refreshes."""
     try:
@@ -83,7 +91,7 @@ def _inspect_row(row: Any, pk_attr: str, column_keys: frozenset[str]) -> tuple[A
 
 def _row_passes_builtin_scopes(row: Any, active_scopes: Sequence[ResolvedScope]) -> bool:
     for rs in active_scopes:
-        if rs.scope is soft_delete_scope and getattr(row, "is_deleted", False):
+        if rs.scope is soft_delete_scope and getattr(row, "is_deleted", None) is not False:
             return False
         if rs.scope is tenant_scope and getattr(row, "tenant_id", None) != rs.value:
             return False
@@ -177,7 +185,7 @@ async def resolve_can_map(
 
         unknown_ids: list[Any] = []
         for row_id, row in visible_rows:
-            if not unloaded_by_id[row_id] and policy.can(principal, action, row):
+            if not _has_unloaded_columns(row, column_keys) and policy.can(principal, action, row):
                 result[row_id][action] = True
             else:
                 result[row_id][action] = False

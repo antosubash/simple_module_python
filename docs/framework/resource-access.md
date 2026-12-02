@@ -120,7 +120,8 @@ matches the list.
 
 When an Inertia page needs per-row flags to show or hide Edit, Delete, or Share
 controls, resolve them in a batch with `resolve_can_map` (or `resolve_can` for a
-single row):
+single row). Both helpers require a single-column primary key (`ValueError`
+otherwise, even when `rows` is empty):
 
 ```python
 from simple_module_db.queries.resource_policy import resolve_can, resolve_can_map
@@ -181,6 +182,9 @@ async def notes_show(
   batched `policy.filter()` query per chunk where `can()` answered `False` or
   was skipped for unloaded columns. Empty `rows` or loaded rows fully resolved
   by `can()` (such as an owner's own rows or a bypass admin) run zero queries.
+  In `notes_show` above, a share-only viewer incurs one extra `ACTION_VIEW`
+  recheck in `resolve_can` (which also catches a share revoked or expired after
+  `RequiresResource` ran).
 - **Caller-controlled action keys.** Output is strictly `dict[str, bool]` over
   the caller-supplied `actions` sequence (defaulting to `view`, `edit`,
   `delete`, `share`); the resolver never derives keys from `bypass_perm`,
