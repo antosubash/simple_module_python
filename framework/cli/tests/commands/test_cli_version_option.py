@@ -52,7 +52,8 @@ def test_version_option_falls_back_when_package_not_found(tmp_path: Path, monkey
 
 
 def test_help_documents_version_option() -> None:
-    result = CliRunner().invoke(app, ["--help"])
+    runner = CliRunner(env={"COLUMNS": "200", "NO_COLOR": "1", "TERM": "dumb"})
+    result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
     assert "--version" in result.stdout
     assert "-V" in result.stdout
