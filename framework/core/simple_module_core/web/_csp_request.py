@@ -3,10 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from starlette.requests import Request
+
+
+class _KwRequestCspProvider(Protocol):
+    def __call__(self, app: Any, *, request: Request) -> Iterable[tuple[str, str]]: ...
+
+
+CspProvider = (
+    Callable[[Any], Iterable[tuple[str, str]]]
+    | Callable[[Any, "Request"], Iterable[tuple[str, str]]]
+    | _KwRequestCspProvider
+)
+"""``fn(app)``, ``fn(app, request)``, or ``fn(app, *, request)`` evaluated per response."""
 
 REQUEST_CSP_SOURCES_STATE_KEY = "_sm_csp_sources"
 """Key on ``request.state`` storing per-response ``(directive, source)`` pairs."""

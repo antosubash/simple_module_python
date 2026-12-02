@@ -92,25 +92,27 @@ class TestRequestAwareProviders:
         def legacy_default(_app, request="https://legacy-default.example"):
             return [("img-src", request)]
 
+        def legacy_none(_app, request=None):
+            assert request is None
+            return [("style-src", "https://legacy-none.example")]
+
         def kw_bound(_app, *, request):
             return [("connect-src", request)]
 
         reg.add_provider(legacy_default)
+        reg.add_provider(legacy_none)
         reg.add_provider(functools.partial(kw_bound, request="https://bound-partial.example"))
         csp = await _csp(_app(reg), "/")
         assert "https://captured.example" in csp
         assert "https://legacy-default.example" in csp
+        assert "https://legacy-none.example" in csp
         assert "https://bound-partial.example" in csp
 
-    async def test_kwonly_optional_partial_and_callable_class_providers(self) -> None:
+    async def test_kwonly_partial_and_callable_class_providers(self) -> None:
         reg = CspSourceRegistry()
 
         def kw_only(_app, *, request):
             return [("img-src", f"https://kw-{request.url.path.strip('/')}.example")]
-
-        def opt_req(_app, request=None):
-            assert request is not None
-            return [("connect-src", "https://opt.example")]
 
         def base_fn(prefix: str, _app, request):
             return [("font-src", f"https://{prefix}-{request.method.lower()}.example")]
@@ -120,7 +122,6 @@ class TestRequestAwareProviders:
                 return [("media-src", f"https://cls-{request.url.path.strip('/')}.example")]
 
         reg.add_provider(kw_only)
-        reg.add_provider(opt_req)
         reg.add_provider(functools.partial(base_fn, "part"))
         reg.add_provider(CallableProvider())
 
@@ -135,7 +136,6 @@ class TestRequestAwareProviders:
         )
         csp = await _csp(inner, "/map")
         assert "https://kw-map.example" in csp
-        assert "https://opt.example" in csp
         assert "https://part-get.example" in csp
         assert "https://cls-map.example" in csp
 

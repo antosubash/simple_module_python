@@ -35,13 +35,11 @@ _ProviderCallMode = Literal["app", "app_request", "app_kw_request"]
 def _provider_call_mode(provider: CspProvider) -> _ProviderCallMode:
     """Inspect ``provider`` once to decide whether it accepts ``request``.
 
-    Two required positional parameters, an optional second parameter
-    ``request=None``, or a required keyword-only ``request`` parameter opt into
-    receiving the current :class:`~starlette.requests.Request`. A second
-    parameter with any other name or a non-``None`` default, and any
-    keyword-only ``request`` with a bound/default value (e.g.
-    ``functools.partial(fn, request=...)``), keep the legacy ``provider(app)``
-    call.
+    Two required positional parameters or a required keyword-only ``request``
+    parameter opt into receiving the current :class:`~starlette.requests.Request`.
+    Any callable that can be invoked with a single ``app`` argument (including
+    default arguments and ``functools.partial`` bindings) keeps the legacy
+    ``provider(app)`` call.
     """
     try:
         params = list(inspect.signature(provider).parameters.values())
@@ -52,12 +50,8 @@ def _provider_call_mode(provider: CspProvider) -> _ProviderCallMode:
         for p in params
         if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
     ]
-    if len(positional) >= 2:
-        second = positional[1]
-        if second.default is inspect.Parameter.empty or (
-            second.name == "request" and second.default is None
-        ):
-            return "app_request"
+    if len(positional) >= 2 and positional[1].default is inspect.Parameter.empty:
+        return "app_request"
     for p in params:
         if (
             p.kind is inspect.Parameter.KEYWORD_ONLY

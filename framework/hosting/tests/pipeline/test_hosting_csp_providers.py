@@ -143,13 +143,43 @@ class TestMiddleware:
             add_csp_source(request, "connect-src", "https://api.example")
             return PlainTextResponse("ok")
 
+        async def mixed_case(request):
+            add_csp_source(request, "img-src", "https://tiles.example")
+            return PlainTextResponse("ok")
+
         inner = Starlette(routes=[Route("/page", page)])
         inner.add_middleware(
             SecurityHeadersMiddleware,
             content_security_policy="default-src 'self'; img-src 'self'; img-src https:",
         )
-        csp = await _csp(inner, "/page")
-        assert csp == "default-src 'self'; img-src 'self'; connect-src 'self' https://api.example"
+        assert (
+            await _csp(inner, "/page")
+            == "default-src 'self'; img-src 'self'; connect-src 'self' https://api.example"
+        )
+
+        # Case-insensitive directives and tab whitespace merge into one clause.
+        inner_case = Starlette(routes=[Route("/mixed", mixed_case)])
+        inner_case.add_middleware(
+            SecurityHeadersMiddleware,
+            content_security_policy="default-src 'self'; IMG-SRC\t'self'",
+        )
+        assert (
+            await _csp(inner_case, "/mixed")
+            == "default-src 'self'; img-src 'self' https://tiles.example"
+        )
+
+        # Comma-separated multi-policy CSP preserves each policy's restrictions.
+        inner_multi = Starlette(routes=[Route("/page", page)])
+        inner_multi.add_middleware(
+            SecurityHeadersMiddleware,
+            content_security_policy=(
+                "default-src 'self'; img-src https:, default-src https:; img-src 'none'"
+            ),
+        )
+        assert await _csp(inner_multi, "/page") == (
+            "default-src 'self'; img-src https:; connect-src 'self' https://api.example, "
+            "default-src https:; img-src 'none'; connect-src https: https://api.example"
+        )
 
     async def test_request_source_cache_eviction_stays_bounded(self) -> None:
         async def item(request):

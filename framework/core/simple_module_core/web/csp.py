@@ -10,12 +10,13 @@ origin fails loudly at boot instead of silently weakening the header.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from simple_module_core.web._csp_request import (
     REQUEST_CSP_SOURCES_STATE_KEY,
+    CspProvider,
     append_request_csp_sources,
     get_csp_sources,
 )
@@ -34,12 +35,6 @@ __all__ = [
     "get_csp_sources",
     "is_valid_source",
 ]
-
-CspProvider = (
-    Callable[[Any], Iterable[tuple[str, str]]]
-    | Callable[[Any, "Request"], Iterable[tuple[str, str]]]
-)
-"""``fn(app)`` or ``fn(app, request) -> [(directive, source), ...]`` evaluated per response."""
 
 # Fetch directives a module may extend. Deliberately excludes the policy's
 # structural directives (default-src, base-uri, form-action, frame-ancestors,
@@ -252,18 +247,24 @@ class CspSourceRegistry:
                 bucket.append(source)
         if not sources:
             return policy
+        return ", ".join(
+            self._extend_single_policy(sub_policy, sources) for sub_policy in policy.split(",")
+        )
+
+    def _extend_single_policy(self, policy: str, sources: dict[str, list[str]]) -> str:
         directives: dict[str, list[str]] = {}
         order: list[str] = []
         for clause in policy.split(";"):
-            clause = clause.strip()
-            if not clause:
+            tokens = clause.split()
+            if not tokens:
                 continue
-            directive, _, rest = clause.partition(" ")
-            # CSP3 §2.2.1 ignores duplicate directives after the first occurrence;
-            # keep the first so extending an unrelated directive never weakens it.
+            directive = tokens[0].lower()
+            # CSP3 §2.2.1 matches directive names case-insensitively and ignores
+            # duplicates after the first occurrence; keep the first so extending
+            # an unrelated directive never weakens it.
             if directive in directives:
                 continue
-            directives[directive] = rest.split()
+            directives[directive] = tokens[1:]
             order.append(directive)
         for directive, extras in sources.items():
             if directive not in directives:
