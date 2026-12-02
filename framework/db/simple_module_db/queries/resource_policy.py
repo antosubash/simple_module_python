@@ -19,17 +19,25 @@ from __future__ import annotations
 
 import contextlib
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
-from simple_module_core.access.resources import ACTION_VIEW, ResourcePolicy, ResourcePrincipal
-from sqlalchemy import false, inspect, or_
+from simple_module_core.access.resources import (
+    ACTION_DELETE,
+    ACTION_EDIT,
+    ACTION_SHARE,
+    ACTION_VIEW,
+    ResourcePolicy,
+    ResourcePrincipal,
+)
+from sqlalchemy import false, inspect, or_, select
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.sql.elements import ColumnElement
 
 PUBLIC_VISIBILITY = "public"
+_DEFAULT_ACTIONS: tuple[str, ...] = (ACTION_VIEW, ACTION_EDIT, ACTION_DELETE, ACTION_SHARE)
 
 ShareExists = Callable[[ResourcePrincipal, str], "ColumnElement[bool] | None"]
 """``(principal, action) -> EXISTS(...)`` for shares granting *action*, or ``None``."""
@@ -149,10 +157,128 @@ async def load_authorized(
     return row, allowed is not None
 
 
+def _normalize_actions(actions: Sequence[str]) -> list[str]:
+    if isinstance(actions, str):
+        raise ValueError("actions must be a sequence of action names, not a string")
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for action in actions:
+        if not isinstance(action, str) or not action or action != action.strip():
+            raise ValueError(f"action name must be a non-empty string, got {action!r}")
+        if action not in seen:
+            seen.add(action)
+            normalized.append(action)
+    return normalized
+
+
+def _single_pk(model: type[Any]) -> tuple[str, Any]:
+    mapper = inspect(model)
+    if len(mapper.primary_key) != 1:
+        raise ValueError(f"{model.__name__} must have a single-column primary key")
+    pk_col = mapper.primary_key[0]
+    pk_attr = mapper.get_property_by_column(pk_col).key
+    return pk_attr, getattr(model, pk_attr)
+
+
+async def resolve_can_map(
+    session: AsyncSession,
+    policy: ResourcePolicy,
+    principal: ResourcePrincipal,
+    model: type[Any],
+    rows: Sequence[Any],
+    actions: Sequence[str] = _DEFAULT_ACTIONS,
+) -> dict[Any, dict[str, bool]]:
+    """Batch-resolve UI ability flags for *rows* as ``{row_pk: {action: bool}}``.
+
+    Preserves the 404-vs-403 existence-oracle invariant: ``ACTION_VIEW`` is
+    checked first (fast-path :meth:`~ResourcePolicy.can`, falling back to one
+    batched :meth:`~ResourcePolicy.filter` query), and any row *principal*
+    cannot view is omitted from the returned map.
+
+    Each remaining action in *actions* runs :meth:`~ResourcePolicy.can` first
+    and at most one batched :meth:`~ResourcePolicy.filter` query for visible
+    rows where ``can`` answered ``False`` (so shares in external tables stay
+    truthful without N+1 queries). Output is strictly ``dict[str, bool]`` over
+    the explicit *actions* allowlist — UI hints only; server-side
+    ``RequiresResource`` remains mandatory on every mutating route.
+    """
+    action_list = _normalize_actions(actions)
+    pk_attr, pk_col = _single_pk(model)
+    if not rows:
+        return {}
+
+    rows_by_id: dict[Any, Any] = {}
+    for row in rows:
+        row_id = getattr(row, pk_attr)
+        if row_id not in rows_by_id:
+            rows_by_id[row_id] = row
+
+    visible_ids: set[Any] = set()
+    unknown_view_ids: list[Any] = []
+    for row_id, row in rows_by_id.items():
+        if policy.can(principal, ACTION_VIEW, row):
+            visible_ids.add(row_id)
+        elif row_id is not None:
+            unknown_view_ids.append(row_id)
+
+    if unknown_view_ids:
+        stmt = policy.filter(
+            principal, ACTION_VIEW, select(pk_col).where(pk_col.in_(unknown_view_ids))
+        )
+        visible_ids.update((await session.execute(stmt)).scalars().all())
+
+    if not visible_ids:
+        return {}
+
+    visible_rows = [(row_id, row) for row_id, row in rows_by_id.items() if row_id in visible_ids]
+    result: dict[Any, dict[str, bool]] = {row_id: {} for row_id, _ in visible_rows}
+
+    for action in action_list:
+        if action == ACTION_VIEW:
+            for row_id, _ in visible_rows:
+                result[row_id][action] = True
+            continue
+
+        unknown_ids: list[Any] = []
+        for row_id, row in visible_rows:
+            if policy.can(principal, action, row):
+                result[row_id][action] = True
+            else:
+                result[row_id][action] = False
+                if row_id is not None:
+                    unknown_ids.append(row_id)
+
+        if unknown_ids:
+            stmt = policy.filter(principal, action, select(pk_col).where(pk_col.in_(unknown_ids)))
+            for allowed_id in (await session.execute(stmt)).scalars().all():
+                if allowed_id in result:
+                    result[allowed_id][action] = True
+
+    return result
+
+
+async def resolve_can(
+    session: AsyncSession,
+    policy: ResourcePolicy,
+    principal: ResourcePrincipal,
+    model: type[Any],
+    row: Any,
+    actions: Sequence[str] = _DEFAULT_ACTIONS,
+) -> dict[str, bool] | None:
+    """Resolve *actions* for one *row*, or ``None`` if *principal* may not view it."""
+    rows = () if row is None else (row,)
+    can_map = await resolve_can_map(session, policy, principal, model, rows, actions=actions)
+    if not can_map:
+        return None
+    return next(iter(can_map.values()))
+
+
 __all__ = [
     "PUBLIC_VISIBILITY",
     "OwnedResourcePolicy",
     "ShareExists",
     "load_authorized",
+    "resolve_can",
+    "resolve_can_map",
     "select_by_id",
 ]

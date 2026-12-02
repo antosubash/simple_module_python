@@ -13,7 +13,7 @@ enforce the same rule and give the same 404/403 answers (GH #526).
 | `ResourcePolicy` | `simple_module_core.access.resources` | Protocol: `filter(principal, action, stmt)` and `can(principal, action, obj)` |
 | `ResourcePrincipal` | `simple_module_core.access.resources` | `user_id`, resolved permissions, live roles/tenant and trusted module context |
 | `ResourceType`, `ResourceTypeRegistry` | `simple_module_core.access.resources` | What `register_resource_types` declares; read at `app.state.sm.resource_types` |
-| `OwnedResourcePolicy`, `select_by_id`, `load_authorized` | `simple_module_db.queries.resource_policy` | The stock owner / public / shared policy |
+| `OwnedResourcePolicy`, `select_by_id`, `load_authorized`, `resolve_can_map`, `resolve_can` | `simple_module_db.queries.resource_policy` | The stock owner / public / shared policy and batched UI ability helpers |
 | `RequiresResource`, `resource_principal` | `simple_module_hosting.auth.resource_deps` | FastAPI dependencies |
 | `sharing` module (optional) | `modules/sharing` | A generic `sharing_resource_share` table, grant/revoke API, admin page |
 
@@ -115,6 +115,71 @@ async def list_notes(
 
 A row the principal may not see never leaves the database, and the count
 matches the list.
+
+## Passing abilities to Inertia (`resolve_can_map` and `resolve_can`)
+
+When an Inertia page needs per-row flags to show or hide Edit, Delete, or Share
+controls, resolve them in a batch with `resolve_can_map` (or `resolve_can` for a
+single row):
+
+```python
+from simple_module_db.queries.resource_policy import resolve_can, resolve_can_map
+
+
+@router.get("/notes")
+async def notes_index(
+    who: ResourcePrincipal = Depends(resource_principal),
+    db=Depends(get_db),
+    params: PageParams = Depends(page_params),
+    inertia=Depends(get_inertia),
+):
+    stmt = NOTE_POLICY.filter(who, ACTION_VIEW, select(Note).order_by(Note.created_at))
+    page = await paginate(db, stmt, params)
+    can_map = await resolve_can_map(db, NOTE_POLICY, who, Note, page.items)
+    return inertia.render(
+        "Notes/Index",
+        {
+            "items": [
+                {**NoteOut.model_validate(note).model_dump(mode="json"), "can": can_map[note.id]}
+                for note in page.items
+                if note.id in can_map
+            ],
+        },
+    )
+
+
+@router.get("/notes/{note_id}")
+async def notes_show(
+    note: Note = Depends(RequiresResource(NOTE_POLICY, ACTION_VIEW, note_stmt)),
+    who: ResourcePrincipal = Depends(resource_principal),
+    db=Depends(get_db),
+    inertia=Depends(get_inertia),
+):
+    can = await resolve_can(db, NOTE_POLICY, who, Note, note)
+    return inertia.render(
+        "Notes/Show",
+        {
+            "note": NoteOut.model_validate(note).model_dump(mode="json"),
+            "can": can,
+        },
+    )
+```
+
+- **No existence oracle (404 vs 403).** `ACTION_VIEW` is always checked first;
+  any row the principal may not view is omitted from `resolve_can_map` and
+  returns `None` from `resolve_can`, even when `ACTION_VIEW` is omitted from
+  `actions`.
+- **No N+1 and truthful with `sharing`.** Each action checks the in-memory
+  `policy.can()` fast path first, then runs at most one batched
+  `policy.filter()` query for the visible rows where `can()` answered `False`.
+  Empty `rows` or rows fully resolved by `can()` (such as an owner's own rows or
+  a bypass admin) run zero queries.
+- **Strict allowlist.** Output is strictly `dict[str, bool]` over the explicit
+  `actions` sequence (defaulting to `view`, `edit`, `delete`, `share`) — never
+  permission strings (`bypass_perm`), role names, or `ResourcePrincipal.context`.
+- **UI hints only.** Serialized `can` flags only control what the client
+  renders. Server-side `RequiresResource` remains mandatory on every mutating
+  route.
 
 ## The optional `sharing` module
 
