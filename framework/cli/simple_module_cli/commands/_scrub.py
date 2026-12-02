@@ -1,0 +1,163 @@
+"""Stdlib-only credential and URL scrubbing for CLI output.
+
+Kept dependency-free so ``simple_module_cli`` preserves its minimal standalone
+runtime dependency set.
+"""
+
+from __future__ import annotations
+
+import re
+from urllib.parse import unquote
+
+REDACTED = "[Filtered]"
+TRUNCATED = "...[truncated]"
+MAX_TEXT = 64 * 1024
+_MAX_SCRUB_INPUT = MAX_TEXT * 4
+
+# Substring words: any key containing one is sensitive, case-insensitively.
+_SUBSTRING_WORDS = (
+    r"passw(?:or)?d|passphrase|pwd|secret|token|authori[sz]ation|cookie|session"
+    r"|api[-_]?key|csrf|xsrf|credential|private[-_]?key|signature|dsn|jwt|bearer"
+    r"|database[-_]?url|redis[-_]?url"
+)
+_BOUNDED_WORDS = ("auth", "pass", "otp", "pin", "sid", "sig")
+
+
+def _bounded(word: str) -> str:
+    title, upper = word.capitalize(), word.upper()
+    return (
+        rf"(?-i:(?:(?<![A-Za-z0-9])(?:{word}|{title})|(?<=[a-z0-9]){title})(?![a-z])"
+        rf"|(?<![A-Za-z0-9]){upper}(?![A-Za-z]))"
+    )
+
+
+_SENSITIVE_WORDS = "|".join((_SUBSTRING_WORDS, *map(_bounded, _BOUNDED_WORDS)))
+_SENSITIVE_KEY_RE = re.compile(rf"(?:{_SENSITIVE_WORDS})", re.IGNORECASE)
+_QUERY_PARAM = re.compile(r"(?P<prefix>[?&])(?P<key>[^=&#\s]+)=(?P<value>[^&#\s]*)")
+_HEADER_LINE = re.compile(
+    r"(?<![\w\-])(?P<key>(?:proxy-)?authori[sz]ation|(?:set-)?cookie)[ \t]*:[^\r\n]*",
+    re.IGNORECASE,
+)
+_KEY_VALUE = re.compile(
+    rf"""(?P<key>(?<![\w.\-])\\?["']?[\w.\-]{{0,64}}(?:{_SENSITIVE_WORDS})[\w.\-]{{0,64}}"""
+    r"""\\?["']?[ \t]{0,8}[=:][ \t]{0,8})"""
+    rf"""(?!{re.escape(REDACTED)})"""
+    r"""(?:(?P<quote>\\?["'])(?:(?!(?P=quote))(?:\\.|[^\r\n\\]))*(?P<end_quote>(?P=quote))?"""
+    r"""|(?:(?:Bearer|Basic|Token|Digest)[ \t]+)?[^\s&,;"'}\]\\]+)""",
+    re.IGNORECASE,
+)
+_SCHEME_CREDENTIAL = re.compile(
+    r"\b(Bearer|Basic|Token|Digest)[ \t]+[A-Za-z0-9._~+/=\-]+", re.IGNORECASE
+)
+# Known DB/cache DSNs whose passwords may hold raw `/`, `?`, `#`, `://`, or spaces before `@host`.
+_DSN_SCHEMES = (
+    r"postgresql|postgres|mysql|mariadb|mssql|oracle|redis|rediss"
+    r"|amqp|amqps|mongodb|clickhouse|cockroachdb"
+)
+_DSN_START = re.compile(rf"\b(?:{_DSN_SCHEMES})(?:\+[a-z0-9_.\-]+)?://", re.IGNORECASE)
+_DSN_HOST_START = re.compile(r"[A-Za-z0-9._\-\[:/]")
+_UNCLOSED_DSN = re.compile(
+    rf"(?P<scheme>\b(?:{_DSN_SCHEMES})(?:\+[a-z0-9_.\-]+)?://)"
+    r"[^:/@?#\r\n\s]*:[^\r\n@]*$",
+    re.IGNORECASE,
+)
+# Generic URL userinfo: scheme://user:pass@ or scheme://user@.
+_URL_USERINFO = re.compile(
+    r"(?P<scheme>\b[a-z][a-z0-9+.\-]{0,30}://)"
+    r"(?:[^\s:/@?#]*:[^\s/]*|[^\s/?#@]+)@",
+    re.IGNORECASE,
+)
+_JWT = re.compile(r"(?<![\w\-])eyJ[\w\-]{6,}\.[\w\-]{6,}\.[\w\-]*")
+_LONG_TOKEN = re.compile(r"(?<![\w\-])[\w\-]{32,}={0,2}(?![\w\-=])")
+_HAS_DIGIT = re.compile(r"\d")
+_HAS_LETTER = re.compile(r"[A-Za-z]")
+_IDENTIFIER = re.compile(r"[a-z][a-z0-9]*(?:[_\-][a-z0-9]+)+")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+
+
+def _redact_query_param(match: re.Match[str]) -> str:
+    raw_key = match["key"]
+    decoded = unquote(raw_key)
+    if decoded.lower() == "code" or _SENSITIVE_KEY_RE.search(decoded):
+        return f"{match['prefix']}{raw_key}={REDACTED}"
+    return match[0]
+
+
+def _redact_key_value(match: re.Match[str]) -> str:
+    return f"{match['key']}{match['quote'] or ''}{REDACTED}{match['end_quote'] or ''}"
+
+
+def _redact_long_token(match: re.Match[str]) -> str:
+    token = match[0]
+    if not (_HAS_DIGIT.search(token) and _HAS_LETTER.search(token)):
+        return token
+    if _IDENTIFIER.fullmatch(token) or _UUID.fullmatch(token):
+        return token
+    return REDACTED
+
+
+def _scrub_dsn_userinfo(text: str) -> str:
+    """Redact user:pass@ in DB/cache DSNs without eating trailing text or query @."""
+    out: list[str] = []
+    cursor = 0
+    for match in _DSN_START.finditer(text):
+        start = match.end()
+        if start < cursor:
+            continue
+        eol = text.find("\n", start)
+        segment = text[start : len(text) if eol == -1 else eol]
+        colon = segment.find(":")
+        if colon == -1 or any(ch in segment[:colon] for ch in "/@?# \t\r"):
+            continue
+        ats = [
+            i
+            for i in range(colon + 1, len(segment))
+            if segment[i] == "@" and i + 1 < len(segment) and _DSN_HOST_START.match(segment[i + 1])
+        ]
+        if not ats:
+            continue
+        chosen = ats[0]
+        for nxt in ats[1:]:
+            between = segment[chosen + 1 : nxt]
+            if "?" in between or any(ch.isspace() for ch in between):
+                break
+            chosen = nxt
+        out.extend((text[cursor:start], REDACTED))
+        cursor = start + chosen
+    if not out:
+        return text
+    out.append(text[cursor:])
+    return "".join(out)
+
+
+def _scrub_patterns(text: str) -> str:
+    text = _scrub_dsn_userinfo(text)
+    text = _URL_USERINFO.sub(rf"\g<scheme>{REDACTED}@", text)
+    text = _HEADER_LINE.sub(rf"\g<key>: {REDACTED}", text)
+    text = _QUERY_PARAM.sub(_redact_query_param, text)
+    text = _KEY_VALUE.sub(_redact_key_value, text)
+    text = _SCHEME_CREDENTIAL.sub(rf"\1 {REDACTED}", text)
+    text = _JWT.sub(REDACTED, text)
+    return _LONG_TOKEN.sub(_redact_long_token, text)
+
+
+def _trim_incomplete_tail(text: str) -> str:
+    """Drop an incomplete trailing token/URL or unclosed DSN when pre-slicing oversized inputs."""
+    text = _UNCLOSED_DSN.sub(rf"\g<scheme>{REDACTED}", text)
+    if not text or text[-1].isspace():
+        return text
+    idx = len(text) - 1
+    while idx >= 0 and not text[idx].isspace():
+        idx -= 1
+    return text[: idx + 1]
+
+
+def scrub_text(text: str) -> str:
+    """Redact URL userinfo and secret-looking values from CLI output strings."""
+    oversized = len(text) > _MAX_SCRUB_INPUT
+    if oversized:
+        text = _trim_incomplete_tail(text[:_MAX_SCRUB_INPUT])
+    scrubbed = _scrub_patterns(text)
+    if oversized or len(scrubbed) > MAX_TEXT:
+        return scrubbed[:MAX_TEXT] + TRUNCATED
+    return scrubbed

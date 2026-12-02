@@ -79,15 +79,7 @@ def script_directory(alembic_ini_path: str | Path | None = None) -> ScriptDirect
 
 
 def resolve_head_revisions(alembic_ini_path: str | None = None) -> tuple[str, ...]:
-    """Return every head revision, or ``()`` if Alembic isn't configured here.
-
-    Plural on purpose. Each module's first migration sets its own
-    ``branch_labels``, so this project's history legitimately has several heads
-    — which is why ``make migrate`` runs ``upgrade heads``. Alembic's singular
-    ``get_current_head()`` *raises* on a multi-head history, and the caller
-    below used to swallow that as "no migrations configured", reporting every
-    database as up to date no matter what state it was actually in.
-    """
+    """Return effective head revisions (what ``upgrade heads`` stamps), or ``()``."""
     from alembic.util.exc import CommandError
     from simple_module_db.schema.migration_state import effective_heads
 
