@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 
 from background_tasks.core.constants import INTERNAL_TASK_DISPATCH_OUTBOX, OutboxMode, OutboxScope
 from background_tasks.executions.after_commit import after_commit, current_app
+from background_tasks.executions.context_propagation import pack_outbox_context
 from background_tasks.models import OutboxMessage
 from background_tasks.outbox.claim import OutboxPolicy
 from background_tasks.outbox.clock import db_now
@@ -60,7 +61,7 @@ class _OutboxWriter:
     async def enqueue(
         self, event: Any, handler_names: Sequence[str], db: AsyncSession | Session
     ) -> None:
-        payload = serialize_event(event)
+        payload = pack_outbox_context(serialize_event(event))
         key = event_key(type(event))
         # The database's clock, the one the claim compares against: a
         # publisher whose clock ran ahead would make its rows look not yet

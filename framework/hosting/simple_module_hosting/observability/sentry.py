@@ -15,11 +15,13 @@ from typing import Any, Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from simple_module_core.runtime.context import sm_context
 from simple_module_core.runtime.correlation import correlation_id
 from simple_module_db.models.listeners import current_user_id
 from simple_module_db.scoping.tenancy import current_tenant_id
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from simple_module_hosting.observability.logging import scrub_public_context
 from simple_module_hosting.observability.sentry_scrub import scrub_event
 
 logger = logging.getLogger(__name__)
@@ -115,6 +117,18 @@ def _tags(event: Event, process: Process) -> dict[str, str]:
     return {k: str(v) for k, v in info.items() if v}
 
 
+def _public_context(process: Process) -> Mapping[str, Any]:
+    if sm_context.public:
+        return sm_context.public
+    if process == PROCESS_WEB:
+        scope = _request_scope.get()
+        state = (scope or {}).get("state", {})
+        saved = state.get("sm_context_public")
+        if isinstance(saved, Mapping):
+            return saved
+    return {}
+
+
 def _tag_and_scrub(event: Event, process: Process) -> Event:
     tags = _tags(event, process)
     event.setdefault("tags", {}).update(tags)
@@ -122,6 +136,11 @@ def _tag_and_scrub(event: Event, process: Process) -> Event:
         event["user"] = {"id": user_id}  # id only: never email/username/ip
     else:
         event.pop("user", None)
+    public_ctx = _public_context(process)
+    if public_ctx:
+        scrubbed_ctx = scrub_public_context(public_ctx)
+        if scrubbed_ctx:
+            event.setdefault("contexts", {})["execution"] = scrubbed_ctx
     return scrub_event(event)
 
 

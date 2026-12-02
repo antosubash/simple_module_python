@@ -48,6 +48,11 @@ from simple_module_core.modules.versioning import (
     FRAMEWORK_API_VERSION,
     check_framework_compatibility,
 )
+from simple_module_core.runtime.context import (
+    ExecutionContext,
+    execution_context,
+    sm_context,
+)
 from simple_module_core.runtime.exceptions import (
     CircularDependencyError,
     FrameworkVersionError,
@@ -57,6 +62,7 @@ from simple_module_core.runtime.exceptions import (
     NotFoundError,
     ValidationError,
 )
+from simple_module_core.runtime.memo import request_memo_scope, request_once
 from simple_module_core.web.admin_surface import AdminSurface
 from simple_module_core.web.audit_links import AuditLink, AuditLinkRegistry, LabelResolver
 from simple_module_core.web.body_limits import BodyLimitRegistry
@@ -104,6 +110,7 @@ __all__ = [
     "DurableTransport",
     "Event",
     "EventBus",
+    "ExecutionContext",
     "FeatureFlagDefinition",
     "FeatureFlagRegistry",
     "FrameworkVersionError",
@@ -146,6 +153,7 @@ __all__ = [
     "ValidationError",
     "check_framework_compatibility",
     "discover_modules",
+    "execution_context",
     "feature_flag",
     "flag_enabled",
     "get_module_package_name",
@@ -153,10 +161,13 @@ __all__ = [
     "is_tenant_role",
     "missing_dependencies",
     "print_diagnostics",
+    "request_memo_scope",
+    "request_once",
     "require_flag",
     "resolve_auth_provider",
     "run_diagnostics",
     "select_auth_provider",
+    "sm_context",
     "tenant_role",
     "topological_sort",
 ]

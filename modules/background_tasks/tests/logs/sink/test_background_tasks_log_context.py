@@ -44,10 +44,14 @@ class TestBindTaskContext:
     def test_layers_identifiers_and_restores_on_exit(self) -> None:
         assert get_log_context() == {}
 
-        with bind_task_context(job_id=42, tenant_id="acme"):
-            assert get_log_context() == {"job_id": 42, "tenant_id": "acme"}
+        with bind_task_context(job_id=42, batch_id="acme"):
+            assert get_log_context() == {"job_id": 42, "batch_id": "acme"}
 
         assert get_log_context() == {}
+
+    def test_rejects_reserved_authority_keys(self) -> None:
+        with pytest.raises(ValueError, match="tenant_id"), bind_task_context(tenant_id="acme"):
+            pass
 
     def test_nests_cleanly(self) -> None:
         with bind_task_context(job_id=1):

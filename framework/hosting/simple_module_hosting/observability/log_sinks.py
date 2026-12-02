@@ -28,6 +28,7 @@ import time
 from collections.abc import Sequence
 from typing import Any, Protocol, runtime_checkable
 
+from simple_module_core.runtime.context import sm_context
 from simple_module_core.runtime.correlation import correlation_id
 
 from simple_module_hosting.observability.sentry_scrub import (
@@ -157,6 +158,9 @@ class QueueSinkHandler(logging.handlers.QueueHandler):
         record = super().prepare(record)
         if not getattr(record, "correlation_id", ""):
             record.correlation_id = correlation_id.get("")
+        for key, value in sm_context.public.items():
+            if key not in _STANDARD_ATTRS:
+                record.__dict__.setdefault(key, value)
         redact_record(record)
         return record
 

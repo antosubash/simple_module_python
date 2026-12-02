@@ -1,5 +1,7 @@
 """SimpleModule DB — async SQLAlchemy/SQLModel runtime shared by every module."""
 
+from simple_module_core.runtime.context import register_authority_readers
+
 from simple_module_db.auditing.audit import AuditRecord
 from simple_module_db.auditing.bulk_audit import UnauditedWriteError, record_bulk_audit
 from simple_module_db.engine.callbacks import OnCommitCallback
@@ -11,6 +13,7 @@ from simple_module_db.engine.transaction import CommitBeforeResponseMiddleware, 
 from simple_module_db.engine.writes import hard_delete, mark_written
 from simple_module_db.models.base import create_module_base
 from simple_module_db.models.extensions import UnsupportedDatabaseError, ensure_db_extensions
+from simple_module_db.models.listeners import current_user_id
 from simple_module_db.models.mixins import (
     AuditMixin,
     MultiTenantMixin,
@@ -49,9 +52,16 @@ from simple_module_db.scoping.tenancy import (
     all_tenants,
     bind_current_tenant,
     current_tenant_id,
+    is_all_tenants,
     is_valid_tenant_id,
     no_tenant,
     tenant_context,
+)
+
+register_authority_readers(
+    tenant_id=current_tenant_id.get,
+    all_tenants=is_all_tenants,
+    user_id=current_user_id.get,
 )
 
 __all__ = [

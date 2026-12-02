@@ -7,6 +7,8 @@ import re
 import time
 import uuid
 
+from simple_module_core.runtime.context import execution_context, sm_context
+from simple_module_core.runtime.memo import request_memo_scope
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -72,7 +74,14 @@ class CorrelationIdMiddleware:
 
         token = correlation_id.set(cid)
         try:
-            await self.app(scope, receive, send_with_header)
+            with execution_context(), request_memo_scope():
+                try:
+                    await self.app(scope, receive, send_with_header)
+                finally:
+                    # Snapshot only the public bag before execution_context resets so
+                    # outer Sentry capture (outside the ASGI stack) can still attach it.
+                    if sm_context.public:
+                        scope.setdefault("state", {})["sm_context_public"] = dict(sm_context.public)
         finally:
             correlation_id.reset(token)
 

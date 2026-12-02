@@ -56,6 +56,10 @@ from background_tasks.core.constants import (
     OUTBOX_ERROR_MAX_LENGTH,
     OutboxStatus,
 )
+from background_tasks.executions.context_propagation import (
+    restored_outbox_context,
+    unpack_outbox_context,
+)
 from background_tasks.models import OutboxMessage
 from background_tasks.outbox.claim import (
     ClaimedRow,
@@ -148,8 +152,9 @@ async def deliver_one(
         )
         logger.warning("outbox.unknown_handler attempt=%d %s", row.attempts, error)
         return await _record_failure(factory, row, error, failed_at=clock(), policy=policy)
+    event_payload, outbox_cid, outbox_public = unpack_outbox_context(row.payload)
     try:
-        event = deserialize_event(sub.event_type, row.payload)
+        event = deserialize_event(sub.event_type, event_payload)
     except Exception as exc:
         error = f"Payload no longer matches {row.event_key}: {exc}"
         ok = await _finish(factory, row, status=OutboxStatus.DEAD, error=error)
@@ -162,7 +167,7 @@ async def deliver_one(
 
     error: str | None = None
     timeout = policy.handler_timeout
-    with row_tenant(row.tenant_id, row.scope):
+    with row_tenant(row.tenant_id, row.scope), restored_outbox_context(outbox_cid, outbox_public):
         async with factory() as session:
             try:
                 deadline = asyncio.timeout(timeout)

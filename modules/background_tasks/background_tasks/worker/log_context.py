@@ -1,27 +1,31 @@
-"""Contextvars-based log context for Celery tasks.
+"""ExecutionContext-backed log context for Celery tasks.
 
-Workers run outside the HTTP request lifecycle, so the hosting layer's
-``correlation_id`` ContextVar doesn't reach them. This module gives task
-code the equivalent affordance: ``task_id`` / ``task_name`` bound from
-Celery signals plus arbitrary domain identifiers via
-:func:`bind_task_context`. See ``modules/background_tasks/README.md``.
+Workers run outside the HTTP request lifecycle. This module binds ``task_id``,
+``task_name``, propagated ``correlation_id``, and scrubbed public context from
+Celery signals onto :data:`simple_module_core.runtime.context.sm_context`, and
+lets task code layer domain identifiers via :func:`bind_task_context`.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Generator, Mapping
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
-from types import MappingProxyType
 from typing import Any
 
-# Read-only so a future caller can't mutate the shared default in place.
-_EMPTY: Mapping[str, Any] = MappingProxyType({})
-
-current_log_context: ContextVar[Mapping[str, Any]] = ContextVar(
-    "current_log_context", default=_EMPTY
+from simple_module_core.runtime.context import (
+    ContextSnapshot,
+    Primitive,
+    enter_execution_context,
+    execution_context,
+    exit_execution_context,
+    reset_execution_context,
+    sm_context,
 )
+from simple_module_core.runtime.correlation import correlation_id
+
+from background_tasks.executions.context_propagation import extract_task_context
 
 # Stdlib LogRecord populates these attrs by default. Binding a key with
 # the same name would be silently shadowed by the LogRecord attr (or
@@ -33,23 +37,22 @@ _RESERVED_RECORD_KEYS: frozenset[str] = frozenset(logging.makeLogRecord({}).__di
 }
 
 # Immutable stacks keep overlapping UUIDs and nested eager executions isolated.
-_signal_tokens: ContextVar[tuple[tuple[str, Token[Mapping[str, Any]]], ...]] = ContextVar(
+_signal_tokens: ContextVar[tuple[tuple[str, Token[ContextSnapshot], Token[str]], ...]] = ContextVar(
     "sm_log_signal_tokens", default=()
 )
 
 
 def get_log_context() -> dict[str, Any]:
-    """Return a snapshot of every currently-bound key."""
-    return dict(current_log_context.get())
+    """Return a snapshot of every currently-bound public execution context key."""
+    return dict(sm_context.public)
 
 
 @contextmanager
 def bind_task_context(**identifiers: Any) -> Generator[None]:
-    """Layer ``identifiers`` onto the current task's log context.
+    """Layer ``identifiers`` onto the active task's public execution context.
 
-    Nests cleanly. Raises ``ValueError`` if any key collides with a
-    stdlib :class:`LogRecord` attribute (``name``, ``module``, ...) —
-    those would be silently shadowed downstream.
+    Nests cleanly. Raises ``ValueError`` if any key collides with a stdlib
+    :class:`LogRecord` attribute or a reserved authority key.
     """
     collisions = identifiers.keys() & _RESERVED_RECORD_KEYS
     if collisions:
@@ -57,27 +60,25 @@ def bind_task_context(**identifiers: Any) -> Generator[None]:
             f"Cannot bind log-context keys that collide with LogRecord "
             f"attributes: {sorted(collisions)}"
         )
-    merged = {**current_log_context.get(), **identifiers}
-    token = current_log_context.set(merged)
-    try:
+    with execution_context(public=identifiers, inherit=True):
         yield
-    finally:
-        current_log_context.reset(token)
 
 
 class LogContextFilter(logging.Filter):
-    """Copy bound log-context keys onto each :class:`LogRecord`.
+    """Copy bound public execution-context keys onto each :class:`LogRecord`.
 
     Attached via :func:`install_log_filter`; downstream formatters read
-    ``record.task_id`` etc. when emitting the line.
+    ``record.task_id`` etc. when emitting the line. Never reads ``hidden``.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        ctx = current_log_context.get()
+        ctx = sm_context.public
         if not ctx:
             return True
         record_dict = record.__dict__
         for key, value in ctx.items():
+            if key in _RESERVED_RECORD_KEYS:
+                continue
             # An explicit ``extra={key: ...}`` on the logger call wins.
             record_dict.setdefault(key, value)
         return True
@@ -94,15 +95,22 @@ def install_log_filter(logger: logging.Logger | None = None) -> LogContextFilter
     return log_filter
 
 
-def signal_task_started(*, task_id: str | None, task_name: str | None) -> None:
-    """Bind ``task_id`` / ``task_name`` for a Celery task's duration.
+def signal_task_started(*, task_id: str | None, task_name: str | None, task: Any = None) -> None:
+    """Bind ``task_id``, ``task_name``, and propagated context for a Celery task.
 
     Paired with :func:`signal_task_finished` via the postrun signal.
     """
     if not task_id:
         return
-    merged = {**current_log_context.get(), "task_id": task_id, "task_name": task_name}
-    _signal_tokens.set((*_signal_tokens.get(), (task_id, current_log_context.set(merged))))
+    eager = bool(getattr(getattr(task, "request", None), "is_eager", False))
+    incoming_cid, incoming_public = extract_task_context(task) if task is not None else (None, {})
+    public: dict[str, Primitive] = {**incoming_public, "task_id": task_id}
+    if task_name is not None:
+        public["task_name"] = task_name
+    cid = incoming_cid if incoming_cid is not None else (correlation_id.get("") if eager else "")
+    cid_token = correlation_id.set(cid)
+    ctx_token = enter_execution_context(public=public, inherit=eager)
+    _signal_tokens.set((*_signal_tokens.get(), (task_id, ctx_token, cid_token)))
 
 
 def signal_task_finished(*, task_id: str | None) -> None:
@@ -112,9 +120,13 @@ def signal_task_finished(*, task_id: str | None) -> None:
     if task_id not in ids:
         return
     depth = len(ids) - 1 - ids[::-1].index(task_id)
-    _, token = stack[depth]
+    _, ctx_token, cid_token = stack[depth]
     _signal_tokens.set(stack[:depth])
     try:
-        current_log_context.reset(token)
+        exit_execution_context(ctx_token)
     except ValueError:
-        current_log_context.set({})
+        reset_execution_context()
+    try:
+        correlation_id.reset(cid_token)
+    except ValueError:
+        correlation_id.set("")
