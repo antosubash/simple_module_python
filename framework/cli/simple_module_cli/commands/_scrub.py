@@ -7,6 +7,7 @@ runtime dependency set.
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from urllib.parse import unquote
 
 REDACTED = "[Filtered]"
@@ -56,7 +57,7 @@ _DSN_SCHEMES = (
 )
 _DSN_START = re.compile(rf"\b(?:{_DSN_SCHEMES})(?:\+[a-z0-9_.\-]+)?://", re.IGNORECASE)
 _ANY_URL_SEP = re.compile(r"(?<!\s)\s+[a-z][a-z0-9+.\-]{0,30}://", re.IGNORECASE)
-_HOST_PORT_ONLY = re.compile(r"(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._\-]+):\d+(?:/[^\s]*)?(?:\s|$)")
+_HOST_PORT_ONLY = re.compile(r"(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._\-]+):\d+(?:[/#?][^\s]*)?(?:\s|$)")
 _DSN_HOST_START = re.compile(r"[A-Za-z0-9._\-\[:/]")
 _AUTHORITY_END = re.compile(
     r"(?:(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._\-]+)(?::\d+)?(?:/[^\s?#@]*)?|/[^\s?#@]*)"
@@ -104,6 +105,13 @@ def _redact_long_token(match: re.Match[str]) -> str:
 
 def _scrub_dsn_userinfo(text: str) -> str:
     """Redact user:pass@ in DB/cache DSNs in linear time without eating neighboring URLs."""
+    all_ats = [
+        pos
+        for pos in range(len(text) - 1)
+        if text[pos] == "@" and _DSN_HOST_START.match(text, pos + 1, pos + 2)
+    ]
+    if not all_ats:
+        return text
     out: list[str] = []
     cursor = 0
     for match in _DSN_START.finditer(text):
@@ -116,8 +124,10 @@ def _scrub_dsn_userinfo(text: str) -> str:
         next_url = _ANY_URL_SEP.search(text, start, line_end)
         if next_url is not None:
             url_pos = next_url.start()
+            at_idx = bisect_left(all_ats, start)
+            has_at = at_idx < len(all_ats) and all_ats[at_idx] < url_pos
             if (
-                text.find("@", start, url_pos) != -1
+                has_at
                 or text.find(":", start, url_pos) == -1
                 or _HOST_PORT_ONLY.match(text, start, url_pos) is not None
             ):
@@ -125,23 +135,22 @@ def _scrub_dsn_userinfo(text: str) -> str:
         colon = text.find(":", start, seg_end)
         if colon == -1 or any(ch in text[start:colon] for ch in "/@?# \t\r"):
             continue
-        ats = [
-            pos
-            for pos in range(colon + 1, seg_end - 1)
-            if text[pos] == "@" and _DSN_HOST_START.match(text, pos + 1, pos + 2)
-        ]
-        if not ats:
+        lo = bisect_left(all_ats, colon + 1)
+        hi = bisect_left(all_ats, seg_end)
+        if lo >= hi:
             continue
-        chosen = ats[0]
-        for nxt in ats[1:]:
+        chosen = all_ats[lo]
+        for idx in range(lo + 1, hi):
+            nxt = all_ats[idx]
             auth = _AUTHORITY_END.match(text, chosen + 1, seg_end)
             if auth is not None and auth.end() <= nxt:
                 cand = text[chosen + 1 : auth.end()]
                 nxt_auth = _AUTHORITY_END.match(text, nxt + 1, seg_end)
-                nxt_has_dsn_marker = nxt_auth is not None and (
-                    "/" in text[nxt + 1 : nxt_auth.end()] or ":" in text[nxt + 1 : nxt_auth.end()]
+                nxt_cand = text[nxt + 1 : nxt_auth.end()] if nxt_auth is not None else ""
+                nxt_looks_dsn = bool(nxt_cand) and (
+                    "/" in nxt_cand or ":" in nxt_cand or "." not in nxt_cand
                 )
-                if not (not any(c in cand for c in ".:/#") and nxt_has_dsn_marker):
+                if not (not any(c in cand for c in ".:/#") and nxt_looks_dsn):
                     break
             chosen = nxt
         out.extend((text[cursor:start], REDACTED))

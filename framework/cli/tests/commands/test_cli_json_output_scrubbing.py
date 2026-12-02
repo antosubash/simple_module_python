@@ -54,32 +54,30 @@ def test_scrub_text_handles_escaped_quotes_long_values_special_chars_and_encoded
     assert "END_SECRET" not in scrubbed_url
     assert scrubbed_url == f"postgresql://{REDACTED}@db.internal:5432/app"
 
-    special_pw = "postgresql://user:p?a#ss@db.internal:5432/app"
-    scrubbed_special = scrub_text(special_pw)
-    assert "p?a#ss" not in scrubbed_special
-    assert scrubbed_special == f"postgresql://{REDACTED}@db.internal:5432/app"
-
-    slash_pw = scrub_text("postgresql+asyncpg://user:pass/word@db.internal/app")
-    assert "pass/word" not in slash_pw
-    assert slash_pw == f"postgresql+asyncpg://{REDACTED}@db.internal/app"
-
-    space_pw = scrub_text("postgresql://user:pass word@db.internal/app")
-    assert "pass word" not in space_pw
-    assert space_pw == f"postgresql://{REDACTED}@db.internal/app"
-
-    hostless = scrub_text("postgresql+asyncpg://user:pass word@/app?host=/var/run/postgresql")
-    assert "pass word" not in hostless
-    assert hostless == f"postgresql+asyncpg://{REDACTED}@/app?host=/var/run/postgresql"
-
-    at_and_slash = scrub_text("postgresql://svc:first@last/part@db.internal/app")
-    assert "first" not in at_and_slash
-    assert "last/part" not in at_and_slash
-    assert at_and_slash == f"postgresql://{REDACTED}@db.internal/app"
-
-    scheme_in_pw = scrub_text("postgresql://svc:prefix://suffix@db.internal/app")
-    assert "prefix" not in scheme_in_pw
-    assert "suffix" not in scheme_in_pw
-    assert scheme_in_pw == f"postgresql://{REDACTED}@db.internal/app"
+    for raw_case, expected in (
+        (
+            "postgresql://user:p?a#ss@db.internal:5432/app",
+            f"postgresql://{REDACTED}@db.internal:5432/app",
+        ),
+        (
+            "postgresql+asyncpg://user:pass/word@db.internal/app",
+            f"postgresql+asyncpg://{REDACTED}@db.internal/app",
+        ),
+        ("postgresql://user:pass word@db.internal/app", f"postgresql://{REDACTED}@db.internal/app"),
+        (
+            "postgresql+asyncpg://user:pass word@/app?host=/var/run/postgresql",
+            f"postgresql+asyncpg://{REDACTED}@/app?host=/var/run/postgresql",
+        ),
+        (
+            "postgresql://svc:first@last/part@db.internal/app",
+            f"postgresql://{REDACTED}@db.internal/app",
+        ),
+        (
+            "postgresql://svc:prefix://suffix@db.internal/app",
+            f"postgresql://{REDACTED}@db.internal/app",
+        ),
+    ):
+        assert scrub_text(raw_case) == expected
 
     trailing_email = scrub_text(
         "Connected to postgresql://svc:secret@db.internal/app for alice@example.test"
@@ -127,6 +125,11 @@ def test_scrub_text_handles_escaped_quotes_long_values_special_chars_and_encoded
         scrub_text("Connections: redis://cache:6379 and https://alice:pw@example.test")
         == f"Connections: redis://cache:6379 and https://{REDACTED}@example.test"
     )
+    assert (
+        scrub_text("redis://cache:6379?db=0 https://alice:pw@example.test")
+        == f"redis://cache:6379?db=0 https://{REDACTED}@example.test"
+    )
+    assert scrub_text("redis://svc:prefix@part private-tail@cache") == f"redis://{REDACTED}@cache"
     many = scrub_text("redis://u:p@h " * 4000)
     assert "u:p" not in many
     assert many.startswith(f"redis://{REDACTED}@h ")
