@@ -66,15 +66,18 @@ Run these from inside a module package directory:
 
 | Command | What |
 |---|---|
+| `uv run smpy module list [--json]` | List installed modules, active/inactive auth-provider status, versions, mount prefixes, and dependencies. Pass `--json` for machine-readable stdout (logs/warnings routed to stderr, credentials scrubbed). |
 | `uv run smpy module verify` | Build this module's frontend inside a throwaway scaffolded host — catches "works in the monorepo, breaks as a wheel" before you publish. |
 | `uv run smpy module build` | Bundle `<pkg>/assets_src/` into `<pkg>/static/dist/` for `static_mounts()`. |
 
-Both cache the scratch host under `.smpy/verify-host`; pass `--fresh` to rebuild it from scratch.
+Both `verify` and `build` cache the scratch host under `.smpy/verify-host`; pass `--fresh` to rebuild it from scratch.
 
-### Maintenance
+### Inspection & maintenance
 
 | Command | What |
 |---|---|
+| `uv run smpy doctor [--json]` | Run module diagnostics, including migration state and table coverage. Pass `--json` for machine-readable stdout while preserving non-zero exit codes on errors. |
+| `uv run smpy migrations status [--config <ini>] [--json]` | Inspect Alembic branch heads against the configured database (`up_to_date`, `behind`, `uninitialized`, `diverged`, or `no_revisions`). Pass `--json` for machine-readable stdout. |
 | `uv run smpy skills add\|list\|update` | Install or update the bundled agent skills under `.claude/skills/` for use with Claude Code. |
 
 ### Module-contributed plugins

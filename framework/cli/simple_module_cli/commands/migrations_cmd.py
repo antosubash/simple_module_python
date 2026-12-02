@@ -10,11 +10,16 @@ from uuid import uuid4
 
 import typer
 
+from simple_module_cli.commands._json_output import emit_json, redirect_stdout_to_stderr
 from simple_module_cli.migrations._migration_support import (
     NO_ALEMBIC_CONFIG,
     data_upgrade_entry_points,
     resolve_alembic_ini,
     resolve_project_root,
+)
+from simple_module_cli.migrations._status import (
+    collect_migration_status,
+    format_migration_status_human,
 )
 from simple_module_cli.scaffold.case import to_snake_case
 from simple_module_cli.sources._add_install import _default_exec_runner
@@ -160,3 +165,26 @@ def prepare(
     with path.open("x", encoding="utf-8") as output:
         output.write(source)
     typer.echo(f"Prepared {upgrade_id}: {path}. Review it, then run alembic upgrade heads.")
+
+
+@migrations_app.command("status")
+def status_command(
+    config: Annotated[Path | None, typer.Option("--config", help="Host alembic.ini.")] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit machine-readable JSON to stdout."),
+    ] = False,
+) -> None:
+    """Show Alembic branch heads and whether the database is up to date."""
+    if json_output:
+        with redirect_stdout_to_stderr():
+            code, payload = collect_migration_status(config=config)
+        emit_json(payload)
+        raise typer.Exit(code)
+
+    code, payload = collect_migration_status(config=config)
+    if code != 0:
+        typer.echo(f"ERROR: {payload['error']}", err=True)
+        raise typer.Exit(code)
+    typer.echo(format_migration_status_human(payload))
+    raise typer.Exit(code)

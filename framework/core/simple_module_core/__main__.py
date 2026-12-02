@@ -141,7 +141,8 @@ def _discover_extra_locale_sources() -> list[tuple[str, str, Path]]:
     return out
 
 
-def main() -> int:
+def run_doctor_checks() -> tuple[int, list[Diagnostic]]:
+    """Run all doctor checks and return ``(modules_checked, diagnostics)``."""
     # ``make doctor`` exists specifically to surface broken modules. The
     # default (lenient) discovery would silently skip a module whose entry
     # point fails to load, so doctor would report "all clear" while a
@@ -150,7 +151,8 @@ def main() -> int:
     try:
         modules = discover_modules(strict=True)
     except InvalidModuleError as exc:
-        print_diagnostics(
+        return (
+            0,
             [
                 Diagnostic(
                     level=DiagnosticLevel.ERROR,
@@ -163,13 +165,11 @@ def main() -> int:
                         "`make doctor` once resolved."
                     ),
                 )
-            ]
+            ],
         )
-        return 1
 
     if not modules:
-        print("No modules discovered. Is the project installed (`uv sync --all-packages`)?")
-        return 0
+        return 0, []
 
     # Mirror the host: only the configured auth provider is active, so doctor
     # reports on the same module set the app actually boots with.
@@ -223,9 +223,17 @@ def main() -> int:
     for finding in diagnostics:
         if finding.code == MISSING_DEPENDENCY_CODE:
             finding.level = DiagnosticLevel.ERROR
+    return len(modules), diagnostics
+
+
+def main() -> int:
+    modules_checked, diagnostics = run_doctor_checks()
+    if modules_checked == 0 and not diagnostics:
+        print("No modules discovered. Is the project installed (`uv sync --all-packages`)?")
+        return 0
     if not diagnostics:
-        noun = "module" if len(modules) == 1 else "modules"
-        print(f"✓ No issues found: {len(modules)} {noun} checked", file=sys.stderr)
+        noun = "module" if modules_checked == 1 else "modules"
+        print(f"✓ No issues found: {modules_checked} {noun} checked", file=sys.stderr)
         return 0
     print_diagnostics(diagnostics)
 
