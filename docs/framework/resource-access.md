@@ -130,7 +130,7 @@ from simple_module_db.queries.resource_policy import resolve_can, resolve_can_ma
 async def notes_index(
     who: ResourcePrincipal = Depends(resource_principal),
     db=Depends(get_db),
-    params: PageParams = Depends(page_params),
+    params: PageParams = Depends(page_params()),
     inertia=Depends(get_inertia),
 ):
     stmt = NOTE_POLICY.filter(who, ACTION_VIEW, select(Note).order_by(Note.created_at))
@@ -173,11 +173,14 @@ async def notes_show(
   and `ACTION_VIEW` is always checked first; any row the principal may not view
   is omitted from `resolve_can_map` and returns `None` from `resolve_can`, even
   when `ACTION_VIEW` is omitted from `actions`.
-- **No N+1 and truthful with `sharing`.** Each action checks the in-memory
-  `policy.can()` fast path first, then runs at most one batched
-  `policy.filter()` query per chunk for the visible rows where `can()` answered
-  `False`. Empty `rows` or rows fully resolved by `can()` (such as an owner's
-  own rows or a bypass admin) run zero queries.
+- **No N+1 and truthful with `sharing`.** `ACTION_VIEW` checks the in-memory
+  `policy.can()` fast path first and runs at most one batched `policy.filter()`
+  query per chunk for in-scope rows not resolved in memory (such as shared rows,
+  custom-scoped models, or rows with deferred columns). Each remaining action
+  then checks `policy.can()` on the confirmed visible rows and runs at most one
+  batched `policy.filter()` query per chunk where `can()` answered `False`.
+  Empty `rows` or rows fully resolved by `can()` (such as an owner's own rows or
+  a bypass admin) run zero queries.
 - **Caller-controlled action keys.** Output is strictly `dict[str, bool]` over
   the caller-supplied `actions` sequence (defaulting to `view`, `edit`,
   `delete`, `share`); the resolver never derives keys from `bypass_perm`,

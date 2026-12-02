@@ -15,10 +15,10 @@ from simple_module_core.access.resources import (
 )
 from simple_module_core.access.user_directory import chunked
 from sqlalchemy import inspect, select
+from sqlalchemy.exc import NoInspectionAvailable
 
-from simple_module_db.models.mixins import MultiTenantMixin, SoftDeleteMixin
-from simple_module_db.scoping._builtin_scopes import tenant_scope
-from simple_module_db.scoping.tenancy import current_tenant_id, is_all_tenants
+from simple_module_db.scoping._builtin_scopes import soft_delete_scope, tenant_scope
+from simple_module_db.scoping.scopes import ResolvedScope, ScopeFilter, resolve_scopes
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,26 +40,57 @@ def _normalize_actions(actions: Sequence[str]) -> list[str]:
     return normalized
 
 
-def _single_pk(model: type[Any]) -> tuple[str, Any]:
+def _single_pk(model: type[Any]) -> tuple[Any, str, Any, frozenset[str]]:
     mapper = inspect(model)
     if len(mapper.primary_key) != 1:
         raise ValueError(f"{model.__name__} must have a single-column primary key")
     pk_col = mapper.primary_key[0]
     pk_attr = mapper.get_property_by_column(pk_col).key
-    return pk_attr, getattr(model, pk_attr)
+    column_keys = frozenset(attr.key for attr in mapper.column_attrs)
+    return mapper, pk_attr, getattr(model, pk_attr), column_keys
 
 
-def _row_in_scope(model: type[Any], row: Any, session: AsyncSession) -> bool:
-    """Apply built-in soft-delete and tenant scopes before trusting ``policy.can``."""
-    if issubclass(model, SoftDeleteMixin) and getattr(row, "is_deleted", False):
+def _scope_applies(scope: ScopeFilter, model: type[Any], mapper: Any) -> bool:
+    if model in scope._classes:
+        return True
+    if isinstance(scope.applies_to, type):
+        return issubclass(model, scope.applies_to)
+    return bool(scope.applies_to(mapper))
+
+
+def _resolve_model_scopes(
+    session: AsyncSession, model: type[Any], mapper: Any
+) -> tuple[list[ResolvedScope], bool]:
+    """Return active scopes for *model* and whether any custom scope requires SQL."""
+    active: list[ResolvedScope] = []
+    has_custom = False
+    for rs in resolve_scopes(session.sync_session, {}):
+        if not _scope_applies(rs.scope, model, mapper):
+            continue
+        if rs.required:
+            raise rs.scope.missing_error(model.__name__, "read")
+        if not rs.active:
+            continue
+        active.append(rs)
+        if rs.scope not in (soft_delete_scope, tenant_scope):
+            has_custom = True
+    return active, has_custom
+
+
+def _has_unloaded_columns(row: Any, column_keys: frozenset[str]) -> bool:
+    try:
+        state = inspect(row)
+    except NoInspectionAvailable:
         return False
-    if issubclass(model, MultiTenantMixin) and not is_all_tenants():
-        tid = current_tenant_id.get()
-        if tid is None:
-            if tenant_scope.requires_context(session.sync_session):
-                raise tenant_scope.missing_error(model.__name__, "read")
-            return getattr(row, "tenant_id", None) is None
-        return getattr(row, "tenant_id", None) == tid
+    return bool(state.unloaded & column_keys)
+
+
+def _row_passes_builtin_scopes(row: Any, active_scopes: Sequence[ResolvedScope]) -> bool:
+    for rs in active_scopes:
+        if rs.scope is soft_delete_scope and getattr(row, "is_deleted", False):
+            return False
+        if rs.scope is tenant_scope and getattr(row, "tenant_id", None) != rs.value:
+            return False
     return True
 
 
@@ -88,29 +119,46 @@ async def resolve_can_map(
 ) -> dict[Any, dict[str, bool]]:
     """Batch-resolve UI ability flags for *rows* as ``{row_pk: {action: bool}}``.
 
-    Pass *rows* loaded under the active tenant and soft-delete scope. Built-in
-    ``SoftDeleteMixin`` and ``MultiTenantMixin`` scopes are checked before the
-    ``policy.can`` fast path, and ``ACTION_VIEW`` is checked first so any row
-    *principal* cannot view is omitted (preserving the 404-vs-403 invariant).
-    Fallback ``policy.filter`` queries are chunked (at most one query per
-    action per chunk). Output is strictly ``dict[str, bool]`` over *actions* —
-    UI hints only; server-side ``RequiresResource`` remains mandatory.
+    Pass *rows* loaded under the active scopes. Active built-in scopes
+    (``SoftDeleteMixin``, ``MultiTenantMixin``) are enforced before the
+    ``policy.can`` fast path, while active custom scopes and rows with deferred
+    columns fall back to batched scoped SQL. ``ACTION_VIEW`` is checked first so
+    any row *principal* cannot view is omitted (404-vs-403 invariant). Fallback
+    ``policy.filter`` queries are chunked (at most one query per action per
+    chunk). Output is strictly ``dict[str, bool]`` over *actions* — UI hints
+    only; server-side ``RequiresResource`` remains mandatory.
     """
     action_list = _normalize_actions(actions)
-    pk_attr, pk_col = _single_pk(model)
+    mapper, pk_attr, pk_col, column_keys = _single_pk(model)
     if not rows:
         return {}
 
+    active_scopes, has_custom_scope = _resolve_model_scopes(session, model, mapper)
+
     rows_by_id: dict[Any, Any] = {}
+    unloaded_by_id: dict[Any, bool] = {}
     for row in rows:
         row_id = getattr(row, pk_attr)
-        if row_id not in rows_by_id and _row_in_scope(model, row, session):
-            rows_by_id[row_id] = row
+        if row_id in rows_by_id:
+            continue
+        unloaded = _has_unloaded_columns(row, column_keys)
+        if (
+            not unloaded
+            and not has_custom_scope
+            and not _row_passes_builtin_scopes(row, active_scopes)
+        ):
+            continue
+        rows_by_id[row_id] = row
+        unloaded_by_id[row_id] = unloaded
 
     visible_ids: set[Any] = set()
     unknown_view_ids: list[Any] = []
     for row_id, row in rows_by_id.items():
-        if policy.can(principal, ACTION_VIEW, row):
+        if (
+            not unloaded_by_id[row_id]
+            and not has_custom_scope
+            and policy.can(principal, ACTION_VIEW, row)
+        ):
             visible_ids.add(row_id)
         elif row_id is not None:
             unknown_view_ids.append(row_id)
@@ -134,7 +182,7 @@ async def resolve_can_map(
 
         unknown_ids: list[Any] = []
         for row_id, row in visible_rows:
-            if policy.can(principal, action, row):
+            if not unloaded_by_id[row_id] and policy.can(principal, action, row):
                 result[row_id][action] = True
             else:
                 result[row_id][action] = False
