@@ -217,3 +217,35 @@ def test_pre_epoch_expiration_rejected() -> None:
                 expires_in=timedelta(seconds=10),
                 now=pre_epoch_now,
             )
+
+
+def test_dst_aware_clock_uses_elapsed_utc_duration() -> None:
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo("America/New_York")
+    # 2026-11-01 01:45 EDT (UTC-4) -> 30 elapsed minutes later is 01:15 EST (UTC-5).
+    before_fallback = datetime(2026, 11, 1, 1, 45, tzinfo=tz, fold=0)
+    cap = timedelta(minutes=30)
+    url = sign_temporary_url(
+        "/api/x",
+        secret=SECRET_A,
+        purpose="x.read",
+        expires_in=cap,
+        max_ttl=cap,
+        now=before_fallback,
+    )
+    expected_expiry = before_fallback.astimezone(UTC) + cap
+    verified = verify_signed_url(url, secrets=SECRET_A, purpose="x.read", now=before_fallback)
+    assert verified.expires_at == expected_expiry
+
+    # Wall-clock 02:15 EST is 90 elapsed minutes later -> must be rejected as exceeding cap.
+    wall_clock_90m_later = datetime(2026, 11, 1, 2, 15, tzinfo=tz, fold=1)
+    with pytest.raises(ValueError, match="exceeds maximum"):
+        sign_temporary_url(
+            "/api/x",
+            secret=SECRET_A,
+            purpose="x.read",
+            expires_at=wall_clock_90m_later,
+            max_ttl=cap,
+            now=before_fallback,
+        )

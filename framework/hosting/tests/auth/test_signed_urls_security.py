@@ -192,3 +192,57 @@ async def test_request_logging_omits_query_string_and_sentry_scrubs_signature(
     scrubbed = scrub_text(f"GET https://app.example.com{signed}")
     assert sig_value not in scrubbed
     assert f"signature={REDACTED}" in scrubbed
+
+
+async def test_earlier_dependency_failure_still_gets_signed_url_headers() -> None:
+    from fastapi import HTTPException
+
+    async def deny() -> None:
+        raise HTTPException(status_code=403, detail="denied earlier")
+
+    app = make_signed_url_app(public=True, tenant_id="tenant-1")
+    app.add_api_route(
+        "/api/signed/denied",
+        lambda: {"ok": True},
+        methods=["GET"],
+        dependencies=[Depends(deny), Depends(RequiresSignedUrl("exports.denied"))],
+    )
+    signed = sign_temporary_url(
+        "/api/signed/denied",
+        secret=SECRET_1,
+        purpose="exports.denied",
+        tenant_id="tenant-1",
+        expires_in=300,
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://app.example.com"
+    ) as client:
+        resp = await client.get(signed)
+    assert resp.status_code == 403
+    assert resp.headers["referrer-policy"] == "no-referrer"
+    assert resp.headers["cache-control"] == "private, no-store"
+
+
+async def test_root_path_prefix_preserved_in_builder_and_verification() -> None:
+    app = make_signed_url_app(public=True, tenant_id="tenant-1")
+    transport = httpx.ASGITransport(app=app, root_path="/portal")
+    async with httpx.AsyncClient(transport=transport, base_url="https://app.example.com") as client:
+        mint = await client.get("/portal/api/signed/mint-url")
+        assert mint.status_code == 200
+        minted = mint.json()["url"]
+        assert minted.startswith("/portal/api/signed/download?")
+        resp = await client.get(minted)
+    assert resp.status_code == 200
+
+
+def test_malformed_previous_secret_keys_error_omits_secret_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic import ValidationError
+    from simple_module_hosting.config.bootstrap_settings import BootstrapSettings
+
+    leaked = "retired-secret-do-not-log-99999"
+    monkeypatch.setenv("SM_PREVIOUS_SECRET_KEYS", f'["{leaked}"')
+    with pytest.raises(ValidationError) as exc_info:
+        BootstrapSettings(_env_file=None, secret_key=SECRET_1)
+    assert leaked not in str(exc_info.value)

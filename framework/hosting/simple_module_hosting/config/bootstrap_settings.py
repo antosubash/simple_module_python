@@ -32,7 +32,9 @@ PLACEHOLDER_SECRET_KEY = "change-me-in-production"
 class BootstrapSettings(BaseSettings):
     """Pre-DB bootstrap environment knobs."""
 
-    model_config = SettingsConfigDict(env_prefix="SM_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="SM_", env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
 
     def __init__(self, **values: Any) -> None:
         # Discover the project `.env` per instantiation (a handful of stat

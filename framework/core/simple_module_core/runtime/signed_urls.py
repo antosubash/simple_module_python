@@ -166,13 +166,13 @@ def sign_temporary_url(
     """Sign *url* with a mandatory ``expires`` Unix timestamp."""
     if (expires_in is None) == (expires_at is None):
         raise ValueError("Provide exactly one of expires_in or expires_at")
-    current = aware(now) if now is not None else utcnow()
+    current = aware(now).astimezone(UTC) if now is not None else utcnow()
     if expires_in is not None:
         delta = expires_in if isinstance(expires_in, timedelta) else timedelta(seconds=expires_in)
         target = current + delta
     else:
         assert expires_at is not None
-        target = aware(expires_at)
+        target = aware(expires_at).astimezone(UTC)
         delta = target - current
     if delta <= timedelta(0):
         raise ValueError(

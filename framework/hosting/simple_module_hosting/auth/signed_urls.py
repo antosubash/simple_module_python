@@ -98,6 +98,14 @@ def _prepare_target(
     normalized_path = path if path.startswith("/") else f"/{path}"
     if safe_next_or_none(normalized_path) is None:
         raise ValueError("Signed URL path must be a safe same-site relative path")
+    if request is not None:
+        root_path = (request.scope.get("root_path") or "").rstrip("/")
+        if (
+            root_path
+            and normalized_path != root_path
+            and not normalized_path.startswith(f"{root_path}/")
+        ):
+            normalized_path = f"{root_path}{normalized_path}"
     resolved_origin = resolve_signed_url_origin(request=request, app=app, origin=origin)
     target_url = f"{resolved_origin}{normalized_path}" if resolved_origin else normalized_path
 

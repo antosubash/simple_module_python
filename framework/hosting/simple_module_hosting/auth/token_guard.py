@@ -235,13 +235,13 @@ def effective_route(scope: Any) -> Any:
 
 async def token_route_guard(request: HTTPConnection) -> None:
     """App-wide dependency enforcing the rule in this module's docstring."""
-    if not is_token_principal(getattr(request.state, "user", None)):
-        return  # the common case: one attribute read, no tree inspection
     admits, is_signed_url = _route_policy(effective_route(request.scope))
-    if admits:
-        return
     if is_signed_url:
         request.scope.setdefault("state", {})[SIGNED_URL_HEADERS_STATE_KEY] = True
+    if not is_token_principal(getattr(request.state, "user", None)):
+        return
+    if admits:
+        return
     await _refuse_token(request)
 
 
