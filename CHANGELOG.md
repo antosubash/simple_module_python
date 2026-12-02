@@ -60,6 +60,10 @@ All notable changes to this project are documented in this file. The format is b
 - Users: mark the Profile page `full_name` field `required`, display the 200-character limit hint linked via `aria-describedby`, and sync the input to the server-trimmed name on save (#1346).
 - Users: add typed OpenAPI responses to built-in auth routes (`TokenRevokeResponse` on `DELETE /api/users/auth/token`, `302`/`303` `RedirectResponse` on OAuth `/login` and `303` on `/callback`, and `{"type": "null"}` on stock `fastapi-users` reset/verify endpoints) so `smpy gen` emits zero `untyped response` warnings for `users` (#1348).
 
+### Removed
+
+- Auth: remove the deprecated `Request` calling convention on `auth.contracts.events.session_logout_event` (scheduled for removal in `0.0.52`); pass the validated session `UserContext | None` directly (#1129).
+
 ## [0.0.51] — 2026-11-29
 
 ### Added
