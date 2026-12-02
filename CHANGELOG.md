@@ -36,6 +36,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- i18n / Docs: bump `react-i18next` from 17.x to 18.x in `@simple-module-py/i18n`, raising the minimum supported Node.js prerequisite in `docs/guide/installation.md` from Node.js 20+ to Node.js 22.12+ (matching Vite 8.4's `>=22.12.0` requirement on Node 22).
 - Users: **Behaviour change:** OAuth signups under `allow_signup` (for providers not in `oauth_signup_providers`) now receive `signup_default_role` instead of the hard-coded `user` role, matching local self-signup (#1332).
 
 ### Fixed
