@@ -19,6 +19,7 @@ from _file_storage_worker_support import worker_db as worker_db
 from file_storage.backends import build_backend
 from file_storage.backends.filesystem import FilesystemBackend
 from file_storage.core.settings import FileStorageSettings
+from simple_module_test import CapturedTasks
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -92,7 +93,7 @@ async def authenticated_client(authenticated_client, admin_tenant_id):
 
 
 @pytest.fixture
-def checksum_calls(monkeypatch) -> list[tuple]:
+def checksum_calls(captured_tasks: CapturedTasks) -> CapturedTasks:
     """Capture ``enqueue_after_commit`` instead of running the (eager) task.
 
     The test Celery app is eager, so an enqueue would run
@@ -101,13 +102,7 @@ def checksum_calls(monkeypatch) -> list[tuple]:
     ``test_file_storage_upload_tasks``; request tests only need to see that it
     was asked for.
     """
-    import background_tasks
-
-    calls: list[tuple] = []
-    monkeypatch.setattr(
-        background_tasks, "enqueue_after_commit", lambda db, task, *a, **kw: calls.append((task, a))
-    )
-    return calls
+    return captured_tasks
 
 
 @pytest.fixture

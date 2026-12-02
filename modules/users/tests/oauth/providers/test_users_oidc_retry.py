@@ -3,12 +3,14 @@
 import asyncio
 import logging
 import threading
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
+from simple_module_test import TestClock
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
@@ -28,11 +30,11 @@ DISCOVERY = {
 
 
 @pytest.fixture
-def clock(monkeypatch):
+def clock(clock: TestClock, monkeypatch: pytest.MonkeyPatch) -> TestClock:
     from users.oauth import oidc_retry
 
-    clock = SimpleNamespace(now=1000.0)
-    monkeypatch.setattr(oidc_retry, "monotonic", lambda: clock.now)
+    clock.freeze(datetime(2026, 1, 1, tzinfo=UTC))
+    monkeypatch.setattr(oidc_retry, "monotonic", clock.timestamp)
     return clock
 
 
@@ -99,7 +101,7 @@ async def test_login_recovers_without_restart_and_keeps_domain_policy(httpx_mock
     app.state.users.settings.oauth_trusted_email_domains = {"oidc": ["staff.example"]}
     _build_oauth_clients(app)
     placeholder = app.state.users.oauth_clients["oidc"]
-    clock.now += 30
+    clock.advance(30)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -129,10 +131,10 @@ async def test_backoff_doubles_and_caps_at_ten_minutes(httpx_mock, clock, outage
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
         for attempts, delay in enumerate((30, 60, 120, 240, 480, 600, 600), start=1):
-            clock.now += delay - 0.01
+            clock.advance(delay - 0.01)
             assert (await client.get(LOGIN_URL)).status_code == 503
             assert len(httpx_mock.get_requests()) == attempts
-            clock.now += 0.01
+            clock.advance(0.01)
             assert (await client.get(LOGIN_URL)).status_code == 503
             assert len(httpx_mock.get_requests()) == attempts + 1
 
@@ -149,7 +151,7 @@ async def test_concurrent_logins_share_one_discovery_attempt(httpx_mock, clock, 
     )
     app = _app()
     _build_oauth_clients(app)
-    clock.now += 30
+    clock.advance(30)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -172,7 +174,7 @@ async def test_settings_reload_resets_backoff_and_can_disable_provider(httpx_moc
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        clock.now += 30
+        clock.advance(30)
         assert (await client.get(LOGIN_URL)).status_code == 503
         original = app.state.users.oauth_clients["oidc"]
         app.state.users.settings = app.state.users.settings.model_copy(
@@ -181,11 +183,11 @@ async def test_settings_reload_resets_backoff_and_can_disable_provider(httpx_moc
         await bus.publish(SettingsReloaded(package="users", changed=()))
         assert app.state.users.oauth_clients["oidc"] is not original
         assert len(httpx_mock.get_requests()) == 3
-        clock.now += 29
+        clock.advance(29)
         assert (await client.get(LOGIN_URL)).status_code == 503
         assert len(httpx_mock.get_requests()) == 3
         httpx_mock.add_response(url=DISCOVERY_URL, json=DISCOVERY)
-        clock.now += 1
+        clock.advance(1)
         response = await client.get(LOGIN_URL)
         assert response.status_code == 302
         assert httpx.URL(response.headers["location"]).params["client_id"] == "new-client"
@@ -238,7 +240,7 @@ async def test_reload_during_discovery_cannot_restore_disabled_provider(httpx_mo
     app = _app()
     _build_oauth_clients(app)
     started, release = _blocked_discovery(httpx_mock)
-    clock.now += 30
+    clock.advance(30)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -262,7 +264,7 @@ async def test_cancelled_login_keeps_shared_discovery_result(httpx_mock, clock, 
     app = _app()
     _build_oauth_clients(app)
     started, release = _blocked_discovery(httpx_mock, status_code=200 if recovers else 503)
-    clock.now += 30
+    clock.advance(30)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -274,6 +276,6 @@ async def test_cancelled_login_keeps_shared_discovery_result(httpx_mock, clock, 
                 await login
         finally:
             release.set()
-        clock.now += elapsed
+        clock.advance(elapsed)
         assert (await client.get(LOGIN_URL)).status_code == (302 if recovers else 503)
     assert len(httpx_mock.get_requests()) == 2

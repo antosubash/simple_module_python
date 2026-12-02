@@ -19,6 +19,9 @@ _HEADLINE_FIXTURES = (
     "app",
     "client",
     "authenticated_client",
+    "clock",
+    "override_flags",
+    "captured_tasks",
 )
 
 

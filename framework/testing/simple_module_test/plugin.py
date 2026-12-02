@@ -35,9 +35,12 @@ from simple_module_test.app.fixtures import (  # noqa: F401
 from simple_module_test.app.process_state import _reset_process_state  # noqa: F401
 from simple_module_test.db._compile_cache import share_sqlite_compile_cache
 from simple_module_test.db.redis_server import redis_server  # noqa: F401
+from simple_module_test.fakes.clock import clock  # noqa: F401
 from simple_module_test.fakes.fake_events import FakeEventBus
+from simple_module_test.fakes.feature_flags import override_flags  # noqa: F401
 from simple_module_test.fakes.mail import captured_mail  # noqa: F401
 from simple_module_test.fakes.oidc_issuer import oidc_test_issuer  # noqa: F401
+from simple_module_test.fakes.tasks import captured_tasks  # noqa: F401
 from simple_module_test.web.tenant_client import tenant_client  # noqa: F401
 
 

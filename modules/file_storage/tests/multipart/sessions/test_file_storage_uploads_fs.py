@@ -72,9 +72,11 @@ async def test_full_flow_creates_a_stored_file_and_publishes_the_event(
     assert download.status_code == 200
     assert download.content == data
     assert [e.file_id for e in seen] == [uuid.UUID(file["id"])]
-    assert checksum_calls == [
-        (constants.Task.COMPUTE_CHECKSUM, (file["id"], file["key"].split("/")[0]))
-    ]
+    checksum_calls.assert_enqueued(
+        constants.Task.COMPUTE_CHECKSUM,
+        args=(file["id"], file["key"].split("/")[0]),
+        count=1,
+    )
 
     # A retried complete answers with the same file and publishes nothing new.
     again = await authenticated_client.post(f"{API}/uploads/{session['id']}/complete", json={})
@@ -258,19 +260,28 @@ class TestOwnership:
             assert [r.tenant_id for r in rows] == [owner.tenant_id]
 
 
-def test_no_checksum_task_without_background_tasks(checksum_calls):
+async def test_no_checksum_task_without_background_tasks(db_session, checksum_calls):
+    import time
     from types import SimpleNamespace
 
     from file_storage.multipart.checksum import schedule_checksum
+    from simple_module_db import finalize_session
+    from simple_module_db.engine.transaction import SESSION_START_KEY
 
     file_id = uuid.uuid4()
     bare = SimpleNamespace(state=SimpleNamespace())
-    assert schedule_checksum(bare, object(), file_id, "t") is False
-    assert checksum_calls == []
+    assert schedule_checksum(bare, db_session, file_id, "t") is False
+    checksum_calls.assert_not_enqueued()
 
+    db_session.info[SESSION_START_KEY] = time.perf_counter()
     wired = SimpleNamespace(state=SimpleNamespace(background_tasks=object()))
-    assert schedule_checksum(wired, object(), file_id, "t") is True
-    assert checksum_calls == [(constants.Task.COMPUTE_CHECKSUM, (str(file_id), "t"))]
+    assert schedule_checksum(wired, db_session, file_id, "t") is True
+    checksum_calls.assert_not_enqueued()
+
+    await finalize_session(db_session)
+    checksum_calls.assert_enqueued(
+        constants.Task.COMPUTE_CHECKSUM, args=(str(file_id), "t"), count=1
+    )
 
 
 def test_the_part_route_gets_a_body_limit_of_one_part(app, storage):

@@ -261,3 +261,26 @@ class TestEnqueueAfterCommit:
         await finalize_session(session)
 
         app.send_task.assert_called_once_with("orders.ship", args=[7], kwargs={}, task_id=task_id)
+
+    async def test_captured_tasks_preserves_commit_and_rollback(
+        self, db_session: RequestSession, captured_tasks
+    ) -> None:
+        # Request-managed session whose only write is scheduling a task:
+        # mark_written() must keep finalize_session from rolling it back.
+        db_session.info[SESSION_START_KEY] = time.perf_counter()
+
+        tid = enqueue_after_commit(db_session, "demo.first", 1, "a", flag=True)
+        assert tid
+        captured_tasks.assert_not_enqueued()
+
+        await finalize_session(db_session)
+
+        matches = captured_tasks.assert_enqueued(
+            "demo.first", args=(1, "a"), kwargs={"flag": True}, count=1
+        )
+        assert matches[0].task_id == tid
+
+        captured_tasks.clear()
+        enqueue_after_commit(db_session, "demo.rolled_back", 99)
+        await rollback_session(db_session)
+        captured_tasks.assert_not_enqueued()

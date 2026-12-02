@@ -92,3 +92,15 @@ def test_autouse_reset_clears_state_left_by_a_previous_test() -> None:
     # The autouse ``_reset_process_state`` fixture ran before this test.
     assert not mail_transport_installed()
     assert not sentry.is_enabled()
+
+
+def test_reset_process_state_clears_clock_override() -> None:
+    from datetime import UTC, datetime
+
+    from simple_module_core.runtime.datetimes import set_clock, utcnow
+
+    fixed = datetime(2020, 1, 1, tzinfo=UTC)
+    set_clock(lambda: fixed)
+    assert utcnow() == fixed
+    reset_process_state()
+    assert utcnow() != fixed

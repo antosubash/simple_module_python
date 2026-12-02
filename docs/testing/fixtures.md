@@ -20,6 +20,9 @@ The `settings` fixture pins `vite_dev_url` to `http://localhost:5050`.
 | `client` | function | `httpx.AsyncClient` | Anonymous HTTP calls to the app. |
 | `authenticated_client` | function | `httpx.AsyncClient` | Admin-scoped HTTP calls — carries a signed session cookie. |
 | `captured_mail` | function | `CapturedMail` | Asserting on outgoing mail: installs a recording sender (`.messages`, `.to(address)`) as the process mail sender. |
+| `clock` | function | `TestClock` | Freezing or advancing `simple_module_core.runtime.datetimes.utcnow()` (`freeze()`, `advance()`, `reset()`, `.now`, `.timestamp()`). |
+| `override_flags` | function | `FlagOverrides` | Overriding feature flags on `app.state.sm.feature_flags` (system or per-tenant) with automatic teardown restore. |
+| `captured_tasks` | function | `CapturedTasks` | Recording `enqueue_after_commit` and Celery dispatches (`.calls`, `.clear()`, `.assert_enqueued(...)`) without executing tasks. |
 | `oidc_test_issuer` | function | `OidcTestIssuer` | Testing an OpenID Connect sign-in without an IdP: an RSA signing key with `jwks()`, `discovery()` and `sign(claims)`. |
 
 All fixtures are **function-scoped** — each test gets its own. The SQLite database is in-memory; tearing down and re-creating is cheap. The first schema each process builds is kept as a template and copied into every later empty in-memory database with SQLite's backup API, so `CREATE TABLE` runs once per worker rather than once per test (`simple_module_test.db._sqlite_template`). A database that already has tables is never overwritten. Those engines also share one SQLAlchemy dialect and compiled-statement cache (`simple_module_test.db._compile_cache`), so SQL compiled in one test is reused by the next; the cache key carries no data, only statement structure. The patch applies to the whole pytest process; set `SM_TEST_SEPARATE_COMPILE_CACHES=1` to skip it.
@@ -199,22 +202,54 @@ Overrides applied to `app` persist for the lifetime of the fixture — no need t
 
 ## Time-sensitive tests
 
-Use `freezegun`:
+Use the `clock` fixture (`TestClock`), which installs a `ContextVar`-scoped override inside `simple_module_core.runtime.datetimes.utcnow()` and resets automatically on teardown:
 
 ```python
-from freezegun import freeze_time
+from datetime import UTC, datetime
+
+from simple_module_core.runtime.datetimes import utcnow
 
 
-@pytest.mark.asyncio
-async def test_order_timestamps(db_session):
-    with freeze_time("2026-01-01T12:00:00Z"):
-        order = Order(customer_email="a@b.c", total=Decimal("1"))
-        db_session.add(order)
-        await db_session.flush()
-        assert order.created_at.isoformat().startswith("2026-01-01T12:00:00")
+async def test_expiring_token(clock):
+    clock.freeze(datetime(2026, 1, 1, 12, 0, tzinfo=UTC))
+    issued_at = utcnow()
+    assert issued_at == datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+    clock.advance(minutes=15)
+    assert utcnow() == datetime(2026, 1, 1, 12, 15, tzinfo=UTC)
+    assert clock.now == datetime(2026, 1, 1, 12, 15, tzinfo=UTC)
 ```
 
+`clock.freeze(...)` accepts an aware `datetime`, an ISO-8601 string with an offset, or `None` (freezes at the current UTC instant, or keeps the existing frozen instant if already frozen); naive datetimes (including `tzinfo` implementations whose `utcoffset()` returns `None`) raise `ValueError`. `clock.advance(...)` accepts seconds, a `timedelta`, or `seconds=`/`minutes=`/`hours=`/`days=` keyword arguments. `clock` controls `simple_module_core.runtime.datetimes.utcnow()` (note that `AuditMixin.created_at` uses `datetime.now(UTC)` directly as its column default) and never monkeypatches `time.monotonic` — pass `clock.timestamp` to helpers that accept a float clock callable (such as `InProcessLeaseBackend` or `InProcessWindowStore`). Activating a clock override when `SM_ENVIRONMENT` is outside `development`/`testing` raises `RuntimeError`.
+
 Don't rely on `datetime.now()` assertions with tolerance windows — they're flaky and slower to read.
+
+## Selective fakes (`override_flags`, `captured_tasks`)
+
+`override_flags` wraps `app.state.sm.feature_flags` (`FeatureFlagRegistry.set_override`) with automatic teardown restoration and zero coupling to the `feature_flags` module:
+
+```python
+async def test_beta_endpoint(authenticated_client, override_flags):
+    override_flags("orders.beta_export", True)
+    resp = await authenticated_client.get("/api/orders/export")
+    assert resp.status_code == 200
+
+    with override_flags("orders.beta_export", False, tenant_id="tenant-1"):
+        ...
+```
+
+For a standalone `FeatureFlagRegistry` or an app built with `create_app(...)`, instantiate `FlagOverrides(target)` directly.
+
+`captured_tasks` intercepts Celery dispatch (`Celery.send_task`, `Task.apply_async`, and `Signature.apply_async`) so tests can verify background dispatches without running eager task bodies, while keeping `enqueue_after_commit` transaction commit/rollback semantics intact:
+
+```python
+async def test_export_enqueues_job(authenticated_client, captured_tasks):
+    resp = await authenticated_client.post("/api/orders/export")
+    assert resp.status_code == 202
+    captured_tasks.assert_enqueued("orders.build_export", count=1)
+    captured_tasks.clear()
+    captured_tasks.assert_not_enqueued()
+```
 
 ## Mocking external services
 
