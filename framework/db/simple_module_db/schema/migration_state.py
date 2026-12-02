@@ -43,9 +43,7 @@ def database_exists(database_url: str) -> bool:
 
 def effective_heads(script: ScriptDirectory) -> frozenset[str]:
     """Return Alembic's effective heads (matching what ``upgrade heads`` stamps)."""
-    if hasattr(script, "get_revisions"):
-        return frozenset(rev.revision for rev in script.get_revisions("heads") if rev is not None)
-    return frozenset(script.get_heads())
+    return frozenset(rev.revision for rev in script.get_revisions("heads") if rev is not None)
 
 
 def _heads(alembic_ini: Path) -> frozenset[str]:

@@ -89,9 +89,10 @@ def resolve_head_revisions(alembic_ini_path: str | None = None) -> tuple[str, ..
     database as up to date no matter what state it was actually in.
     """
     from alembic.util.exc import CommandError
+    from simple_module_db.schema.migration_state import effective_heads
 
     try:
-        return tuple(script_directory(alembic_ini_path).get_heads())
+        return tuple(sorted(effective_heads(script_directory(alembic_ini_path))))
     except (CommandError, FileNotFoundError) as exc:
         logger.debug("Alembic not available: %s", exc)
         return ()

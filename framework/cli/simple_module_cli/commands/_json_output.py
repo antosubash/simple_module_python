@@ -65,7 +65,12 @@ _DSN_SCHEMES = (
 )
 _DSN_USERINFO = re.compile(
     rf"(?P<scheme>\b(?:{_DSN_SCHEMES})(?:\+[a-z0-9_.\-]+)?://)"
-    r"[^:/@?#\r\n\s]*:[^\r\n]*?@(?=[A-Za-z0-9._\-\[:])",
+    r"[^:/@?#\r\n\s]*:(?:(?!://)[^\r\n])*@(?=[A-Za-z0-9._\-\[:/])",
+    re.IGNORECASE,
+)
+_UNCLOSED_DSN = re.compile(
+    rf"(?P<scheme>\b(?:{_DSN_SCHEMES})(?:\+[a-z0-9_.\-]+)?://)"
+    r"[^:/@?#\r\n\s]*:(?:(?!://)[^\r\n@])*$",
     re.IGNORECASE,
 )
 # Generic URL userinfo: scheme://user:pass@ or scheme://user@.
@@ -115,7 +120,8 @@ def _scrub_patterns(text: str) -> str:
 
 
 def _trim_incomplete_tail(text: str) -> str:
-    """Drop an incomplete trailing token/URL when pre-slicing oversized inputs."""
+    """Drop an incomplete trailing token/URL or unclosed DSN when pre-slicing oversized inputs."""
+    text = _UNCLOSED_DSN.sub(rf"\g<scheme>{REDACTED}", text)
     if not text or text[-1].isspace():
         return text
     idx = len(text) - 1
@@ -239,24 +245,16 @@ def _drain_and_finalize(capture: Any | None, sink: _ScrubbingStream) -> None:
 
 @contextmanager
 def redirect_stdout_to_stderr() -> Generator[None]:
-    """Route stray prints, fd-1/fd-2 writes, and logging handlers to scrubbed stderr.
-
-    Ensures ``--json`` commands emit only a single valid JSON document on stdout
-    even when module imports, discovery, or libraries log or print during work.
-    """
+    """Route stray prints, fd-1/fd-2 writes, and logging handlers to scrubbed stderr."""
     original_stdout = sys.stdout
     original_stderr = sys.stderr
     scrubbing_stderr = _ScrubbingStream(original_stderr)
     rebound: list[tuple[logging.StreamHandler[Any], Any]] = []
     targets = {id(original_stdout), id(sys.__stdout__), id(original_stderr), id(sys.__stderr__)}
-    for handler in _iter_stream_handlers():
-        if id(handler.stream) in targets:
-            rebound.append((handler, handler.stream))
-            handler.stream = scrubbing_stderr
 
     with ExitStack() as stack:
-        fd_capture: Any = None
-        try:
+        active_sink: Any = scrubbing_stderr
+        with suppress(AttributeError, OSError, io.UnsupportedOperation):
             out_fd = original_stdout.fileno()
             err_fd = original_stderr.fileno()
             if out_fd != err_fd:
@@ -274,14 +272,17 @@ def redirect_stdout_to_stderr() -> Generator[None]:
                 stack.callback(_restore_fd, out_fd, saved_out, original_stdout)
                 os.dup2(fd_capture.fileno(), out_fd)
                 os.dup2(fd_capture.fileno(), err_fd)
-            else:
-                stack.callback(scrubbing_stderr.finalize)
-        except (AttributeError, OSError, io.UnsupportedOperation):
-            if fd_capture is None:
-                stack.callback(scrubbing_stderr.finalize)
+                # Share the captured fd so raw and Python writes stay ordered before scrubbing.
+                active_sink = original_stderr
+        if active_sink is scrubbing_stderr:
+            stack.callback(scrubbing_stderr.finalize)
 
+        for handler in _iter_stream_handlers():
+            if id(handler.stream) in targets:
+                rebound.append((handler, handler.stream))
+                handler.stream = active_sink
         stack.callback(_restore_handlers, rebound)
-        with redirect_stdout(scrubbing_stderr), redirect_stderr(scrubbing_stderr):
+        with redirect_stdout(active_sink), redirect_stderr(active_sink):
             yield
 
 

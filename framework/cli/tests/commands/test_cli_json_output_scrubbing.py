@@ -67,6 +67,15 @@ def test_scrub_text_handles_escaped_quotes_long_values_special_chars_and_encoded
     assert "pass word" not in space_pw
     assert space_pw == f"postgresql://{REDACTED}@db.internal/app"
 
+    hostless = scrub_text("postgresql+asyncpg://user:pass word@/app?host=/var/run/postgresql")
+    assert "pass word" not in hostless
+    assert hostless == f"postgresql+asyncpg://{REDACTED}@/app?host=/var/run/postgresql"
+
+    at_and_slash = scrub_text("postgresql://svc:first@last/part@db.internal/app")
+    assert "first" not in at_and_slash
+    assert "last/part" not in at_and_slash
+    assert at_and_slash == f"postgresql://{REDACTED}@db.internal/app"
+
     encoded_query = "https://example.test/cb?%70assword=my_secret&%63ode=auth999&page=2"
     scrubbed_query = scrub_text(encoded_query)
     assert "my_secret" not in scrubbed_query
@@ -89,6 +98,11 @@ def test_scrub_text_truncation_never_exposes_url_credentials() -> None:
     scrubbed_huge = scrub_text(huge)
     assert "huge-pass" not in scrubbed_huge
     assert scrubbed_huge.endswith(TRUNCATED)
+
+    unclosed_dsn = "postgresql://u:secret-prefix " + ("x" * (MAX_TEXT * 4)) + "@db/app"
+    scrubbed_unclosed = scrub_text(unclosed_dsn)
+    assert "secret-prefix" not in scrubbed_unclosed
+    assert scrubbed_unclosed.endswith(TRUNCATED)
 
 
 def test_scrubbing_stream_bounds_unterminated_lines_and_recovers() -> None:
@@ -143,7 +157,9 @@ def test_subprocess_fd1_cached_stdout_and_noisy_plugin_scrubbed_and_isolated() -
         "import simple_module_core.__main__ as core_doctor\n"
         "def _checks():\n"
         "    os.write(1, b'doctor fd1 postgresql://u:fd1pass?a#b@db/app\\n')\n"
-        "    os.write(2, b'doctor fd2 password=fd2secret\\n')\n"
+        "    os.write(2, b'doctor fd2 password=')\n"
+        "    sys.stderr.write('fd2splitsecret\\n')\n"
+        "    sys.stderr.flush()\n"
         "    cached_stdout.write('cached buffered line without flush')\n"
         "    return 1, []\n"
         "core_doctor.run_doctor_checks = _checks\n"
@@ -163,7 +179,7 @@ def test_subprocess_fd1_cached_stdout_and_noisy_plugin_scrubbed_and_isolated() -
     assert data["modules_checked"] == 1
     assert "cached buffered line" not in proc.stdout
     assert "cached buffered line" in proc.stderr
-    for leaked in ("plugsecret", "fd1pass?a#b", "fd2secret"):
+    for leaked in ("plugsecret", "fd1pass?a#b", "fd2splitsecret"):
         assert leaked not in proc.stdout
         assert leaked not in proc.stderr
     assert REDACTED in proc.stderr

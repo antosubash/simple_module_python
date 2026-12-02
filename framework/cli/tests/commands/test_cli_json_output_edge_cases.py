@@ -54,15 +54,17 @@ def test_migrations_status_dotenv_and_revision_errors_emit_json(alembic_host, mo
     def _bad_dotenv(*_args, **_kwargs):
         raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
 
-    monkeypatch.setattr("simple_module_core.settings.dotenv.parse_dotenv", _bad_dotenv)
-    res_dotenv = runner.invoke(app, ["migrations", "status", "--json"])
+    with monkeypatch.context() as m:
+        m.delenv("SM_DATABASE_URL", raising=False)
+        m.delenv("sm_database_url", raising=False)
+        m.setattr("simple_module_core.settings.dotenv.parse_dotenv", _bad_dotenv)
+        res_dotenv = runner.invoke(app, ["migrations", "status", "--json"])
     assert res_dotenv.exit_code == 1
     dotenv_data = json.loads(res_dotenv.stdout)
     assert dotenv_data["ok"] is False
     assert dotenv_data["status"] == "error"
     assert dotenv_data["error"]
 
-    monkeypatch.undo()
     monkeypatch.setenv("SM_DATABASE_URL", "sqlite+aiosqlite:///./test.db")
 
     async def _state(database_url: str, alembic_ini: str | Path, *, script=None) -> MigrationState:
@@ -189,6 +191,11 @@ def test_migrations_status_depends_on_effective_heads_up_to_date(
     cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db_file}")
     alembic_command.upgrade(cfg, "heads")
 
+    # Process env lowercase sm_database_url must beat uppercase SM_DATABASE_URL in .env.
+    (root / ".env").write_text(
+        f"SM_DATABASE_URL=sqlite+aiosqlite:///{tmp_path / 'empty_dotenv.db'}\n",
+        encoding="utf-8",
+    )
     monkeypatch.delenv("SM_DATABASE_URL", raising=False)
     monkeypatch.setenv("sm_database_url", f"sqlite+aiosqlite:///{db_file}")
     res = runner.invoke(app, ["migrations", "status", "--json"])
