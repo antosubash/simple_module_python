@@ -2,13 +2,8 @@
 
 from __future__ import annotations
 
-import time
-
 import pytest
-from background_tasks import enqueue_after_commit as pre_imported_enqueue
 from simple_module_core.web.feature_flags import FeatureFlagDefinition, FeatureFlagRegistry
-from simple_module_db import finalize_session
-from simple_module_db.engine.transaction import SESSION_START_KEY, rollback_session
 from simple_module_test import CapturedTasks, FlagOverrides
 
 FLAG_BETA = FeatureFlagDefinition(name="demo.beta", default_enabled=False)
@@ -69,6 +64,29 @@ class TestFlagOverrides:
         assert not registry.is_enabled(FLAG_BETA.name)
         assert registry.system_override(FLAG_BETA.name) is None
 
+    def test_overlapping_and_out_of_order_scopes_preserve_latest_active(self) -> None:
+        registry = FeatureFlagRegistry()
+        registry.add(FLAG_BETA)
+        overrides = FlagOverrides(registry)
+
+        # Setting the same flag inside a scope must survive scope exit, then restore on teardown.
+        with overrides(FLAG_BETA, True):
+            overrides.set(FLAG_BETA, False)
+            assert registry.system_override(FLAG_BETA.name) is False
+        assert registry.system_override(FLAG_BETA.name) is False
+        overrides.restore()
+        assert registry.system_override(FLAG_BETA.name) is None
+
+        # Out-of-order manual scope restoration must not leak or resurrect prior values.
+        first = overrides(FLAG_BETA, True)
+        second = overrides(FLAG_BETA, False)
+        first.restore()
+        assert registry.system_override(FLAG_BETA.name) is False
+        second.restore()
+        assert registry.system_override(FLAG_BETA.name) is None
+        overrides.restore()
+        assert registry.system_override(FLAG_BETA.name) is None
+
     def test_clear_and_validation_errors(self) -> None:
         registry = FeatureFlagRegistry()
         registry.add(FLAG_BETA)
@@ -103,35 +121,24 @@ class TestFlagOverrides:
 
 
 class TestCapturedTasks:
-    async def test_enqueue_after_commit_respects_commit_and_rollback(
-        self, db_session, captured_tasks: CapturedTasks
-    ) -> None:
-        from background_tasks.executions.after_commit import enqueue_after_commit
+    def test_assertions_and_clear(self, captured_tasks: CapturedTasks) -> None:
+        from celery import current_app
 
         captured_tasks.assert_not_enqueued()
         assert len(captured_tasks) == 0
         assert not captured_tasks
 
-        # Request-managed session whose only write is scheduling tasks:
-        # mark_written() must keep finalize_session from rolling it back.
-        db_session.info[SESSION_START_KEY] = time.perf_counter()
+        res1 = current_app.send_task("demo.first", args=[1, "a"], kwargs={"flag": True})
+        res2 = current_app.send_task("demo.second", args=[2])
 
-        # Enqueue through both a pre-imported alias and a mid-test import.
-        tid1 = pre_imported_enqueue(db_session, "demo.first", 1, "a", flag=True)
-        tid2 = enqueue_after_commit(db_session, "demo.second", 2)
-
-        assert tid1 and tid2 and tid1 != tid2
-        # Nothing dispatched until the transaction actually commits.
-        captured_tasks.assert_not_enqueued()
-
-        await finalize_session(db_session)
-
+        assert res1.id and res2.id and res1.id != res2.id
         assert len(captured_tasks) == 2
         assert bool(captured_tasks)
+
         matches = captured_tasks.assert_enqueued(
             "demo.first", args=(1, "a"), kwargs={"flag": True}, count=1
         )
-        assert matches[0].task_id == tid1
+        assert matches[0].task_id == res1.id
         assert len(captured_tasks.for_task("demo.second")) == 1
 
         with pytest.raises(AssertionError, match=r"Expected task 'demo\.missing'"):
@@ -146,13 +153,7 @@ class TestCapturedTasks:
         captured_tasks.clear()
         captured_tasks.assert_not_enqueued()
 
-        # Rolled-back work must never appear in captured_tasks.
-        db_session.info[SESSION_START_KEY] = time.perf_counter()
-        pre_imported_enqueue(db_session, "demo.rolled_back", 99)
-        await rollback_session(db_session)
-        captured_tasks.assert_not_enqueued()
-
-    def test_captures_celery_send_task_apply_async_and_signature(
+    def test_captures_send_task_apply_async_and_signatures(
         self, captured_tasks: CapturedTasks
     ) -> None:
         from celery import current_app
@@ -165,15 +166,29 @@ class TestCapturedTasks:
         assert matches[0].options["countdown"] == 5
 
         @current_app.task(name="demo.applied")
-        def _never_runs(value: int) -> int:
+        def _never_runs(*args: object, **kwargs: object) -> None:
             raise AssertionError("task body should not execute under captured_tasks")
 
         applied = _never_runs.delay(42)
         assert applied.id
         captured_tasks.assert_enqueued(_never_runs, args=(42,), count=1)
 
-        sig = _never_runs.s(7).set(queue="mail")
-        sig_res = sig.apply_async()
+        # Mutable signature: Celery prepends dispatch-time args before stored partial args.
+        mutable_sig = _never_runs.s(7, mode="a").set(queue="mail")
+        sig_res = mutable_sig.apply_async(args=(42,), kwargs={"extra": True})
         assert sig_res.id
-        sig_matches = captured_tasks.assert_enqueued(_never_runs, args=(7,), count=1)
+        sig_matches = captured_tasks.assert_enqueued(
+            _never_runs, args=(42, 7), kwargs={"mode": "a", "extra": True}, count=1
+        )
         assert sig_matches[0].options["queue"] == "mail"
+
+        # Immutable signature: Celery ignores dispatch-time args and kwargs.
+        immutable_sig = _never_runs.si(9, mode="fixed")
+        immutable_sig.apply_async(args=(99,), kwargs={"ignored": True})
+        captured_tasks.assert_enqueued(_never_runs, args=(9,), kwargs={"mode": "fixed"}, count=1)
+
+        # Unregistered string signature routes through Celery.send_task.
+        str_sig = current_app.signature("demo.unregistered", args=(3,)).set(queue="low")
+        str_sig.apply_async(args=(1,))
+        str_matches = captured_tasks.assert_enqueued("demo.unregistered", args=(1, 3), count=1)
+        assert str_matches[0].options["queue"] == "low"

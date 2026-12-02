@@ -17,6 +17,8 @@ from simple_module_core.web.feature_flags import (
     flag_name,
 )
 
+_FlagKey = tuple[str, str | None]
+
 
 def _resolve_registry(target: Any) -> FeatureFlagRegistry:
     if isinstance(target, FeatureFlagRegistry):
@@ -33,34 +35,18 @@ def _resolve_registry(target: Any) -> FeatureFlagRegistry:
 
 
 @dataclass
-class _SavedOverride:
-    name: str
-    tenant_id: str | None
-    prev: bool | None
+class _FlagChange:
+    key: _FlagKey
+    value: bool | None
     active: bool = True
-
-
-def _restore_entries(registry: FeatureFlagRegistry, entries: list[_SavedOverride]) -> None:
-    for entry in reversed(entries):
-        if not entry.active:
-            continue
-        if entry.prev is None:
-            registry.clear_override(entry.name, tenant_id=entry.tenant_id)
-        else:
-            registry.set_override(entry.name, entry.prev, tenant_id=entry.tenant_id)
-        entry.active = False
 
 
 class _FlagOverrideScope:
     """Context manager returned by calling :class:`FlagOverrides`."""
 
-    def __init__(
-        self,
-        registry: FeatureFlagRegistry,
-        entries: list[_SavedOverride],
-    ) -> None:
-        self._registry = registry
-        self._entries = entries
+    def __init__(self, owner: FlagOverrides, changes: list[_FlagChange]) -> None:
+        self._owner = owner
+        self._changes = changes
 
     def __enter__(self) -> _FlagOverrideScope:
         return self
@@ -69,9 +55,9 @@ class _FlagOverrideScope:
         self.restore()
 
     def restore(self) -> None:
-        if self._entries:
-            _restore_entries(self._registry, self._entries)
-            self._entries.clear()
+        if self._changes:
+            self._owner._deactivate(self._changes)
+            self._changes.clear()
 
 
 class FlagOverrides:
@@ -79,17 +65,48 @@ class FlagOverrides:
 
     def __init__(self, target: Any) -> None:
         self._registry = _resolve_registry(target)
-        self._saved: list[_SavedOverride] = []
+        self._originals: dict[_FlagKey, bool | None] = {}
+        self._changes: list[_FlagChange] = []
 
-    def _record_snapshot(self, name: str, tenant_id: str | None) -> _SavedOverride:
-        prev = (
-            self._registry.system_override(name)
-            if tenant_id is None
-            else self._registry.tenant_override(name, tenant_id)
-        )
-        entry = _SavedOverride(name=name, tenant_id=tenant_id, prev=prev)
-        self._saved.append(entry)
-        return entry
+    def _apply_value(self, key: _FlagKey, value: bool | None) -> None:
+        name, tenant_id = key
+        if value is None:
+            self._registry.clear_override(name, tenant_id=tenant_id)
+        else:
+            self._registry.set_override(name, value, tenant_id=tenant_id)
+
+    def _record_change(self, name: str, tenant_id: str | None, value: bool | None) -> _FlagChange:
+        key: _FlagKey = (name, tenant_id)
+        if key not in self._originals:
+            self._originals[key] = (
+                self._registry.system_override(name)
+                if tenant_id is None
+                else self._registry.tenant_override(name, tenant_id)
+            )
+        change = _FlagChange(key=key, value=value)
+        self._changes.append(change)
+        self._apply_value(key, value)
+        return change
+
+    def _deactivate(self, changes: list[_FlagChange]) -> None:
+        affected: list[_FlagKey] = []
+        seen: set[_FlagKey] = set()
+        for change in changes:
+            if not change.active:
+                continue
+            change.active = False
+            if change.key not in seen:
+                seen.add(change.key)
+                affected.append(change.key)
+        if not affected:
+            return
+        self._changes = [c for c in self._changes if c.active]
+        for key in affected:
+            latest = next((c for c in reversed(self._changes) if c.key == key), None)
+            if latest is not None:
+                self._apply_value(key, latest.value)
+            elif key in self._originals:
+                self._apply_value(key, self._originals.pop(key))
 
     def set(
         self,
@@ -99,9 +116,7 @@ class FlagOverrides:
         tenant_id: str | None = None,
     ) -> None:
         """Override *flag* for the rest of the test (or until :meth:`restore`)."""
-        name = flag_name(flag)
-        self._record_snapshot(name, tenant_id)
-        self._registry.set_override(name, enabled, tenant_id=tenant_id)
+        self._record_change(flag_name(flag), tenant_id, enabled)
 
     def clear(
         self,
@@ -110,9 +125,7 @@ class FlagOverrides:
         tenant_id: str | None = None,
     ) -> None:
         """Clear any override on *flag* for the rest of the test."""
-        name = flag_name(flag)
-        self._record_snapshot(name, tenant_id)
-        self._registry.clear_override(name, tenant_id=tenant_id)
+        self._record_change(flag_name(flag), tenant_id, None)
 
     def __call__(
         self,
@@ -150,17 +163,13 @@ class FlagOverrides:
 
         entries.extend((name, value) for name, value in named_flags.items())
 
-        scope_entries: list[_SavedOverride] = []
-        for name, value in entries:
-            scope_entries.append(self._record_snapshot(name, tenant_id))
-            self._registry.set_override(name, value, tenant_id=tenant_id)
-        return _FlagOverrideScope(self._registry, scope_entries)
+        scope_changes = [self._record_change(name, tenant_id, value) for name, value in entries]
+        return _FlagOverrideScope(self, scope_changes)
 
     def restore(self) -> None:
         """Restore every override touched through this helper."""
-        if self._saved:
-            _restore_entries(self._registry, self._saved)
-            self._saved.clear()
+        if self._changes:
+            self._deactivate(list(self._changes))
 
 
 @pytest.fixture

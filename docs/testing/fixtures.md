@@ -240,7 +240,7 @@ async def test_beta_endpoint(authenticated_client, override_flags):
 
 For apps built outside the `app` fixture (for example with `build_test_app`), instantiate `FlagOverrides(my_app)` directly.
 
-`captured_tasks` intercepts Celery dispatch (`Celery.send_task`, `Task.apply_async`, and `Signature.apply_async`) so tests can verify background dispatches without running eager task bodies, while keeping `enqueue_after_commit` transaction commit/rollback semantics intact:
+`captured_tasks` intercepts Celery dispatch (`Celery.send_task` and `Task.apply_async`) so tests can verify background dispatches without running eager task bodies, while keeping `enqueue_after_commit` transaction commit/rollback semantics intact:
 
 ```python
 async def test_export_enqueues_job(authenticated_client, captured_tasks):

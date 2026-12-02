@@ -20,6 +20,8 @@ def utcnow() -> datetime:
     if override is None:
         return datetime.now(UTC)
     value = override()
+    if value.tzinfo is UTC:
+        return value
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("Clock override must return a timezone-aware datetime")
     return value.astimezone(UTC)

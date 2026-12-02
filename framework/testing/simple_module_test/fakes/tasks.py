@@ -1,10 +1,11 @@
 """Background task capture fixture.
 
 Soft-imports ``celery`` and intercepts dispatch at the Celery boundary
-(``Celery.send_task``, ``Task.apply_async``, ``Signature.apply_async``) so
-tests can assert on enqueued tasks without executing eager task bodies or
-talking to a broker — while preserving ``enqueue_after_commit`` transaction
-commit/rollback semantics and keeping zero dependency on plugin modules.
+(``Celery.send_task`` and ``Task.apply_async``) so tests can assert on
+enqueued tasks without executing eager task bodies or talking to a broker —
+while preserving ``enqueue_after_commit`` transaction commit/rollback
+semantics, Celery ``Signature`` arg/kwarg merging, and zero dependency on
+plugin modules.
 """
 
 from __future__ import annotations
@@ -133,10 +134,10 @@ class CapturedTasks:
 def captured_tasks(monkeypatch: pytest.MonkeyPatch) -> CapturedTasks:
     """Capture Celery task dispatches without executing them.
 
-    Intercepts ``Celery.send_task``, ``Task.apply_async``, and
-    ``Signature.apply_async`` so ``enqueue_after_commit`` retains full
-    transaction commit/rollback semantics while eager task bodies do not run.
-    Soft-imports ``celery``; yields an empty recorder when Celery is absent.
+    Intercepts ``Celery.send_task`` and ``Task.apply_async`` (so ``Signature``
+    merging and ``enqueue_after_commit`` transaction commit/rollback semantics
+    both run unchanged while eager task bodies do not execute). Soft-imports
+    ``celery``; yields an empty recorder when Celery is absent.
     """
     captured = CapturedTasks()
 
@@ -184,34 +185,11 @@ def captured_tasks(monkeypatch: pytest.MonkeyPatch) -> CapturedTasks:
         )
         return SimpleNamespace(id=call.task_id)
 
-    def _signature_apply_async(
-        self: Any,
-        args: Any = None,
-        kwargs: Any = None,
-        route_name: Any = None,
-        **options: Any,
-    ) -> Any:
-        del route_name
-        merged_args = (*tuple(self.args or ()), *tuple(args or ()))
-        merged_kwargs = {**(self.kwargs or {}), **(kwargs or {})}
-        merged_options = {**(self.options or {}), **options}
-        task_id = merged_options.pop("task_id", None)
-        call = captured.record(
-            self,
-            args=merged_args,
-            kwargs=merged_kwargs,
-            task_id=task_id,
-            options=merged_options,
-        )
-        return SimpleNamespace(id=call.task_id)
-
     with contextlib.suppress(ImportError):
         from celery import Celery, Task
-        from celery.canvas import Signature
 
         monkeypatch.setattr(Celery, "send_task", _send_task)
         monkeypatch.setattr(Task, "apply_async", _apply_async)
-        monkeypatch.setattr(Signature, "apply_async", _signature_apply_async)
 
     return captured
 
