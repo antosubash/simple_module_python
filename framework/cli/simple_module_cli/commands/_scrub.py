@@ -55,13 +55,12 @@ _DSN_SCHEMES = (
     r"|amqp|amqps|mongodb|clickhouse|cockroachdb"
 )
 _DSN_START = re.compile(rf"\b(?:{_DSN_SCHEMES})(?:\+[a-z0-9_.\-]+)?://", re.IGNORECASE)
-_ANY_URL_SEP = re.compile(r"\s+[a-z][a-z0-9+.\-]{0,30}://", re.IGNORECASE)
+_ANY_URL_SEP = re.compile(r"(?<!\s)\s+[a-z][a-z0-9+.\-]{0,30}://", re.IGNORECASE)
+_HOST_PORT_ONLY = re.compile(r"(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._\-]+):\d+(?:/[^\s]*)?(?:\s|$)")
 _DSN_HOST_START = re.compile(r"[A-Za-z0-9._\-\[:/]")
-_AUTHORITY_QUERY = re.compile(
-    r"^(?:[A-Za-z0-9._\-\[]+(?::\d+)?(?:/[^\s?#]*)?|/[^\s?#]*)\?[A-Za-z0-9_.\-%]+="
-)
-_AUTHORITY_SPACE = re.compile(
-    r"^(?:(?:[A-Za-z0-9_\-\[]+[.:/][^\s?#]*)|localhost(?::\d+)?(?:/[^\s?#]*)?|/[^\s?#]*)\s"
+_AUTHORITY_END = re.compile(
+    r"(?:(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._\-]+)(?::\d+)?(?:/[^\s?#@]*)?|/[^\s?#@]*)"
+    r"(?:#[^\s?@]*)?(?=$|\s|\?[A-Za-z0-9_.\-%]+=)"
 )
 _UNCLOSED_DSN = re.compile(
     rf"(?P<scheme>\b(?:{_DSN_SCHEMES})(?:\+[a-z0-9_.\-]+)?://)"
@@ -113,27 +112,40 @@ def _scrub_dsn_userinfo(text: str) -> str:
             continue
         eol = text.find("\n", start)
         line_end = len(text) if eol == -1 else eol
+        seg_end = line_end
         next_url = _ANY_URL_SEP.search(text, start, line_end)
-        seg_end = next_url.start() if next_url is not None else line_end
-        segment = text[start:seg_end]
-        colon = segment.find(":")
-        if colon == -1 or any(ch in segment[:colon] for ch in "/@?# \t\r"):
+        if next_url is not None:
+            url_pos = next_url.start()
+            if (
+                text.find("@", start, url_pos) != -1
+                or text.find(":", start, url_pos) == -1
+                or _HOST_PORT_ONLY.match(text, start, url_pos) is not None
+            ):
+                seg_end = url_pos
+        colon = text.find(":", start, seg_end)
+        if colon == -1 or any(ch in text[start:colon] for ch in "/@?# \t\r"):
             continue
         ats = [
-            i
-            for i in range(colon + 1, len(segment))
-            if segment[i] == "@" and i + 1 < len(segment) and _DSN_HOST_START.match(segment[i + 1])
+            pos
+            for pos in range(colon + 1, seg_end - 1)
+            if text[pos] == "@" and _DSN_HOST_START.match(text, pos + 1, pos + 2)
         ]
         if not ats:
             continue
         chosen = ats[0]
         for nxt in ats[1:]:
-            tail = segment[chosen + 1 :]
-            if _AUTHORITY_QUERY.match(tail) or _AUTHORITY_SPACE.match(tail):
-                break
+            auth = _AUTHORITY_END.match(text, chosen + 1, seg_end)
+            if auth is not None and auth.end() <= nxt:
+                cand = text[chosen + 1 : auth.end()]
+                nxt_auth = _AUTHORITY_END.match(text, nxt + 1, seg_end)
+                nxt_has_dsn_marker = nxt_auth is not None and (
+                    "/" in text[nxt + 1 : nxt_auth.end()] or ":" in text[nxt + 1 : nxt_auth.end()]
+                )
+                if not (not any(c in cand for c in ".:/#") and nxt_has_dsn_marker):
+                    break
             chosen = nxt
         out.extend((text[cursor:start], REDACTED))
-        cursor = start + chosen
+        cursor = chosen
     if not out:
         return text
     out.append(text[cursor:])

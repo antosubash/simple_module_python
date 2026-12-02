@@ -156,6 +156,14 @@ def redirect_stdout_to_stderr() -> Generator[None]:
                 original_stdout.flush()
                 original_stderr.flush()
                 fd_capture = stack.enter_context(tempfile.TemporaryFile(mode="w+b"))
+                # Allocate all descriptors/wrappers before redirecting stdout/stderr so a
+                # descriptor-exhaustion error can never leave capture half-configured.
+                raw_sink = os.fdopen(os.dup(fd_capture.fileno()), "wb", buffering=0)
+                text_sink = stack.enter_context(
+                    io.TextIOWrapper(
+                        raw_sink, encoding="utf-8", errors="replace", write_through=True
+                    )
+                )
                 saved_out = os.dup(out_fd)
                 try:
                     saved_err = os.dup(err_fd)
@@ -167,13 +175,7 @@ def redirect_stdout_to_stderr() -> Generator[None]:
                 stack.callback(_restore_fd, out_fd, saved_out, original_stdout)
                 os.dup2(fd_capture.fileno(), out_fd)
                 os.dup2(fd_capture.fileno(), err_fd)
-                # Share the captured fd unbuffered in UTF-8 with standard stream APIs.
-                raw_sink = os.fdopen(os.dup(err_fd), "wb", buffering=0)
-                active_sink = stack.enter_context(
-                    io.TextIOWrapper(
-                        raw_sink, encoding="utf-8", errors="replace", write_through=True
-                    )
-                )
+                active_sink = text_sink
         if active_sink is scrubbing_stderr:
             stack.callback(scrubbing_stderr.finalize)
 

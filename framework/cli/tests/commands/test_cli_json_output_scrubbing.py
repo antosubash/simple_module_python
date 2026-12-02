@@ -104,6 +104,26 @@ def test_scrub_text_handles_escaped_quotes_long_values_special_chars_and_encoded
         == f"postgresql://{REDACTED}@db.internal/app"
     )
     assert (
+        scrub_text("postgresql://svc:first@last/part@db.internal/app connected")
+        == f"postgresql://{REDACTED}@db.internal/app connected"
+    )
+    assert (
+        scrub_text("postgresql://svc:prefix https://suffix@db.internal/app")
+        == f"postgresql://{REDACTED}@db.internal/app"
+    )
+    assert (
+        scrub_text("Connected to redis://svc:pw@cache for alice@example.test")
+        == f"Connected to redis://{REDACTED}@cache for alice@example.test"
+    )
+    assert (
+        scrub_text("postgresql://svc:pw@[::1]:5432/app?application_name=worker@example.com")
+        == f"postgresql://{REDACTED}@[::1]:5432/app?application_name=worker@example.com"
+    )
+    assert (
+        scrub_text("postgresql://svc:pw@db.internal/app#note for alice@example.test")
+        == f"postgresql://{REDACTED}@db.internal/app#note for alice@example.test"
+    )
+    assert (
         scrub_text("Connections: redis://cache:6379 and https://alice:pw@example.test")
         == f"Connections: redis://cache:6379 and https://{REDACTED}@example.test"
     )
