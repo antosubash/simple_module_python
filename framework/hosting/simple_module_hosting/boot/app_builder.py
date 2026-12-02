@@ -20,6 +20,7 @@ from simple_module_core.modules.discovery import (
 )
 from simple_module_core.modules.services import DiagnosticsState, Services
 from simple_module_core.runtime.leases import get_leases
+from simple_module_core.runtime.schedule import ScheduleRegistry
 from simple_module_core.web.audit_links import AuditLinkRegistry
 from simple_module_core.web.design_packs import DesignPackRegistry
 from simple_module_core.web.feature_flags import FeatureFlagRegistry
@@ -119,17 +120,12 @@ def create_app(
     assert_not_placeholder(settings)
 
     # ── Phase 1: Discover modules ──────────────────────────
-    # Production: any bad module (import error, missing meta, wrong base
-    # class) fails the boot immediately with a clear message — better than
-    # silently shipping a partial app. Dev keeps the lenient default.
+    # Production fails boot on any bad module; dev keeps the lenient default.
     installed_modules = discover_modules(
         enabled=settings.modules_enabled,
         strict=not settings.is_development,
     )
-    # Two auth providers can be installed at once (they are in this workspace);
-    # only the configured one is activated. See select_auth_provider / SM020.
-    # Strict outside development: diagnostics don't run there, so an
-    # unrecognised name would otherwise mount both providers unreported.
+    # Activate only the configured auth provider (SM020); strict outside dev.
     modules = select_auth_provider(
         installed_modules, settings.auth_provider, strict=not settings.is_development
     )
@@ -169,6 +165,7 @@ def create_app(
     design_pack_registry = DesignPackRegistry()
     audit_link_registry = AuditLinkRegistry()
     resource_type_registry = ResourceTypeRegistry()
+    schedule_registry = ScheduleRegistry()
 
     lifespan = build_lifespan(modules, dispose_database=database is None)
 
@@ -208,6 +205,7 @@ def create_app(
         csp_registry=csp_registry,
         request_registries=request_registries,
         resource_type_registry=resource_type_registry,
+        schedule_registry=schedule_registry,
     )
     request_registries.attach(app)
 
@@ -288,6 +286,7 @@ def create_app(
         view_prefixes=view_prefixes,
         rate_limit_store=rate_limit_store,
         resource_types=resource_type_registry,
+        schedules=schedule_registry,
     )
     if customize is not None:
         customize(app)

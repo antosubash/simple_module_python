@@ -93,6 +93,7 @@ def settings() -> Settings:
         tenant_header="X-Tenant-ID",
         auth_provider="users",
         vite_dev_url="http://localhost:5050",
+        in_process_scheduler=False,
     )
 
 

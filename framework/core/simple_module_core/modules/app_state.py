@@ -19,7 +19,12 @@ if TYPE_CHECKING:
     from simple_module_inertia import Inertia
     from starlette.requests import Request
 
-    from simple_module_core.access.tenancy import TenantExists, TenantMembers, TenantSlug
+    from simple_module_core.access.tenancy import (
+        ActiveTenants,
+        TenantExists,
+        TenantMembers,
+        TenantSlug,
+    )
     from simple_module_core.modules.module import ModuleBase
     from simple_module_core.modules.services import Services
     from simple_module_core.web.body_limits import BodyLimitRegistry
@@ -189,6 +194,14 @@ def get_user_tenants(app: Any) -> Any:
     Returns None when absent.
     """
     return getattr(app.state, "user_tenants", None)
+
+
+def get_active_tenants(app: Any) -> ActiveTenants | None:
+    """The tenants module installs the active-tenant ID lister.
+
+    Returns None when absent.
+    """
+    return getattr(getattr(app, "state", None), "active_tenants", None)
 
 
 def get_inertia_dependency(app: Any) -> Callable[..., Inertia] | None:

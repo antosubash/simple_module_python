@@ -67,6 +67,7 @@ AREAS: dict[str, frozenset[str]] = {
             "i18n",
             "observability",
             "locking",
+            "scheduling",
         }
     ),
     "inertia": frozenset({"protocol", "rendering", "assets"}),

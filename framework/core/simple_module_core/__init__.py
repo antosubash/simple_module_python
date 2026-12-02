@@ -63,6 +63,13 @@ from simple_module_core.runtime.exceptions import (
     ValidationError,
 )
 from simple_module_core.runtime.memo import request_memo_scope, request_once
+from simple_module_core.runtime.schedule import (
+    ScheduleContext,
+    ScheduledJob,
+    ScheduleRegistry,
+    ScheduleRunResult,
+    ScheduleScope,
+)
 from simple_module_core.web.admin_surface import AdminSurface
 from simple_module_core.web.audit_links import AuditLink, AuditLinkRegistry, LabelResolver
 from simple_module_core.web.body_limits import BodyLimitRegistry
@@ -142,6 +149,11 @@ __all__ = [
     "ResourcePrincipal",
     "ResourceType",
     "ResourceTypeRegistry",
+    "ScheduleContext",
+    "ScheduleRegistry",
+    "ScheduleRunResult",
+    "ScheduleScope",
+    "ScheduledJob",
     "Services",
     "SetupAction",
     "SetupField",

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from simple_module_core.access.resources import ResourceTypeRegistry
 from simple_module_core.access.tenancy import TenancyMode
 from simple_module_core.eventing.invalidation import InvalidationBus
+from simple_module_core.runtime.schedule import ScheduleRegistry
 from simple_module_core.web.rate_limit import InProcessWindowStore, WindowStore
 
 if TYPE_CHECKING:
@@ -117,3 +118,6 @@ class Services:
     #: Resource types from ``register_resource_types`` (GH #526). Defaulted
     #: for apps built outside ``create_app``.
     resource_types: ResourceTypeRegistry = field(default_factory=ResourceTypeRegistry)
+    #: Periodic jobs from ``register_schedules`` (GH #1349). Defaulted for apps
+    #: built outside ``create_app``.
+    schedules: ScheduleRegistry = field(default_factory=ScheduleRegistry)

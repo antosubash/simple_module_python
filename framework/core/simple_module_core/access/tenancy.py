@@ -18,6 +18,7 @@ from enum import StrEnum
 from typing import Any, NamedTuple
 
 from simple_module_core.modules.app_state import (
+    get_active_tenants,
     get_services,
     get_tenant_exists,
     get_tenant_members,
@@ -163,8 +164,19 @@ async def user_tenants(app: Any, user_id: str) -> list[UserTenant] | None:
     return None if lookup is None else list(await lookup(user_id))
 
 
+ActiveTenants = Callable[[], Awaitable[list[str]]]
+"""``async () -> list[str]``: active tenant IDs in deterministic order."""
+
+
+async def active_tenants(app: Any) -> list[str] | None:
+    """Active tenant IDs, or ``None`` when no tenants module is installed."""
+    lookup: ActiveTenants | None = get_active_tenants(app)
+    return None if lookup is None else list(await lookup())
+
+
 __all__ = [
     "TENANT_ROLE_PREFIX",
+    "ActiveTenants",
     "TenancyMode",
     "TenantExists",
     "TenantMembers",
@@ -172,6 +184,7 @@ __all__ = [
     "TenantSlug",
     "UserTenant",
     "UserTenants",
+    "active_tenants",
     "is_tenant_role",
     "request_tenant_id",
     "tenant_exists",

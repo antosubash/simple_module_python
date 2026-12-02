@@ -101,6 +101,7 @@ def _bootstrap_eager_celery() -> None:
     ``redis_server`` fixture, used by ``test_bg_invalidation_redis.py``).
     """
     os.environ.setdefault("SM_BG_TASKS_BROADCAST_INVALIDATIONS", "false")
+    os.environ.setdefault("SM_IN_PROCESS_SCHEDULER", "false")
     with contextlib.suppress(ImportError):
         from background_tasks.core.settings import BackgroundTasksSettings
         from background_tasks.worker.celery_app import build_celery

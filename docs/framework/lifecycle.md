@@ -25,6 +25,7 @@ register_csp_sources
 register_design_packs
 register_audit_links
 register_resource_types
+register_schedules
 register_principal_builder  (all modules, after database initialization)
 register_exception_handlers
 register_middleware
