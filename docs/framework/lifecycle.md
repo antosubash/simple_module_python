@@ -285,7 +285,10 @@ The hook runs before DB-backed settings are hydrated, so an origin that comes
 from a setting or depends on the current request can't be a static `add()`.
 Register a provider instead — it is called whenever the host emits a CSP
 header (skipped on `304 Not Modified` and active prefix exemptions) with
-`(app)` or `(app, request)` and returns `(directive, source)` pairs:
+`(app)`, `(app, request)` (required second positional parameter), or
+`(app, *, request)` (required keyword-only parameter) and returns
+`(directive, source)` pairs. Any callable with defaulted parameters (such as
+`request=None`) keeps the legacy single-argument `(app)` call:
 
 ```python
 def register_csp_sources(self, registry) -> None:

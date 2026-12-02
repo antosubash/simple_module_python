@@ -181,6 +181,29 @@ class TestMiddleware:
             "default-src https:; img-src 'none'; connect-src https: https://api.example"
         )
 
+        # Non-ASCII clauses are ignored per CSP3 (never promoted to active directives).
+        inner_non_ascii = Starlette(routes=[Route("/page", page)])
+        inner_non_ascii.add_middleware(
+            SecurityHeadersMiddleware,
+            content_security_policy="default-src 'self'; img-src\u00a0https:",
+        )
+        assert (
+            await _csp(inner_non_ascii, "/page")
+            == "default-src 'self'; connect-src 'self' https://api.example"
+        )
+
+        # Trailing commas and non-restricting policy members don't narrow img-src.
+        inner_frame = Starlette(routes=[Route("/mixed", mixed_case)])
+        inner_frame.add_middleware(
+            SecurityHeadersMiddleware,
+            content_security_policy=(
+                "default-src 'self'; img-src https:, frame-ancestors 'none', "
+            ),
+        )
+        assert await _csp(inner_frame, "/mixed") == (
+            "default-src 'self'; img-src https: https://tiles.example, frame-ancestors 'none'"
+        )
+
     async def test_request_source_cache_eviction_stays_bounded(self) -> None:
         async def item(request):
             idx = request.path_params["idx"]

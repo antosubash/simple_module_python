@@ -64,6 +64,7 @@ _EXTENDABLE_DIRECTIVES = frozenset(
 # h11 rejects control bytes, so anything else would fail at send time — on
 # every response, for a provider reading an admin-edited setting.
 _SOURCE_RE = re.compile(r"(?:[A-Za-z][A-Za-z0-9+.-]*:(?://)?)?(?:(?:\*\.)?(?:(?![;,'\"*])[!-~])+)?")
+_CSP_TOKEN_RE = re.compile(r"[^ \t\n\r\f]+")
 
 # CSP3 fallback chains: when a directive is absent from a policy, the browser
 # consults these directives in order (ending at ``default-src``). A clause we
@@ -168,13 +169,14 @@ class CspSourceRegistry:
     def add_provider(self, provider: CspProvider) -> None:
         """Contribute sources that depend on runtime or request state.
 
-        ``provider(app)`` or ``provider(app, request)`` runs on every response
-        and returns ``(directive, source)`` pairs. It must be synchronous and
-        read only in-memory state (``app.state.<pkg>.settings`` or ``request``)
-        — never the DB. For origins loaded from the DB inside a route handler,
-        call :func:`add_csp_source` / :func:`add_csp_sources` on ``request``.
-        Pairs that fail ``add()``'s validation, and providers that raise, are
-        dropped and logged by the host: the static policy still applies.
+        ``provider(app)``, ``provider(app, request)`` (required 2nd positional),
+        or ``provider(app, *, request)`` (required keyword-only) runs when the
+        host emits CSP and returns ``(directive, source)`` pairs. Defaulted
+        parameters (e.g. ``request=None``) keep the legacy ``provider(app)``
+        call. Providers must be synchronous and read only in-memory state —
+        never the DB. For DB-loaded origins, call :func:`add_csp_source` /
+        :func:`add_csp_sources` on ``request``. Invalid pairs or exceptions are
+        logged and dropped so the static policy still applies.
         """
         self._providers.append(provider)
 
@@ -228,17 +230,11 @@ class CspSourceRegistry:
         return bool(self._sources)
 
     def extend_policy(self, policy: str, extra: Iterable[tuple[str, str]] = ()) -> str:
-        """Fold the registered sources into an existing policy string.
+        """Fold registered sources and ``extra`` pairs into ``policy`` without mutating self.
 
-        Existing clauses keep their order and gain only sources they don't
-        already list. A directive absent from the policy is appended as a new
-        clause seeded from the clause the browser would otherwise have fallen
-        back to (per ``_FALLBACK_CHAINS``, ending at ``default-src``) —
-        without that seed the new clause would *narrow* the policy, since the
-        browser stops consulting the fallback once the directive exists.
-
-        ``extra`` adds already-validated ``(directive, source)`` pairs (from
-        providers) for this call only — the registry itself is not mutated.
+        Existing clauses keep their order; absent directives are seeded from
+        their CSP fallback chain (``_FALLBACK_CHAINS`` → ``default-src``) so
+        extending never narrows the policy.
         """
         sources = {d: list(v) for d, v in self._sources.items()}
         for directive, source in extra:
@@ -247,40 +243,42 @@ class CspSourceRegistry:
                 bucket.append(source)
         if not sources:
             return policy
+        members = [m for m in (p.strip(" \t\n\r\f") for p in policy.split(",")) if m]
+        if not members:
+            return self._extend_single_policy("", sources, multi_policy=False)
+        multi = len(members) > 1
         return ", ".join(
-            self._extend_single_policy(sub_policy, sources) for sub_policy in policy.split(",")
+            self._extend_single_policy(m, sources, multi_policy=multi) for m in members
         )
 
-    def _extend_single_policy(self, policy: str, sources: dict[str, list[str]]) -> str:
+    def _extend_single_policy(
+        self, policy: str, sources: dict[str, list[str]], *, multi_policy: bool
+    ) -> str:
         directives: dict[str, list[str]] = {}
         order: list[str] = []
         for clause in policy.split(";"):
-            tokens = clause.split()
+            if not clause.isascii():
+                continue
+            tokens = _CSP_TOKEN_RE.findall(clause)
             if not tokens:
                 continue
             directive = tokens[0].lower()
-            # CSP3 §2.2.1 matches directive names case-insensitively and ignores
-            # duplicates after the first occurrence; keep the first so extending
-            # an unrelated directive never weakens it.
             if directive in directives:
                 continue
             directives[directive] = tokens[1:]
             order.append(directive)
         for directive, extras in sources.items():
             if directive not in directives:
-                directives[directive] = list(self._seed_sources(directive, directives))
+                seed = self._seed_sources(directive, directives)
+                if seed is None:
+                    if multi_policy:
+                        continue
+                    seed = ["'self'"]
+                directives[directive] = list(seed)
                 order.append(directive)
             bucket = directives[directive]
             bucket.extend(e for e in extras if e not in bucket)
-        # A more-specific directive *shadows* its fallback chain once present:
-        # with `script-src-elem` already in the policy, a module's
-        # `script-src` addition would never reach <script> elements — the
-        # very load the module declared it for. The same shadowing applies to
-        # every pair `_FALLBACK_CHAINS` encodes (an existing `frame-src` or
-        # `worker-src` clause shadows a module's `child-src` extras, and
-        # `worker-src` shadows `script-src` too). Mirror base-directive
-        # extras into each present shadowing clause so the declaration keeps
-        # exactly the meaning the fallback would have given it.
+        # Mirror base-directive extras into any present shadowing clause.
         for shadowing, chain in _FALLBACK_CHAINS.items():
             if shadowing not in directives:
                 continue
@@ -292,9 +290,9 @@ class CspSourceRegistry:
         return "; ".join(f"{d} {' '.join(directives[d])}".rstrip() for d in order)
 
     @staticmethod
-    def _seed_sources(directive: str, directives: dict[str, list[str]]) -> list[str]:
-        """Sources a brand-new clause inherits from its CSP fallback chain."""
+    def _seed_sources(directive: str, directives: dict[str, list[str]]) -> list[str] | None:
+        """Sources a brand-new clause inherits from its CSP fallback chain, or ``None``."""
         for fallback in (*_FALLBACK_CHAINS.get(directive, ()), "default-src"):
             if fallback in directives:
                 return directives[fallback]
-        return ["'self'"]
+        return None
