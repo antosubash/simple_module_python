@@ -79,6 +79,10 @@ class BootstrapSettings(BaseSettings):
     it carries credentials and the limiter is built before the DB is read. Unset
     means per-worker in-process counters."""
 
+    in_process_scheduler: bool = False
+    """Opt-in in-process periodic scheduler (``SM_IN_PROCESS_SCHEDULER``). Off by
+    default; production refuses enabling it with ``InProcessLeaseBackend``."""
+
     @field_validator("previous_secret_keys", mode="before")
     @classmethod
     def _parse_previous_secret_keys(cls, value: Any) -> tuple[str, ...]:

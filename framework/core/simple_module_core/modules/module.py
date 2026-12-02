@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from simple_module_core.diagnostics import Diagnostic
     from simple_module_core.eventing.events import EventBus
     from simple_module_core.eventing.invalidation import InvalidationBus
+    from simple_module_core.runtime.schedule import ScheduleRegistry
     from simple_module_core.web.audit_links import AuditLinkRegistry
     from simple_module_core.web.design_packs import DesignPackRegistry
     from simple_module_core.web.feature_flags import FeatureFlagRegistry
@@ -207,6 +208,9 @@ class ModuleBase(RequestHooksMixin, ABC):
         and unique; a duplicate raises at boot. See
         ``docs/framework/resource-access.md``.
         """
+
+    def register_schedules(self, registry: ScheduleRegistry) -> None:
+        """Declare periodic jobs for ``smpy schedule run`` and the opt-in runner."""
 
     # ── Asset contribution (templates & static files) ─────────
 

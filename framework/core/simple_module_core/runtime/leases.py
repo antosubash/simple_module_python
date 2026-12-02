@@ -176,9 +176,20 @@ class Lease:
             return await self.backend.acquire(self.name, self.token, self.ttl)
         return await self.backend.semaphore_acquire(self.name, self.token, self.slots, self.ttl)
 
-    async def acquire(self, *, blocking: bool | None = None, wait: float | None = None) -> bool:
+    async def acquire(
+        self,
+        *,
+        blocking: bool | None = None,
+        wait: float | None = None,
+        raise_on_error: bool = False,
+    ) -> bool:
         """Take the lease. Non-blocking tries once; blocking polls until it is
-        free, giving up after *wait* seconds (``None`` waits forever)."""
+        free, giving up after *wait* seconds (``None`` waits forever).
+
+        When ``raise_on_error=True``, backend outages (``ConnectionError`` /
+        ``TimeoutError``) are raised so callers can distinguish them from
+        normal lock contention.
+        """
         blocking = self._blocking if blocking is None else blocking
         wait = self._wait if wait is None else wait
         deadline = None if wait is None else time.monotonic() + wait
@@ -191,6 +202,8 @@ class Lease:
                 fence = await asyncio.wait_for(self._try(), remaining)
             except (TimeoutError, ConnectionError):
                 logger.warning("Lease %r acquire timed out or backend unavailable", self.name)
+                if raise_on_error:
+                    raise
                 return False
             if fence is not None:
                 self.fence = fence

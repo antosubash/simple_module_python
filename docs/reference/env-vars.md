@@ -20,6 +20,7 @@ Users reset and verification keys are derived from it; no secret env variable is
 |---|---|---|
 | `SM_DATABASE_URL` | `sqlite+aiosqlite:///./app.db` | Async database URL. For PostgreSQL, use `postgresql+asyncpg://user:pw@host:5432/db`. Relative SQLite paths resolve against the project root. |
 | `SM_REDIS_URL` | unset | Enables shared Redis rate limits and leases and seeds both the Celery broker and result backend. Without it the host uses in-process rate limits and database-backed leases. |
+| `SM_IN_PROCESS_SCHEDULER` | `false` | Enables the opt-in in-process periodic scheduler inside the web lifespan. Refused in production when leases use `InProcessLeaseBackend`. See [Schedules](/framework/schedules). |
 | `SM_ENVIRONMENT` | `development` | `development` and `testing` bypass production secret checks. Any value other than `development` enables strict module discovery. |
 | `SM_DEBUG` | `false` | Enables debug mode, including tracebacks in HTTP responses. |
 | `SM_VITE_DEV_URL` | `http://localhost:5050` | Vite HMR origin for development. Host and scaffolded Vite configs derive their port and origin from this URL. `smpy dev` supplies its selected URL to both children. |

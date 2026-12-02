@@ -32,6 +32,7 @@ from simple_module_cli.commands.module_cmd import module_app
 from simple_module_cli.commands.new import new_project
 from simple_module_cli.commands.openapi_cmd import openapi_app
 from simple_module_cli.commands.plugins import discover_and_mount
+from simple_module_cli.commands.schedule_cmd import schedule_app
 from simple_module_cli.commands.skills_cmd import app as skills_app
 from simple_module_cli.commands.update_cmd import update_modules
 from simple_module_cli.scaffold.case import to_kebab_case
@@ -68,6 +69,7 @@ app.add_typer(skills_app, name="skills")
 app.add_typer(module_app, name="module")
 app.add_typer(openapi_app, name="openapi")
 app.add_typer(migrations_app, name="migrations")
+app.add_typer(schedule_app, name="schedule")
 
 
 app.command("doctor")(doctor_command)

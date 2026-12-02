@@ -67,34 +67,31 @@ def _build_app(project_root: Path) -> Any:
     return create_app(merge_host_settings(strict=False, warn_unavailable=warn))
 
 
-def _load_app_from_spec(spec: str, project_root: Path) -> Any:
-    """Import ``module:factory`` (or ``module:app``) offline without touching a DB."""
+def load_app_from_spec(spec: str, project_root: Path, *, offline: bool = True) -> Any:
+    """Import ``module:factory`` (or ``module:app``), raising ``RuntimeError`` on error."""
     if ":" not in spec:
-        typer.echo(
-            f"error: invalid --app value {spec!r}; "
-            "expected 'module:factory' (e.g. host.main:create_app).",
-            err=True,
+        raise RuntimeError(
+            f"invalid --app value {spec!r}; expected 'module:factory' (e.g. host.main:create_app)."
         )
-        raise typer.Exit(code=1)
     module_name, attr_name = spec.split(":", 1)
     module_name, attr_name = module_name.strip(), attr_name.strip()
     if not module_name or not attr_name:
-        typer.echo(
-            f"error: invalid --app value {spec!r}; "
-            "expected 'module:factory' (e.g. host.main:create_app).",
-            err=True,
+        raise RuntimeError(
+            f"invalid --app value {spec!r}; expected 'module:factory' (e.g. host.main:create_app)."
         )
-        raise typer.Exit(code=1)
 
-    try:
-        from simple_module_hosting.boot.host import offline_app_build
-    except ImportError:
-        typer.echo(
-            "error: simple_module_hosting is not installed — run this from a host "
-            "project (`uv run smpy openapi ...`).",
-            err=True,
-        )
-        raise typer.Exit(code=1) from None
+    from contextlib import nullcontext
+
+    if offline:
+        try:
+            from simple_module_hosting.boot.host import offline_app_build
+        except ImportError as exc:
+            raise RuntimeError(
+                "simple_module_hosting is not installed — run this from a host project."
+            ) from exc
+        build_ctx: Any = offline_app_build()
+    else:
+        build_ctx = nullcontext()
 
     root_str = str(project_root.resolve())
     added_path = root_str not in sys.path
@@ -102,18 +99,13 @@ def _load_app_from_spec(spec: str, project_root: Path) -> Any:
         sys.path.insert(0, root_str)
     prev_cwd = Path.cwd()
     try:
-        with offline_app_build():
+        with build_ctx:
             try:
                 mod = importlib.import_module(module_name)
             except Exception as exc:
-                typer.echo(f"error: could not import {module_name!r}: {exc}", err=True)
-                raise typer.Exit(code=1) from None
+                raise RuntimeError(f"could not import {module_name!r}: {exc}") from exc
             if not hasattr(mod, attr_name):
-                typer.echo(
-                    f"error: module {module_name!r} has no attribute {attr_name!r}.",
-                    err=True,
-                )
-                raise typer.Exit(code=1)
+                raise RuntimeError(f"module {module_name!r} has no attribute {attr_name!r}.")
             target = getattr(mod, attr_name)
             if hasattr(target, "openapi"):
                 app = target
@@ -121,23 +113,26 @@ def _load_app_from_spec(spec: str, project_root: Path) -> Any:
                 try:
                     app = target()
                 except Exception as exc:
-                    typer.echo(f"error: calling {spec!r} failed: {exc}", err=True)
-                    raise typer.Exit(code=1) from None
+                    raise RuntimeError(f"calling {spec!r} failed: {exc}") from exc
             else:
-                typer.echo(
-                    f"error: {spec!r} is neither a FastAPI app nor a callable factory.",
-                    err=True,
-                )
-                raise typer.Exit(code=1)
+                raise RuntimeError(f"{spec!r} is neither a FastAPI app nor a callable factory.")
     finally:
         os.chdir(prev_cwd)
         if added_path and root_str in sys.path:
             sys.path.remove(root_str)
 
     if not hasattr(app, "openapi"):
-        typer.echo(f"error: {spec!r} did not return a FastAPI application.", err=True)
-        raise typer.Exit(code=1)
+        raise RuntimeError(f"{spec!r} did not return a FastAPI application.")
     return app
+
+
+def _load_app_from_spec(spec: str, project_root: Path) -> Any:
+    """Import ``module:factory`` (or ``module:app``) offline without touching a DB."""
+    try:
+        return load_app_from_spec(spec, project_root, offline=True)
+    except RuntimeError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from None
 
 
 @openapi_app.command("export")

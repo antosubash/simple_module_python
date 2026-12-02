@@ -36,7 +36,7 @@ An area's `__init__.py` holds only a docstring, except explicit public facade pa
 - **`framework/cli` (`simple_module_cli`):** `commands`, `scaffold`, `sources`, `updates`, `tooling`, `migrations`
 - **`framework/core` (`simple_module_core`):** `modules`, `access`, `eventing`, `settings`, `web`, `localization`, `mailer`, `runtime`, `diagnostics`, `migrations`
 - **`framework/db` (`simple_module_db`):** `engine`, `models`, `scoping`, `auditing`, `schema`, `queries`
-- **`framework/hosting` (`simple_module_hosting`):** `boot`, `config`, `pipeline`, `rate_limit`, `auth`, `error_handling`, `frontend`, `i18n`, `observability`, `locking`
+- **`framework/hosting` (`simple_module_hosting`):** `boot`, `config`, `pipeline`, `rate_limit`, `auth`, `error_handling`, `frontend`, `i18n`, `observability`, `locking`, `scheduling`
 - **`framework/testing` (`simple_module_test`):** `app`, `db`, `web`, `fakes`
 
 ```text

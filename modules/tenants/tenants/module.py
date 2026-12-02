@@ -23,7 +23,12 @@ if TYPE_CHECKING:
 
     from fastapi import APIRouter, FastAPI
     from simple_module_core.access.permissions import PermissionRegistry
-    from simple_module_core.access.tenancy import TenantExists, TenantMembers, TenantSlug
+    from simple_module_core.access.tenancy import (
+        ActiveTenants,
+        TenantExists,
+        TenantMembers,
+        TenantSlug,
+    )
     from simple_module_core.eventing.events import EventBus
     from simple_module_core.eventing.invalidation import InvalidationBus
 
@@ -84,6 +89,21 @@ def _user_tenants(app: FastAPI):
         ]
 
     return list_for_user
+
+
+def _active_tenants(app: FastAPI) -> ActiveTenants:
+    """The ``app.state.active_tenants`` callable core's ``active_tenants()`` reads."""
+    from sqlmodel import select
+
+    from tenants.core.constants import TenantStatus
+    from tenants.models import Tenant
+
+    async def list_active() -> list[str]:
+        async with app.state.sm.db.session_factory() as db:
+            stmt = select(Tenant.id).where(Tenant.status == TenantStatus.ACTIVE).order_by(Tenant.id)
+            return list((await db.execute(stmt)).scalars())
+
+    return list_active
 
 
 class TenantsModule(ModuleBase):
@@ -153,6 +173,7 @@ class TenantsModule(ModuleBase):
         app.state.tenant_slug = _tenant_slug(app)
         app.state.tenant_members = _tenant_members()
         app.state.user_tenants = _user_tenants(app)
+        app.state.active_tenants = _active_tenants(app)
         register_inertia_shared_provider(app, tenant_shared_props)
 
     def register_exception_handlers(self, app: FastAPI) -> None:

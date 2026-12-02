@@ -34,6 +34,7 @@ document and ``sign(claims)``) for testing an OIDC sign-in without an IdP.
 from simple_module_test.app.app_factory import build_test_app
 from simple_module_test.app.layout import assert_module_layout
 from simple_module_test.app.routes import effective_route_paths
+from simple_module_test.app.schedules import run_schedule
 from simple_module_test.app.waiting import wait_for, wait_for_sync
 from simple_module_test.fakes.clock import TestClock
 from simple_module_test.fakes.fake_events import FakeEventBus, RecordedEvent
@@ -63,6 +64,7 @@ __all__ = [
     "forge_session_cookie",
     "inertia_headers",
     "inertia_page",
+    "run_schedule",
     "wait_for",
     "wait_for_sync",
 ]

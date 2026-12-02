@@ -11,11 +11,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from simple_module_core.access.resources import ResourceTypeRegistry
+from simple_module_core.runtime.schedule import ScheduleRegistry
 from simple_module_core.web.body_limits import BodyLimitRegistry
 from simple_module_core.web.cors import CorsPolicyRegistry
 from simple_module_core.web.rate_limit import RateLimitRegistry
 
 from simple_module_hosting.auth.host_permissions import HostPermissions
+from simple_module_hosting.scheduling.runner import register_scheduler_health_check
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -56,6 +58,7 @@ def run_module_registrations(
     csp_registry,
     request_registries: RequestRegistries,
     resource_type_registry: ResourceTypeRegistry | None = None,
+    schedule_registry: ScheduleRegistry | None = None,
 ) -> None:
     """Invoke each module's registration hooks, in dependency order.
 
@@ -66,6 +69,8 @@ def run_module_registrations(
     the last one's name would be a lie.
     """
     resource_type_registry = resource_type_registry or ResourceTypeRegistry()
+    if schedule_registry is None:
+        schedule_registry = ScheduleRegistry()
     # The framework's own permissions first, so a module's grants can name them.
     perm_registry.add_catalogue(HostPermissions)
     for mod in modules:
@@ -89,6 +94,10 @@ def run_module_registrations(
         mod.register_design_packs(design_pack_registry)
         mod.register_audit_links(audit_link_registry)
         mod.register_resource_types(resource_type_registry)
+        schedule_registry.set_owner(mod.meta.name)
+        mod.register_schedules(schedule_registry)
 
     health_registry.set_owner("")
     setup_registry.set_owner("")
+    schedule_registry.set_owner("")
+    register_scheduler_health_check(health_registry, app)

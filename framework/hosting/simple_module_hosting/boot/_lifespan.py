@@ -37,6 +37,7 @@ from simple_module_hosting.boot.data_compatibility import check_data_compatibili
 from simple_module_hosting.boot.migrations import migration_problem, migration_status
 from simple_module_hosting.pipeline._route_guard import guard_included_routers
 from simple_module_hosting.pipeline.setup_gate import is_first_run
+from simple_module_hosting.scheduling.in_process import InProcessScheduler
 
 logger = logging.getLogger(__name__)
 
@@ -209,6 +210,17 @@ def build_lifespan(modules: Sequence, *, dispose_database: bool = True) -> Calla
             # after create_app returns, and those should be guarded too.
             finalize_fallback_routes(app)
             guard_included_routers(app, warm=environment != "testing")
+            if getattr(settings, "in_process_scheduler", False):
+                scheduler = InProcessScheduler(app)
+                app.state._in_process_scheduler = scheduler
+                cleanup.push_async_callback(scheduler.stop)
+                has_deferred = bool(
+                    getattr(app.state, "deferred_data_compatibility", None)
+                    or app.state.deferred_startup
+                    or migration.get("is_current") is False
+                )
+                if not has_deferred:
+                    scheduler.start()
             yield
 
     return lifespan
