@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import pytest
 from background_tasks.executions.context_propagation import (
     CORRELATION_ID_HEADER,
     OUTBOX_CONTEXT_KEY,
@@ -43,11 +44,10 @@ class OrderQueued(Event):
 
 
 class TestEndToEndHttpToOutboxToWorker:
+    @pytest.mark.usefixtures("db_session")
     async def test_propagates_correlation_and_public_never_hidden_or_secrets(
         self, db_state: Any
     ) -> None:
-        async with db_state.engine.begin() as conn:
-            await conn.run_sync(OutboxMessage.metadata.create_all)
         bus = EventBus()
         seen_in_handler: dict[str, Any] = {}
         seen_in_worker: dict[str, Any] = {}
