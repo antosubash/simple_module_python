@@ -259,6 +259,10 @@ class CspSourceRegistry:
             if not clause:
                 continue
             directive, _, rest = clause.partition(" ")
+            # CSP3 §2.2.1 ignores duplicate directives after the first occurrence;
+            # keep the first so extending an unrelated directive never weakens it.
+            if directive in directives:
+                continue
             directives[directive] = rest.split()
             order.append(directive)
         for directive, extras in sources.items():

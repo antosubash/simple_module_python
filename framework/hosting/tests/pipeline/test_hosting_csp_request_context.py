@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import functools
 import logging
-import re
 from types import SimpleNamespace
 
 import httpx
 import simple_module_hosting.boot.app_builder as app_builder
+from _csp_helpers import CSP_HEADER as _CSP
+from _csp_helpers import fetch_csp as _csp
+from _csp_helpers import make_csp_app as _app
 from fastapi import Request
 from simple_module_core import ModuleBase, ModuleMeta, add_csp_source, add_csp_sources
 from simple_module_core.web.csp import REQUEST_CSP_SOURCES_STATE_KEY, CspSourceRegistry
@@ -17,31 +19,6 @@ from simple_module_test.app.fixtures import _build_app
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse, StreamingResponse
 from starlette.routing import Route
-
-_CSP = "content-security-policy"
-
-
-async def _csp(app, path: str = "/") -> str:
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
-        resp = await c.get(path)
-    return re.sub(r"'nonce-[^']+' ", "", resp.headers[_CSP])
-
-
-def _app(
-    registry: CspSourceRegistry | None,
-    csp: str = SecurityHeadersMiddleware.DEFAULT_CSP,
-) -> Starlette:
-    async def ok(_request):
-        return PlainTextResponse("ok")
-
-    inner = Starlette(routes=[Route("/", ok)])
-    inner.add_middleware(
-        SecurityHeadersMiddleware,
-        content_security_policy=csp,
-        csp_registry=registry,
-    )
-    return inner
 
 
 class TestRequestAwareProviders:
@@ -111,8 +88,19 @@ class TestRequestAwareProviders:
         reg = CspSourceRegistry()
         captured = SimpleNamespace(origin="https://captured.example")
         reg.add_provider(lambda _app, _cap=captured: [("img-src", _cap.origin)])
+
+        def legacy_default(_app, request="https://legacy-default.example"):
+            return [("img-src", request)]
+
+        def kw_bound(_app, *, request):
+            return [("connect-src", request)]
+
+        reg.add_provider(legacy_default)
+        reg.add_provider(functools.partial(kw_bound, request="https://bound-partial.example"))
         csp = await _csp(_app(reg), "/")
         assert "https://captured.example" in csp
+        assert "https://legacy-default.example" in csp
+        assert "https://bound-partial.example" in csp
 
     async def test_kwonly_optional_partial_and_callable_class_providers(self) -> None:
         reg = CspSourceRegistry()

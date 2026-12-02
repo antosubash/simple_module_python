@@ -283,8 +283,9 @@ continue to use their allowlists. See [security headers](middleware.md#securityh
 
 The hook runs before DB-backed settings are hydrated, so an origin that comes
 from a setting or depends on the current request can't be a static `add()`.
-Register a provider instead — it is called on every response with `(app)` or
-`(app, request)` and returns `(directive, source)` pairs:
+Register a provider instead — it is called whenever the host emits a CSP
+header (skipped on `304 Not Modified` and active prefix exemptions) with
+`(app)` or `(app, request)` and returns `(directive, source)` pairs:
 
 ```python
 def register_csp_sources(self, registry) -> None:
@@ -304,14 +305,16 @@ Providers must be synchronous and read only in-memory state
 origins loaded asynchronously inside a route handler, call
 `add_csp_source(request, directive, source)` or
 `add_csp_sources(request, pairs)` (from `simple_module_core`): each pair is
-validated immediately and merged into that response's CSP without leaking to
-other requests. Provider and per-request pairs go through the same validation
-as `add()`; a provider that raises, or an invalid pair, is logged once and
-dropped — the static policy still applies. The finished policy is cached by the
-pairs returned, so a settings edit or per-resource origin takes effect on the
-next response. With no providers or per-request sources the base policy is
-precomputed at boot; the request nonce is inserted afterwards, outside the
-provider cache.
+validated eagerly (raising `CspSourceError` on invalid directives or sources)
+and merged into that response's CSP without leaking to other requests. Provider
+pairs go through the same validation, except a provider that raises or returns
+an invalid pair is logged once and dropped so the static policy still applies.
+If a cacheable route varies its CSP by request headers or user/session state,
+set an appropriate `Vary` or `Cache-Control: private, no-store` header on the
+response. The finished policy is cached by the pairs returned, so a settings
+edit or per-resource origin takes effect on the next response. With no
+providers or per-request sources the base policy is precomputed at boot; the
+request nonce is inserted afterwards, outside the provider cache.
 
 ## `register_exception_handlers(app)`
 
