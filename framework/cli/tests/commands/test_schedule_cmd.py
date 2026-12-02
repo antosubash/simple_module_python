@@ -112,3 +112,90 @@ def test_schedule_run_executes_named_job_and_rejects_unknown(monkeypatch) -> Non
 
     missing = runner.invoke(cli_app, ["schedule", "run", "--job", "unknown.job"])
     assert missing.exit_code == 1
+
+
+def test_schedule_run_exits_nonzero_on_lease_outage(monkeypatch) -> None:
+    async def _noop() -> None:
+        return None
+
+    stub = _make_stub_app(
+        [
+            ScheduledJob(
+                name="demo.outage",
+                handler=_noop,
+                interval_seconds=60.0,
+                scope="platform",
+                ttl=30.0,
+                timeout=10.0,
+            )
+        ]
+    )
+    monkeypatch.setattr(schedule_cmd, "_load_app", lambda spec, *, offline: stub)
+
+    async def _fake_outage(_app, _job_name):
+        return [
+            SimpleNamespace(
+                name="demo.outage", status="skipped_lease_error", error="ConnectionError"
+            )
+        ]
+
+    monkeypatch.setattr(schedule_cmd, "_execute_one_shot", _fake_outage)
+    res = runner.invoke(cli_app, ["schedule", "run"])
+    assert res.exit_code == 1
+    assert "skipped_lease_error" in res.stdout
+
+
+def test_schedule_invalid_app_spec_reports_clean_error_in_json_and_text() -> None:
+    json_res = runner.invoke(cli_app, ["schedule", "list", "--json", "--app", "not_a_valid_spec"])
+    assert json_res.exit_code == 1
+    payload = json.loads(json_res.stdout)
+    assert payload["ok"] is False
+    assert "invalid --app value" in payload["error"]
+
+    text_res = runner.invoke(cli_app, ["schedule", "list", "--app", "not_a_valid_spec"])
+    assert text_res.exit_code == 1
+    assert "invalid --app value" in text_res.output
+
+
+def test_schedule_run_app_loads_online(tmp_path, monkeypatch) -> None:
+    mod_file = tmp_path / "custom_sched_host.py"
+    mod_file.write_text(
+        "import os\n"
+        "from contextlib import asynccontextmanager\n"
+        "from types import SimpleNamespace\n"
+        "from simple_module_core.runtime.schedule import ScheduledJob, ScheduleRegistry\n"
+        "SEEN_OFFLINE = None\n"
+        "def make_app():\n"
+        "    global SEEN_OFFLINE\n"
+        "    SEEN_OFFLINE = os.environ.get('SM_OPENAPI_OFFLINE')\n"
+        "    reg = ScheduleRegistry()\n"
+        "    async def _noop(): return None\n"
+        "    reg.register(ScheduledJob(\n"
+        "        name='custom.job', handler=_noop, interval_seconds=60.0,\n"
+        "        scope='platform', ttl=30.0, timeout=10.0,\n"
+        "    ))\n"
+        "    @asynccontextmanager\n"
+        "    async def _ls(_a): yield\n"
+        "    sm = SimpleNamespace(\n"
+        "        schedules=reg,\n"
+        "        settings=SimpleNamespace(in_process_scheduler=True),\n"
+        "    )\n"
+        "    return SimpleNamespace(\n"
+        "        openapi=lambda: {},\n"
+        "        state=SimpleNamespace(sm=sm),\n"
+        "        router=SimpleNamespace(lifespan_context=_ls),\n"
+        "    )\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SM_PROJECT_ROOT", str(tmp_path))
+
+    async def _fake_execute(host_app, _job_name):
+        assert host_app.state.sm.settings.in_process_scheduler is False
+        return [SimpleNamespace(name="custom.job", status="succeeded", error=None)]
+
+    monkeypatch.setattr(schedule_cmd, "_execute_one_shot", _fake_execute)
+    res = runner.invoke(cli_app, ["schedule", "run", "--app", "custom_sched_host:make_app"])
+    assert res.exit_code == 0, res.output
+    import sys
+
+    assert sys.modules["custom_sched_host"].SEEN_OFFLINE is None

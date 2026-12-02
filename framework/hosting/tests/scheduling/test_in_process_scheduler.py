@@ -173,3 +173,92 @@ async def test_lifespan_stops_scheduler_before_module_on_shutdown(settings, db_s
         assert application.state._in_process_scheduler.running is True
 
     assert order == ["schedule_run_on_shutdown", "module_on_shutdown"]
+
+
+def test_sqlite_floor_applies_after_negative_jitter() -> None:
+    delay = jittered_delay(
+        SQLITE_MIN_INTERVAL_SECONDS,
+        1.0,
+        rng=lambda: 0.0,
+        min_delay=SQLITE_MIN_INTERVAL_SECONDS,
+    )
+    assert delay == SQLITE_MIN_INTERVAL_SECONDS
+
+
+async def test_shutdown_deadline_prevents_starting_second_job_after_cap(app) -> None:
+    ran: list[str] = []
+
+    async def slow_swallow() -> None:
+        ran.append("first")
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            return
+
+    async def second_job() -> None:
+        ran.append("second")
+
+    for name, fn in (("shutdown.first", slow_swallow), ("shutdown.second", second_job)):
+        app.state.sm.schedules.register(
+            ScheduledJob(
+                name=name,
+                handler=fn,
+                interval_seconds=3600.0,
+                scope="platform",
+                ttl=30.0,
+                timeout=10.0,
+                run_on_shutdown=True,
+            )
+        )
+
+    scheduler = InProcessScheduler(app, shutdown_timeout=0.05)
+    scheduler.start()
+    await scheduler.stop()
+    assert ran == ["first"]
+
+
+async def test_deferred_startup_gates_scheduler_start(settings, db_state, monkeypatch) -> None:
+    from simple_module_core.modules.module import ModuleBase
+    from simple_module_core.modules.module_meta import ModuleMeta
+    from simple_module_hosting.boot._deferred_startup import run_deferred_startup
+    from simple_module_hosting.boot._lifespan import build_lifespan
+    from simple_module_hosting.boot.app_builder import create_app
+
+    async def _tick() -> None:
+        return None
+
+    class _DeferringModule(ModuleBase):
+        meta = ModuleMeta(name="DeferringMod")
+        attempts = 0
+
+        def register_schedules(self, registry) -> None:
+            registry.register(
+                ScheduledJob(
+                    name="defer.tick",
+                    handler=_tick,
+                    interval_seconds=3600.0,
+                    scope="platform",
+                    ttl=30.0,
+                    timeout=10.0,
+                )
+            )
+
+        async def on_startup(self, app) -> None:
+            self.attempts += 1
+            if self.attempts == 1:
+                raise RuntimeError("tables not migrated yet")
+
+    enabled_settings = settings.model_copy(update={"in_process_scheduler": True})
+    mod = _DeferringModule()
+    monkeypatch.setattr(
+        "simple_module_hosting.boot.app_builder.discover_modules",
+        lambda **_kw: [mod],
+    )
+    application = create_app(enabled_settings, database=db_state)
+    lifespan = build_lifespan([mod], dispose_database=False)
+    async with lifespan(application):
+        # Unmigrated DB defers startup, so scheduler must NOT be running yet.
+        assert application.state._in_process_scheduler.running is False
+        application.state.deferred_data_compatibility = []
+        await run_deferred_startup(application)
+        assert application.state._in_process_scheduler.running is True

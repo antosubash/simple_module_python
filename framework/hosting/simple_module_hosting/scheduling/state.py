@@ -20,13 +20,11 @@ _SCHEDULE_STATE_ATTR = "_schedule_state"
 
 @dataclass(slots=True)
 class JobRunRecord:
-    """Last observed run metadata for one scheduled job."""
+    """Last observed executed run metadata for one scheduled job."""
 
     last_started_at: datetime | None = None
-    last_finished_at: datetime | None = None
     last_status: ScheduleRunStatus | None = None
     last_error: str | None = None
-    consecutive_failures: int = 0
 
 
 @dataclass(slots=True)
@@ -37,16 +35,13 @@ class ScheduleState:
 
     def record_run(self, result: ScheduleRunResult) -> None:
         rec = self.records.setdefault(result.name, JobRunRecord())
-        if result.status in ("succeeded", "failed", "timed_out"):
-            rec.last_started_at = result.started_at
-            rec.last_finished_at = result.finished_at
+        if result.status not in ("succeeded", "failed", "timed_out"):
+            # Skips (lock contention or lease outage) must not overwrite the
+            # last executed outcome or clear a degraded health status.
+            return
+        rec.last_started_at = result.started_at
         rec.last_status = result.status
-        if result.status in ("failed", "timed_out"):
-            rec.last_error = result.error
-            rec.consecutive_failures += 1
-        elif result.status == "succeeded":
-            rec.last_error = None
-            rec.consecutive_failures = 0
+        rec.last_error = None if result.status == "succeeded" else result.error
 
     def last_started_at(self, job_name: str) -> datetime | None:
         rec = self.records.get(job_name)

@@ -212,9 +212,14 @@ def build_lifespan(modules: Sequence, *, dispose_database: bool = True) -> Calla
             guard_included_routers(app, warm=environment != "testing")
             if getattr(settings, "in_process_scheduler", False):
                 scheduler = InProcessScheduler(app)
-                scheduler.start()
                 app.state._in_process_scheduler = scheduler
                 cleanup.push_async_callback(scheduler.stop)
+                has_deferred = bool(
+                    getattr(app.state, "deferred_data_compatibility", None)
+                    or app.state.deferred_startup
+                )
+                if not has_deferred:
+                    scheduler.start()
             yield
 
     return lifespan

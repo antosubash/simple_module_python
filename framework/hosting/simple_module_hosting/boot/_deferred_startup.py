@@ -75,3 +75,6 @@ async def run_deferred_startup(app: FastAPI) -> None:
             except Exception:
                 logger.exception("Deferred on_startup of %s failed after migrations", mod.meta.name)
         app.state.deferred_startup_complete = True
+        scheduler = getattr(app.state, "_in_process_scheduler", None)
+        if scheduler is not None and not scheduler.running:
+            scheduler.start()

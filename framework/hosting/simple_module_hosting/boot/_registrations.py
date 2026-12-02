@@ -69,7 +69,8 @@ def run_module_registrations(
     the last one's name would be a lie.
     """
     resource_type_registry = resource_type_registry or ResourceTypeRegistry()
-    schedule_registry = schedule_registry or ScheduleRegistry()
+    if schedule_registry is None:
+        schedule_registry = ScheduleRegistry()
     # The framework's own permissions first, so a module's grants can name them.
     perm_registry.add_catalogue(HostPermissions)
     for mod in modules:

@@ -2,7 +2,8 @@
 
 Disabled by default (``SM_IN_PROCESS_SCHEDULER=false``). In production, refuses
 to start with :class:`InProcessLeaseBackend` so multi-replica deployments never
-double-run periodic work.
+run the same job concurrently (leases enforce mutual exclusion, not shared
+cross-replica cadence).
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -56,12 +58,22 @@ def jittered_delay(
     jitter_fraction: float,
     *,
     rng: Callable[[], float] = random.random,
+    min_delay: float = 0.01,
 ) -> float:
-    """Return *interval* perturbed by up to ``±jitter_fraction`` (minimum 0.01s)."""
+    """Return *interval* perturbed by up to ``±jitter_fraction`` (at least *min_delay*)."""
     if jitter_fraction <= 0.0:
-        return max(0.01, interval)
+        return max(min_delay, interval)
     factor = 1.0 + (rng() * 2.0 - 1.0) * jitter_fraction
-    return max(0.01, interval * factor)
+    return max(min_delay, interval * factor)
+
+
+def _is_sqlite_app(app: FastAPI, settings: Any) -> bool:
+    engine = getattr(getattr(getattr(app.state, "sm", None), "db", None), "engine", None)
+    dialect_name = getattr(getattr(engine, "dialect", None), "name", None)
+    if isinstance(dialect_name, str) and dialect_name:
+        return dialect_name == "sqlite"
+    db_url = getattr(settings, "database_url", "") or ""
+    return bool(db_url) and detect_provider(db_url) == DatabaseProvider.SQLITE
 
 
 class InProcessScheduler:
@@ -93,23 +105,25 @@ class InProcessScheduler:
         if not jobs:
             return
 
-        db_url = getattr(settings, "database_url", "") or ""
-        is_sqlite = bool(db_url) and detect_provider(db_url) == DatabaseProvider.SQLITE
+        is_sqlite = _is_sqlite_app(self._app, settings)
+        min_delay = SQLITE_MIN_INTERVAL_SECONDS if is_sqlite else 0.01
         self._stop_event.clear()
 
         for job in jobs:
             interval = effective_interval(job, is_sqlite=is_sqlite)
             task = asyncio.create_task(
-                self._loop(job, interval),
+                self._loop(job, interval, min_delay=min_delay),
                 name=f"sm-schedule:{job.name}",
             )
             self._tasks.append(task)
 
         logger.info("Started in-process scheduler for %d job(s)", len(jobs))
 
-    async def _loop(self, job: ScheduledJob, interval: float) -> None:
+    async def _loop(self, job: ScheduledJob, interval: float, *, min_delay: float = 0.01) -> None:
         while not self._stop_event.is_set():
-            delay = jittered_delay(interval, job.jitter_fraction, rng=self._rng)
+            delay = jittered_delay(
+                interval, job.jitter_fraction, rng=self._rng, min_delay=min_delay
+            )
             try:
                 await asyncio.wait_for(self._stop_event.wait(), timeout=delay)
                 return
@@ -125,15 +139,26 @@ class InProcessScheduler:
                 logger.exception("Unexpected error in scheduler loop for %r", job.name)
 
     async def stop(self) -> None:
-        """Cancel idle sleeps immediately, then run ``run_on_shutdown=True`` jobs under a cap."""
+        """Cancel idle sleeps and run ``run_on_shutdown=True`` jobs under one aggregate cap."""
         self._stop_event.set()
+        deadline = time.monotonic() + self._shutdown_timeout
         tasks = list(self._tasks)
         self._tasks.clear()
         for task in tasks:
             if not task.done():
                 task.cancel()
         if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+            remaining = max(0.0, deadline - time.monotonic())
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(*tasks, return_exceptions=True), timeout=remaining
+                )
+            except TimeoutError:
+                logger.warning(
+                    "In-process scheduler task drain exceeded %.2fs aggregate timeout",
+                    self._shutdown_timeout,
+                )
+                return
 
         shutdown_jobs = [
             job for job in self._app.state.sm.schedules.all() if job.run_on_shutdown is True
@@ -141,18 +166,27 @@ class InProcessScheduler:
         if not shutdown_jobs:
             return
 
-        async def _run_shutdown_jobs() -> None:
-            for job in shutdown_jobs:
-                await run_scheduled_job(self._app, job)
-
-        try:
-            await asyncio.wait_for(_run_shutdown_jobs(), timeout=self._shutdown_timeout)
-        except TimeoutError:
-            logger.warning(
-                "In-process scheduler shutdown exceeded %.2fs aggregate timeout; "
-                "aborting remaining shutdown jobs",
-                self._shutdown_timeout,
-            )
+        for job in shutdown_jobs:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                logger.warning(
+                    "In-process scheduler shutdown exceeded %.2fs aggregate timeout; "
+                    "aborting remaining shutdown jobs",
+                    self._shutdown_timeout,
+                )
+                return
+            try:
+                async with asyncio.timeout(remaining) as shutdown_cap:
+                    await run_scheduled_job(self._app, job)
+                if shutdown_cap.expired():
+                    return
+            except TimeoutError:
+                logger.warning(
+                    "In-process scheduler shutdown exceeded %.2fs aggregate timeout; "
+                    "aborting remaining shutdown jobs",
+                    self._shutdown_timeout,
+                )
+                return
 
 
 __all__ = [

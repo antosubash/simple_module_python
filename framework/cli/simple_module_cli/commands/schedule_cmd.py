@@ -61,9 +61,9 @@ def _load_app(app_spec: str | None, *, offline: bool) -> Any:
     project_root = _project_root(set_env=not app_spec)
     if app_spec is None:
         return _build_app(project_root, offline=offline)
-    from simple_module_cli.commands.openapi_cmd import _load_app_from_spec
+    from simple_module_cli.commands.openapi_cmd import load_app_from_spec
 
-    app = _load_app_from_spec(app_spec, project_root)
+    app = load_app_from_spec(app_spec, project_root, offline=offline)
     if hasattr(getattr(app, "state", None), "sm"):
         app.state.sm.settings.in_process_scheduler = False
     return app
@@ -154,7 +154,11 @@ def run_schedules(
     ] = None,
     app_factory: _AppOption = None,
 ) -> None:
-    """Run due scheduled jobs (or a single ``--job``) and exit."""
+    """Run all registered jobs (or a single ``--job``) once and exit.
+
+    External schedulers (Kubernetes CronJob, systemd timers, cron) manage
+    cadence; pass ``--job NAME`` per trigger when jobs have different intervals.
+    """
     try:
         host_app = _load_app(app_factory, offline=False)
     except Exception as exc:
@@ -166,14 +170,14 @@ def run_schedules(
 
     results = asyncio.run(_execute_one_shot(host_app, job))
     if not results:
-        typer.echo("No scheduled jobs were due.")
+        typer.echo("No scheduled jobs registered.")
         return
 
     had_failure = False
     for res in results:
         detail = f" ({res.error})" if res.error else ""
         typer.echo(f"{res.name}: {res.status}{detail}")
-        if res.status in ("failed", "timed_out"):
+        if res.status in ("failed", "timed_out", "skipped_lease_error"):
             had_failure = True
 
     if had_failure:

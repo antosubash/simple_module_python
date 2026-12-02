@@ -56,7 +56,7 @@ class BillingModule(ModuleBase):
 
 Every `ScheduledJob` validates at registration time:
 
-- `name`: non-blank, unique across all modules.
+- `name`: non-blank, unique across all modules, at most 246 characters (so the `schedule:<name>` lease key fits in PostgreSQL `varchar(255)`).
 - `interval_seconds`: positive finite number.
 - `scope`: required — `"platform"` or `"per_tenant"` (no implicit default).
 - `timeout` and `ttl`: positive finite numbers with `0 < timeout < ttl` so a
@@ -66,13 +66,13 @@ Every `ScheduledJob` validates at registration time:
 
 ## Execution guarantees
 
-- **Fail-closed leases.** Every run acquires `lease(f"schedule:{job.name}", ttl=job.ttl, blocking=False)` through `simple_module_core.runtime.leases`. If the lease is held elsewhere or the lease backend errors, the run is skipped and logged at `WARNING`; a job never executes without a lease.
-- **Hard timeout.** Execution is bounded by `asyncio.wait_for(..., timeout=job.timeout)`.
-- **Fresh request-free context.** Each run binds a fresh `correlation_id`, sets `current_user_id = None`, and enters an isolated `ExecutionContext` (`sm_context`) with `public={"schedule": job.name}` (scoped per tenant for `per_tenant` jobs so context values never leak across tenants).
+- **Fail-closed leases.** Every run acquires `lease(f"schedule:{job.name}", ttl=job.ttl, blocking=False)` through `simple_module_core.runtime.leases`. Leases guarantee mutual exclusion (no two processes run the same job concurrently) and fail closed: if the lease is held elsewhere (`skipped_locked`) or the lease backend errors (`skipped_lease_error`), the run is skipped and logged at `WARNING`.
+- **Cooperative cancellation timeout.** Execution is bounded by `asyncio.timeout(...)` (shrunk by any lease acquisition latency). If the deadline expires — even if a handler catches `CancelledError` — the transaction rolls back instead of committing and the run is recorded as `timed_out`.
+- **Fresh request-free context.** Each run binds a fresh `correlation_id`, sets `current_user_id = None`, suspends request memoization (`@request_once`), clears ambient Sentry request scope, and enters an isolated `ExecutionContext` (`sm_context`) with `public={"schedule": job.name}` (scoped per tenant for `per_tenant` jobs so context values never leak across tenants).
 - **Strict tenant isolation.**
   - `scope="platform"` runs inside `no_tenant()`. Handlers that intentionally read across tenants must explicitly opt into `all_tenants()`.
-  - `scope="per_tenant"` discovers active tenant IDs via `active_tenants(app)` (installed by `tenants`, or `[default_tenant_id]` in single-tenant mode; fails closed to `[]` under `multi_tenant` with no provider). Each tenant runs inside `tenant_context(tid)` with its own DB session and exception isolation so one failing tenant is logged/reported to Sentry without aborting other tenants.
-- **Non-probe health check.** The scheduler registers `hosting.scheduler` with `probe=False`, matching external dependency checks so a failing periodic job never pulls healthy web pods out of load balancers (`/health/ready`).
+  - `scope="per_tenant"` runs against `single_tenant_id(app)` in `single_tenant` mode, and in `multi_tenant` mode discovers active tenant IDs via `active_tenants(app)` inside `no_tenant()` (failing closed to `[]` if no provider is installed). Each tenant runs inside `tenant_context(tid)` with its own DB session and exception isolation so one failing tenant is logged and reported to Sentry under its tenant tag without aborting other tenants.
+- **Non-probe health check.** The scheduler registers `hosting.scheduler` with `probe=False`, matching external dependency checks so a failing periodic job never pulls healthy web pods out of load balancers (`/health/ready`). Skipped attempts (`skipped_locked`, `skipped_lease_error`) do not clear a degraded health state until an execution succeeds.
 
 ## CLI commands
 
@@ -81,15 +81,19 @@ Every `ScheduledJob` validates at registration time:
 uv run smpy schedule list
 uv run smpy schedule list --json
 
-# Run all due schedules once (e.g. from a Kubernetes CronJob)
+# Run all registered schedules once (e.g. from a Kubernetes CronJob)
 uv run smpy schedule run
 
-# Run a single named job
+# Run a single named job (recommended per CronJob when jobs have different intervals)
 uv run smpy schedule run --job billing.cleanup_expired_sessions
 ```
 
-`smpy schedule list --json` writes allowlisted job metadata as JSON to `stdout`
-and routes framework logs to `stderr`.
+External schedulers (Kubernetes `CronJob`, systemd timers, `cron`) manage
+cadence across invocations; `smpy schedule run` runs each matched job once per
+invocation and exits non-zero on `failed`, `timed_out`, or
+`skipped_lease_error`. `smpy schedule list --json` writes allowlisted job
+metadata as a JSON envelope (`ok`, `count`, `schedules`, `error`) to `stdout`
+and routes framework output/logs to `stderr`.
 
 ## Opt-in in-process runner
 
@@ -100,10 +104,16 @@ app's lifespan. It is **disabled by default** (and disabled in
 - Outside `development` and `testing`, booting with `SM_IN_PROCESS_SCHEDULER=true`
   and `InProcessLeaseBackend` is refused with `RuntimeError`; configure a
   database (`DbLeaseBackend`) or Redis (`RedisLeaseBackend`) lease backend.
-- On SQLite, intervals shorter than `30s` are clamped to `30s` with a warning
-  to avoid write-lock contention.
-- On shutdown, idle sleeps are cancelled immediately and any `run_on_shutdown=True`
-  jobs execute under an aggregate `5.0s` timeout before module `on_shutdown`
+  Leases prevent concurrent overlapping runs across replicas, not shared
+  cross-replica cadence; for multi-replica deployments with distinct intervals,
+  prefer external `CronJob` triggers (`smpy schedule run --job NAME`).
+- On SQLite (detected from the active engine dialect), both the base interval
+  and the final jittered delay are floored at `30s` to avoid write-lock
+  contention.
+- On unmigrated first runs where module startup is deferred to the setup wizard,
+  the scheduler waits until `run_deferred_startup` completes before starting.
+- On shutdown, task draining and any `run_on_shutdown=True` jobs share one
+  aggregate `5.0s` cooperative cancellation deadline before module `on_shutdown`
   hooks and database engine disposal.
 
 ## Testing

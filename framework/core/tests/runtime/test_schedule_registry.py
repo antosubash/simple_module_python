@@ -147,3 +147,27 @@ def test_module_base_register_schedules_hook() -> None:
     job = registry.get("sample.tick")
     assert job is not None
     assert job.module == "Sample"
+
+
+def test_scheduled_job_name_length_boundary() -> None:
+    from simple_module_core.runtime.schedule import MAX_SCHEDULE_NAME_LENGTH
+
+    exact = ScheduledJob(
+        name="a" * MAX_SCHEDULE_NAME_LENGTH,
+        handler=_noop,
+        interval_seconds=60.0,
+        scope="platform",
+        ttl=30.0,
+        timeout=10.0,
+    )
+    assert len(exact.name) == MAX_SCHEDULE_NAME_LENGTH
+
+    with pytest.raises(ValueError, match="maximum length"):
+        ScheduledJob(
+            name="a" * (MAX_SCHEDULE_NAME_LENGTH + 1),
+            handler=_noop,
+            interval_seconds=60.0,
+            scope="platform",
+            ttl=30.0,
+            timeout=10.0,
+        )

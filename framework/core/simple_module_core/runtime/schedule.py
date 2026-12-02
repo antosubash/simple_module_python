@@ -25,6 +25,8 @@ ScheduleRunStatus = Literal[
 ]
 
 _VALID_SCOPES: frozenset[str] = frozenset({"platform", "per_tenant"})
+# Lease keys are prefixed with ``schedule:`` (9 chars) and stored in varchar(255).
+MAX_SCHEDULE_NAME_LENGTH = 246
 
 
 def _check_positive_finite(value: float, label: str) -> None:
@@ -60,6 +62,11 @@ class ScheduledJob:
         if self.name != self.name.strip():
             raise ValueError(
                 f"ScheduledJob.name must not have leading or trailing whitespace: {self.name!r}"
+            )
+        if len(self.name) > MAX_SCHEDULE_NAME_LENGTH:
+            raise ValueError(
+                f"ScheduledJob.name exceeds maximum length of {MAX_SCHEDULE_NAME_LENGTH} "
+                f"characters (got {len(self.name)})"
             )
         if not callable(self.handler):
             raise ValueError("ScheduledJob.handler must be callable")
@@ -157,6 +164,7 @@ class ScheduleRegistry:
 
 
 __all__ = [
+    "MAX_SCHEDULE_NAME_LENGTH",
     "ScheduleContext",
     "ScheduleHandler",
     "ScheduleRegistry",
