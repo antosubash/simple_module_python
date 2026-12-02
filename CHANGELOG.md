@@ -62,7 +62,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Removed
 
-- Auth: remove the deprecated `Request` calling convention on `auth.contracts.events.session_logout_event` (scheduled for removal in `0.0.52`); pass the validated session `UserContext | None` directly.
+- Auth: remove the deprecated `Request` calling convention on `auth.contracts.events.session_logout_event` (scheduled for removal in `0.0.52`); pass the validated session `UserContext | None` directly (#1129).
 
 ## [0.0.51] — 2026-11-29
 
