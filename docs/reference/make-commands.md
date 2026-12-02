@@ -76,7 +76,7 @@ Both `verify` and `build` cache the scratch host under `.smpy/verify-host`; pass
 | Command | What |
 |---|---|
 | `uv run smpy doctor [--json]` | Run module diagnostics, including migration state and table coverage. Pass `--json` for machine-readable stdout while preserving non-zero exit codes on errors. |
-| `uv run smpy migrations status [--config <ini>] [--json]` | Inspect Alembic branch heads against the configured database (`up_to_date`, `behind`, `uninitialized`, `diverged`, or `no_revisions`). Pass `--json` for machine-readable stdout. |
+| `uv run smpy migrations status [--config <ini>] [--json]` | Inspect Alembic branch heads (from `--config` or the auto-detected `alembic.ini`) against the database configured by `SM_DATABASE_URL` (env or `.env`, defaulting to `sqlite+aiosqlite:///./app.db`), reporting `up_to_date`, `behind`, `uninitialized`, `diverged`, or `no_revisions`. Pass `--json` for machine-readable stdout. |
 | `uv run smpy module list [--json]` | List modules installed in the active Python environment (run via `uv run` from the host/app environment you want to inspect), including active/inactive auth-provider status, versions, mount prefixes, and dependencies. Pass `--json` for machine-readable stdout (logs/warnings routed to stderr, credentials scrubbed). |
 | `uv run smpy skills add\|list\|update` | Install or update the bundled agent skills under `.claude/skills/` for use with Claude Code. |
 

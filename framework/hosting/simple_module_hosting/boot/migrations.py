@@ -181,6 +181,7 @@ def list_migrations(
 async def migration_status(engine, alembic_ini_path: str | Path | None = None) -> dict:
     """Report whether the DB is at head, or unknown if the history cannot be loaded."""
     from alembic.runtime.migration import MigrationContext
+    from simple_module_db.schema.migration_state import effective_heads
 
     unknown = {
         "current_revision": None,
@@ -190,7 +191,7 @@ async def migration_status(engine, alembic_ini_path: str | Path | None = None) -
     }
     try:
         script = script_directory(alembic_ini_path)
-        heads = script.get_heads()
+        heads = sorted(effective_heads(script))
     except Exception as exc:
         if isinstance(exc, FileNotFoundError) and exc.args == (NO_ALEMBIC_CONFIG,):
             return {**unknown, "reason": NO_ALEMBIC_CONFIG}

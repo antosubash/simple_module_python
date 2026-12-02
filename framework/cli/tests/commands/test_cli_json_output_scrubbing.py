@@ -59,6 +59,14 @@ def test_scrub_text_handles_escaped_quotes_long_values_special_chars_and_encoded
     assert "p?a#ss" not in scrubbed_special
     assert scrubbed_special == f"postgresql://{REDACTED}@db.internal:5432/app"
 
+    slash_pw = scrub_text("postgresql+asyncpg://user:pass/word@db.internal/app")
+    assert "pass/word" not in slash_pw
+    assert slash_pw == f"postgresql+asyncpg://{REDACTED}@db.internal/app"
+
+    space_pw = scrub_text("postgresql://user:pass word@db.internal/app")
+    assert "pass word" not in space_pw
+    assert space_pw == f"postgresql://{REDACTED}@db.internal/app"
+
     encoded_query = "https://example.test/cb?%70assword=my_secret&%63ode=auth999&page=2"
     scrubbed_query = scrub_text(encoded_query)
     assert "my_secret" not in scrubbed_query
@@ -94,7 +102,7 @@ def test_scrubbing_stream_bounds_unterminated_lines_and_recovers() -> None:
     stream.write("b" * 40)
     stream.write(" password=discarded_secret")
     stream.write("\nrecovered password=next_secret\n")
-    stream.flush()
+    stream.finalize()
 
     out = buf.getvalue()
     assert "hello world\n" in out
@@ -102,6 +110,21 @@ def test_scrubbing_stream_bounds_unterminated_lines_and_recovers() -> None:
     assert "discarded_secret" not in out
     assert "next_secret" not in out
     assert f"recovered password={REDACTED}\n" in out
+
+    # Splitting a credential across write() + flush() must not leak before finalize()
+    split_buf = io.StringIO()
+    split_stream = _ScrubbingStream(split_buf)
+    split_stream.write("postgresql://user:split-secret")
+    split_stream.flush()
+    assert "split-secret" not in split_buf.getvalue()
+    split_stream.write("@host/db password=")
+    split_stream.flush()
+    split_stream.write("split-pw\n")
+    split_stream.finalize()
+    split_out = split_buf.getvalue()
+    assert "split-secret" not in split_out
+    assert "split-pw" not in split_out
+    assert REDACTED in split_out
 
 
 def test_subprocess_fd1_cached_stdout_and_noisy_plugin_scrubbed_and_isolated() -> None:
@@ -120,6 +143,7 @@ def test_subprocess_fd1_cached_stdout_and_noisy_plugin_scrubbed_and_isolated() -
         "import simple_module_core.__main__ as core_doctor\n"
         "def _checks():\n"
         "    os.write(1, b'doctor fd1 postgresql://u:fd1pass?a#b@db/app\\n')\n"
+        "    os.write(2, b'doctor fd2 password=fd2secret\\n')\n"
         "    cached_stdout.write('cached buffered line without flush')\n"
         "    return 1, []\n"
         "core_doctor.run_doctor_checks = _checks\n"
@@ -139,7 +163,7 @@ def test_subprocess_fd1_cached_stdout_and_noisy_plugin_scrubbed_and_isolated() -
     assert data["modules_checked"] == 1
     assert "cached buffered line" not in proc.stdout
     assert "cached buffered line" in proc.stderr
-    for leaked in ("plugsecret", "fd1pass?a#b"):
+    for leaked in ("plugsecret", "fd1pass?a#b", "fd2secret"):
         assert leaked not in proc.stdout
         assert leaked not in proc.stderr
     assert REDACTED in proc.stderr

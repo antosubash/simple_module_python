@@ -103,19 +103,19 @@ def _module_list_error(message: str) -> dict[str, Any]:
 
 def _collect_module_list() -> tuple[int, dict[str, Any]]:
     try:
-        from simple_module_core.modules._auth_providers import provides_auth
-        from simple_module_core.modules.discovery import (
-            discover_modules,
-            get_module_package_name,
-            resolve_auth_provider,
-            select_auth_provider,
-            topological_sort,
-        )
-        from simple_module_core.runtime.exceptions import CircularDependencyError
-    except ImportError:
-        return 1, _module_list_error(missing_core_message("smpy module list"))
+        try:
+            from simple_module_core.modules._auth_providers import provides_auth
+            from simple_module_core.modules.discovery import (
+                discover_modules,
+                get_module_package_name,
+                resolve_auth_provider,
+                select_auth_provider,
+                topological_sort,
+            )
+            from simple_module_core.runtime.exceptions import CircularDependencyError
+        except ImportError:
+            return 1, _module_list_error(missing_core_message("smpy module list"))
 
-    try:
         discovered = discover_modules(strict=True)
         active = select_auth_provider(discovered, resolve_auth_provider())
         active_ids = {id(mod) for mod in active}

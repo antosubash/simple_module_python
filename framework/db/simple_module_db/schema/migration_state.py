@@ -41,8 +41,11 @@ def database_exists(database_url: str) -> bool:
     return database in ("", ":memory:") or Path(database).exists()
 
 
-def _effective_heads(script: ScriptDirectory) -> frozenset[str]:
-    return frozenset(rev.revision for rev in script.get_revisions("heads") if rev is not None)
+def effective_heads(script: ScriptDirectory) -> frozenset[str]:
+    """Return Alembic's effective heads (matching what ``upgrade heads`` stamps)."""
+    if hasattr(script, "get_revisions"):
+        return frozenset(rev.revision for rev in script.get_revisions("heads") if rev is not None)
+    return frozenset(script.get_heads())
 
 
 def _heads(alembic_ini: Path) -> frozenset[str]:
@@ -50,7 +53,7 @@ def _heads(alembic_ini: Path) -> frozenset[str]:
     # revision) raises: the caller reports it rather than skipping silently.
     if not alembic_ini.is_file():
         return frozenset()
-    return _effective_heads(ScriptDirectory.from_config(Config(str(alembic_ini))))
+    return effective_heads(ScriptDirectory.from_config(Config(str(alembic_ini))))
 
 
 async def read_migration_state(
@@ -67,7 +70,7 @@ async def read_migration_state(
     would create it. Connection errors propagate; their text can carry
     credentials, so callers must not echo it.
     """
-    heads = _effective_heads(script) if script is not None else _heads(Path(alembic_ini))
+    heads = effective_heads(script) if script is not None else _heads(Path(alembic_ini))
     if not heads:
         return None
     if not database_exists(database_url):

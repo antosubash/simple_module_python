@@ -126,6 +126,18 @@ def load_dotenv_into_environ(path: Path | None = None) -> None:
         os.environ.setdefault(key, value)
 
 
+def resolve_database_url(default: str = "sqlite+aiosqlite:///./app.db") -> str:
+    """Resolve ``SM_DATABASE_URL`` (case-insensitively, honoring ``.env``) and anchor SQLite."""
+    load_dotenv_into_environ()
+    url = os.environ.get("SM_DATABASE_URL")
+    if url is None:
+        for key, value in os.environ.items():
+            if key.upper() == "SM_DATABASE_URL":
+                url = value
+                break
+    return absolutize_sqlite_url(url or default, anchor=find_env_file().parent)
+
+
 def env_str(name: str, default: str) -> str:
     """Return ``$name`` if set and non-empty, else ``default``."""
     value = os.environ.get(name, "").strip()

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import re
 from pathlib import Path
 from typing import Any
@@ -16,15 +15,9 @@ _SAFE_DIALECT_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,31}$")
 
 def _resolve_database_url() -> str:
     """Resolve ``SM_DATABASE_URL`` the same way ``simple_module_core`` does."""
-    from simple_module_core.settings.dotenv import (
-        absolutize_sqlite_url,
-        find_env_file,
-        load_dotenv_into_environ,
-    )
+    from simple_module_core.settings.dotenv import resolve_database_url
 
-    load_dotenv_into_environ()
-    url = os.environ.get("SM_DATABASE_URL", "sqlite+aiosqlite:///./app.db")
-    return absolutize_sqlite_url(url, anchor=find_env_file().parent)
+    return resolve_database_url()
 
 
 def _parse_database_dialect(url: str) -> str | None:
@@ -81,7 +74,6 @@ def _classify_status(
     up_to_date: bool,
     current: list[str],
     pending_heads: list[str],
-    extra_current: list[str],
     unknown_current: list[str],
 ) -> str:
     if up_to_date:
@@ -92,32 +84,32 @@ def _classify_status(
         return "diverged"
     if pending_heads:
         return "behind"
-    if extra_current:
-        # All heads are applied, but stale ancestor rows remain in alembic_version.
-        return "diverged"
-    return "up_to_date"
+    # All heads are applied, but stale ancestor rows remain in alembic_version.
+    return "diverged"
 
 
 def collect_migration_status(config: Path | None = None) -> tuple[int, dict[str, Any]]:
     """Collect allowlisted, scrubbed migration status and exit code."""
-    ini = resolve_alembic_ini(override=config)
-    if ini is None:
-        msg = f"Alembic config not found: {config}" if config else NO_ALEMBIC_CONFIG
-        return 1, _error_payload(msg)
-
-    try:
-        from alembic.config import Config
-        from alembic.script import ScriptDirectory
-        from simple_module_db.schema.migration_state import read_migration_state
-    except ImportError:
-        return 1, _error_payload(
-            "Run this command in a host environment with Alembic and simple_module_db installed.",
-            ini=ini,
-        )
-
+    ini: Path | None = None
     dialect: str | None = None
     database_url: str | None = None
     try:
+        ini = resolve_alembic_ini(override=config)
+        if ini is None:
+            msg = f"Alembic config not found: {config}" if config else NO_ALEMBIC_CONFIG
+            return 1, _error_payload(msg)
+
+        try:
+            from alembic.config import Config
+            from alembic.script import ScriptDirectory
+            from simple_module_db.schema.migration_state import read_migration_state
+        except ImportError:
+            return 1, _error_payload(
+                "Run this command in a host environment with Alembic and "
+                "simple_module_db installed.",
+                ini=ini,
+            )
+
         database_url = _resolve_database_url()
         dialect = _parse_database_dialect(database_url)
         if dialect is None:
@@ -155,7 +147,6 @@ def collect_migration_status(config: Path | None = None) -> tuple[int, dict[str,
             up_to_date=up_to_date,
             current=current,
             pending_heads=pending_heads,
-            extra_current=extra_current,
             unknown_current=unknown_current,
         )
 

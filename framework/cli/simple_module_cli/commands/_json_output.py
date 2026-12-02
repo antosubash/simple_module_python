@@ -58,7 +58,17 @@ _KEY_VALUE = re.compile(
 _SCHEME_CREDENTIAL = re.compile(
     r"\b(Bearer|Basic|Token|Digest)[ \t]+[A-Za-z0-9._~+/=\-]+", re.IGNORECASE
 )
-# scheme://user:pass@ (the password may hold `?`, `#`, or `@`) or user@.
+# Known DB/cache DSNs whose passwords may hold raw `/`, `?`, `#`, or spaces before `@host`.
+_DSN_SCHEMES = (
+    r"postgresql|postgres|mysql|mariadb|mssql|oracle|redis|rediss"
+    r"|amqp|amqps|mongodb|clickhouse|cockroachdb"
+)
+_DSN_USERINFO = re.compile(
+    rf"(?P<scheme>\b(?:{_DSN_SCHEMES})(?:\+[a-z0-9_.\-]+)?://)"
+    r"[^:/@?#\r\n\s]*:[^\r\n]*?@(?=[A-Za-z0-9._\-\[:])",
+    re.IGNORECASE,
+)
+# Generic URL userinfo: scheme://user:pass@ or scheme://user@.
 _URL_USERINFO = re.compile(
     r"(?P<scheme>\b[a-z][a-z0-9+.\-]{0,30}://)"
     r"(?:[^\s:/@?#]*:[^\s/]*|[^\s/?#@]+)@",
@@ -94,6 +104,7 @@ def _redact_long_token(match: re.Match[str]) -> str:
 
 
 def _scrub_patterns(text: str) -> str:
+    text = _DSN_USERINFO.sub(rf"\g<scheme>{REDACTED}@", text)
     text = _URL_USERINFO.sub(rf"\g<scheme>{REDACTED}@", text)
     text = _HEADER_LINE.sub(rf"\g<key>: {REDACTED}", text)
     text = _QUERY_PARAM.sub(_redact_query_param, text)
@@ -174,6 +185,11 @@ class _ScrubbingStream:
         return length
 
     def flush(self) -> None:
+        """Flush target without emitting incomplete buffered lines (prevents split leaks)."""
+        self._target.flush()
+
+    def finalize(self) -> None:
+        """Scrub and flush any remaining unterminated line at capture end."""
         if self._buf:
             self._target.write(scrub_text(self._buf))
             self._buf = ""
@@ -196,19 +212,34 @@ def _iter_stream_handlers() -> Iterator[logging.StreamHandler[Any]]:
                 yield handler
 
 
-def _drain_captured_fd(capture: Any, sink: _ScrubbingStream) -> None:
-    capture.seek(0)
-    while True:
-        chunk = capture.read(65536)
-        if not chunk:
-            break
-        sink.write(chunk.decode("utf-8", errors="replace"))
-    sink.flush()
+def _restore_handlers(rebound: list[tuple[logging.StreamHandler[Any], Any]]) -> None:
+    for handler, stream in rebound:
+        handler.stream = stream
+
+
+def _restore_fd(fd: int, saved_fd: int, stream: Any) -> None:
+    with suppress(Exception):
+        stream.flush()
+    try:
+        os.dup2(saved_fd, fd)
+    finally:
+        os.close(saved_fd)
+
+
+def _drain_and_finalize(capture: Any | None, sink: _ScrubbingStream) -> None:
+    if capture is not None:
+        capture.seek(0)
+        while True:
+            chunk = capture.read(65536)
+            if not chunk:
+                break
+            sink.write(chunk.decode("utf-8", errors="replace"))
+    sink.finalize()
 
 
 @contextmanager
 def redirect_stdout_to_stderr() -> Generator[None]:
-    """Route stray prints, fd-1 writes, and logging handlers to scrubbed stderr.
+    """Route stray prints, fd-1/fd-2 writes, and logging handlers to scrubbed stderr.
 
     Ensures ``--json`` commands emit only a single valid JSON document on stdout
     even when module imports, discovery, or libraries log or print during work.
@@ -223,10 +254,8 @@ def redirect_stdout_to_stderr() -> Generator[None]:
             rebound.append((handler, handler.stream))
             handler.stream = scrubbing_stderr
 
-    saved_stdout_fd: int | None = None
-    stdout_fd: int | None = None
-    fd_capture: Any = None
     with ExitStack() as stack:
+        fd_capture: Any = None
         try:
             out_fd = original_stdout.fileno()
             err_fd = original_stderr.fileno()
@@ -234,30 +263,26 @@ def redirect_stdout_to_stderr() -> Generator[None]:
                 original_stdout.flush()
                 original_stderr.flush()
                 fd_capture = stack.enter_context(tempfile.TemporaryFile(mode="w+b"))
-                saved_stdout_fd = os.dup(out_fd)
-                stdout_fd = out_fd
-                os.dup2(fd_capture.fileno(), out_fd)
-        except (AttributeError, OSError, io.UnsupportedOperation):
-            fd_capture = None
-            saved_stdout_fd = None
-            stdout_fd = None
-
-        try:
-            with redirect_stdout(scrubbing_stderr), redirect_stderr(scrubbing_stderr):
-                yield
-        finally:
-            scrubbing_stderr.flush()
-            for handler, stream in rebound:
-                handler.stream = stream
-            if saved_stdout_fd is not None and stdout_fd is not None:
-                with suppress(Exception):
-                    original_stdout.flush()
+                saved_out = os.dup(out_fd)
                 try:
-                    os.dup2(saved_stdout_fd, stdout_fd)
-                finally:
-                    os.close(saved_stdout_fd)
-            if fd_capture is not None:
-                _drain_captured_fd(fd_capture, scrubbing_stderr)
+                    saved_err = os.dup(err_fd)
+                except OSError:
+                    os.close(saved_out)
+                    raise
+                stack.callback(_drain_and_finalize, fd_capture, scrubbing_stderr)
+                stack.callback(_restore_fd, err_fd, saved_err, original_stderr)
+                stack.callback(_restore_fd, out_fd, saved_out, original_stdout)
+                os.dup2(fd_capture.fileno(), out_fd)
+                os.dup2(fd_capture.fileno(), err_fd)
+            else:
+                stack.callback(scrubbing_stderr.finalize)
+        except (AttributeError, OSError, io.UnsupportedOperation):
+            if fd_capture is None:
+                stack.callback(scrubbing_stderr.finalize)
+
+        stack.callback(_restore_handlers, rebound)
+        with redirect_stdout(scrubbing_stderr), redirect_stderr(scrubbing_stderr):
+            yield
 
 
 def emit_json(payload: dict[str, Any]) -> None:

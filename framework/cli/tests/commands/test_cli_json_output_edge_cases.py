@@ -82,6 +82,15 @@ def test_migrations_status_dotenv_and_revision_errors_emit_json(alembic_host, mo
     assert rev_data["status"] == "error"
     assert "corrupt revision" in rev_data["error"]
 
+    # OSError during config resolution must also emit structured JSON error.
+    monkeypatch.setattr(
+        "simple_module_cli.migrations._status.resolve_alembic_ini",
+        lambda override=None: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    res_perm = runner.invoke(app, ["migrations", "status", "--json"])
+    assert res_perm.exit_code == 1
+    assert json.loads(res_perm.stdout)["ok"] is False
+
 
 def test_migrations_status_ancestor_unknown_stale_and_scrubbed_ids(
     alembic_host, monkeypatch
@@ -180,13 +189,31 @@ def test_migrations_status_depends_on_effective_heads_up_to_date(
     cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db_file}")
     alembic_command.upgrade(cfg, "heads")
 
-    monkeypatch.setenv("SM_DATABASE_URL", f"sqlite+aiosqlite:///{db_file}")
+    monkeypatch.delenv("SM_DATABASE_URL", raising=False)
+    monkeypatch.setenv("sm_database_url", f"sqlite+aiosqlite:///{db_file}")
     res = runner.invoke(app, ["migrations", "status", "--json"])
     assert res.exit_code == 0
     data = json.loads(res.stdout)
     assert data["ok"] is True
     assert data["status"] == "up_to_date"
     assert data["up_to_date"] is True
+
+    # Host boot migration_status agrees with CLI on depends_on branches.
+    import asyncio
+
+    from simple_module_hosting.boot.migrations import migration_status
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    async def _host_check() -> dict:
+        engine = create_async_engine(f"sqlite+aiosqlite:///{db_file}")
+        try:
+            return await migration_status(engine, ini)
+        finally:
+            await engine.dispose()
+
+    host_status = asyncio.run(_host_check())
+    assert host_status["is_current"] is True
+    assert host_status["pending_count"] == 0
 
 
 def test_module_list_strict_legacy_auth_and_malformed_metadata(monkeypatch) -> None:
