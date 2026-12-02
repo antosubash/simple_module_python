@@ -12,6 +12,8 @@ import { api } from '../../pages/api.generated';
 import { failureMessage } from '../../ui/utils/failureMessage';
 import type { ProfileUser } from './profile-user';
 
+const MAX_FULL_NAME_LENGTH = 200;
+
 /**
  * Your name and address.
  *
@@ -24,8 +26,6 @@ import type { ProfileUser } from './profile-user';
  * this app does not have — an editable box that silently refuses is worse than
  * a field that plainly is not one.
  */
-const MAX_FULL_NAME_LENGTH = 200;
-
 export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
   const { t } = useT();
   const nameId = useId();
