@@ -12,6 +12,8 @@ import { api } from '../../pages/api.generated';
 import { failureMessage } from '../../ui/utils/failureMessage';
 import type { ProfileUser } from './profile-user';
 
+const MAX_FULL_NAME_LENGTH = 200;
+
 /**
  * Your name and address.
  *
@@ -27,6 +29,7 @@ import type { ProfileUser } from './profile-user';
 export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
   const { t } = useT();
   const nameId = useId();
+  const nameHintId = useId();
   const nameErrorId = useId();
   const emailId = useId();
   const [fullName, setFullName] = useState(user.full_name ?? '');
@@ -40,6 +43,9 @@ export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
     apiResult(api.PATCH('/api/users/me', { body: { full_name: fullName } }))
       .then((res) => {
         if (res.ok) {
+          if (res.data?.full_name !== undefined) {
+            setFullName(res.data.full_name ?? '');
+          }
           toast.success(t(keys.users.profile.toast_updated));
           return;
         }
@@ -89,12 +95,16 @@ export function ProfileDetailsCard({ user }: { user: ProfileUser }) {
                   if (fullNameError) setFullNameError(null);
                 }}
                 placeholder={t(keys.users.common.name_placeholder)}
-                maxLength={200}
+                required
+                maxLength={MAX_FULL_NAME_LENGTH}
                 disabled={saving}
                 aria-invalid={!!fullNameError}
-                aria-describedby={fullNameError ? nameErrorId : undefined}
+                aria-describedby={fullNameError ? `${nameErrorId} ${nameHintId}` : nameHintId}
                 className="max-lg:min-h-11"
               />
+              <p id={nameHintId} className="text-xs text-muted-foreground">
+                {t(keys.users.profile.full_name_hint, { max: MAX_FULL_NAME_LENGTH })}
+              </p>
               {fullNameError && (
                 <p id={nameErrorId} role="alert" className="text-xs text-destructive">
                   {fullNameError}

@@ -839,6 +839,17 @@ export interface components {
             /** Expires In */
             expires_in: number;
         };
+        /**
+         * TokenRevokeResponse
+         * @description Confirmation returned when revoking a refresh token.
+         */
+        TokenRevokeResponse: {
+            /**
+             * Status
+             * @default ok
+             */
+            status: string;
+        };
         /** UserAdminCreate */
         UserAdminCreate: {
             /**
@@ -1284,7 +1295,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TokenRevokeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -1884,7 +1895,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": null;
                 };
             };
             /** @description Validation Error */
@@ -1917,7 +1928,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": null;
                 };
             };
             /** @description Bad Request */
@@ -1959,7 +1970,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": null;
                 };
             };
             /** @description Validation Error */
@@ -2069,13 +2080,18 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            302: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": unknown;
+                content?: never;
+            };
+            /** @description Redirect to sign-in page on OAuth refusal */
+            303: {
+                headers: {
+                    [name: string]: unknown;
                 };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -2103,13 +2119,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            303: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": unknown;
-                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

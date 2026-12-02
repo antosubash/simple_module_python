@@ -5979,7 +5979,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TokenRevokeResponse"
+                }
               }
             }
           },
@@ -7072,7 +7074,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "null"
+                }
               }
             }
           },
@@ -7114,7 +7118,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "null"
+                }
               }
             }
           },
@@ -7183,7 +7189,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "null"
+                }
               }
             }
           },
@@ -7362,13 +7370,11 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
+          "302": {
+            "description": "Successful Response"
+          },
+          "303": {
+            "description": "Redirect to sign-in page on OAuth refusal"
           },
           "422": {
             "description": "Validation Error",
@@ -7438,13 +7444,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
+          "303": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -11433,6 +11434,18 @@
         ],
         "title": "TokenResponse",
         "description": "Access + refresh token pair returned on successful auth."
+      },
+      "TokenRevokeResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "ok"
+          }
+        },
+        "type": "object",
+        "title": "TokenRevokeResponse",
+        "description": "Confirmation returned when revoking a refresh token."
       },
       "TokenView": {
         "properties": {

@@ -184,7 +184,7 @@ class TestTokenRevoke:
             json={"refresh_token": str(uuid.uuid4())},
         )
         assert resp.status_code == 200
-        assert resp.json()["status"] == "ok"
+        assert resp.json() == {"status": "ok"}
 
     @pytest.mark.anyio
     async def test_revoke_makes_refresh_unusable(self, anon_client, users_db):

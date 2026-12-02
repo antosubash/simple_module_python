@@ -307,6 +307,7 @@ export const keys = {
       changing_password: 'users.profile.changing_password',
       description: 'users.profile.description',
       details_title: 'users.profile.details_title',
+      full_name_hint: 'users.profile.full_name_hint',
       head_title: 'users.profile.head_title',
       language: 'users.profile.language',
       password_confirm: 'users.profile.password_confirm',
@@ -922,6 +923,7 @@ type ModuleTranslationResources = {
   readonly 'users.profile.changing_password': '';
   readonly 'users.profile.description': '';
   readonly 'users.profile.details_title': '';
+  readonly 'users.profile.full_name_hint': '';
   readonly 'users.profile.head_title': '';
   readonly 'users.profile.language': '';
   readonly 'users.profile.password_confirm': '';

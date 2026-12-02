@@ -1787,6 +1787,7 @@ export default {
     'users.profile.changing_password': '',
     'users.profile.description': '',
     'users.profile.details_title': '',
+    'users.profile.full_name_hint': '',
     'users.profile.head_title': '',
     'users.profile.language': '',
     'users.profile.password_confirm': '',
