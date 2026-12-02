@@ -136,7 +136,7 @@ async def notes_index(
     stmt = NOTE_POLICY.filter(who, ACTION_VIEW, select(Note).order_by(Note.created_at))
     page = await paginate(db, stmt, params)
     can_map = await resolve_can_map(db, NOTE_POLICY, who, Note, page.items)
-    return inertia.render(
+    return await inertia.render(
         "Notes/Index",
         {
             "items": [
@@ -156,7 +156,9 @@ async def notes_show(
     inertia=Depends(get_inertia),
 ):
     can = await resolve_can(db, NOTE_POLICY, who, Note, note)
-    return inertia.render(
+    if can is None:
+        raise HTTPException(status_code=404)
+    return await inertia.render(
         "Notes/Show",
         {
             "note": NoteOut.model_validate(note).model_dump(mode="json"),
@@ -165,18 +167,21 @@ async def notes_show(
     )
 ```
 
-- **No existence oracle (404 vs 403).** `ACTION_VIEW` is always checked first;
-  any row the principal may not view is omitted from `resolve_can_map` and
-  returns `None` from `resolve_can`, even when `ACTION_VIEW` is omitted from
-  `actions`.
+- **No existence oracle (404 vs 403) and active-scope safety.** Pass rows loaded
+  under the active tenant and soft-delete scope. Built-in `SoftDeleteMixin` and
+  `MultiTenantMixin` scopes are enforced before the `policy.can()` fast path,
+  and `ACTION_VIEW` is always checked first; any row the principal may not view
+  is omitted from `resolve_can_map` and returns `None` from `resolve_can`, even
+  when `ACTION_VIEW` is omitted from `actions`.
 - **No N+1 and truthful with `sharing`.** Each action checks the in-memory
   `policy.can()` fast path first, then runs at most one batched
-  `policy.filter()` query for the visible rows where `can()` answered `False`.
-  Empty `rows` or rows fully resolved by `can()` (such as an owner's own rows or
-  a bypass admin) run zero queries.
-- **Strict allowlist.** Output is strictly `dict[str, bool]` over the explicit
-  `actions` sequence (defaulting to `view`, `edit`, `delete`, `share`) — never
-  permission strings (`bypass_perm`), role names, or `ResourcePrincipal.context`.
+  `policy.filter()` query per chunk for the visible rows where `can()` answered
+  `False`. Empty `rows` or rows fully resolved by `can()` (such as an owner's
+  own rows or a bypass admin) run zero queries.
+- **Caller-controlled action keys.** Output is strictly `dict[str, bool]` over
+  the caller-supplied `actions` sequence (defaulting to `view`, `edit`,
+  `delete`, `share`); the resolver never derives keys from `bypass_perm`,
+  principal permissions, role names, or `ResourcePrincipal.context`.
 - **UI hints only.** Serialized `can` flags only control what the client
   renders. Server-side `RequiresResource` remains mandatory on every mutating
   route.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from contextlib import contextmanager
 from datetime import timedelta
 
 import pytest
@@ -29,6 +28,7 @@ from simple_module_core.access.resources import (
     ResourceTypeRegistry,
 )
 from simple_module_core.runtime.datetimes import utcnow
+from simple_module_db.engine.query_stats import install_query_stats, track_queries
 from simple_module_db.queries.resource_policy import (
     OwnedResourcePolicy,
     resolve_can,
@@ -36,30 +36,15 @@ from simple_module_db.queries.resource_policy import (
     select_by_id,
 )
 from simple_module_db.scoping.tenancy import tenant_context
-from sqlalchemy import event
 
 OWNER, VIEWER, EDITOR, MANAGER, STRANGER = (
     str(uuid.UUID(int=n)) for n in (101, 102, 103, 104, 105)
 )
 
 
-@contextmanager
-def _count_queries(session):
-    bind = session.sync_session.get_bind()
-    statements: list[str] = []
-
-    def _on_execute(_conn, _cursor, statement, *_args):
-        statements.append(statement)
-
-    event.listen(bind, "before_cursor_execute", _on_execute)
-    try:
-        yield statements
-    finally:
-        event.remove(bind, "before_cursor_execute", _on_execute)
-
-
 @pytest.fixture
-async def sharing_env(db_session):
+async def sharing_env(db_session, engine):
+    install_query_stats(engine)
     await create_note_table(await db_session.connection())
     registry = ResourceTypeRegistry()
     register_note_type(registry)
@@ -114,11 +99,11 @@ async def test_resolve_can_map_with_default_sharing_roles_and_query_budget(shari
         )
 
         all_notes = list(notes.values())
-        with _count_queries(service.db) as queries:
+        with track_queries() as stats:
             editor_map = await resolve_can_map(
                 service.db, NOTE_POLICY, editor, SharingTestNote, all_notes
             )
-        assert len(queries) == 4  # 1 batched query per action, never N+1
+        assert stats.count == 4  # 1 batched query per action, never N+1
         assert set(editor_map) == {notes["view_shared"].id, notes["edit_shared"].id}
         assert editor_map[notes["view_shared"].id] == {
             ACTION_VIEW: True,
@@ -147,11 +132,11 @@ async def test_resolve_can_map_with_default_sharing_roles_and_query_budget(shari
         )
 
         # Admin bypass resolves all rows with 0 SQL queries.
-        with _count_queries(service.db) as admin_queries:
+        with track_queries() as admin_stats:
             admin_map = await resolve_can_map(
                 service.db, NOTE_POLICY, admin, SharingTestNote, all_notes
             )
-        assert len(admin_queries) == 0
+        assert admin_stats.count == 0
         assert set(admin_map) == {n.id for n in all_notes}
 
 

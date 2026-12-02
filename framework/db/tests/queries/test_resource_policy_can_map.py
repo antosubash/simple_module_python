@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from contextlib import contextmanager
 
 import pytest
 from simple_module_core.access.resources import (
@@ -13,12 +12,12 @@ from simple_module_core.access.resources import (
     ACTION_VIEW,
     ResourcePrincipal,
 )
+from simple_module_db.engine.query_stats import install_query_stats, track_queries
 from simple_module_db.queries.resource_policy import (
     OwnedResourcePolicy,
     resolve_can,
     resolve_can_map,
 )
-from sqlalchemy import event
 from sqlmodel import Field, SQLModel, exists, select
 
 BYPASS = "canmap.manage"
@@ -90,23 +89,9 @@ def _principal(user: uuid.UUID | None, *perms: str, **kwargs) -> ResourcePrincip
     )
 
 
-@contextmanager
-def _count_queries(session):
-    bind = session.sync_session.get_bind()
-    statements: list[str] = []
-
-    def _on_execute(_conn, _cursor, statement, *_args):
-        statements.append(statement)
-
-    event.listen(bind, "before_cursor_execute", _on_execute)
-    try:
-        yield statements
-    finally:
-        event.remove(bind, "before_cursor_execute", _on_execute)
-
-
 @pytest.fixture
-async def docs(db_session):
+async def docs(db_session, engine):
+    install_query_stats(engine)
     conn = await db_session.connection()
     for table in (CanMapDoc.__table__, CanMapShare.__table__):
         await conn.run_sync(lambda c, t=table: t.create(c, checkfirst=True))
@@ -221,44 +206,44 @@ async def test_actions_without_view_still_enforces_visibility_and_strict_bool_sh
 
 async def test_query_counts_no_n_plus_one_and_fast_paths(db_session, docs):
     # Empty rows: 0 queries.
-    with _count_queries(db_session) as queries:
+    with track_queries() as stats:
         assert await resolve_can_map(db_session, POLICY, _principal(STRANGER), CanMapDoc, []) == {}
-    assert len(queries) == 0
+    assert stats.count == 0
 
     # Fast-path owner on own rows: 0 queries.
     owned_rows = [docs["owned"], docs["public"], docs["shared_view"], docs["shared_edit"]]
-    with _count_queries(db_session) as queries:
+    with track_queries() as stats:
         owner_map = await resolve_can_map(
             db_session, POLICY, _principal(OWNER), CanMapDoc, owned_rows
         )
     assert len(owner_map) == 4
-    assert len(queries) == 0
+    assert stats.count == 0
 
     # Fast-path bypass admin on all rows: 0 queries.
     all_rows = list(docs.values())
-    with _count_queries(db_session) as queries:
+    with track_queries() as stats:
         admin_map = await resolve_can_map(
             db_session, POLICY, _principal(STRANGER, BYPASS), CanMapDoc, all_rows
         )
     assert len(admin_map) == len(all_rows)
-    assert len(queries) == 0
+    assert stats.count == 0
 
     # Multiple rows requiring DB fallback: at most 1 batched query per action (no N+1).
-    with _count_queries(db_session) as queries:
+    with track_queries() as stats:
         editor_map = await resolve_can_map(
             db_session, POLICY, _principal(EDITOR), CanMapDoc, all_rows
         )
     assert len(editor_map) == 3
-    assert len(queries) == 4  # 1 view + 1 edit + 1 delete + 1 share
+    assert stats.count == 4  # 1 view + 1 edit + 1 delete + 1 share
 
     # All rows unviewable: only 1 query (view), 0 for remaining actions.
     unviewable = [docs["owned"], docs["shared_edit"], docs["shared_share"]]
-    with _count_queries(db_session) as queries:
+    with track_queries() as stats:
         assert (
             await resolve_can_map(db_session, POLICY, _principal(STRANGER), CanMapDoc, unviewable)
             == {}
         )
-    assert len(queries) == 1
+    assert stats.count == 1
 
 
 @pytest.mark.parametrize("bad_actions", ["view", ("",), ("  ",), (" view ",), (123,)])
