@@ -20,9 +20,11 @@ from typing import Annotated
 
 import typer
 
+from simple_module_cli.commands._json_output import redirect_stdout_to_stderr
 from simple_module_cli.commands.add_cmd import add_module, run_add
 from simple_module_cli.commands.dev_cmd import dev_command
 from simple_module_cli.commands.docker_cmd import docker_app
+from simple_module_cli.commands.doctor_cmd import doctor_command
 from simple_module_cli.commands.fix_imports_cmd import fix_imports
 from simple_module_cli.commands.gen_cmd import gen_command
 from simple_module_cli.commands.migrations_cmd import migrations_app
@@ -40,11 +42,7 @@ from simple_module_cli.scaffold.scaffolding import (
     resolve_framework_version,
 )
 from simple_module_cli.sources import _add_install
-from simple_module_cli.sources._project_cli_check import (
-    app_framework_pin,
-    running_cli,
-    warn_if_not_the_apps_cli,
-)
+from simple_module_cli.sources._project_cli_check import warn_if_not_the_apps_cli
 from simple_module_cli.sources.uv_workspace import find_workspace_root, is_workspace_member
 
 app = typer.Typer(
@@ -72,26 +70,7 @@ app.add_typer(openapi_app, name="openapi")
 app.add_typer(migrations_app, name="migrations")
 
 
-@app.command("doctor")
-def doctor() -> None:
-    """Check installed modules and their database compatibility."""
-    try:
-        from simple_module_core.__main__ import main as run_doctor
-    except ImportError:
-        # The CLI installs on its own (to scaffold); doctor needs a project's framework.
-        if app_framework_pin(Path.cwd()) is None:
-            message = "smpy doctor needs simple_module_core; run it inside a project."
-        else:
-            # Inside an app, this is a global smpy outside the app's venv (GH #929).
-            message = (
-                f"this smpy ({running_cli()}) is not installed in this project's venv, "
-                "so it cannot see the app's modules. Run `uv sync --all-packages`, "
-                "then `uv run smpy doctor`."
-            )
-        typer.echo(f"ERROR: {message}", err=True)
-        raise typer.Exit(1) from None
-
-    raise typer.Exit(run_doctor())
+app.command("doctor")(doctor_command)
 
 
 @app.command("create-host")
@@ -243,7 +222,8 @@ def create_module(
         )
 
 
-discover_and_mount(app)
+with redirect_stdout_to_stderr():
+    discover_and_mount(app)
 
 
 def main() -> None:

@@ -79,19 +79,12 @@ def script_directory(alembic_ini_path: str | Path | None = None) -> ScriptDirect
 
 
 def resolve_head_revisions(alembic_ini_path: str | None = None) -> tuple[str, ...]:
-    """Return every head revision, or ``()`` if Alembic isn't configured here.
-
-    Plural on purpose. Each module's first migration sets its own
-    ``branch_labels``, so this project's history legitimately has several heads
-    — which is why ``make migrate`` runs ``upgrade heads``. Alembic's singular
-    ``get_current_head()`` *raises* on a multi-head history, and the caller
-    below used to swallow that as "no migrations configured", reporting every
-    database as up to date no matter what state it was actually in.
-    """
+    """Return effective head revisions (what ``upgrade heads`` stamps), or ``()``."""
     from alembic.util.exc import CommandError
+    from simple_module_db.schema.migration_state import effective_heads
 
     try:
-        return tuple(script_directory(alembic_ini_path).get_heads())
+        return tuple(sorted(effective_heads(script_directory(alembic_ini_path))))
     except (CommandError, FileNotFoundError) as exc:
         logger.debug("Alembic not available: %s", exc)
         return ()
@@ -181,6 +174,7 @@ def list_migrations(
 async def migration_status(engine, alembic_ini_path: str | Path | None = None) -> dict:
     """Report whether the DB is at head, or unknown if the history cannot be loaded."""
     from alembic.runtime.migration import MigrationContext
+    from simple_module_db.schema.migration_state import effective_heads
 
     unknown = {
         "current_revision": None,
@@ -190,7 +184,7 @@ async def migration_status(engine, alembic_ini_path: str | Path | None = None) -
     }
     try:
         script = script_directory(alembic_ini_path)
-        heads = script.get_heads()
+        heads = sorted(effective_heads(script))
     except Exception as exc:
         if isinstance(exc, FileNotFoundError) and exc.args == (NO_ALEMBIC_CONFIG,):
             return {**unknown, "reason": NO_ALEMBIC_CONFIG}

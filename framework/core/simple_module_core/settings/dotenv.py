@@ -12,6 +12,7 @@ bootstrap runs after settings are constructed and needs to read values that
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 BOOL_LITERALS_TRUE = frozenset({"1", "true", "t", "yes", "y", "on"})
@@ -124,6 +125,24 @@ def load_dotenv_into_environ(path: Path | None = None) -> None:
     """
     for key, value in parse_dotenv(path).items():
         os.environ.setdefault(key, value)
+
+
+def _lookup_case_insensitive(mapping: Mapping[str, str], name: str) -> str | None:
+    if name in mapping:
+        return mapping[name]
+    target = name.upper()
+    for key, value in mapping.items():
+        if key.upper() == target:
+            return value
+    return None
+
+
+def resolve_database_url(default: str = "sqlite+aiosqlite:///./app.db") -> str:
+    """Resolve ``SM_DATABASE_URL`` (env > ``.env`` > default, case-insensitively)."""
+    url = _lookup_case_insensitive(os.environ, "SM_DATABASE_URL")
+    if url is None:
+        url = _lookup_case_insensitive(parse_dotenv(), "SM_DATABASE_URL")
+    return absolutize_sqlite_url(url or default, anchor=find_env_file().parent)
 
 
 def env_str(name: str, default: str) -> str:

@@ -4,9 +4,16 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from typing import Annotated, Any
 
 import typer
 
+from simple_module_cli.commands._json_output import (
+    emit_json,
+    redirect_stdout_to_stderr,
+    scrub_text,
+)
+from simple_module_cli.sources._project_cli_check import missing_core_message
 from simple_module_cli.tooling._module_host import (
     ModuleInfo,
     ensure_verify_host,
@@ -14,7 +21,7 @@ from simple_module_cli.tooling._module_host import (
     require_binary,
 )
 
-module_app = typer.Typer(help="Develop a SimpleModule module outside a host repo.")
+module_app = typer.Typer(help="Inspect and develop SimpleModule modules.")
 
 
 def run_verify(info: ModuleInfo, *, fresh: bool = False, runner=subprocess.run) -> None:
@@ -82,3 +89,98 @@ def build_command(
     from simple_module_cli.tooling._module_build import run_build
 
     run_build(read_module_info(Path.cwd()), fresh=fresh)
+
+
+def _module_list_error(message: str) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "count": 0,
+        "active_count": 0,
+        "modules": [],
+        "error": scrub_text(message),
+    }
+
+
+def _collect_module_list() -> tuple[int, dict[str, Any]]:
+    try:
+        try:
+            from simple_module_core.modules._auth_providers import provides_auth
+            from simple_module_core.modules.discovery import (
+                discover_modules,
+                get_module_package_name,
+                resolve_auth_provider,
+                select_auth_provider,
+                topological_sort,
+            )
+            from simple_module_core.runtime.exceptions import CircularDependencyError
+        except ImportError:
+            return 1, _module_list_error(missing_core_message("smpy module list"))
+
+        discovered = discover_modules(strict=True)
+        active = select_auth_provider(discovered, resolve_auth_provider())
+        active_ids = {id(mod) for mod in active}
+        try:
+            ordered_active = topological_sort(active)
+        except CircularDependencyError:
+            ordered_active = sorted(active, key=lambda mod: mod.meta.name.lower())
+        inactive = sorted(
+            (mod for mod in discovered if id(mod) not in active_ids),
+            key=lambda mod: mod.meta.name.lower(),
+        )
+        ordered = [*ordered_active, *inactive]
+        items = [
+            {
+                "name": scrub_text(str(mod.meta.name)),
+                "package": scrub_text(get_module_package_name(mod)),
+                "version": scrub_text(str(mod.meta.version)),
+                "active": id(mod) in active_ids,
+                "route_prefix": scrub_text(str(mod.meta.route_prefix)),
+                "view_prefix": scrub_text(str(mod.meta.view_prefix)),
+                "admin_view_prefix": scrub_text(str(mod.meta.admin_view_prefix)),
+                "depends_on": [scrub_text(str(dep)) for dep in mod.meta.depends_on],
+                "optional_depends_on": [
+                    scrub_text(str(dep)) for dep in mod.meta.optional_depends_on
+                ],
+                "provides_auth": bool(provides_auth(mod)),
+                "i18n_audience": scrub_text(str(mod.meta.i18n_audience)),
+            }
+            for mod in ordered
+        ]
+    except Exception as exc:
+        return 1, _module_list_error(str(exc))
+    return 0, {
+        "ok": True,
+        "count": len(items),
+        "active_count": sum(1 for item in items if item["active"]),
+        "modules": items,
+        "error": None,
+    }
+
+
+@module_app.command("list")
+def list_command(
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit machine-readable JSON to stdout."),
+    ] = False,
+) -> None:
+    """List installed modules and their metadata."""
+    if json_output:
+        with redirect_stdout_to_stderr():
+            code, payload = _collect_module_list()
+        emit_json(payload)
+        raise typer.Exit(code)
+
+    code, payload = _collect_module_list()
+    if code != 0:
+        typer.echo(f"ERROR: {payload['error']}", err=True)
+        raise typer.Exit(code)
+    modules = payload["modules"]
+    if not modules:
+        typer.echo("No modules discovered.")
+        raise typer.Exit(0)
+    for item in modules:
+        state = "active" if item["active"] else "inactive"
+        deps = f" depends_on={','.join(item['depends_on'])}" if item["depends_on"] else ""
+        typer.echo(f"{item['name']} (v{item['version']}) [{state}] {item['package']}{deps}")
+    raise typer.Exit(0)

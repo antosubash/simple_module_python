@@ -42,7 +42,7 @@ from simple_module_core.modules.discovery import (
     topological_sort,
 )
 from simple_module_core.runtime.exceptions import InvalidModuleError
-from simple_module_core.settings.dotenv import absolutize_sqlite_url, find_env_file, parse_dotenv
+from simple_module_core.settings.dotenv import find_env_file, parse_dotenv, resolve_database_url
 
 
 def _load_i18n_settings_from_env() -> tuple[list[str] | None, str]:
@@ -79,13 +79,8 @@ def _load_i18n_settings_from_env() -> tuple[list[str] | None, str]:
 
 
 def _database_url() -> str:
-    """``SM_DATABASE_URL``, defaulting and anchored like ``Settings.database_url``.
-
-    A relative SQLite path is resolved against the project root, as the app
-    resolves it, so doctor run from ``host/`` reads the app's database.
-    """
-    url = os.environ.get("SM_DATABASE_URL", "sqlite+aiosqlite:///./app.db")
-    return absolutize_sqlite_url(url, anchor=find_env_file().parent)
+    """``SM_DATABASE_URL``, defaulting and anchored like ``Settings.database_url``."""
+    return resolve_database_url()
 
 
 def _database_dialect(url: str) -> str:
@@ -141,7 +136,8 @@ def _discover_extra_locale_sources() -> list[tuple[str, str, Path]]:
     return out
 
 
-def main() -> int:
+def run_doctor_checks() -> tuple[int, list[Diagnostic]]:
+    """Run all doctor checks and return ``(modules_checked, diagnostics)``."""
     # ``make doctor`` exists specifically to surface broken modules. The
     # default (lenient) discovery would silently skip a module whose entry
     # point fails to load, so doctor would report "all clear" while a
@@ -150,7 +146,8 @@ def main() -> int:
     try:
         modules = discover_modules(strict=True)
     except InvalidModuleError as exc:
-        print_diagnostics(
+        return (
+            0,
             [
                 Diagnostic(
                     level=DiagnosticLevel.ERROR,
@@ -163,13 +160,11 @@ def main() -> int:
                         "`make doctor` once resolved."
                     ),
                 )
-            ]
+            ],
         )
-        return 1
 
     if not modules:
-        print("No modules discovered. Is the project installed (`uv sync --all-packages`)?")
-        return 0
+        return 0, []
 
     # Mirror the host: only the configured auth provider is active, so doctor
     # reports on the same module set the app actually boots with.
@@ -223,9 +218,17 @@ def main() -> int:
     for finding in diagnostics:
         if finding.code == MISSING_DEPENDENCY_CODE:
             finding.level = DiagnosticLevel.ERROR
+    return len(modules), diagnostics
+
+
+def main() -> int:
+    modules_checked, diagnostics = run_doctor_checks()
+    if modules_checked == 0 and not diagnostics:
+        print("No modules discovered. Is the project installed (`uv sync --all-packages`)?")
+        return 0
     if not diagnostics:
-        noun = "module" if len(modules) == 1 else "modules"
-        print(f"✓ No issues found: {len(modules)} {noun} checked", file=sys.stderr)
+        noun = "module" if modules_checked == 1 else "modules"
+        print(f"✓ No issues found: {modules_checked} {noun} checked", file=sys.stderr)
         return 0
     print_diagnostics(diagnostics)
 

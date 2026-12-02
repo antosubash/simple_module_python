@@ -68,6 +68,18 @@ def running_cli() -> str:
     return str(Path(sys.argv[0]).resolve()) if sys.argv and sys.argv[0] else sys.executable
 
 
+def missing_core_message(command: str) -> str:
+    """Explain how to run a command that needs ``simple_module_core``."""
+    if app_framework_pin(Path.cwd()) is None:
+        return f"{command} needs simple_module_core; run it inside a project."
+    # Inside an app, this is a global smpy outside the app's venv (GH #929).
+    return (
+        f"this smpy ({running_cli()}) is not installed in this project's venv, "
+        "so it cannot see the app's modules. Run `uv sync --all-packages`, "
+        f"then `uv run {command}`."
+    )
+
+
 def warn_if_not_the_apps_cli(command: str | None, current: str, start: Path) -> None:
     """One stderr warning when the project pins another framework version than this CLI's."""
     if command in _EXEMPT_COMMANDS or current == PLACEHOLDER_VERSION:
