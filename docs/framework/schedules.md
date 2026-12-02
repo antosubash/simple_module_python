@@ -67,7 +67,7 @@ Every `ScheduledJob` validates at registration time:
 ## Execution guarantees
 
 - **Fail-closed leases.** Every run acquires `lease(f"schedule:{job.name}", ttl=job.ttl, blocking=False)` through `simple_module_core.runtime.leases`. Leases guarantee mutual exclusion (no two processes run the same job concurrently) and fail closed: if the lease is held elsewhere (`skipped_locked`) or the lease backend errors (`skipped_lease_error`), the run is skipped and logged at `WARNING`.
-- **Cooperative cancellation timeout.** Execution is bounded by `asyncio.timeout(...)` (shrunk by any lease acquisition latency). If the deadline expires — even if a handler catches `CancelledError` — the transaction rolls back instead of committing and the run is recorded as `timed_out`.
+- **Cooperative cancellation timeout.** Execution is bounded by `asyncio.timeout(...)` (shrunk by any lease acquisition latency). If the deadline expires before commit — even if a handler catches `CancelledError` — the transaction rolls back instead of committing and the run is recorded as `timed_out`. Post-commit `on_commit` callbacks run after the transaction commits; a callback that outlasts the deadline leaves the committed writes durable while still reporting `timed_out`.
 - **Fresh request-free context.** Each run binds a fresh `correlation_id`, sets `current_user_id = None`, suspends request memoization (`@request_once`), clears ambient Sentry request scope, and enters an isolated `ExecutionContext` (`sm_context`) with `public={"schedule": job.name}` (scoped per tenant for `per_tenant` jobs so context values never leak across tenants).
 - **Strict tenant isolation.**
   - `scope="platform"` runs inside `no_tenant()`. Handlers that intentionally read across tenants must explicitly opt into `all_tenants()`.
@@ -86,6 +86,10 @@ uv run smpy schedule run
 
 # Run a single named job (recommended per CronJob when jobs have different intervals)
 uv run smpy schedule run --job billing.cleanup_expired_sessions
+
+# Target a custom host app or factory (needed if jobs are registered in customize())
+uv run smpy schedule list --app host.main:app --json
+uv run smpy schedule run --app host.main:create_app --job billing.cleanup_expired_sessions
 ```
 
 External schedulers (Kubernetes `CronJob`, systemd timers, `cron`) manage

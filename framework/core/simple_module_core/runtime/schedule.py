@@ -25,8 +25,9 @@ ScheduleRunStatus = Literal[
 ]
 
 _VALID_SCOPES: frozenset[str] = frozenset({"platform", "per_tenant"})
-# Lease keys are prefixed with ``schedule:`` (9 chars) and stored in varchar(255).
-MAX_SCHEDULE_NAME_LENGTH = 246
+SCHEDULE_LEASE_PREFIX = "schedule:"
+# Lease keys are prefixed with ``SCHEDULE_LEASE_PREFIX`` and stored in varchar(255).
+MAX_SCHEDULE_NAME_LENGTH = 255 - len(SCHEDULE_LEASE_PREFIX)
 
 
 def _check_positive_finite(value: float, label: str) -> None:
@@ -165,6 +166,7 @@ class ScheduleRegistry:
 
 __all__ = [
     "MAX_SCHEDULE_NAME_LENGTH",
+    "SCHEDULE_LEASE_PREFIX",
     "ScheduleContext",
     "ScheduleHandler",
     "ScheduleRegistry",

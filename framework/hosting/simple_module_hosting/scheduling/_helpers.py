@@ -54,8 +54,7 @@ def accepts_context(handler: ScheduleHandler) -> bool:
 async def resolve_tenant_ids(app: FastAPI) -> list[str]:
     """Resolve target tenant IDs for a ``per_tenant`` job (single-tenant first, fail closed)."""
     if tenancy_mode(app) is TenancyMode.SINGLE:
-        tid = single_tenant_id(app)
-        return [tid] if tid else []
+        return [single_tenant_id(app)]
     with no_tenant():
         ids = await active_tenants(app)
     if ids is not None:

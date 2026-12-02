@@ -15,6 +15,7 @@ from simple_module_core.runtime.datetimes import utcnow
 from simple_module_core.runtime.leases import lease
 from simple_module_core.runtime.memo import suspend_request_memo_scope
 from simple_module_core.runtime.schedule import (
+    SCHEDULE_LEASE_PREFIX,
     ScheduleContext,
     ScheduledJob,
     ScheduleRunResult,
@@ -43,8 +44,6 @@ from simple_module_hosting.scheduling.state import (
 
 logger = logging.getLogger(__name__)
 
-_LEASE_PREFIX = "schedule:"
-
 
 async def _invoke_in_session(
     app: FastAPI,
@@ -55,6 +54,8 @@ async def _invoke_in_session(
     now: datetime,
     deadline: asyncio.Timeout,
 ) -> None:
+    task = asyncio.current_task()
+    base_cancelling = task.cancelling() if task is not None else 0
     async with independent_session(app) as db:
         ctx = ScheduleContext(
             app=app, db=db, job=job, tenant_id=tenant_id, correlation_id=cid, now=now
@@ -63,7 +64,7 @@ async def _invoke_in_session(
             await job.handler(ctx)
         else:
             await job.handler()
-        if deadline.expired():
+        if deadline.expired() or (task is not None and task.cancelling() > base_cancelling):
             # Prevent a handler that swallowed CancelledError from committing.
             raise asyncio.CancelledError
 
@@ -121,7 +122,12 @@ def _record_skip(
     return result
 
 
-async def run_scheduled_job(app: FastAPI, job: ScheduledJob | str) -> ScheduleRunResult:
+async def run_scheduled_job(
+    app: FastAPI,
+    job: ScheduledJob | str,
+    *,
+    timeout_override: float | None = None,
+) -> ScheduleRunResult:
     """Execute one scheduled job with fail-closed lease, timeout, and tenant isolation."""
     resolved = app.state.sm.schedules.get(job) if isinstance(job, str) else job
     if resolved is None:
@@ -130,7 +136,7 @@ async def run_scheduled_job(app: FastAPI, job: ScheduledJob | str) -> ScheduleRu
     state = get_schedule_state(app)
     cid = uuid.uuid4().hex
     started_at = utcnow()
-    handle = lease(f"{_LEASE_PREFIX}{resolved.name}", ttl=resolved.ttl, blocking=False)
+    handle = lease(f"{SCHEDULE_LEASE_PREFIX}{resolved.name}", ttl=resolved.ttl, blocking=False)
 
     acquire_start = time.monotonic()
     try:
@@ -156,7 +162,13 @@ async def run_scheduled_job(app: FastAPI, job: ScheduledJob | str) -> ScheduleRu
         )
         return _record_skip(state, resolved.name, "skipped_locked", started_at=started_at, cid=cid)
 
-    effective_timeout = min(resolved.timeout, resolved.ttl - (time.monotonic() - acquire_start))
+    run_seq = state.next_seq()
+    base_timeout = (
+        min(resolved.timeout, timeout_override)
+        if timeout_override is not None
+        else resolved.timeout
+    )
+    effective_timeout = min(base_timeout, resolved.ttl - (time.monotonic() - acquire_start))
     if effective_timeout <= 0:
         await release_lease_safely(handle)
         logger.warning(
@@ -180,7 +192,11 @@ async def run_scheduled_job(app: FastAPI, job: ScheduledJob | str) -> ScheduleRu
     status: ScheduleRunStatus = "succeeded"
     error: str | None = None
     try:
-        with suspend_request_memo_scope(), execution_context(public={"schedule": resolved.name}):
+        with (
+            no_tenant(),
+            suspend_request_memo_scope(),
+            execution_context(public={"schedule": resolved.name}),
+        ):
             deadline = asyncio.timeout(effective_timeout)
             try:
                 async with deadline:
@@ -195,19 +211,23 @@ async def run_scheduled_job(app: FastAPI, job: ScheduledJob | str) -> ScheduleRu
             except TimeoutError as exc:
                 if deadline.expired():
                     status = "timed_out"
-                    error = f"timed out after {resolved.timeout}s"
+                    error = f"timed out after {effective_timeout:.2f}s"
                 else:
                     status = "failed"
                     error = type(exc).__name__
                 report_schedule_exception(exc, job_name=resolved.name, tenant_id=None)
             except Exception as exc:
-                status = "failed"
-                error = type(exc).__name__
+                if deadline.expired():
+                    status = "timed_out"
+                    error = f"timed out after {effective_timeout:.2f}s"
+                else:
+                    status = "failed"
+                    error = type(exc).__name__
                 report_schedule_exception(exc, job_name=resolved.name, tenant_id=None)
             else:
                 if deadline.expired():
                     status = "timed_out"
-                    error = f"timed out after {resolved.timeout}s"
+                    error = f"timed out after {effective_timeout:.2f}s"
                 else:
                     failed_tenants = {k: v for k, v in tenant_results.items() if v != "ok"}
                     if failed_tenants:
@@ -228,7 +248,7 @@ async def run_scheduled_job(app: FastAPI, job: ScheduledJob | str) -> ScheduleRu
         tenant_results=tenant_results,
         error=error,
     )
-    state.record_run(result)
+    state.record_run(result, seq=run_seq)
     return result
 
 

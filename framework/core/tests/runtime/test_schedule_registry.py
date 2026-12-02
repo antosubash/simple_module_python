@@ -150,7 +150,10 @@ def test_module_base_register_schedules_hook() -> None:
 
 
 def test_scheduled_job_name_length_boundary() -> None:
-    from simple_module_core.runtime.schedule import MAX_SCHEDULE_NAME_LENGTH
+    from simple_module_core.runtime.schedule import (
+        MAX_SCHEDULE_NAME_LENGTH,
+        SCHEDULE_LEASE_PREFIX,
+    )
 
     exact = ScheduledJob(
         name="a" * MAX_SCHEDULE_NAME_LENGTH,
@@ -161,6 +164,7 @@ def test_scheduled_job_name_length_boundary() -> None:
         timeout=10.0,
     )
     assert len(exact.name) == MAX_SCHEDULE_NAME_LENGTH
+    assert len(f"{SCHEDULE_LEASE_PREFIX}{exact.name}") == 255
 
     with pytest.raises(ValueError, match="maximum length"):
         ScheduledJob(

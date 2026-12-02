@@ -100,7 +100,7 @@ async def test_handler_swallowing_cancelled_error_rolls_back_and_times_out(app) 
     committed: list[bool] = []
 
     async def swallowing_handler(ctx: ScheduleContext) -> None:
-        ctx.db.info.setdefault("on_commit", []).append(lambda: committed.append(True))
+        ctx.db.on_commit(lambda: committed.append(True))
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:

@@ -25,6 +25,7 @@ class JobRunRecord:
     last_started_at: datetime | None = None
     last_status: ScheduleRunStatus | None = None
     last_error: str | None = None
+    last_seq: int = 0
 
 
 @dataclass(slots=True)
@@ -32,13 +33,22 @@ class ScheduleState:
     """In-memory per-app tracking of last-run timestamps and failures."""
 
     records: dict[str, JobRunRecord] = field(default_factory=dict)
+    _seq: int = 0
 
-    def record_run(self, result: ScheduleRunResult) -> None:
+    def next_seq(self) -> int:
+        self._seq += 1
+        return self._seq
+
+    def record_run(self, result: ScheduleRunResult, *, seq: int | None = None) -> None:
         rec = self.records.setdefault(result.name, JobRunRecord())
         if result.status not in ("succeeded", "failed", "timed_out"):
             # Skips (lock contention or lease outage) must not overwrite the
             # last executed outcome or clear a degraded health status.
             return
+        if seq is not None and seq < rec.last_seq:
+            return
+        if seq is not None:
+            rec.last_seq = seq
         rec.last_started_at = result.started_at
         rec.last_status = result.status
         rec.last_error = None if result.status == "succeeded" else result.error

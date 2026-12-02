@@ -160,14 +160,14 @@ def test_schedule_invalid_app_spec_reports_clean_error_in_json_and_text() -> Non
 def test_schedule_run_app_loads_online(tmp_path, monkeypatch) -> None:
     mod_file = tmp_path / "custom_sched_host.py"
     mod_file.write_text(
-        "import os\n"
         "from contextlib import asynccontextmanager\n"
         "from types import SimpleNamespace\n"
         "from simple_module_core.runtime.schedule import ScheduledJob, ScheduleRegistry\n"
+        "from simple_module_hosting.boot.host import _OFFLINE_EXPORT\n"
         "SEEN_OFFLINE = None\n"
         "def make_app():\n"
         "    global SEEN_OFFLINE\n"
-        "    SEEN_OFFLINE = os.environ.get('SM_OPENAPI_OFFLINE')\n"
+        "    SEEN_OFFLINE = _OFFLINE_EXPORT.get()\n"
         "    reg = ScheduleRegistry()\n"
         "    async def _noop(): return None\n"
         "    reg.register(ScheduledJob(\n"
@@ -198,4 +198,28 @@ def test_schedule_run_app_loads_online(tmp_path, monkeypatch) -> None:
     assert res.exit_code == 0, res.output
     import sys
 
-    assert sys.modules["custom_sched_host"].SEEN_OFFLINE is None
+    assert sys.modules["custom_sched_host"].SEEN_OFFLINE is False
+
+
+def test_schedule_run_refuses_when_first_run_setup_pending(monkeypatch) -> None:
+    async def _noop() -> None:
+        return None
+
+    stub = _make_stub_app(
+        [
+            ScheduledJob(
+                name="demo.pending",
+                handler=_noop,
+                interval_seconds=60.0,
+                scope="platform",
+                ttl=30.0,
+                timeout=10.0,
+            )
+        ]
+    )
+    stub.state.deferred_startup = [object()]
+    monkeypatch.setattr(schedule_cmd, "_load_app", lambda spec, *, offline: stub)
+
+    res = runner.invoke(cli_app, ["schedule", "run"])
+    assert res.exit_code == 1
+    assert "pending" in res.output

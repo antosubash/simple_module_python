@@ -91,6 +91,7 @@ class InProcessScheduler:
         self._rng = rng
         self._stop_event = asyncio.Event()
         self._tasks: list[asyncio.Task[None]] = []
+        self._started = False
 
     @property
     def running(self) -> bool:
@@ -100,6 +101,7 @@ class InProcessScheduler:
         """Validate lease backend and launch one background loop per registered job."""
         settings = self._app.state.sm.settings
         validate_in_process_scheduler(settings, get_leases())
+        self._started = True
 
         jobs = self._app.state.sm.schedules.all()
         if not jobs:
@@ -134,7 +136,10 @@ class InProcessScheduler:
             try:
                 await run_scheduled_job(self._app, job)
             except asyncio.CancelledError:
-                raise
+                task = asyncio.current_task()
+                if self._stop_event.is_set() or (task is not None and task.cancelling() > 0):
+                    raise
+                logger.exception("Scheduled job %r raised an uncaught CancelledError", job.name)
             except Exception:
                 logger.exception("Unexpected error in scheduler loop for %r", job.name)
 
@@ -160,6 +165,10 @@ class InProcessScheduler:
                 )
                 return
 
+        if not self._started:
+            return
+        self._started = False
+
         shutdown_jobs = [
             job for job in self._app.state.sm.schedules.all() if job.run_on_shutdown is True
         ]
@@ -177,7 +186,7 @@ class InProcessScheduler:
                 return
             try:
                 async with asyncio.timeout(remaining) as shutdown_cap:
-                    await run_scheduled_job(self._app, job)
+                    await run_scheduled_job(self._app, job, timeout_override=remaining)
                 if shutdown_cap.expired():
                     return
             except TimeoutError:

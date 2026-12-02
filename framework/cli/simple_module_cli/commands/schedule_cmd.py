@@ -42,6 +42,7 @@ def _build_app(project_root: Path, *, offline: bool) -> Any:
     try:
         from simple_module_core.settings.dotenv import load_dotenv_into_environ
         from simple_module_hosting import create_app, merge_host_settings
+        from simple_module_hosting.boot.host import _offline_settings
     except ImportError as exc:
         raise RuntimeError(
             "simple_module_hosting is not installed — run this from a host "
@@ -52,7 +53,11 @@ def _build_app(project_root: Path, *, offline: bool) -> Any:
         typer.echo(f"warning: {reason}", err=True)
 
     load_dotenv_into_environ(project_root / ".env")
-    settings = merge_host_settings(strict=not offline, warn_unavailable=warn)
+    if offline:
+        settings = _offline_settings()
+        settings.in_process_scheduler = False
+        return create_app(settings)
+    settings = merge_host_settings(strict=True, warn_unavailable=warn)
     settings.in_process_scheduler = False
     return create_app(settings)
 
@@ -143,6 +148,13 @@ async def _execute_one_shot(host_app: Any, job_name: str | None) -> list[Any]:
     from simple_module_hosting.scheduling.runner import run_due_schedules
 
     async with host_app.router.lifespan_context(host_app):
+        if getattr(host_app.state, "deferred_data_compatibility", None) or getattr(
+            host_app.state, "deferred_startup", None
+        ):
+            raise RuntimeError(
+                "first-run database migrations or module startup are still pending; "
+                "complete setup before running scheduled jobs."
+            )
         return await run_due_schedules(host_app, job_name=job_name)
 
 
@@ -168,7 +180,11 @@ def run_schedules(
         typer.echo(f"error: unknown scheduled job {job!r}", err=True)
         raise typer.Exit(code=1)
 
-    results = asyncio.run(_execute_one_shot(host_app, job))
+    try:
+        results = asyncio.run(_execute_one_shot(host_app, job))
+    except RuntimeError as exc:
+        typer.echo(f"error: {scrub_text(str(exc))}", err=True)
+        raise typer.Exit(code=1) from None
     if not results:
         typer.echo("No scheduled jobs registered.")
         return

@@ -187,9 +187,11 @@ def test_sqlite_floor_applies_after_negative_jitter() -> None:
 
 async def test_shutdown_deadline_prevents_starting_second_job_after_cap(app) -> None:
     ran: list[str] = []
+    committed: list[bool] = []
 
-    async def slow_swallow() -> None:
+    async def slow_swallow(ctx) -> None:
         ran.append("first")
+        ctx.db.on_commit(lambda: committed.append(True))
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
@@ -215,6 +217,30 @@ async def test_shutdown_deadline_prevents_starting_second_job_after_cap(app) -> 
     scheduler.start()
     await scheduler.stop()
     assert ran == ["first"]
+    assert committed == []
+
+
+async def test_stop_skips_shutdown_jobs_when_never_started(app) -> None:
+    called: list[str] = []
+
+    async def on_shutdown_job() -> None:
+        called.append("ran")
+
+    app.state.sm.schedules.register(
+        ScheduledJob(
+            name="never_started.shutdown",
+            handler=on_shutdown_job,
+            interval_seconds=3600.0,
+            scope="platform",
+            ttl=30.0,
+            timeout=10.0,
+            run_on_shutdown=True,
+        )
+    )
+
+    scheduler = InProcessScheduler(app, shutdown_timeout=1.0)
+    await scheduler.stop()
+    assert called == []
 
 
 async def test_deferred_startup_gates_scheduler_start(settings, db_state, monkeypatch) -> None:
