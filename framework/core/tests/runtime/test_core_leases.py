@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 
 import pytest
 from simple_module_core.runtime.leases import (
@@ -13,24 +14,13 @@ from simple_module_core.runtime.leases import (
     lease,
     semaphore,
 )
-
-
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
+from simple_module_test import TestClock
 
 
 @pytest.fixture
-def clock() -> _Clock:
-    return _Clock()
-
-
-@pytest.fixture
-def backend(clock: _Clock) -> InProcessLeaseBackend:
-    return InProcessLeaseBackend(clock=clock)
+def backend(clock: TestClock) -> InProcessLeaseBackend:
+    clock.freeze(datetime(2026, 1, 1, tzinfo=UTC))
+    return InProcessLeaseBackend(clock=clock.timestamp)
 
 
 @pytest.fixture(autouse=True)
@@ -46,11 +36,11 @@ async def test_racing_acquirers_exactly_one_wins(backend: InProcessLeaseBackend)
 
 
 async def test_after_ttl_old_owner_cannot_release(
-    backend: InProcessLeaseBackend, clock: _Clock
+    backend: InProcessLeaseBackend, clock: TestClock
 ) -> None:
     old = lease("job", 10, blocking=False, backend=backend)
     assert await old.acquire()
-    clock.now += 11
+    clock.advance(11)
     new = lease("job", 10, blocking=False, backend=backend)
     assert await new.acquire()
 
@@ -60,24 +50,24 @@ async def test_after_ttl_old_owner_cannot_release(
     assert await new.release() is True
 
 
-async def test_refresh_extends_from_now(backend: InProcessLeaseBackend, clock: _Clock) -> None:
+async def test_refresh_extends_from_now(backend: InProcessLeaseBackend, clock: TestClock) -> None:
     held = lease("job", 10, blocking=False, backend=backend)
     assert await held.acquire()
-    clock.now += 8
+    clock.advance(8)
     assert await held.refresh()
-    clock.now += 8  # 16 s after acquire, 8 s after refresh
+    clock.advance(8)  # 16 s after acquire, 8 s after refresh
     assert await lease("job", 10, blocking=False, backend=backend).acquire() is False
 
 
 async def test_fence_strictly_increases_across_owners(
-    backend: InProcessLeaseBackend, clock: _Clock
+    backend: InProcessLeaseBackend, clock: TestClock
 ) -> None:
     fences = []
     for _ in range(3):
         held = lease("job", 1, blocking=False, backend=backend)
         assert await held.acquire()
         fences.append(held.fence)
-        clock.now += 2  # let it lapse rather than release
+        clock.advance(2)  # let it lapse rather than release
     assert fences == sorted(set(fences)) and len(fences) == 3
 
 
@@ -98,11 +88,11 @@ async def test_semaphore_caps_concurrent_holders(backend: InProcessLeaseBackend)
 
 
 async def test_semaphore_expired_slot_is_reclaimed(
-    backend: InProcessLeaseBackend, clock: _Clock
+    backend: InProcessLeaseBackend, clock: TestClock
 ) -> None:
     holders = [semaphore("s", 2, 5, blocking=False, backend=backend) for _ in range(3)]
     assert [await h.acquire() for h in holders] == [True, True, False]
-    clock.now += 6
+    clock.advance(6)
     assert await holders[2].acquire()
     assert await holders[0].release() is False
 

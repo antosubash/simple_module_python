@@ -4,37 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 from _users_app_builders import ALICE, _build_users_app, _login, _make_standard_user, user_row
 from simple_module_core.web.rate_limit import InProcessWindowStore
+from simple_module_test import TestClock
 from users.accounts.manager import UserManager
-from users.auth_local import lockout
 
 GHOST = "ghost@example.com"
 T0 = datetime(2026, 10, 19, 12, 0, tzinfo=UTC)
 
 
-class _Clock:
-    """One clock for the DB tier (``_utcnow``) and the store tier."""
-
-    def __init__(self) -> None:
-        self.offset = 0.0
-
-    def now(self) -> datetime:
-        return T0 + timedelta(seconds=self.offset)
-
-    def __call__(self) -> float:
-        return self.now().timestamp()
-
-
 @pytest.fixture
-def clock(users_app, monkeypatch) -> _Clock:
-    clock = _Clock()
-    monkeypatch.setattr(lockout, "_utcnow", clock.now)
-    store = InProcessWindowStore(clock=clock)
+def clock(clock: TestClock, users_app) -> TestClock:
+    clock.freeze(T0)
+    store = InProcessWindowStore(clock=clock.timestamp)
     users_app.state.sm = dataclasses.replace(users_app.state.sm, rate_limit_store=store)
     return clock
 
@@ -43,7 +29,7 @@ def _shape(r: httpx.Response) -> tuple:
     return r.status_code, r.json()["detail"], r.headers.get("Retry-After")
 
 
-async def test_same_count_same_answer_same_duration(users_app, clock) -> None:
+async def test_same_count_same_answer_same_duration(users_app, clock: TestClock) -> None:
     await _make_standard_user(users_app, ALICE)
     shapes: dict[str, list[tuple]] = {ALICE: [], GHOST: []}
 
@@ -55,12 +41,13 @@ async def test_same_count_same_answer_same_duration(users_app, clock) -> None:
     # beyond a fixed window opened by the first. Both tiers must keep counting.
     for i in range(10):
         await both(f"10.0.0.{i}")
-        clock.offset += 250 if i < 9 else 0
-    clock.offset += 337.5  # part-way through the cooldown
+        if i < 9:
+            clock.advance(250)
+    clock.advance(337.5)  # part-way through the cooldown
     await both("10.0.1.0")
-    clock.offset += 561.5  # one second before either lock lifts
+    clock.advance(561.5)  # one second before either lock lifts
     await both("10.0.1.1")
-    clock.offset += 2
+    clock.advance(2)
     await both("10.0.1.2")
 
     assert shapes[ALICE] == shapes[GHOST]

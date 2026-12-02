@@ -23,6 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Core / Testing: add a `ContextVar`-scoped `set_clock`/`reset_clock` hook in `simple_module_core.runtime.datetimes.utcnow()` (refusing activation outside `development`/`testing` environments) and ship `clock` (`TestClock`), `override_flags` (`FlagOverrides`), and `captured_tasks` (`CapturedTasks`) fixtures in `simple_module_test` with automatic reset in `reset_process_state()` (#1349).
 - Core: `warn_ignored_env_vars` (invoked automatically at boot by `ModuleSettingsRegistry.register` for `DbBackedSettings` subclasses) logs one warning per leftover `SM_<MODULE>_*` environment variable without logging its value, naming the DB setting to configure instead (#1329).
 - Hosting: `HostSettings.csp_frame_src` (`SM_CSP_FRAME_SRC`, live runtime setting accepting a JSON array or comma-separated origins) allows permitting external iframe embed origins in CSP `frame-src` (`'self' blob: <origins>`) without weakening `script-src` or `default-src` (#1331).
 - Inertia / Hosting: `HostSettings.inertia_encrypt_history` (`SM_INERTIA_ENCRYPT_HISTORY`, default `true`, live runtime setting), `InertiaConfig.encrypt_history`, `inertia.encrypt_history(enabled=...)`, and per-response `inertia.render(..., encrypt_history=True|False|None)` allow opting out of (or back into) Inertia history encryption host-wide or per page, with `history.state` guidance added to `docs/frontend/inertia.md` (#1334).
