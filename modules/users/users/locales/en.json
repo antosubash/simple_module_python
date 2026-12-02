@@ -277,6 +277,7 @@
     "toast_updated": "Profile updated",
     "toast_failed": "Failed to update profile",
     "details_title": "Details",
+    "full_name_hint": "Up to 200 characters.",
     "save_details": "Save details",
     "password_title": "Password",
     "password_current": "Current",

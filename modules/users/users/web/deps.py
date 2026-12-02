@@ -16,7 +16,8 @@ import uuid
 from typing import TYPE_CHECKING
 
 from auth.web.deps import CurrentUser
-from fastapi import Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.routing import APIRoute
 from fastapi_users import FastAPIUsers
 from fastapi_users import exceptions as fu_exceptions
 from simple_module_core.eventing.events import EventBus
@@ -87,6 +88,28 @@ async def get_user_service(
     return UserService(db, user_manager, request.app, actor=actor, request=request)
 
 
+def type_null_json_responses(router: APIRouter) -> APIRouter:
+    """Declare ``{"type": "null"}`` on stock fastapi-users routes that return ``None``.
+
+    ``fastapi-users`` leaves ``response_model`` unset on endpoints such as
+    ``/forgot-password``, ``/reset-password`` and ``/request-verify-token`` even
+    though they return ``None`` (JSON ``null``). FastAPI then emits an empty
+    ``application/json`` schema ``{}``, which ``smpy gen`` flags as an untyped
+    response (#1348).
+    """
+    for route in router.routes:
+        if isinstance(route, APIRoute) and route.response_field is None:
+            code = route.status_code or 200
+            route.responses.setdefault(
+                code,
+                {
+                    "description": "Successful Response",
+                    "content": {"application/json": {"schema": {"type": "null"}}},
+                },
+            )
+    return router
+
+
 __all__ = [
     "UserDatabaseWithRoles",
     "UserManager",
@@ -101,4 +124,5 @@ __all__ = [
     "get_user_db",
     "get_user_manager",
     "get_user_service",
+    "type_null_json_responses",
 ]

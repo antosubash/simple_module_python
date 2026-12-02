@@ -62,6 +62,12 @@ class RefreshRequest(SQLModel):
     refresh_token: str
 
 
+class TokenRevokeResponse(SQLModel):
+    """Confirmation returned when revoking a refresh token."""
+
+    status: str = "ok"
+
+
 @router.post("/token", response_model=TokenResponse)
 async def token_login(
     body: TokenRequest,
@@ -197,7 +203,7 @@ async def token_refresh(
     return await _create_token_pair(db, user.id, settings, user.session_version, rt.family_id)
 
 
-@router.delete("/token")
+@router.delete("/token", response_model=TokenRevokeResponse)
 async def token_revoke(
     body: RefreshRequest,
     db: AsyncSession = Depends(get_db),
@@ -213,7 +219,7 @@ async def token_revoke(
     if rt and rt.revoked_at is None:
         rt.revoked_at = datetime.now(UTC)
         await db.flush()
-    return {"status": "ok"}
+    return TokenRevokeResponse()
 
 
 async def _create_token_pair(

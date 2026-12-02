@@ -246,7 +246,7 @@ class UsersModule(ModuleBase):
         from users.contracts.schemas import UserCreate, UserRead
         from users.demo.api import router as demo_router
         from users.oauth.api import register_oauth_routes
-        from users.web.deps import fastapi_users
+        from users.web.deps import fastapi_users, type_null_json_responses
 
         api_router.include_router(auth_local_api.router)
         api_router.include_router(demo_router, dependencies=[Depends(require_browser_csrf)])
@@ -259,13 +259,13 @@ class UsersModule(ModuleBase):
         # Throughput-wrap the stock fastapi-users routers; ``require_signup_enabled``
         # gates /register at request time so ``allow_signup`` is hot-reloadable.
         api_router.include_router(
-            fastapi_users.get_reset_password_router(),
+            type_null_json_responses(fastapi_users.get_reset_password_router()),
             prefix="/auth",
             tags=["users-auth"],
             dependencies=[csrf, throughput],
         )
         api_router.include_router(
-            fastapi_users.get_verify_router(UserRead),  # ty: ignore[invalid-argument-type]
+            type_null_json_responses(fastapi_users.get_verify_router(UserRead)),  # ty: ignore[invalid-argument-type]
             prefix="/auth",
             tags=["users-auth"],
             dependencies=[csrf, throughput],

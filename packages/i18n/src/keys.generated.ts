@@ -2490,6 +2490,7 @@ export const keys = {
       changing_password: 'users.profile.changing_password',
       description: 'users.profile.description',
       details_title: 'users.profile.details_title',
+      full_name_hint: 'users.profile.full_name_hint',
       head_title: 'users.profile.head_title',
       language: 'users.profile.language',
       password_confirm: 'users.profile.password_confirm',

@@ -19,6 +19,8 @@ configureI18n({
     'users.profile.sign_out_everywhere': 'Sign out everywhere',
     'users.profile.sign_out_confirm_action': 'Sign out',
     'users.profile.change_password': 'Change password',
+    'users.profile.full_name_hint': 'Up to 200 characters.',
+    'users.profile.toast_updated': 'Profile updated',
   },
 });
 
@@ -57,6 +59,21 @@ describe('PasswordCard', () => {
 });
 
 describe('ProfileDetailsCard', () => {
+  it('marks full_name required with a 200-character limit hint linked via aria-describedby', () => {
+    render(
+      <ProfileDetailsCard
+        user={{ id: 'u1', email: 'a@example.com', full_name: 'Alice', is_external: false }}
+      />,
+    );
+    const nameInput = screen.getByDisplayValue('Alice');
+    expect(nameInput).toBeRequired();
+    expect(nameInput).toHaveAttribute('maxlength', '200');
+
+    const hint = screen.getByText('Up to 200 characters.');
+    expect(hint.id).toBeTruthy();
+    expect(nameInput).toHaveAttribute('aria-describedby', hint.id);
+  });
+
   it('shows inline field validation error on 422 and clears it when edited', async () => {
     stubFetch(() =>
       json(422, {
@@ -78,10 +95,35 @@ describe('ProfileDetailsCard', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('String should have at most 200 characters');
     const nameInput = screen.getByDisplayValue('Alice');
+    const hint = screen.getByText('Up to 200 characters.');
     expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+    expect(nameInput).toHaveAttribute('aria-describedby', `${alert.id} ${hint.id}`);
 
     fireEvent.change(nameInput, { target: { value: 'Bob' } });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(nameInput).toHaveAttribute('aria-invalid', 'false');
+    expect(nameInput).toHaveAttribute('aria-describedby', hint.id);
+  });
+
+  it('syncs the input to the server-trimmed full_name on save', async () => {
+    stubFetch(() =>
+      json(200, {
+        id: 'u1',
+        email: 'a@example.com',
+        full_name: 'Adam Admin',
+        is_external: false,
+      }),
+    );
+    render(
+      <ProfileDetailsCard
+        user={{ id: 'u1', email: 'a@example.com', full_name: 'Alice', is_external: false }}
+      />,
+    );
+    const nameInput = screen.getByDisplayValue('Alice');
+    fireEvent.change(nameInput, { target: { value: '  Adam Admin  ' } });
+    fireEvent.submit(document.querySelector('form') as HTMLFormElement);
+
+    await waitFor(() => expect(nameInput).toHaveValue('Adam Admin'));
+    expect(toast.success).toHaveBeenCalledWith('Profile updated');
   });
 });

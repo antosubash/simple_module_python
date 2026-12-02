@@ -55,6 +55,8 @@ All notable changes to this project are documented in this file. The format is b
 - Users: unify `MAX_FULL_NAME_LENGTH` to 200 characters across server schemas and client inputs, trim leading/trailing whitespace, and reject blank, whitespace-only, or over-limit `full_name` values with 422 field errors instead of storing blank strings or returning 500 (`AcceptInviteRequest` keeps the admin-supplied pre-filled name when left blank) (#1315, #1335).
 - Users: render Profile page card titles (`Details`, `Password`, `Sessions`, `Preferences`) as `<h2>` headings under the `<h1>` page title so the heading hierarchy no longer skips a level (#1316).
 - Users: display inline 422 field validation errors for `email` and `full_name` on the admin user edit Details card instead of collapsing them into a generic failure banner (#1337).
+- Users: mark the Profile page `full_name` field `required`, display the 200-character limit hint linked via `aria-describedby`, and sync the input to the server-trimmed name on save (#1346).
+- Users: add typed OpenAPI responses to built-in auth routes (`TokenRevokeResponse` on `DELETE /api/users/auth/token`, `302` `RedirectResponse` on OAuth `/login` and `/callback`, and `{"type": "null"}` on stock `fastapi-users` reset/verify endpoints) so `smpy gen` emits zero `untyped response` warnings for `users` (#1348).
 
 ## [0.0.51] — 2026-11-29
 

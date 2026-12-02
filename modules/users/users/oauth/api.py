@@ -115,7 +115,11 @@ def register_oauth_routes(api_router: APIRouter) -> None:
     """Mount the provider-agnostic OAuth dispatcher under ``/auth``."""
     router = APIRouter(prefix="/auth", tags=["users-auth"])
 
-    @router.get("/{provider}/login")
+    @router.get(
+        "/{provider}/login",
+        response_class=RedirectResponse,
+        status_code=status.HTTP_302_FOUND,
+    )
     async def begin(request: Request, provider: str) -> RedirectResponse:
         """Generate a state nonce, stash it in the session, redirect to the IdP."""
         try:
@@ -139,7 +143,12 @@ def register_oauth_routes(api_router: APIRouter) -> None:
             return refuse_login(request, "OAUTH_PROVIDER_ERROR")
         return RedirectResponse(authorization_url, status_code=302)
 
-    @router.get("/{provider}/callback", name=_CALLBACK_ROUTE_NAME)
+    @router.get(
+        "/{provider}/callback",
+        name=_CALLBACK_ROUTE_NAME,
+        response_class=RedirectResponse,
+        status_code=status.HTTP_302_FOUND,
+    )
     async def callback(
         request: Request,
         provider: str,
