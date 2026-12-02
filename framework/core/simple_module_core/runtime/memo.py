@@ -26,7 +26,7 @@ import functools
 import inspect
 from collections.abc import Awaitable, Callable, Generator, Hashable
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from typing import Any, overload
 
@@ -43,7 +43,7 @@ class _MemoScope:
 _request_memo_scope: ContextVar[_MemoScope | None] = ContextVar(
     "sm_request_memo_scope", default=None
 )
-_in_flight_keys: ContextVar[frozenset[Any]] = ContextVar(
+_in_flight_entries: ContextVar[frozenset[int]] = ContextVar(
     "sm_request_memo_in_flight", default=frozenset()
 )
 
@@ -78,14 +78,24 @@ def request_memo_scope() -> Generator[None]:
         _request_memo_scope.reset(token)
 
 
+def enter_suspend_request_memo() -> Token[_MemoScope | None]:
+    """Suspend request memoization and return the reset token (for signal pairs)."""
+    return _request_memo_scope.set(None)
+
+
+def exit_suspend_request_memo(token: Token[_MemoScope | None]) -> None:
+    """Restore request memoization previously suspended via :func:`enter_suspend_request_memo`."""
+    _request_memo_scope.reset(token)
+
+
 @contextmanager
 def suspend_request_memo_scope() -> Generator[None]:
     """Temporarily disable request memoization (e.g. for in-process outbox/task boundaries)."""
-    token = _request_memo_scope.set(None)
+    token = enter_suspend_request_memo()
     try:
         yield
     finally:
-        _request_memo_scope.reset(token)
+        exit_suspend_request_memo(token)
 
 
 def reset_request_memo() -> None:
@@ -95,11 +105,11 @@ def reset_request_memo() -> None:
         scope.closed = True
         scope.entries.clear()
     _request_memo_scope.set(None)
-    _in_flight_keys.set(frozenset())
+    _in_flight_entries.set(frozenset())
 
 
 def _default_args_key(args: tuple[Any, ...], kwargs: dict[str, Any]) -> Hashable:
-    return (args, tuple(sorted(kwargs.items())))
+    return (args, tuple(kwargs.items()))
 
 
 def _make_cache_key(
@@ -172,7 +182,7 @@ def request_once[**P, R](
             if isinstance(entry, _CachedValue):
                 return entry.value
             if isinstance(entry, _InFlight):
-                if cache_key in _in_flight_keys.get():
+                if id(entry) in _in_flight_entries.get():
                     return await target(*args, **kwargs)
                 entry.waiters += 1
                 try:
@@ -182,8 +192,8 @@ def request_once[**P, R](
 
             flight = _InFlight(future=loop.create_future())
             store[cache_key] = flight
-            active_keys = _in_flight_keys.get()
-            in_flight_token = _in_flight_keys.set(active_keys | {cache_key})
+            active_entries = _in_flight_entries.get()
+            in_flight_token = _in_flight_entries.set(active_entries | {id(flight)})
             try:
                 result = await target(*args, **kwargs)
             except BaseException as exc:
@@ -202,7 +212,7 @@ def request_once[**P, R](
                     flight.future.set_result(result)
                 return result
             finally:
-                _in_flight_keys.reset(in_flight_token)
+                _in_flight_entries.reset(in_flight_token)
 
         return wrapper
 
@@ -212,6 +222,8 @@ def request_once[**P, R](
 
 
 __all__ = [
+    "enter_suspend_request_memo",
+    "exit_suspend_request_memo",
     "in_request_memo_scope",
     "request_memo_scope",
     "request_once",

@@ -175,6 +175,44 @@ class TestSentryContextScrubbing:
         assert jwt_key not in prepared.__dict__
         assert prepared.__dict__["safe_key"] == "ok"
 
+    async def test_sentry_excludes_cancelled_request_and_prefers_exception_snapshot(self) -> None:
+        import asyncio
+
+        app = FastAPI()
+        app.add_middleware(CorrelationIdMiddleware)
+        app.add_middleware(sm_sentry.SentryContextMiddleware)
+
+        @app.get("/cancel")
+        async def cancel_route() -> None:
+            sm_context.put("cancelled_tag", "nope")
+            raise asyncio.CancelledError
+
+        @app.get("/err")
+        async def err_route() -> None:
+            sm_context.put("req_tag", "from-request")
+            raise ValueError("boom")
+
+        before_send = sm_sentry.build_before_send(sm_sentry.PROCESS_WEB)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, raise_app_exceptions=True),
+            base_url="http://test",
+        ) as client:
+            with pytest.raises(asyncio.CancelledError):
+                await client.get("/cancel")
+
+            ev_after_cancel = before_send({"message": "unrelated"}, {})
+            assert ev_after_cancel is not None
+            assert "execution" not in ev_after_cancel.get("contexts", {})
+
+            with execution_context(public={"ambient": "outer"}):
+                try:
+                    await client.get("/err")
+                except ValueError as exc:
+                    ev_err = before_send({}, {"exc_info": (ValueError, exc, exc.__traceback__)})
+                assert ev_err is not None
+                assert ev_err["contexts"]["execution"] == {"req_tag": "from-request"}
+
 
 class TestAsgiMiddlewareScoping:
     async def test_scopes_execution_context_and_request_once_per_request(self) -> None:

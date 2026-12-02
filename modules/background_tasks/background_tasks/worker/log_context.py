@@ -24,6 +24,11 @@ from simple_module_core.runtime.context import (
     sm_context,
 )
 from simple_module_core.runtime.correlation import correlation_id
+from simple_module_core.runtime.memo import (
+    enter_suspend_request_memo,
+    exit_suspend_request_memo,
+    reset_request_memo,
+)
 from simple_module_hosting.observability.logging import (
     RESERVED_LOG_RECORD_KEYS,
     scrub_public_context,
@@ -34,10 +39,12 @@ from background_tasks.executions.context_propagation import (
     scrub_propagated_public,
 )
 
+_MAX_TASK_FIELD_CHARS = 512
+
 # Immutable stacks keep overlapping UUIDs and nested eager executions isolated.
-_signal_tokens: ContextVar[tuple[tuple[str, Token[ContextSnapshot], Token[str]], ...]] = ContextVar(
-    "sm_log_signal_tokens", default=()
-)
+_signal_tokens: ContextVar[
+    tuple[tuple[str, Token[ContextSnapshot], Token[str], Token[Any]], ...]
+] = ContextVar("sm_log_signal_tokens", default=())
 
 
 def get_log_context() -> dict[str, Any]:
@@ -101,19 +108,21 @@ def signal_task_started(*, task_id: str | None, task_name: str | None, task: Any
         return
     eager = bool(getattr(getattr(task, "request", None), "is_eager", False))
     incoming_cid, incoming_public = extract_task_context(task) if task is not None else (None, {})
-    task_fields: dict[str, Primitive] = {"task_id": task_id}
+    task_fields: dict[str, Primitive] = {"task_id": str(task_id)[:_MAX_TASK_FIELD_CHARS]}
     if task_name is not None:
-        task_fields["task_name"] = task_name
+        task_fields["task_name"] = str(task_name)[:_MAX_TASK_FIELD_CHARS]
     source_public = incoming_public if incoming_public else (sm_context.public if eager else None)
     public = scrub_propagated_public(source_public, base=task_fields)
     cid = incoming_cid if incoming_cid is not None else (correlation_id.get("") if eager else "")
     cid_token = correlation_id.set(cid)
+    memo_token = enter_suspend_request_memo()
     try:
         ctx_token = enter_execution_context(public=public, inherit=False)
     except BaseException:
+        exit_suspend_request_memo(memo_token)
         correlation_id.reset(cid_token)
         raise
-    _signal_tokens.set((*_signal_tokens.get(), (task_id, ctx_token, cid_token)))
+    _signal_tokens.set((*_signal_tokens.get(), (task_id, ctx_token, cid_token, memo_token)))
 
 
 def signal_task_finished(*, task_id: str | None) -> None:
@@ -123,12 +132,16 @@ def signal_task_finished(*, task_id: str | None) -> None:
     if task_id not in ids:
         return
     depth = len(ids) - 1 - ids[::-1].index(task_id)
-    _, ctx_token, cid_token = stack[depth]
+    _, ctx_token, cid_token, memo_token = stack[depth]
     _signal_tokens.set(stack[:depth])
     try:
         exit_execution_context(ctx_token)
     except ValueError:
         reset_execution_context()
+    try:
+        exit_suspend_request_memo(memo_token)
+    except ValueError:
+        reset_request_memo()
     try:
         correlation_id.reset(cid_token)
     except ValueError:

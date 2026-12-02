@@ -117,27 +117,36 @@ def _tags(event: Event, process: Process) -> dict[str, str]:
     return {k: str(v) for k, v in info.items() if v}
 
 
-def _public_context(process: Process) -> Mapping[str, Any]:
+def _public_context(process: Process, hint: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+    if process == PROCESS_WEB and hint is not None:
+        exc_info = hint.get("exc_info")
+        exc = exc_info[1] if isinstance(exc_info, tuple) and len(exc_info) >= 2 else None
+        if exc is not None:
+            scope = _request_scope.get()
+            state = (scope or {}).get("state")
+            if isinstance(state, dict):
+                saved = state.get("sm_context_public_exc")
+                if (
+                    isinstance(saved, tuple)
+                    and len(saved) == 2
+                    and saved[0] is exc
+                    and isinstance(saved[1], Mapping)
+                ):
+                    state.pop("sm_context_public_exc", None)
+                    return saved[1]
     if sm_context.public:
         return sm_context.public
-    if process == PROCESS_WEB:
-        scope = _request_scope.get()
-        state = (scope or {}).get("state")
-        if isinstance(state, dict):
-            saved = state.pop("sm_context_public", None)
-            if isinstance(saved, Mapping):
-                return saved
     return {}
 
 
-def _tag_and_scrub(event: Event, process: Process) -> Event:
+def _tag_and_scrub(event: Event, process: Process, hint: Mapping[str, Any] | None = None) -> Event:
     tags = _tags(event, process)
     event.setdefault("tags", {}).update(tags)
     if user_id := tags.get(_TAG_USER_ID):
         event["user"] = {"id": user_id}  # id only: never email/username/ip
     else:
         event.pop("user", None)
-    public_ctx = _public_context(process)
+    public_ctx = _public_context(process, hint)
     if public_ctx:
         scrubbed_ctx = scrub_public_context(public_ctx)
         if scrubbed_ctx:
@@ -158,7 +167,7 @@ def build_before_send(process: Process) -> Callable[[Event, Mapping[str, Any]], 
 
     def before_send(event: Event, hint: Mapping[str, Any]) -> Event | None:
         try:
-            return _tag_and_scrub(event, process)
+            return _tag_and_scrub(event, process, hint)
         except Exception as exc:  # any failure must drop the event
             logger.warning("Sentry event dropped: scrubbing failed (%s)", type(exc).__name__)
             return None

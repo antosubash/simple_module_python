@@ -39,6 +39,8 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
 
+from background_tasks.executions.context_propagation import bind_current_context
+
 
 class _LazyCurrentApp:
     """``celery.current_app``, imported on first use so importing this module stays light."""
@@ -189,7 +191,7 @@ def enqueue_after_commit(db: AsyncSession | Session, task: Any, *args: Any, **kw
 
     after_commit(
         db,
-        [bind_current_tenant(publish)],
+        [bind_current_tenant(bind_current_context(publish))],
         offload=non_eager,
         timeout=PUBLISH_TIMEOUT_SECONDS if non_eager else None,
     )

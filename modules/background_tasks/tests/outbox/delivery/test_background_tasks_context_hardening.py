@@ -136,3 +136,61 @@ class TestOutboxContextHardening:
                 assert await load_value() == 3
             assert in_request_memo_scope()
             assert await load_value() == 1
+
+    def test_restored_outbox_context_preserves_dispatcher_task_identity(self) -> None:
+        from simple_module_core.runtime.context import sm_context
+
+        with execution_context(public={"task_id": "pub-tid", "task_name": "pub.task", "k": "v"}):
+            packed = pack_outbox_context({"id": 1})
+        _, _, unpacked_pub = unpack_outbox_context(packed)
+        assert "task_id" not in unpacked_pub
+        assert "task_name" not in unpacked_pub
+        assert unpacked_pub == {"k": "v"}
+
+        with (
+            execution_context(public={"task_id": "disp-tid", "task_name": "outbox.dispatch"}),
+            restored_outbox_context("cid-1", unpacked_pub),
+        ):
+            assert sm_context.public["task_id"] == "disp-tid"
+            assert sm_context.public["task_name"] == "outbox.dispatch"
+            assert sm_context.public["k"] == "v"
+
+    def test_event_wire_names_detects_pydantic_alias(self) -> None:
+        from background_tasks.outbox.dispatch import _event_wire_names
+        from pydantic import Field as PydanticField
+        from pydantic.dataclasses import dataclass as pydantic_dataclass
+
+        @pydantic_dataclass
+        class _AliasedEvent:
+            meta: dict[str, Any] = PydanticField(alias=OUTBOX_CONTEXT_KEY)
+
+        wire = _event_wire_names(_AliasedEvent)
+        assert OUTBOX_CONTEXT_KEY in wire
+        payload = {OUTBOX_CONTEXT_KEY: {"__sm_envelope__": 1, "keep": True}}
+        clean, cid, pub = unpack_outbox_context(payload, reserved_fields=wire)
+        assert clean == payload
+        assert cid is None
+        assert pub == {}
+
+    def test_bind_current_context_propagates_across_executor_thread(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        from background_tasks.executions.context_propagation import bind_current_context
+
+        captured: dict[str, Any] = {}
+
+        def offloaded_publish() -> None:
+            stamp_context(captured)
+
+        with execution_context(public={"trace_tag": "bg", "api_key": "secret"}):
+            cid_token = correlation_id.set("cid-thread-1")
+            try:
+                bound = bind_current_context(offloaded_publish)
+            finally:
+                correlation_id.reset(cid_token)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(bound).result(timeout=5)
+
+        assert captured[CORRELATION_ID_HEADER] == "cid-thread-1"
+        assert json.loads(captured[PUBLIC_CONTEXT_HEADER]) == {"trace_tag": "bg"}

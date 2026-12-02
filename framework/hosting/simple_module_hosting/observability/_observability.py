@@ -73,11 +73,14 @@ class CorrelationIdMiddleware:
             with execution_context(), request_memo_scope():
                 try:
                     await self.app(scope, receive, send_with_header)
-                except BaseException:
-                    # Snapshot only the public bag on unhandled errors before
-                    # execution_context resets so outer Sentry capture can attach it.
+                except Exception as exc:
+                    # Snapshot only the public bag on unhandled errors (not cancellations)
+                    # bound to this exception so outer Sentry capture attaches it once.
                     if sm_context.public:
-                        scope.setdefault("state", {})["sm_context_public"] = dict(sm_context.public)
+                        scope.setdefault("state", {})["sm_context_public_exc"] = (
+                            exc,
+                            dict(sm_context.public),
+                        )
                     raise
         finally:
             correlation_id.reset(token)

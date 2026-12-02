@@ -30,14 +30,17 @@ type Primitive = str | int | float | bool
 MAX_PUBLIC_KEYS = 32
 MAX_PUBLIC_BYTES = 4096
 
+TENANT_HEADER = "sm_tenant_id"
+OWNER_HEADER = "sm_owner_id"
+
 RESERVED_AUTHORITY_KEYS: frozenset[str] = frozenset(
     {
         "tenant_id",
         "user_id",
         "all_tenants",
         "correlation_id",
-        "sm_tenant_id",
-        "sm_owner_id",
+        TENANT_HEADER,
+        OWNER_HEADER,
     }
 )
 
@@ -259,7 +262,9 @@ def reset_execution_context() -> None:
 __all__ = [
     "MAX_PUBLIC_BYTES",
     "MAX_PUBLIC_KEYS",
+    "OWNER_HEADER",
     "RESERVED_AUTHORITY_KEYS",
+    "TENANT_HEADER",
     "ContextSnapshot",
     "ExecutionContext",
     "Primitive",

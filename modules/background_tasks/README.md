@@ -104,8 +104,20 @@ writes to the shared `sm_context.public` bag, values must be primitives
 authority keys (`tenant_id`, `user_id`, `all_tenants`, `correlation_id`,
 `sm_tenant_id`, `sm_owner_id`) and stdlib `LogRecord` attribute names are
 rejected (`ValueError`); use `tenant_context(...)` or `sm_context.put_hidden(...)`
-for tenancy or non-primitive in-memory values. structlog users can mount the
-same `contextvars` directly via `structlog.contextvars.merge_contextvars`.
+for tenancy or non-primitive in-memory values. For structlog, add a processor
+that merges scrubbed `sm_context.public` (matching the correlation-ID processor
+in `docs/framework/middleware.md`):
+
+```python
+from simple_module_core.runtime.context import sm_context
+from simple_module_hosting.observability.logging import scrub_public_context
+
+
+def merge_execution_context(_logger, _method, event_dict):
+    for key, value in scrub_public_context(sm_context.public).items():
+        event_dict.setdefault(key, value)
+    return event_dict
+```
 
 ## Depends on
 

@@ -135,6 +135,17 @@ async def _record_failure(
     return OutboxStatus.PENDING if ok else None
 
 
+def _event_wire_names(event_type: type) -> frozenset[str]:
+    """Return Python field names and Pydantic wire aliases declared on *event_type*."""
+    names: set[str] = set(getattr(event_type, "__dataclass_fields__", ()))
+    for field_info in getattr(event_type, "__pydantic_fields__", {}).values():
+        for attr in ("alias", "validation_alias"):
+            val = getattr(field_info, attr, None)
+            if isinstance(val, str):
+                names.add(val)
+    return frozenset(names)
+
+
 async def deliver_one(
     factory: SessionFactory, bus: EventBus, row: ClaimedRow, *, policy: OutboxPolicy
 ) -> OutboxStatus | None:
@@ -153,7 +164,7 @@ async def deliver_one(
         logger.warning("outbox.unknown_handler attempt=%d %s", row.attempts, error)
         return await _record_failure(factory, row, error, failed_at=clock(), policy=policy)
     event_payload, outbox_cid, outbox_public = unpack_outbox_context(
-        row.payload, reserved_fields=frozenset(sub.event_type.__dataclass_fields__)
+        row.payload, reserved_fields=_event_wire_names(sub.event_type)
     )
     try:
         event = deserialize_event(sub.event_type, event_payload)

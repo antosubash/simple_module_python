@@ -222,23 +222,34 @@ class TestSignalBinding:
         self, sync_sqlite: Path
     ) -> None:
         from simple_module_core.runtime.context import execution_context, sm_context
+        from simple_module_core.runtime.memo import in_request_memo_scope, request_memo_scope
 
-        eager_task = _fake_task("demo.eager_child")
-        eager_task.request = SimpleNamespace(is_eager=True, headers={})
+        eager_task = _fake_task("demo.eager_child" + "x" * 5000)
+        eager_task.request = SimpleNamespace(
+            is_eager=True,
+            headers={"sm_context": '{"bad":"\ud800"}'},
+        )
 
-        with execution_context(
-            public={"safe": "yes", "api_key": "secret-val"},
-            hidden={"raw_token": "parent-only"},
+        with (
+            request_memo_scope(),
+            execution_context(
+                public={"safe": "yes", "api_key": "secret-val"},
+                hidden={"raw_token": "parent-only"},
+            ),
         ):
+            assert in_request_memo_scope()
             on_task_prerun(
                 sender=eager_task, task_id="t-eager", task=eager_task, args=[], kwargs={}
             )
             try:
+                assert not in_request_memo_scope()
                 assert dict(sm_context.hidden) == {}
                 assert "api_key" not in sm_context.public
                 assert sm_context.public["safe"] == "yes"
                 assert sm_context.public["task_id"] == "t-eager"
+                assert len(str(sm_context.public["task_name"])) <= 512
             finally:
                 on_task_postrun(sender=eager_task, task_id="t-eager", task=eager_task)
+            assert in_request_memo_scope()
             assert sm_context.get_hidden("raw_token") == "parent-only"
             assert sm_context.public["api_key"] == "secret-val"
