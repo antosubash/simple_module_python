@@ -56,17 +56,23 @@ Key properties:
   separator so a link minted for `exports.download` cannot be replayed against
   another endpoint.
 - **Canonical input:** Signing covers `purpose`, uppercase HTTP `method`
-  (default `"GET"`), normalized path, optional `tenant_id`, and all sorted
-  `(key, value)` query tuples excluding only `signature`. Appending any
-  unsigned query parameter (even with an empty value) or modifying any
-  parameter invalidates the signature.
+  (default `"GET"`), the single-decoded routing path (preserving segment
+  boundaries without collapsing repeated slashes or dot segments), optional
+  `tenant_id`, and all query pairs excluding `signature` sorted stably by key
+  (reordering distinct keys preserves validity while reordering repeated values
+  for the same key invalidates it). Appending any unsigned query parameter
+  (even with an empty value) or modifying any parameter invalidates the
+  signature; both `signature` and `expires` are reserved query parameter names.
 - **Expiration & TTL cap:** `sign_temporary_url` attaches an integer Unix
   `expires` query parameter (which is itself signed) and enforces `max_ttl`
-  (default 30 days). `verify_signed_url` evaluates `expires` via `utcnow()` and
-  rejects permanent URLs unless `allow_permanent=True`.
+  (default 30 days) against the encoded expiration timestamp.
+  `verify_signed_url` evaluates `expires` via `utcnow()` and rejects permanent
+  URLs unless `allow_permanent=True`.
 - **Key rotation:** Pass `secrets=[current_secret, *previous_secrets]` to
-  `verify_signed_url`; signatures are compared in constant time with
-  `hmac.compare_digest`.
+  `verify_signed_url`, or configure `SM_PREVIOUS_SECRET_KEYS`
+  (`BootstrapSettings.previous_secret_keys`) on the host for verification-only
+  fallback keys while minting always uses `secret_key`. Signatures are compared
+  in constant time with `hmac.compare_digest`.
 - **Signature parameter name:** The query parameter is always `signature`,
   which `framework/hosting/simple_module_hosting/observability/sentry_scrub_text.py`
   already redacts in Sentry payloads, and `RequestLoggingMiddleware` logs only
@@ -114,16 +120,20 @@ async def create_download_link(export_id: str, request: Request) -> dict[str, st
 
 ### Security behavior of `RequiresSignedUrl`
 
-- **Response headers:** Every response (including `403` errors and direct
-  `Response`/`FileResponse`/`StreamingResponse` returns) is stamped with
-  `Referrer-Policy: no-referrer` and `Cache-Control: private, no-store` so
-  signed URLs do not leak through `Referer` headers or shared caches.
-- **Origin safety:** `build_signed_url` and `build_temporary_signed_url`
+- **Response headers:** Every response (including `403` errors from
+  `RequiresSignedUrl` or `token_route_guard`, unhandled `500` responses after
+  verification, and direct `Response`/`FileResponse`/`StreamingResponse`
+  returns) is stamped with `Referrer-Policy: no-referrer` and
+  `Cache-Control: private, no-store` so signed URLs do not leak through
+  `Referer` headers or shared caches.
+- **Origin & path safety:** `build_signed_url` and `build_temporary_signed_url`
   resolve the host via `public_origin()` and `trusted_request_origin()` from
   `framework/hosting/simple_module_hosting/pipeline/public_urls.py` — never raw
-  `Host` or `X-Forwarded-Host` headers.
+  `Host` or `X-Forwarded-Host` headers — and validate the relative path with
+  `safe_next_or_none()` so relative links cannot navigate off-site.
 - **Token guard & `SM031`:** `RequiresSignedUrl` carries `GATE_SIGNED_URL`, so
   `SM031` recognizes the route as explicitly guarded, OpenAPI records
-  `x-sm-token: false` and the `signedUrl` security scheme, and `token_guard`
+  `x-sm-token: false` and the `signedUrl` security scheme (paired with
+  `bearerAuth` or `sessionCookie` on non-public routes), and `token_guard`
   refuses ambient API tokens on non-public routes (or demotes them to anonymous
   on public routes).

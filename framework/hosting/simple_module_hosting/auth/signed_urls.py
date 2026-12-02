@@ -19,18 +19,18 @@ from simple_module_core.runtime.signed_urls import (
     sign_url,
     verify_signed_url,
 )
+from simple_module_core.web.redirect_safety import safe_next_or_none
 
-from simple_module_hosting.auth.token_guard import GATE_SIGNED_URL, _refuse_token
+from simple_module_hosting.auth.token_guard import (
+    GATE_SIGNED_URL,
+    SIGNED_URL_HEADERS_STATE_KEY,
+    SIGNED_URL_RESPONSE_HEADERS,
+    _refuse_token,
+)
 from simple_module_hosting.pipeline.public_urls import public_origin, trusted_request_origin
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
-
-SIGNED_URL_RESPONSE_HEADERS: dict[str, str] = {
-    "Referrer-Policy": "no-referrer",
-    "Cache-Control": "private, no-store",
-}
-_SIGNED_URL_HEADERS_STATE_KEY = "signed_url_response_headers"
 
 
 def _resolve_signing_secrets(app: FastAPI | None) -> tuple[str, ...]:
@@ -44,18 +44,16 @@ def _resolve_signing_secrets(app: FastAPI | None) -> tuple[str, ...]:
     if settings is None:
         raise RuntimeError("No application settings available to resolve signing secrets")
 
-    candidates: list[str] = []
     primary = getattr(settings, "secret_key", None)
-    if isinstance(primary, str) and primary.strip():
-        candidates.append(primary)
+    if not isinstance(primary, str) or not primary.strip():
+        raise RuntimeError("Application secret_key is missing or blank")
+    candidates: list[str] = [primary]
     previous = getattr(settings, "previous_secret_keys", ())
     if isinstance(previous, str):
         previous = (previous,)
     for item in previous or ():
         if isinstance(item, str) and item.strip():
             candidates.append(item)
-    if not candidates:
-        raise RuntimeError("Application secret_key is missing or blank")
     return tuple(candidates)
 
 
@@ -98,6 +96,8 @@ def _prepare_target(
     if parts.scheme or parts.netloc:
         raise ValueError("Pass a relative path and use origin= or public_base_url for the host")
     normalized_path = path if path.startswith("/") else f"/{path}"
+    if safe_next_or_none(normalized_path) is None:
+        raise ValueError("Signed URL path must be a safe same-site relative path")
     resolved_origin = resolve_signed_url_origin(request=request, app=app, origin=origin)
     target_url = f"{resolved_origin}{normalized_path}" if resolved_origin else normalized_path
 
@@ -219,7 +219,7 @@ class RequiresSignedUrl:
     async def __call__(self, request: Request, response: Response) -> SignedUrlVerification:
         for header_name, header_value in SIGNED_URL_RESPONSE_HEADERS.items():
             response.headers[header_name] = header_value
-        request.scope.setdefault("state", {})[_SIGNED_URL_HEADERS_STATE_KEY] = True
+        request.scope.setdefault("state", {})[SIGNED_URL_HEADERS_STATE_KEY] = True
 
         # Refuses ambient API tokens on non-public routes (403) and demotes them
         # to anonymous on public routes before tenant binding or verification.
@@ -239,14 +239,17 @@ class RequiresSignedUrl:
             if self._secrets_provider is not None
             else _resolve_signing_secrets(request.app)
         )
+        raw_query = request.scope.get("query_string", b"")
+        query_str = raw_query.decode("latin-1") if isinstance(raw_query, bytes) else str(raw_query)
         try:
             return verify_signed_url(
-                str(request.url),
                 secrets=secrets,
                 purpose=self.purpose,
                 method=method,
                 tenant_id=tenant_id,
                 allow_permanent=self.allow_permanent,
+                path=request.scope.get("path", "/"),
+                query=query_str,
             )
         except SignedUrlError as exc:
             raise HTTPException(

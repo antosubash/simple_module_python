@@ -14,6 +14,10 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 
+from simple_module_hosting.auth.token_guard import (
+    SIGNED_URL_HEADERS_STATE_KEY,
+    SIGNED_URL_RESPONSE_HEADERS,
+)
 from simple_module_hosting.error_handling._error_negotiation import _wants_json
 from simple_module_hosting.error_handling._error_page import (
     render_error_page,
@@ -102,4 +106,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> Respo
     cid = getattr(request.state, "correlation_id", "")
     if cid:
         response.headers.setdefault(CorrelationIdMiddleware.HEADER, cid)
+    if (request.scope.get("state") or {}).get(SIGNED_URL_HEADERS_STATE_KEY):
+        for header_name, header_value in SIGNED_URL_RESPONSE_HEADERS.items():
+            response.headers[header_name] = header_value
     return response

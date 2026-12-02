@@ -240,7 +240,7 @@ def test_query_order_independence_and_path_normalization() -> None:
     res = verify_signed_url(
         reordered_url, secrets=SECRET_A, purpose="files.download", now=FIXED_NOW
     )
-    assert res.path == "/api/files/my%20file.pdf"
+    assert res.path == "/api/files/my file.pdf"
 
 
 def test_validation_guards_blank_purpose_ttl_cap_and_reserved_params() -> None:

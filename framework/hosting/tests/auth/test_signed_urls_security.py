@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
-from datetime import timedelta
-from types import SimpleNamespace
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 import pytest
-from fastapi import APIRouter, Depends, FastAPI, Request
-from simple_module_core.runtime.signed_urls import SignedUrlVerification, sign_temporary_url
-from simple_module_core.web.public_routes import PublicRouteRegistry
+from _signed_urls_helpers import SECRET_1, Principal, make_signed_url_app
+from fastapi import Depends
+from simple_module_core.runtime.signed_urls import sign_temporary_url
 from simple_module_hosting.auth.permissions import RequiresPermission
 from simple_module_hosting.auth.signed_urls import (
     RequiresSignedUrl,
@@ -23,89 +21,19 @@ from simple_module_hosting.auth.token_guard import (
     TokenAllowed,
     dependant_gate_kinds,
     route_admits_tokens,
-    token_route_guard,
 )
 from simple_module_hosting.boot._openapi import (
+    BEARER_SCHEME,
     SESSION_SCHEME,
     SIGNED_URL_SCHEME,
-    install_openapi_filter,
 )
-from simple_module_hosting.config.host_settings import HostSettings
-from simple_module_hosting.observability._observability import RequestLoggingMiddleware
 from simple_module_hosting.observability.sentry_scrub_text import REDACTED, scrub_text
 from simple_module_hosting.pipeline._route_access import check_unguarded_api_routes
 
-SECRET_1 = "hosting-secret-primary-0123456789"
-
-
-@dataclass
-class _Principal:
-    id: str = "u1"
-    roles: list[str] = field(default_factory=lambda: ["user"])
-    permissions: list[str] = field(default_factory=list)
-    scopes: list[str] | None = None
-
-
-def make_signed_url_app(
-    *,
-    principal: _Principal | None = None,
-    public: bool = True,
-    tenant_id: str | None = "tenant-1",
-    public_base_url: str = "",
-    forwarded_host_allowlist: list[str] | None = None,
-) -> FastAPI:
-    app = FastAPI(dependencies=[Depends(token_route_guard)])
-    app.state.host = SimpleNamespace(
-        settings=HostSettings(
-            _env_file=None,
-            public_base_url=public_base_url,
-            forwarded_host_allowlist=forwarded_host_allowlist or [],
-        )
-    )
-    app.state.sm = SimpleNamespace(
-        settings=SimpleNamespace(secret_key=SECRET_1, i18n_default_locale="en"),
-        tenancy="multi",
-    )
-    app.state.public_routes = PublicRouteRegistry()
-    if public:
-        app.state.public_routes.add_prefix("/api/signed/", methods={"GET"})
-
-    router = APIRouter(prefix="/api/signed")
-
-    @router.get("/download")
-    async def download(
-        request: Request,
-        verified: SignedUrlVerification = Depends(RequiresSignedUrl("exports.download")),
-    ) -> dict:
-        return {"purpose": verified.purpose, "user": getattr(request.state.user, "id", None)}
-
-    @router.get("/mint-url")
-    async def mint_url(request: Request) -> dict:
-        return {
-            "url": build_temporary_signed_url(
-                "/api/signed/download",
-                purpose="exports.download",
-                expires_in=timedelta(minutes=5),
-                request=request,
-            )
-        }
-
-    app.include_router(router)
-    app.add_middleware(RequestLoggingMiddleware)
-
-    @app.middleware("http")
-    async def inject_context(request: Request, call_next):
-        request.state.user = principal
-        request.state.tenant_id = tenant_id
-        request.scope.setdefault("state", {})["auth_public"] = public
-        return await call_next(request)
-
-    install_openapi_filter(app)
-    return app
-
 
 async def test_ambient_api_token_demoted_on_public_and_refused_on_non_public() -> None:
-    token = _Principal(id="tok-user", roles=["admin"], scopes=["*"])
+    token = Principal(id="tok-user", roles=["admin"], scopes=["*"])
+    idp_bearer = Principal(id="idp-user", roles=["user"], scopes=None)
     signed = sign_temporary_url(
         "/api/signed/download",
         secret=SECRET_1,
@@ -128,6 +56,17 @@ async def test_ambient_api_token_demoted_on_public_and_refused_on_non_public() -
     ) as client:
         resp_private = await client.get(signed)
     assert resp_private.status_code == 403
+    assert resp_private.headers["referrer-policy"] == "no-referrer"
+    assert resp_private.headers["cache-control"] == "private, no-store"
+
+    # Unscoped IdP bearer principal is still allowed on a private signed route.
+    private_idp_app = make_signed_url_app(principal=idp_bearer, public=False, tenant_id="tenant-1")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=private_idp_app), base_url="https://app.example.com"
+    ) as client:
+        resp_idp = await client.get(signed)
+    assert resp_idp.status_code == 200
+    assert resp_idp.json()["user"] == "idp-user"
 
 
 def test_sm031_openapi_and_token_gate_metadata() -> None:
@@ -160,10 +99,13 @@ def test_sm031_openapi_and_token_gate_metadata() -> None:
 
     priv_op = schema["paths"]["/api/private/signed"]["get"]
     assert priv_op["x-sm-token"] is False
-    assert priv_op["security"] == [{SESSION_SCHEME: [], SIGNED_URL_SCHEME: []}]
+    assert priv_op["security"] == [
+        {BEARER_SCHEME: [], SIGNED_URL_SCHEME: []},
+        {SESSION_SCHEME: [], SIGNED_URL_SCHEME: []},
+    ]
 
 
-async def test_origin_helpers_never_trust_raw_host_or_x_forwarded_host() -> None:
+async def test_origin_helpers_never_trust_raw_host_or_offsite_relative_paths() -> None:
     app_bare = make_signed_url_app(public_base_url="", forwarded_host_allowlist=[])
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app_bare), base_url="https://evil.example.net"
@@ -190,6 +132,36 @@ async def test_origin_helpers_never_trust_raw_host_or_x_forwarded_host() -> None
 
     with pytest.raises(ValueError, match="relative path"):
         build_signed_url("https://evil.example/api/x", purpose="x.read", app=app_pub)
+    for bad_path in ("////evil.example/x", "/\\evil.example/x", "\\evil.example/x"):
+        with pytest.raises(ValueError, match="safe same-site relative path"):
+            build_temporary_signed_url(bad_path, purpose="x.read", expires_in=60, app=app_bare)
+
+
+async def test_reversing_repeated_query_values_rejected_for_scalar_param() -> None:
+    app = make_signed_url_app(tenant_id="tenant-1")
+    signed = sign_temporary_url(
+        "/api/signed/download",
+        secret=SECRET_1,
+        purpose="exports.download",
+        tenant_id="tenant-1",
+        params=[("mode", "safe"), ("mode", "admin")],
+        expires_in=300,
+    )
+    query = urlsplit(signed).query
+    pairs = dict(pair.split("=", 1) for pair in query.split("&"))
+    swapped = urlencode(
+        [
+            ("mode", "admin"),
+            ("mode", "safe"),
+            ("expires", pairs["expires"]),
+            ("signature", pairs["signature"]),
+        ]
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://app.example.com"
+    ) as client:
+        assert (await client.get(signed)).status_code == 200
+        assert (await client.get(f"/api/signed/download?{swapped}")).status_code == 403
 
 
 async def test_request_logging_omits_query_string_and_sentry_scrubs_signature(

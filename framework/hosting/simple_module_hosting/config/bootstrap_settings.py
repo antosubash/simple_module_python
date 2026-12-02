@@ -17,11 +17,12 @@ and is read from the DB by ``_preapp_config.merge_host_settings`` before
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from simple_module_core.settings.dotenv import absolutize_sqlite_url, find_env_file
 from simple_module_core.settings.environments import NON_PROD_ENVIRONMENTS
 
@@ -63,6 +64,9 @@ class BootstrapSettings(BaseSettings):
 
     environment: str = "development"
     secret_key: str = PLACEHOLDER_SECRET_KEY
+    previous_secret_keys: Annotated[tuple[str, ...], NoDecode] = ()
+    """Optional retired signing secrets (``SM_PREVIOUS_SECRET_KEYS``, JSON array
+    or comma-separated) accepted for verification only during key rotation."""
     vite_dev_url: str = "http://localhost:5050"
     debug: bool = False
 
@@ -72,6 +76,26 @@ class BootstrapSettings(BaseSettings):
     """Optional Redis for the shared rate limiter (``SM_REDIS_URL``). Env only —
     it carries credentials and the limiter is built before the DB is read. Unset
     means per-worker in-process counters."""
+
+    @field_validator("previous_secret_keys", mode="before")
+    @classmethod
+    def _parse_previous_secret_keys(cls, value: Any) -> tuple[str, ...]:
+        if value is None:
+            return ()
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return ()
+            if stripped.startswith("["):
+                parsed = json.loads(stripped)
+                if not isinstance(parsed, list):
+                    raise ValueError("previous_secret_keys JSON value must be a list of strings")
+                items: Any = parsed
+            else:
+                items = [part.strip() for part in stripped.split(",")]
+        else:
+            items = value
+        return tuple(item.strip() for item in items if isinstance(item, str) and item.strip())
 
     @property
     def is_development(self) -> bool:

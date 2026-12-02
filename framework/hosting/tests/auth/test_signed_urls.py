@@ -2,132 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import timedelta
-from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import httpx
-from fastapi import APIRouter, Depends, FastAPI, Request
-from fastapi.responses import JSONResponse
-from simple_module_core.runtime.signed_urls import (
-    SignedUrlVerification,
-    sign_temporary_url,
-    sign_url,
-)
-from simple_module_core.web.public_routes import PublicRouteRegistry
-from simple_module_hosting.auth.signed_urls import (
-    RequiresSignedUrl,
-    build_temporary_signed_url,
-)
-from simple_module_hosting.auth.token_guard import token_route_guard
-from simple_module_hosting.boot._openapi import install_openapi_filter
-from simple_module_hosting.config.host_settings import HostSettings
-from simple_module_hosting.observability._observability import RequestLoggingMiddleware
-from simple_module_hosting.pipeline._security_headers import SecurityHeadersMiddleware
-
-SECRET_1 = "hosting-secret-primary-0123456789"
-SECRET_2 = "hosting-secret-previous-9876543210"
-
-
-@dataclass
-class _Principal:
-    id: str = "u1"
-    roles: list[str] = field(default_factory=lambda: ["user"])
-    permissions: list[str] = field(default_factory=list)
-    scopes: list[str] | None = None
-
-
-def make_signed_url_app(
-    *,
-    principal: _Principal | None = None,
-    public: bool = True,
-    tenant_id: str | None = "tenant-1",
-    secrets: tuple[str, ...] = (SECRET_1,),
-    public_base_url: str = "",
-    forwarded_host_allowlist: list[str] | None = None,
-) -> FastAPI:
-    app = FastAPI(dependencies=[Depends(token_route_guard)])
-    host_settings = HostSettings(
-        _env_file=None,
-        public_base_url=public_base_url,
-        forwarded_host_allowlist=forwarded_host_allowlist or [],
-    )
-    app.state.host = SimpleNamespace(settings=host_settings)
-    app.state.sm = SimpleNamespace(
-        settings=SimpleNamespace(
-            secret_key=secrets[0],
-            previous_secret_keys=secrets[1:],
-            i18n_default_locale="en",
-        ),
-        tenancy="multi",
-    )
-    app.state.public_routes = PublicRouteRegistry()
-    if public:
-        app.state.public_routes.add_prefix("/api/signed/", methods={"GET", "POST"})
-
-    router = APIRouter(prefix="/api/signed")
-
-    @router.get("/download")
-    async def download(
-        request: Request,
-        verified: SignedUrlVerification = Depends(RequiresSignedUrl("exports.download")),
-    ) -> dict:
-        return {
-            "purpose": verified.purpose,
-            "tenant_id": verified.tenant_id,
-            "key_index": verified.key_index,
-            "user": getattr(request.state.user, "id", None),
-        }
-
-    @router.get("/raw-response", dependencies=[Depends(RequiresSignedUrl("exports.raw"))])
-    async def raw_response() -> JSONResponse:
-        return JSONResponse({"ok": True})
-
-    @router.get(
-        "/permanent",
-        dependencies=[Depends(RequiresSignedUrl("exports.perm", allow_permanent=True))],
-    )
-    async def permanent() -> dict:
-        return {"ok": True}
-
-    @router.get(
-        "/unbound",
-        dependencies=[Depends(RequiresSignedUrl("exports.unbound", bind_tenant=False))],
-    )
-    async def unbound() -> dict:
-        return {"ok": True}
-
-    @router.post(
-        "/action",
-        dependencies=[Depends(RequiresSignedUrl("exports.action", methods=("POST",)))],
-    )
-    async def action() -> dict:
-        return {"ok": True}
-
-    @router.get("/mint-url")
-    async def mint_url(request: Request) -> dict:
-        return {
-            "url": build_temporary_signed_url(
-                "/api/signed/download",
-                purpose="exports.download",
-                expires_in=timedelta(minutes=5),
-                request=request,
-            )
-        }
-
-    app.include_router(router)
-    app.add_middleware(SecurityHeadersMiddleware)
-    app.add_middleware(RequestLoggingMiddleware)
-
-    @app.middleware("http")
-    async def inject_context(request: Request, call_next):
-        request.state.user = principal
-        request.state.tenant_id = tenant_id
-        request.scope.setdefault("state", {})["auth_public"] = public
-        return await call_next(request)
-
-    install_openapi_filter(app)
-    return app
+from _signed_urls_helpers import SECRET_1, SECRET_2, make_signed_url_app
+from simple_module_core.runtime.signed_urls import sign_temporary_url, sign_url
+from simple_module_hosting.auth.signed_urls import build_temporary_signed_url
 
 
 async def test_valid_temporary_url_and_security_headers() -> None:
@@ -149,31 +29,55 @@ async def test_valid_temporary_url_and_security_headers() -> None:
         "tenant_id": "tenant-1",
         "key_index": 0,
         "user": None,
+        "mode": None,
     }
     assert resp.headers["referrer-policy"] == "no-referrer"
     assert resp.headers["cache-control"] == "private, no-store"
 
 
-async def test_raw_json_response_and_403_carry_security_headers() -> None:
+async def test_raw_streaming_error_and_non_ascii_responses_carry_security_headers() -> None:
     app = make_signed_url_app(tenant_id="tenant-1")
-    signed = sign_temporary_url(
+    signed_raw = sign_temporary_url(
         "/api/signed/raw-response",
         secret=SECRET_1,
         purpose="exports.raw",
         tenant_id="tenant-1",
         expires_in=300,
     )
+    signed_stream = sign_temporary_url(
+        "/api/signed/stream",
+        secret=SECRET_1,
+        purpose="exports.stream",
+        tenant_id="tenant-1",
+        expires_in=300,
+    )
+    signed_crash = sign_temporary_url(
+        "/api/signed/crash",
+        secret=SECRET_1,
+        purpose="exports.crash",
+        tenant_id="tenant-1",
+        expires_in=300,
+    )
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="https://app.example.com"
+        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="https://app.example.com",
     ) as client:
-        ok = await client.get(signed)
-        bad = await client.get("/api/signed/raw-response")
-    assert ok.status_code == 200
-    assert ok.headers["referrer-policy"] == "no-referrer"
-    assert ok.headers["cache-control"] == "private, no-store"
-    assert bad.status_code == 403
-    assert bad.headers["referrer-policy"] == "no-referrer"
-    assert bad.headers["cache-control"] == "private, no-store"
+        ok_raw = await client.get(signed_raw)
+        ok_stream = await client.get(signed_stream)
+        bad_missing = await client.get("/api/signed/raw-response")
+        bad_non_ascii = await client.get(
+            "/api/signed/raw-response?expires=9999999999&signature=%E2%9C%93"
+        )
+        err_500 = await client.get(signed_crash, headers={"accept": "application/json"})
+
+    assert ok_raw.status_code == 200
+    assert ok_stream.status_code == 200 and ok_stream.text == "hello"
+    assert bad_missing.status_code == 403
+    assert bad_non_ascii.status_code == 403
+    assert err_500.status_code == 500
+    for resp in (ok_raw, ok_stream, bad_missing, bad_non_ascii, err_500):
+        assert resp.headers["referrer-policy"] == "no-referrer"
+        assert resp.headers["cache-control"] == "private, no-store"
 
 
 async def test_tampered_cross_tenant_permanent_methods_and_key_rotation() -> None:
@@ -184,6 +88,13 @@ async def test_tampered_cross_tenant_permanent_methods_and_key_rotation() -> Non
         purpose="exports.download",
         tenant_id="tenant-1",
         expires_in=300,
+    )
+    newly_minted = build_temporary_signed_url(
+        "/api/signed/download",
+        purpose="exports.download",
+        expires_in=300,
+        app=app,
+        tenant_id="tenant-1",
     )
     wrong_tenant_url = sign_temporary_url(
         "/api/signed/download",
@@ -231,6 +142,7 @@ async def test_tampered_cross_tenant_permanent_methods_and_key_rotation() -> Non
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="https://app.example.com"
     ) as client:
+        r_new = await client.get(newly_minted)
         r_rot = await client.get(rotated_url)
         r_extra = await client.get(rotated_url + "&extra=1")
         r_tenant = await client.get(wrong_tenant_url)
@@ -240,6 +152,7 @@ async def test_tampered_cross_tenant_permanent_methods_and_key_rotation() -> Non
         r_post_ok = await client.post(post_ok)
         r_post_wrong = await client.post(post_wrong_method_sig)
 
+    assert r_new.status_code == 200 and r_new.json()["key_index"] == 0
     assert r_rot.status_code == 200 and r_rot.json()["key_index"] == 1
     assert r_extra.status_code == 403
     assert r_tenant.status_code == 403
@@ -248,3 +161,46 @@ async def test_tampered_cross_tenant_permanent_methods_and_key_rotation() -> Non
     assert r_unbound.status_code == 200
     assert r_post_ok.status_code == 200
     assert r_post_wrong.status_code == 403
+
+    # Removing the retired key revokes old links immediately.
+    revoked_app = make_signed_url_app(tenant_id="tenant-1", secrets=(SECRET_1,))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=revoked_app), base_url="https://app.example.com"
+    ) as client:
+        assert (await client.get(rotated_url)).status_code == 403
+
+
+async def test_catchall_path_params_preserve_segments_and_literal_escapes() -> None:
+    app = make_signed_url_app(tenant_id="tenant-1")
+    signed_ab = sign_temporary_url(
+        "/api/signed/files/a/b",
+        secret=SECRET_1,
+        purpose="files.download",
+        tenant_id="tenant-1",
+        expires_in=300,
+    )
+    query_ab = urlsplit(signed_ab).query
+
+    signed_special = sign_temporary_url(
+        "/api/signed/files/a%3Fb%23c%252Fd",
+        secret=SECRET_1,
+        purpose="files.download",
+        tenant_id="tenant-1",
+        expires_in=300,
+    )
+    query_special = urlsplit(signed_special).query
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://app.example.com"
+    ) as client:
+        assert (await client.get(signed_ab)).status_code == 200
+        assert (await client.get(f"/api/signed/files/a//b?{query_ab}")).status_code == 403
+        # %2e bypasses httpx client-side dot normalization so ASGI receives /a/./b.
+        assert (await client.get(f"/api/signed/files/a/%2e/b?{query_ab}")).status_code == 403
+
+        ok_special = await client.get(signed_special)
+        assert ok_special.status_code == 200
+        assert ok_special.json()["key"] == "a?b#c%2Fd"
+        assert (
+            await client.get(f"/api/signed/files/a%3Fb%23c/d?{query_special}")
+        ).status_code == 403

@@ -69,6 +69,14 @@ GATE_SESSION = "session"
 GATE_SIGNED_URL = "signed_url"
 """A signed-URL route: authenticates via HMAC query signature, never an API token."""
 
+SIGNED_URL_HEADERS_STATE_KEY = "signed_url_response_headers"
+"""ASGI ``scope['state']`` marker ensuring signed-URL responses emit privacy headers."""
+
+SIGNED_URL_RESPONSE_HEADERS: dict[str, str] = {
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "private, no-store",
+}
+
 _POLICY_ATTR = "_sm_token_policy"
 
 
@@ -223,8 +231,12 @@ async def token_route_guard(request: HTTPConnection) -> None:
     """App-wide dependency enforcing the rule in this module's docstring."""
     if not is_token_principal(getattr(request.state, "user", None)):
         return  # the common case: one attribute read, no tree inspection
-    if route_admits_tokens(effective_route(request.scope)):
+    route = effective_route(request.scope)
+    if route_admits_tokens(route):
         return
+    dependant = getattr(route, "dependant", None)
+    if dependant is not None and GATE_SIGNED_URL in dependant_gate_kinds(dependant):
+        request.scope.setdefault("state", {})[SIGNED_URL_HEADERS_STATE_KEY] = True
     await _refuse_token(request)
 
 
@@ -256,6 +268,8 @@ __all__ = [
     "GATE_PERMISSION",
     "GATE_SESSION",
     "GATE_SIGNED_URL",
+    "SIGNED_URL_HEADERS_STATE_KEY",
+    "SIGNED_URL_RESPONSE_HEADERS",
     "TOKEN_GATE_ATTR",
     "Authenticated",
     "TokenAllowed",

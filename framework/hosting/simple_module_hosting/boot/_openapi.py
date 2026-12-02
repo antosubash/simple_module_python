@@ -127,7 +127,10 @@ def add_security(app: FastAPI, schema: dict) -> None:
                 operation["security"] = (
                     [{SIGNED_URL_SCHEME: []}]
                     if is_public_operation(app, method, op.path)
-                    else [{SESSION_SCHEME: [], SIGNED_URL_SCHEME: []}]
+                    else [
+                        {BEARER_SCHEME: [], SIGNED_URL_SCHEME: []},
+                        {SESSION_SCHEME: [], SIGNED_URL_SCHEME: []},
+                    ]
                 )
             else:
                 operation["security"] = (
