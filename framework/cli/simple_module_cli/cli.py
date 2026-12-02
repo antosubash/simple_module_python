@@ -53,8 +53,26 @@ app = typer.Typer(
 )
 
 
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"smpy {resolve_framework_version()}")
+        raise typer.Exit()
+
+
 @app.callback()
-def _check_project_cli(ctx: typer.Context) -> None:
+def _check_project_cli(
+    ctx: typer.Context,
+    _version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            "-V",
+            callback=_version_callback,
+            is_eager=True,
+            help="Show the installed smpy CLI version and exit.",
+        ),
+    ] = False,
+) -> None:
     warn_if_not_the_apps_cli(ctx.invoked_subcommand, resolve_framework_version(), Path.cwd())
 
 

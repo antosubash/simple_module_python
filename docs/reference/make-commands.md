@@ -9,6 +9,7 @@ Install the scaffolder with `uv tool install simple_module_cli` (upgrade with
 
 ```bash
 uv run smpy --help
+uv run smpy --version   # or -V
 ```
 
 ### Scaffolders
