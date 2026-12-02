@@ -128,25 +128,26 @@ def _collect_module_list() -> tuple[int, dict[str, Any]]:
             key=lambda mod: mod.meta.name.lower(),
         )
         ordered = [*ordered_active, *inactive]
+        items = [
+            {
+                "name": scrub_text(str(mod.meta.name)),
+                "package": scrub_text(get_module_package_name(mod)),
+                "version": scrub_text(str(mod.meta.version)),
+                "active": id(mod) in active_ids,
+                "route_prefix": scrub_text(str(mod.meta.route_prefix)),
+                "view_prefix": scrub_text(str(mod.meta.view_prefix)),
+                "admin_view_prefix": scrub_text(str(mod.meta.admin_view_prefix)),
+                "depends_on": [scrub_text(str(dep)) for dep in mod.meta.depends_on],
+                "optional_depends_on": [
+                    scrub_text(str(dep)) for dep in mod.meta.optional_depends_on
+                ],
+                "provides_auth": bool(provides_auth(mod)),
+                "i18n_audience": scrub_text(str(mod.meta.i18n_audience)),
+            }
+            for mod in ordered
+        ]
     except Exception as exc:
         return 1, _module_list_error(str(exc))
-
-    items = [
-        {
-            "name": scrub_text(str(mod.meta.name)),
-            "package": scrub_text(get_module_package_name(mod)),
-            "version": scrub_text(str(mod.meta.version)),
-            "active": id(mod) in active_ids,
-            "route_prefix": scrub_text(str(mod.meta.route_prefix)),
-            "view_prefix": scrub_text(str(mod.meta.view_prefix)),
-            "admin_view_prefix": scrub_text(str(mod.meta.admin_view_prefix)),
-            "depends_on": [scrub_text(str(dep)) for dep in mod.meta.depends_on],
-            "optional_depends_on": [scrub_text(str(dep)) for dep in mod.meta.optional_depends_on],
-            "provides_auth": bool(provides_auth(mod)),
-            "i18n_audience": scrub_text(str(mod.meta.i18n_audience)),
-        }
-        for mod in ordered
-    ]
     return 0, {
         "ok": True,
         "count": len(items),

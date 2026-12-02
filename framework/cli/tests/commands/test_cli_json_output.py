@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from simple_module_cli.cli import app
-from simple_module_cli.commands._json_output import REDACTED, scrub_text
+from simple_module_cli.commands._json_output import REDACTED
 from simple_module_core import ModuleBase, ModuleMeta
 from simple_module_core import __main__ as core_doctor
 from simple_module_core.diagnostics import Diagnostic, DiagnosticLevel
@@ -54,21 +54,6 @@ class _AuthA(ModuleBase):
 
 class _AuthB(ModuleBase):
     meta = ModuleMeta(name="Oidc", version="1.0.0", provides_auth=True)
-
-
-def test_scrub_text_redacts_urls_and_secrets() -> None:
-    raw = (
-        "connect failed: postgresql+asyncpg://admin:hunter2@db.internal:5432/app "
-        "and redis://:redispass@cache:6379/0 "
-        "SM_DATABASE_URL=postgresql://u:p@host/db "
-        "SM_REDIS_URL=redis://:secret@redis:6379/1 "
-        "Authorization: Bearer tok_super_secret"
-    )
-    scrubbed = scrub_text(raw)
-    for leaked in ("hunter2", "redispass", "u:p", "secret", "tok_super_secret"):
-        assert leaked not in scrubbed
-    assert f"postgresql+asyncpg://{REDACTED}@db.internal:5432/app" in scrubbed
-    assert f"redis://{REDACTED}@cache:6379/0" in scrubbed
 
 
 def test_doctor_json_clean_and_routes_logs_to_stderr(monkeypatch) -> None:

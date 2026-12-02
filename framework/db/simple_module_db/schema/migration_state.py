@@ -41,12 +41,16 @@ def database_exists(database_url: str) -> bool:
     return database in ("", ":memory:") or Path(database).exists()
 
 
+def _effective_heads(script: ScriptDirectory) -> frozenset[str]:
+    return frozenset(rev.revision for rev in script.get_revisions("heads") if rev is not None)
+
+
 def _heads(alembic_ini: Path) -> frozenset[str]:
     # An ini that exists but cannot be loaded (bad script_location, a broken
     # revision) raises: the caller reports it rather than skipping silently.
     if not alembic_ini.is_file():
         return frozenset()
-    return frozenset(ScriptDirectory.from_config(Config(str(alembic_ini))).get_heads())
+    return _effective_heads(ScriptDirectory.from_config(Config(str(alembic_ini))))
 
 
 async def read_migration_state(
@@ -63,7 +67,7 @@ async def read_migration_state(
     would create it. Connection errors propagate; their text can carry
     credentials, so callers must not echo it.
     """
-    heads = frozenset(script.get_heads()) if script is not None else _heads(Path(alembic_ini))
+    heads = _effective_heads(script) if script is not None else _heads(Path(alembic_ini))
     if not heads:
         return None
     if not database_exists(database_url):

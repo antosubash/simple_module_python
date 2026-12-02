@@ -12,8 +12,9 @@ import logging
 import os
 import re
 import sys
+import tempfile
 from collections.abc import Generator, Iterator
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout, suppress
 from typing import Any
 from urllib.parse import unquote
 
@@ -57,10 +58,10 @@ _KEY_VALUE = re.compile(
 _SCHEME_CREDENTIAL = re.compile(
     r"\b(Bearer|Basic|Token|Digest)[ \t]+[A-Za-z0-9._~+/=\-]+", re.IGNORECASE
 )
-# scheme://user:pass@ (the password may itself hold `@` or `/`) or user@.
+# scheme://user:pass@ (the password may hold `?`, `#`, or `@`) or user@.
 _URL_USERINFO = re.compile(
     r"(?P<scheme>\b[a-z][a-z0-9+.\-]{0,30}://)"
-    r"(?:[^\s:/@?#]*:[^\s?#]*|[^\s/?#@]+)@",
+    r"(?:[^\s:/@?#]*:[^\s/]*|[^\s/?#@]+)@",
     re.IGNORECASE,
 )
 _JWT = re.compile(r"(?<![\w\-])eyJ[\w\-]{6,}\.[\w\-]{6,}\.[\w\-]*")
@@ -124,22 +125,53 @@ def scrub_text(text: str) -> str:
 
 
 class _ScrubbingStream:
-    """Line-buffered stream wrapper that scrubs credentials before writing."""
+    """Bounded, line-buffered stream wrapper that scrubs credentials before writing."""
 
-    def __init__(self, target: Any) -> None:
+    def __init__(self, target: Any, *, max_line: int = _MAX_SCRUB_INPUT) -> None:
         self._target = target
+        self._max_line = max_line
         self._buf = ""
+        self._discarding = False
+
+    def _emit_oversized(self) -> None:
+        safe = _scrub_patterns(_trim_incomplete_tail(self._buf[: self._max_line]))
+        self._target.write(safe[:MAX_TEXT] + TRUNCATED + "\n")
+        self._buf = ""
+        self._discarding = True
 
     def write(self, s: str) -> int:
         if not s:
             return 0
-        self._buf += s
-        if "\n" in self._buf:
-            lines = self._buf.splitlines(keepends=True)
-            self._buf = "" if lines[-1].endswith("\n") else lines.pop()
-            for line in lines:
-                self._target.write(scrub_text(line))
-        return len(s)
+        pos = 0
+        length = len(s)
+        while pos < length:
+            if self._discarding:
+                nl = s.find("\n", pos)
+                if nl == -1:
+                    return length
+                self._discarding = False
+                pos = nl + 1
+                continue
+            nl = s.find("\n", pos)
+            if nl != -1:
+                segment = s[pos : nl + 1]
+                pos = nl + 1
+                if len(self._buf) + len(segment) > self._max_line:
+                    self._buf += segment[: self._max_line - len(self._buf)]
+                    self._emit_oversized()
+                    self._discarding = False
+                else:
+                    self._target.write(scrub_text(self._buf + segment))
+                    self._buf = ""
+            else:
+                remaining = s[pos:]
+                if len(self._buf) + len(remaining) > self._max_line:
+                    self._buf += remaining[: self._max_line - len(self._buf)]
+                    self._emit_oversized()
+                else:
+                    self._buf += remaining
+                break
+        return length
 
     def flush(self) -> None:
         if self._buf:
@@ -164,6 +196,16 @@ def _iter_stream_handlers() -> Iterator[logging.StreamHandler[Any]]:
                 yield handler
 
 
+def _drain_captured_fd(capture: Any, sink: _ScrubbingStream) -> None:
+    capture.seek(0)
+    while True:
+        chunk = capture.read(65536)
+        if not chunk:
+            break
+        sink.write(chunk.decode("utf-8", errors="replace"))
+    sink.flush()
+
+
 @contextmanager
 def redirect_stdout_to_stderr() -> Generator[None]:
     """Route stray prints, fd-1 writes, and logging handlers to scrubbed stderr.
@@ -183,31 +225,39 @@ def redirect_stdout_to_stderr() -> Generator[None]:
 
     saved_stdout_fd: int | None = None
     stdout_fd: int | None = None
-    try:
-        out_fd = original_stdout.fileno()
-        err_fd = original_stderr.fileno()
-        if out_fd != err_fd:
-            original_stdout.flush()
-            original_stderr.flush()
-            saved_stdout_fd = os.dup(out_fd)
-            stdout_fd = out_fd
-            os.dup2(err_fd, out_fd)
-    except (AttributeError, OSError, io.UnsupportedOperation):
-        saved_stdout_fd = None
-        stdout_fd = None
+    fd_capture: Any = None
+    with ExitStack() as stack:
+        try:
+            out_fd = original_stdout.fileno()
+            err_fd = original_stderr.fileno()
+            if out_fd != err_fd:
+                original_stdout.flush()
+                original_stderr.flush()
+                fd_capture = stack.enter_context(tempfile.TemporaryFile(mode="w+b"))
+                saved_stdout_fd = os.dup(out_fd)
+                stdout_fd = out_fd
+                os.dup2(fd_capture.fileno(), out_fd)
+        except (AttributeError, OSError, io.UnsupportedOperation):
+            fd_capture = None
+            saved_stdout_fd = None
+            stdout_fd = None
 
-    try:
-        with redirect_stdout(scrubbing_stderr), redirect_stderr(scrubbing_stderr):
-            yield
-    finally:
-        scrubbing_stderr.flush()
-        for handler, stream in rebound:
-            handler.stream = stream
-        if saved_stdout_fd is not None and stdout_fd is not None:
-            try:
-                os.dup2(saved_stdout_fd, stdout_fd)
-            finally:
-                os.close(saved_stdout_fd)
+        try:
+            with redirect_stdout(scrubbing_stderr), redirect_stderr(scrubbing_stderr):
+                yield
+        finally:
+            scrubbing_stderr.flush()
+            for handler, stream in rebound:
+                handler.stream = stream
+            if saved_stdout_fd is not None and stdout_fd is not None:
+                with suppress(Exception):
+                    original_stdout.flush()
+                try:
+                    os.dup2(saved_stdout_fd, stdout_fd)
+                finally:
+                    os.close(saved_stdout_fd)
+            if fd_capture is not None:
+                _drain_captured_fd(fd_capture, scrubbing_stderr)
 
 
 def emit_json(payload: dict[str, Any]) -> None:

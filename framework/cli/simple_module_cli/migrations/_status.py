@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from simple_module_cli.commands._json_output import scrub_text
+from simple_module_cli.commands._json_output import REDACTED, scrub_text
 from simple_module_cli.migrations._migration_support import NO_ALEMBIC_CONFIG, resolve_alembic_ini
 
 _SAFE_DIALECT_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,31}$")
@@ -16,17 +16,13 @@ _SAFE_DIALECT_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,31}$")
 
 def _resolve_database_url() -> str:
     """Resolve ``SM_DATABASE_URL`` the same way ``simple_module_core`` does."""
-    try:
-        from simple_module_core.settings.dotenv import (
-            absolutize_sqlite_url,
-            find_env_file,
-            parse_dotenv,
-        )
-    except ImportError:
-        return os.environ.get("SM_DATABASE_URL", "sqlite+aiosqlite:///./app.db")
+    from simple_module_core.settings.dotenv import (
+        absolutize_sqlite_url,
+        find_env_file,
+        load_dotenv_into_environ,
+    )
 
-    for key, value in parse_dotenv().items():
-        os.environ.setdefault(key, value)
+    load_dotenv_into_environ()
     url = os.environ.get("SM_DATABASE_URL", "sqlite+aiosqlite:///./app.db")
     return absolutize_sqlite_url(url, anchor=find_env_file().parent)
 
@@ -59,7 +55,11 @@ def _error_payload(
     *,
     dialect: str | None = None,
     ini: Path | None = None,
+    database_url: str | None = None,
 ) -> dict[str, Any]:
+    if database_url:
+        replacement = f"{dialect}://{REDACTED}" if dialect else REDACTED
+        message = message.replace(database_url, replacement)
     return {
         "ok": False,
         "status": "error",
@@ -81,6 +81,7 @@ def _classify_status(
     up_to_date: bool,
     current: list[str],
     pending_heads: list[str],
+    extra_current: list[str],
     unknown_current: list[str],
 ) -> str:
     if up_to_date:
@@ -91,7 +92,10 @@ def _classify_status(
         return "diverged"
     if pending_heads:
         return "behind"
-    return "diverged"
+    if extra_current:
+        # All heads are applied, but stale ancestor rows remain in alembic_version.
+        return "diverged"
+    return "up_to_date"
 
 
 def collect_migration_status(config: Path | None = None) -> tuple[int, dict[str, Any]]:
@@ -112,6 +116,7 @@ def collect_migration_status(config: Path | None = None) -> tuple[int, dict[str,
         )
 
     dialect: str | None = None
+    database_url: str | None = None
     try:
         database_url = _resolve_database_url()
         dialect = _parse_database_dialect(database_url)
@@ -140,13 +145,17 @@ def collect_migration_status(config: Path | None = None) -> tuple[int, dict[str,
         current = sorted(state.current)
         pending_heads = sorted(state.heads - state.current)
         extra_current = sorted(state.current - state.heads)
-        known_revisions = {rev.revision for rev in script.walk_revisions()}
-        unknown_current = [rev_id for rev_id in extra_current if rev_id not in known_revisions]
+        if extra_current:
+            known_revisions = {rev.revision for rev in script.walk_revisions()}
+            unknown_current = [rev_id for rev_id in extra_current if rev_id not in known_revisions]
+        else:
+            unknown_current = []
         up_to_date = state.current == state.heads
         status = _classify_status(
             up_to_date=up_to_date,
             current=current,
             pending_heads=pending_heads,
+            extra_current=extra_current,
             unknown_current=unknown_current,
         )
 
@@ -155,14 +164,18 @@ def collect_migration_status(config: Path | None = None) -> tuple[int, dict[str,
             rev = script.get_revision(rev_id)
             branches.append(
                 {
-                    "revision": rev_id,
-                    "labels": sorted(rev.branch_labels) if rev is not None else [],
+                    "revision": scrub_text(rev_id),
+                    "labels": (
+                        [scrub_text(label) for label in sorted(rev.branch_labels)]
+                        if rev is not None
+                        else []
+                    ),
                     "applied": rev_id in state.current,
                     "description": scrub_text(rev.doc) if rev is not None and rev.doc else "",
                 }
             )
     except Exception as exc:
-        return 1, _error_payload(str(exc), dialect=dialect, ini=ini)
+        return 1, _error_payload(str(exc), dialect=dialect, ini=ini, database_url=database_url)
 
     return 0, {
         "ok": True,
@@ -170,11 +183,11 @@ def collect_migration_status(config: Path | None = None) -> tuple[int, dict[str,
         "up_to_date": up_to_date,
         "database_dialect": dialect,
         "alembic_ini": _display_path(ini),
-        "heads": heads,
-        "current": current,
-        "pending_heads": pending_heads,
-        "extra_current": extra_current,
-        "unknown_current": unknown_current,
+        "heads": [scrub_text(r) for r in heads],
+        "current": [scrub_text(r) for r in current],
+        "pending_heads": [scrub_text(r) for r in pending_heads],
+        "extra_current": [scrub_text(r) for r in extra_current],
+        "unknown_current": [scrub_text(r) for r in unknown_current],
         "branches": branches,
         "error": None,
     }

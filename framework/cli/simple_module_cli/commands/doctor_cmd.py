@@ -26,7 +26,7 @@ def _error_payload(message: str) -> dict[str, Any]:
 
 def _serialize_diagnostic(finding: Any) -> dict[str, Any]:
     return {
-        "code": str(finding.code),
+        "code": scrub_text(str(finding.code)),
         "level": str(finding.level.value),
         "module": scrub_text(str(finding.module_name)),
         "message": scrub_text(str(finding.message)),
@@ -52,18 +52,23 @@ def doctor_command(
             raise typer.Exit(1) from None
         raise typer.Exit(run_doctor())
 
+    missing_core = False
     try:
         with redirect_stdout_to_stderr():
-            from simple_module_core.__main__ import run_doctor_checks
-            from simple_module_core.diagnostics import DiagnosticLevel
-
-            modules_checked, diagnostics = run_doctor_checks()
-    except ImportError:
-        emit_json(_error_payload(missing_core_message("smpy doctor")))
-        raise typer.Exit(1) from None
+            try:
+                from simple_module_core.__main__ import run_doctor_checks
+                from simple_module_core.diagnostics import DiagnosticLevel
+            except ImportError:
+                missing_core = True
+            else:
+                modules_checked, diagnostics = run_doctor_checks()
     except Exception as exc:
         emit_json(_error_payload(str(exc)))
         raise typer.Exit(1) from None
+
+    if missing_core:
+        emit_json(_error_payload(missing_core_message("smpy doctor")))
+        raise typer.Exit(1)
 
     errors = sum(1 for d in diagnostics if d.level == DiagnosticLevel.ERROR)
     warnings = sum(1 for d in diagnostics if d.level == DiagnosticLevel.WARNING)
