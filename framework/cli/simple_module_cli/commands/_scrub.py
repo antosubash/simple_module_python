@@ -57,7 +57,10 @@ _DSN_SCHEMES = (
 )
 _DSN_START = re.compile(rf"\b(?:{_DSN_SCHEMES})(?:\+[a-z0-9_.\-]+)?://", re.IGNORECASE)
 _ANY_URL_SEP = re.compile(r"(?<!\s)\s+[a-z][a-z0-9+.\-]{0,30}://", re.IGNORECASE)
-_HOST_PORT_ONLY = re.compile(r"(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._\-]+):\d+(?:[/#?][^\s]*)?(?:\s|$)")
+_HOST_PORT_ONLY = re.compile(
+    r"(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._\-]+):\d+(?:/[^\s?#]*)?"
+    r"(?:\?[A-Za-z0-9_.\-%]+=[^\s]*)?(?:\s|$)"
+)
 _DSN_HOST_START = re.compile(r"[A-Za-z0-9._\-\[:/]")
 _AUTHORITY_END = re.compile(
     r"(?:(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._\-]+)(?::\d+)?(?:/[^\s?#@]*)?|/[^\s?#@]*)"
@@ -144,6 +147,8 @@ def _scrub_dsn_userinfo(text: str) -> str:
             nxt = all_ats[idx]
             auth = _AUTHORITY_END.match(text, chosen + 1, seg_end)
             if auth is not None and auth.end() <= nxt:
+                if auth.end() < seg_end and text[auth.end()] == "?":
+                    break
                 cand = text[chosen + 1 : auth.end()]
                 nxt_auth = _AUTHORITY_END.match(text, nxt + 1, seg_end)
                 nxt_cand = text[nxt + 1 : nxt_auth.end()] if nxt_auth is not None else ""
