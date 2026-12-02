@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import pytest
 from background_tasks.executions.context_propagation import (
     CORRELATION_ID_HEADER,
     OUTBOX_CONTEXT_KEY,
@@ -33,7 +34,6 @@ from simple_module_core.runtime.context import execution_context, sm_context
 from simple_module_core.runtime.correlation import correlation_id
 from simple_module_db import current_tenant_id, tenant_context
 from simple_module_hosting.pipeline.middleware import CorrelationIdMiddleware
-from simple_module_test.db._schema import _create_all_tables
 from sqlalchemy import select
 from starlette.responses import JSONResponse
 
@@ -44,12 +44,10 @@ class OrderQueued(Event):
 
 
 class TestEndToEndHttpToOutboxToWorker:
+    @pytest.mark.usefixtures("db_session")
     async def test_propagates_correlation_and_public_never_hidden_or_secrets(
         self, db_state: Any
     ) -> None:
-        # Prepare the schema via the plugin helper so Postgres truncates rows
-        # left in background_tasks_outbox by earlier tests in the same worker (#1360).
-        await _create_all_tables(db_state.engine)
         bus = EventBus()
         seen_in_handler: dict[str, Any] = {}
         seen_in_worker: dict[str, Any] = {}
