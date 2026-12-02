@@ -37,6 +37,16 @@ _TASK_IDENTITY_KEYS: frozenset[str] = frozenset({"task_id", "task_name"})
 _BLOCKED_KEYS = RESERVED_AUTHORITY_KEYS | RESERVED_LOG_RECORD_KEYS
 
 
+def _fits_public_caps(candidate: Mapping[str, Primitive]) -> bool:
+    if len(candidate) > MAX_PUBLIC_KEYS:
+        return False
+    try:
+        encoded = json.dumps(candidate, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError):
+        return False
+    return len(encoded) <= MAX_PUBLIC_BYTES
+
+
 def scrub_propagated_public(
     raw: Mapping[str, Any] | None,
     *,
@@ -47,10 +57,21 @@ def scrub_propagated_public(
     Drops reserved authority keys, LogRecord attribute names, sensitive keys,
     credential-shaped keys, non-primitive values, and entries exceeding the
     public key/byte caps. When *base* is provided (e.g. ``task_id`` /
-    ``task_name``), those entries are preserved first and *raw* fills only the
-    remaining budget.
+    ``task_name``), those entries are preserved first (within the byte cap) and
+    *raw* fills only the remaining budget.
     """
-    clean: dict[str, Primitive] = dict(base) if base else {}
+    clean: dict[str, Primitive] = {}
+    if base:
+        for key, value in base.items():
+            if (
+                not isinstance(key, str)
+                or not key
+                or not isinstance(value, str | int | float | bool)
+            ):
+                continue
+            candidate = {**clean, key: value}
+            if _fits_public_caps(candidate):
+                clean = candidate
     if not raw:
         return clean
     for key, value in raw.items():
@@ -64,11 +85,7 @@ def scrub_propagated_public(
         candidate = {**clean, key: scrubbed_value}
         if len(candidate) > MAX_PUBLIC_KEYS:
             break
-        try:
-            encoded = json.dumps(candidate, separators=(",", ":"), allow_nan=False).encode("utf-8")
-        except (TypeError, ValueError):
-            continue
-        if len(encoded) > MAX_PUBLIC_BYTES:
+        if not _fits_public_caps(candidate):
             continue
         clean = candidate
     return clean
@@ -130,9 +147,38 @@ def extract_task_context(task: Any) -> tuple[str | None, dict[str, Primitive]]:
     return cid, public
 
 
-def pack_outbox_context(payload: dict[str, Any]) -> dict[str, Any]:
+def _collect_alias_names(alias: Any, names: set[str]) -> None:
+    if isinstance(alias, str):
+        names.add(alias)
+        return
+    # Pydantic AliasPath exposes .path (first element is top-level key).
+    path = getattr(alias, "path", None)
+    if isinstance(path, list | tuple) and path and isinstance(path[0], str):
+        names.add(path[0])
+        return
+    # Pydantic AliasChoices exposes .choices.
+    choices = getattr(alias, "choices", None)
+    if isinstance(choices, list | tuple):
+        for choice in choices:
+            _collect_alias_names(choice, names)
+
+
+def event_wire_names(event_type: type) -> frozenset[str]:
+    """Return Python field names and Pydantic wire aliases declared on *event_type*."""
+    names: set[str] = set(getattr(event_type, "__dataclass_fields__", ()))
+    for field_info in getattr(event_type, "__pydantic_fields__", {}).values():
+        for attr in ("alias", "validation_alias", "serialization_alias"):
+            _collect_alias_names(getattr(field_info, attr, None), names)
+    return frozenset(names)
+
+
+def pack_outbox_context(
+    payload: dict[str, Any],
+    *,
+    reserved_fields: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
     """Embed ``correlation_id`` and scrubbed ``sm_context.public`` into an outbox payload."""
-    if OUTBOX_CONTEXT_KEY in payload:
+    if OUTBOX_CONTEXT_KEY in payload or OUTBOX_CONTEXT_KEY in reserved_fields:
         return payload
     cid = validated_correlation_id(correlation_id.get(""))
     raw_public = (
@@ -195,20 +241,17 @@ def restored_outbox_context(cid: str | None, public: Mapping[str, Primitive]) ->
 
 
 def bind_current_context[T](fn: Callable[[], T]) -> Callable[[], T]:
-    """Capture current correlation ID and scrubbed public context for offloaded publishes."""
-    cid = validated_correlation_id(correlation_id.get(""))
+    """Capture current correlation ID and scrubbed public context for deferred publishes."""
+    cid = validated_correlation_id(correlation_id.get("")) or ""
     public = scrub_propagated_public(sm_context.public) if sm_context.public else {}
-    if cid is None and not public:
-        return fn
 
     def wrapped() -> T:
-        cid_token = correlation_id.set(cid) if cid is not None else None
+        cid_token = correlation_id.set(cid)
         try:
             with execution_context(public=public or None, inherit=False):
                 return fn()
         finally:
-            if cid_token is not None:
-                correlation_id.reset(cid_token)
+            correlation_id.reset(cid_token)
 
     return wrapped
 
@@ -218,6 +261,7 @@ __all__ = [
     "OUTBOX_CONTEXT_KEY",
     "PUBLIC_CONTEXT_HEADER",
     "bind_current_context",
+    "event_wire_names",
     "extract_task_context",
     "pack_outbox_context",
     "restored_outbox_context",

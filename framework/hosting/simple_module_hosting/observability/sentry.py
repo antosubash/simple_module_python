@@ -122,18 +122,9 @@ def _public_context(process: Process, hint: Mapping[str, Any] | None = None) -> 
         exc_info = hint.get("exc_info")
         exc = exc_info[1] if isinstance(exc_info, tuple) and len(exc_info) >= 2 else None
         if exc is not None:
-            scope = _request_scope.get()
-            state = (scope or {}).get("state")
-            if isinstance(state, dict):
-                saved = state.get("sm_context_public_exc")
-                if (
-                    isinstance(saved, tuple)
-                    and len(saved) == 2
-                    and saved[0] is exc
-                    and isinstance(saved[1], Mapping)
-                ):
-                    state.pop("sm_context_public_exc", None)
-                    return saved[1]
+            saved = getattr(exc, "_sm_context_public", None)
+            if isinstance(saved, Mapping):
+                return saved
     if sm_context.public:
         return sm_context.public
     return {}

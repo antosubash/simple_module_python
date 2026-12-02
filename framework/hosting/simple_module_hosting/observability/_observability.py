@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import time
 import uuid
@@ -74,13 +75,11 @@ class CorrelationIdMiddleware:
                 try:
                     await self.app(scope, receive, send_with_header)
                 except Exception as exc:
-                    # Snapshot only the public bag on unhandled errors (not cancellations)
-                    # bound to this exception so outer Sentry capture attaches it once.
+                    # Attach only the bounded public bag directly to the exception (not
+                    # scope["state"]) so Sentry can read it without retaining scope/frames.
                     if sm_context.public:
-                        scope.setdefault("state", {})["sm_context_public_exc"] = (
-                            exc,
-                            dict(sm_context.public),
-                        )
+                        with contextlib.suppress(AttributeError, TypeError):
+                            exc._sm_context_public = dict(sm_context.public)  # type: ignore[attr-defined]
                     raise
         finally:
             correlation_id.reset(token)

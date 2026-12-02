@@ -156,19 +156,24 @@ class TestOutboxContextHardening:
             assert sm_context.public["k"] == "v"
 
     def test_event_wire_names_detects_pydantic_alias(self) -> None:
-        from background_tasks.outbox.dispatch import _event_wire_names
+        from background_tasks.executions.context_propagation import event_wire_names
+        from pydantic import AliasChoices
         from pydantic import Field as PydanticField
         from pydantic.dataclasses import dataclass as pydantic_dataclass
 
         @pydantic_dataclass
         class _AliasedEvent:
-            meta: dict[str, Any] = PydanticField(alias=OUTBOX_CONTEXT_KEY)
+            meta: str = PydanticField(
+                validation_alias=AliasChoices("meta", OUTBOX_CONTEXT_KEY),
+            )
 
-        wire = _event_wire_names(_AliasedEvent)
+        wire = event_wire_names(_AliasedEvent)
         assert OUTBOX_CONTEXT_KEY in wire
-        payload = {OUTBOX_CONTEXT_KEY: {"__sm_envelope__": 1, "keep": True}}
-        clean, cid, pub = unpack_outbox_context(payload, reserved_fields=wire)
-        assert clean == payload
+        with execution_context(public={"feature": "x"}):
+            packed = pack_outbox_context({"meta": "orig"}, reserved_fields=wire)
+        assert OUTBOX_CONTEXT_KEY not in packed
+        clean, cid, pub = unpack_outbox_context(packed, reserved_fields=wire)
+        assert clean == {"meta": "orig"}
         assert cid is None
         assert pub == {}
 
@@ -194,3 +199,14 @@ class TestOutboxContextHardening:
 
         assert captured[CORRELATION_ID_HEADER] == "cid-thread-1"
         assert json.loads(captured[PUBLIC_CONTEXT_HEADER]) == {"trace_tag": "bg"}
+
+        # Inline commit under a different context must not leak into an empty-context enqueue.
+        inline_captured: dict[str, Any] = {}
+        empty_bound = bind_current_context(lambda: stamp_context(inline_captured))
+        with execution_context(public={"commit_only": "leak"}):
+            cid_tok2 = correlation_id.set("cid-commit-leak")
+            try:
+                empty_bound()
+            finally:
+                correlation_id.reset(cid_tok2)
+        assert inline_captured == {}

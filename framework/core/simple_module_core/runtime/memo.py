@@ -43,7 +43,7 @@ class _MemoScope:
 _request_memo_scope: ContextVar[_MemoScope | None] = ContextVar(
     "sm_request_memo_scope", default=None
 )
-_in_flight_entries: ContextVar[frozenset[int]] = ContextVar(
+_in_flight_entries: ContextVar[frozenset[object]] = ContextVar(
     "sm_request_memo_in_flight", default=frozenset()
 )
 
@@ -57,6 +57,7 @@ class _CachedValue:
 class _InFlight:
     future: asyncio.Future[Any]
     waiters: int = 0
+    token: object = field(default_factory=object)
 
 
 def in_request_memo_scope() -> bool:
@@ -182,7 +183,7 @@ def request_once[**P, R](
             if isinstance(entry, _CachedValue):
                 return entry.value
             if isinstance(entry, _InFlight):
-                if id(entry) in _in_flight_entries.get():
+                if entry.token in _in_flight_entries.get():
                     return await target(*args, **kwargs)
                 entry.waiters += 1
                 try:
@@ -193,7 +194,7 @@ def request_once[**P, R](
             flight = _InFlight(future=loop.create_future())
             store[cache_key] = flight
             active_entries = _in_flight_entries.get()
-            in_flight_token = _in_flight_entries.set(active_entries | {id(flight)})
+            in_flight_token = _in_flight_entries.set(active_entries | {flight.token})
             try:
                 result = await target(*args, **kwargs)
             except BaseException as exc:
