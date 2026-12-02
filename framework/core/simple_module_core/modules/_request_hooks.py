@@ -53,9 +53,11 @@ class RequestHooksMixin:
                 registry.add("font-src", "https://rsms.me")
 
         Fetch directives only; invalid declarations raise at boot. Runs once,
-        *before* DB settings hydrate — for an origin read from settings use
-        ``registry.add_provider(lambda app: [(directive, source)])`` (sync,
-        in-memory state only, evaluated per response).
+        *before* DB settings hydrate — for an origin read from settings or
+        request state use ``registry.add_provider(lambda app: [...])`` or
+        ``registry.add_provider(lambda app, request: [...])`` (sync, in-memory
+        state only, evaluated per response), or call ``add_csp_source(request,
+        directive, source)`` inside a route handler for per-resource origins.
         """
 
     def register_middleware(self, app: FastAPI) -> None:

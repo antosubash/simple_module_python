@@ -12,18 +12,35 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from simple_module_core.web._csp_request import (
+    REQUEST_CSP_SOURCES_STATE_KEY,
+    append_request_csp_source,
+    append_request_csp_sources,
+    get_csp_sources,
+)
+
+if TYPE_CHECKING:
+    from starlette.requests import Request
 
 __all__ = [
+    "REQUEST_CSP_SOURCES_STATE_KEY",
     "CspPrefixExemption",
     "CspProvider",
     "CspSourceError",
     "CspSourceRegistry",
+    "add_csp_source",
+    "add_csp_sources",
+    "get_csp_sources",
     "is_valid_source",
 ]
 
-CspProvider = Callable[[Any], Iterable[tuple[str, str]]]
-"""``fn(app) -> [(directive, source), ...]`` evaluated per response."""
+CspProvider = (
+    Callable[[Any], Iterable[tuple[str, str]]]
+    | Callable[[Any, "Request"], Iterable[tuple[str, str]]]
+)
+"""``fn(app)`` or ``fn(app, request) -> [(directive, source), ...]`` evaluated per response."""
 
 # Fetch directives a module may extend. Deliberately excludes the policy's
 # structural directives (default-src, base-uri, form-action, frame-ancestors,
@@ -106,13 +123,13 @@ def _path_matches_prefix(path: str, prefix: str) -> bool:
 
 def _checked(directive: str, source: str) -> str:
     """Validate one pair and return the normalized source token, or raise."""
-    if directive not in _EXTENDABLE_DIRECTIVES:
+    if not isinstance(directive, str) or directive not in _EXTENDABLE_DIRECTIVES:
         raise CspSourceError(
             f"CSP directive {directive!r} is not extendable; "
             f"choose one of {sorted(_EXTENDABLE_DIRECTIVES)}"
         )
-    token = source.strip()
-    if not token or not _SOURCE_RE.fullmatch(token):
+    token = source.strip() if isinstance(source, str) else ""
+    if not token or "\r" in source or "\n" in source or not _SOURCE_RE.fullmatch(token):
         raise CspSourceError(
             f"invalid CSP source {source!r} for {directive}: must be a single "
             "origin or scheme token (no spaces, quotes, wildcards-only, or ';')"
@@ -127,6 +144,16 @@ def is_valid_source(directive: str, source: str) -> bool:
     except (CspSourceError, AttributeError, TypeError):
         return False
     return True
+
+
+def add_csp_source(request: Request, directive: str, source: str) -> None:
+    """Allow ``source`` in ``directive`` for the current HTTP response only."""
+    append_request_csp_source(request, directive, source, _checked)
+
+
+def add_csp_sources(request: Request, sources: Iterable[tuple[str, str]]) -> None:
+    """Allow multiple ``(directive, source)`` pairs for the current response only."""
+    append_request_csp_sources(request, sources, _checked)
 
 
 class CspSourceRegistry:
@@ -145,12 +172,14 @@ class CspSourceRegistry:
             bucket.append(token)
 
     def add_provider(self, provider: CspProvider) -> None:
-        """Contribute sources that depend on runtime state (e.g. DB settings).
+        """Contribute sources that depend on runtime or request state.
 
-        ``provider(app)`` runs on every response and returns
-        ``(directive, source)`` pairs. It must be synchronous and read only
-        in-memory state (``app.state.<pkg>.settings``) — never the DB. Pairs
-        that fail ``add()``'s validation, and providers that raise, are
+        ``provider(app)`` or ``provider(app, request)`` runs on every response
+        and returns ``(directive, source)`` pairs. It must be synchronous and
+        read only in-memory state (``app.state.<pkg>.settings`` or ``request``)
+        — never the DB. For origins loaded from the DB inside a route handler,
+        call :func:`add_csp_source` / :func:`add_csp_sources` on ``request``.
+        Pairs that fail ``add()``'s validation, and providers that raise, are
         dropped and logged by the host: the static policy still applies.
         """
         self._providers.append(provider)

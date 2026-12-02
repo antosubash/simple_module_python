@@ -10,13 +10,20 @@ package. ``register_csp_sources`` closes that gap the same way
 from __future__ import annotations
 
 import pytest
-from simple_module_core import ModuleBase, ModuleMeta
+from simple_module_core import (
+    ModuleBase,
+    ModuleMeta,
+    add_csp_source,
+    add_csp_sources,
+    get_csp_sources,
+)
 from simple_module_core.web.csp import (
     CspPrefixExemption,
     CspSourceError,
     CspSourceRegistry,
     is_valid_source,
 )
+from starlette.requests import Request
 
 _POLICY = (
     "default-src 'self'; "
@@ -235,3 +242,54 @@ class TestExemptPrefixes:
         reg.exempt_prefix("/p/", exempt_frame_options=True)
         assert reg.exempt_prefixes == (CspPrefixExemption("/p/", True),)
         assert reg.exemption_for("/p/1") == CspPrefixExemption("/p/", True)
+
+
+class TestRequestCspHelpers:
+    """Per-response CSP helpers stored on request.state (#1357)."""
+
+    @staticmethod
+    def _fake_request() -> Request:
+        return Request({"type": "http", "headers": []})
+
+    def test_add_csp_source_stores_and_deduplicates(self) -> None:
+        req = self._fake_request()
+        assert get_csp_sources(req) == ()
+        add_csp_source(req, "img-src", "https://tiles.example")
+        add_csp_source(req, "img-src", " https://tiles.example ")
+        add_csp_source(req, "connect-src", "https://api.example")
+        assert get_csp_sources(req) == (
+            ("img-src", "https://tiles.example"),
+            ("connect-src", "https://api.example"),
+        )
+
+    def test_add_csp_sources_is_atomic_on_validation_error(self) -> None:
+        req = self._fake_request()
+        with pytest.raises(CspSourceError):
+            add_csp_sources(
+                req,
+                [
+                    ("img-src", "https://good.example"),
+                    ("img-src", "https://bad.example; script-src *"),
+                ],
+            )
+        assert get_csp_sources(req) == ()
+
+    @pytest.mark.parametrize(
+        ("directive", "source"),
+        [
+            ("default-src", "https://evil.example"),
+            ("frame-ancestors", "https://evil.example"),
+            ("img-src", "https://tiles.example\r\nX-Injected: 1"),
+            ("img-src", "https://tiles.example\n"),
+            ("img-src", "\rhttps://tiles.example"),
+            ("img-src", "https://tiles.example; script-src *"),
+            ("img-src", "https://a.example https://b.example"),
+            ("img-src", ""),
+        ],
+    )
+    def test_invalid_pairs_rejected(self, directive: str, source: str) -> None:
+        req = self._fake_request()
+        assert not is_valid_source(directive, source)
+        with pytest.raises(CspSourceError):
+            add_csp_source(req, directive, source)
+        assert get_csp_sources(req) == ()

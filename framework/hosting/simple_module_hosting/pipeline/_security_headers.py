@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import secrets
-from typing import TYPE_CHECKING
 
+from simple_module_core.web.csp import REQUEST_CSP_SOURCES_STATE_KEY, CspSourceRegistry
 from starlette.datastructures import MutableHeaders
 from starlette.routing import get_route_path
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -14,9 +14,6 @@ from simple_module_hosting.auth.token_guard import (
     SIGNED_URL_RESPONSE_HEADERS,
 )
 from simple_module_hosting.pipeline._csp_dynamic import DynamicCsp
-
-if TYPE_CHECKING:
-    from simple_module_core.web.csp import CspSourceRegistry
 
 _SCOPE_HTTP = "http"
 _MSG_RESPONSE_START = "http.response.start"
@@ -169,11 +166,15 @@ class SecurityHeadersMiddleware:
         self._static_headers = (*self._always_headers, self._xfo_header)
         self._always_names = frozenset(name for name, _ in self._always_headers)
         self._static_names = frozenset(name for name, _ in self._static_headers)
-        # Providers (settings-driven origins, #434) are evaluated per response;
-        # with none, the precomputed string above is the whole story.
+        # Providers (settings- or request-driven origins, #434, #1357) and
+        # per-response request sources are evaluated on http.response.start;
+        # when neither is present, the precomputed string above is used as-is.
         self._dynamic = (
-            DynamicCsp(content_security_policy, csp_registry)
-            if content_security_policy and csp_registry is not None and csp_registry.providers
+            DynamicCsp(
+                content_security_policy,
+                csp_registry if csp_registry is not None else CspSourceRegistry(),
+            )
+            if content_security_policy
             else None
         )
 
@@ -235,7 +236,15 @@ class SecurityHeadersMiddleware:
                     # kept beside the app policy: it can tighten a page (#870) but
                     # never relax default-src or frame-ancestors.
                     dyn = self._dynamic
-                    policy = dyn.policy_for(scope.get("app")) if dyn else self.csp
+                    request_sources = (scope.get("state") or {}).get(REQUEST_CSP_SOURCES_STATE_KEY)
+                    if dyn is not None and (dyn.has_providers or request_sources is not None):
+                        policy = dyn.policy_for(
+                            scope.get("app"),
+                            scope=scope,
+                            extra=request_sources,
+                        )
+                    else:
+                        policy = self.csp
                     policy = policy.replace("'strict-dynamic'", f"'nonce-{nonce}' 'strict-dynamic'")
                     if _HEADER_CSP in headers:
                         headers.append(_HEADER_CSP, policy)
