@@ -8,7 +8,7 @@ You install simple_module_python by installing its **CLI** — `uv run smpy` —
 |---|---|---|
 | **Python 3.12** | Runtime | `python --version` |
 | **[uv](https://docs.astral.sh/uv/)** | Python package manager + tool installer | `uv --version` |
-| **Node.js 20+** | Vite dev server, React build | `node --version` |
+| **Node.js 22+** | Vite dev server, React build | `node --version` |
 | **npm 10+** | JS workspace manager | `npm --version` |
 | **Docker** (optional) | Postgres + Redis when you don't want SQLite | `docker --version` |
 
