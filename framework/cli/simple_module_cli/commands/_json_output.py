@@ -100,24 +100,6 @@ class _ScrubbingStream:
         return False
 
 
-class _FdTextWriter:
-    """Unbuffered UTF-8 text writer targeting a captured file descriptor."""
-
-    def __init__(self, fd: int) -> None:
-        self._fd = fd
-
-    def write(self, s: str) -> int:
-        if s:
-            os.write(self._fd, s.encode("utf-8", errors="replace"))
-        return len(s)
-
-    def flush(self) -> None:
-        pass
-
-    def isatty(self) -> bool:
-        return False
-
-
 def _iter_stream_handlers() -> Iterator[logging.StreamHandler[Any]]:
     loggers: list[logging.Logger] = [logging.getLogger()]
     for candidate in logging.root.manager.loggerDict.values():
@@ -185,8 +167,13 @@ def redirect_stdout_to_stderr() -> Generator[None]:
                 stack.callback(_restore_fd, out_fd, saved_out, original_stdout)
                 os.dup2(fd_capture.fileno(), out_fd)
                 os.dup2(fd_capture.fileno(), err_fd)
-                # Share the captured fd unbuffered in UTF-8 so raw and Python writes stay ordered.
-                active_sink = _FdTextWriter(err_fd)
+                # Share the captured fd unbuffered in UTF-8 with standard stream APIs.
+                raw_sink = os.fdopen(os.dup(err_fd), "wb", buffering=0)
+                active_sink = stack.enter_context(
+                    io.TextIOWrapper(
+                        raw_sink, encoding="utf-8", errors="replace", write_through=True
+                    )
+                )
         if active_sink is scrubbing_stderr:
             stack.callback(scrubbing_stderr.finalize)
 

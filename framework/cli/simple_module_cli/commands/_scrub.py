@@ -55,7 +55,14 @@ _DSN_SCHEMES = (
     r"|amqp|amqps|mongodb|clickhouse|cockroachdb"
 )
 _DSN_START = re.compile(rf"\b(?:{_DSN_SCHEMES})(?:\+[a-z0-9_.\-]+)?://", re.IGNORECASE)
+_ANY_URL_SEP = re.compile(r"\s+[a-z][a-z0-9+.\-]{0,30}://", re.IGNORECASE)
 _DSN_HOST_START = re.compile(r"[A-Za-z0-9._\-\[:/]")
+_AUTHORITY_QUERY = re.compile(
+    r"^(?:[A-Za-z0-9._\-\[]+(?::\d+)?(?:/[^\s?#]*)?|/[^\s?#]*)\?[A-Za-z0-9_.\-%]+="
+)
+_AUTHORITY_SPACE = re.compile(
+    r"^(?:(?:[A-Za-z0-9_\-\[]+[.:/][^\s?#]*)|localhost(?::\d+)?(?:/[^\s?#]*)?|/[^\s?#]*)\s"
+)
 _UNCLOSED_DSN = re.compile(
     rf"(?P<scheme>\b(?:{_DSN_SCHEMES})(?:\+[a-z0-9_.\-]+)?://)"
     r"[^:/@?#\r\n\s]*:[^\r\n@]*$",
@@ -97,7 +104,7 @@ def _redact_long_token(match: re.Match[str]) -> str:
 
 
 def _scrub_dsn_userinfo(text: str) -> str:
-    """Redact user:pass@ in DB/cache DSNs without eating trailing text or query @."""
+    """Redact user:pass@ in DB/cache DSNs in linear time without eating neighboring URLs."""
     out: list[str] = []
     cursor = 0
     for match in _DSN_START.finditer(text):
@@ -105,7 +112,10 @@ def _scrub_dsn_userinfo(text: str) -> str:
         if start < cursor:
             continue
         eol = text.find("\n", start)
-        segment = text[start : len(text) if eol == -1 else eol]
+        line_end = len(text) if eol == -1 else eol
+        next_url = _ANY_URL_SEP.search(text, start, line_end)
+        seg_end = next_url.start() if next_url is not None else line_end
+        segment = text[start:seg_end]
         colon = segment.find(":")
         if colon == -1 or any(ch in segment[:colon] for ch in "/@?# \t\r"):
             continue
@@ -118,8 +128,8 @@ def _scrub_dsn_userinfo(text: str) -> str:
             continue
         chosen = ats[0]
         for nxt in ats[1:]:
-            between = segment[chosen + 1 : nxt]
-            if "?" in between or any(ch.isspace() for ch in between):
+            tail = segment[chosen + 1 :]
+            if _AUTHORITY_QUERY.match(tail) or _AUTHORITY_SPACE.match(tail):
                 break
             chosen = nxt
         out.extend((text[cursor:start], REDACTED))

@@ -95,6 +95,22 @@ def test_scrub_text_handles_escaped_quotes_long_values_special_chars_and_encoded
         f"postgresql://{REDACTED}@db.internal/app?application_name=worker@example.com"
     )
 
+    assert (
+        scrub_text("postgresql://svc:prefix@part?private-tail@db.internal/app")
+        == f"postgresql://{REDACTED}@db.internal/app"
+    )
+    assert (
+        scrub_text("postgresql://svc:prefix@part private-tail@db.internal/app")
+        == f"postgresql://{REDACTED}@db.internal/app"
+    )
+    assert (
+        scrub_text("Connections: redis://cache:6379 and https://alice:pw@example.test")
+        == f"Connections: redis://cache:6379 and https://{REDACTED}@example.test"
+    )
+    many = scrub_text("redis://u:p@h " * 4000)
+    assert "u:p" not in many
+    assert many.startswith(f"redis://{REDACTED}@h ")
+
     encoded_query = "https://example.test/cb?%70assword=my_secret&%63ode=auth999&page=2"
     scrubbed_query = scrub_text(encoded_query)
     assert "my_secret" not in scrubbed_query
@@ -180,6 +196,7 @@ def test_subprocess_fd1_cached_stdout_and_noisy_plugin_scrubbed_and_isolated() -
         "    sys.stderr.write('fd2splitsecret\\n')\n"
         "    sys.stderr.write('rev password=')\n"
         "    os.write(2, b'revsplitsecret\\n')\n"
+        "    sys.stdout.buffer.write(b'buf password=bufsecret\\n')\n"
         "    cached_stdout.write('cached buffered line without flush')\n"
         "    return 1, []\n"
         "core_doctor.run_doctor_checks = _checks\n"
@@ -199,7 +216,7 @@ def test_subprocess_fd1_cached_stdout_and_noisy_plugin_scrubbed_and_isolated() -
     assert data["modules_checked"] == 1
     assert "cached buffered line" not in proc.stdout
     assert "cached buffered line" in proc.stderr
-    for leaked in ("plugsecret", "fd1pass?a#b", "fd2splitsecret", "revsplitsecret"):
+    for leaked in ("plugsecret", "fd1pass?a#b", "fd2splitsecret", "revsplitsecret", "bufsecret"):
         assert leaked not in proc.stdout
         assert leaked not in proc.stderr
     assert REDACTED in proc.stderr
