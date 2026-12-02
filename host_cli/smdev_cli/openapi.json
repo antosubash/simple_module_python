@@ -12458,6 +12458,11 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "session"
+      },
+      "signedUrl": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "signature"
       }
     }
   }

@@ -66,6 +66,9 @@ GATE_PAGE = "page"
 GATE_SESSION = "session"
 """A session-only route: it refuses tokens itself, even behind a permission."""
 
+GATE_SIGNED_URL = "signed_url"
+"""A signed-URL route: authenticates via HMAC query signature, never an API token."""
+
 _POLICY_ATTR = "_sm_token_policy"
 
 
@@ -150,7 +153,7 @@ def dependant_gate_kinds(dependant: Any) -> set[str]:
 
 def gate_kinds_admit_tokens(kinds: Set[str]) -> bool:
     """Whether a route with these dependency gates admits API tokens."""
-    if GATE_PAGE in kinds or GATE_SESSION in kinds:
+    if GATE_PAGE in kinds or GATE_SESSION in kinds or GATE_SIGNED_URL in kinds:
         return False
     if GATE_ALLOW in kinds:
         return True
@@ -252,6 +255,7 @@ __all__ = [
     "GATE_PAGE",
     "GATE_PERMISSION",
     "GATE_SESSION",
+    "GATE_SIGNED_URL",
     "TOKEN_GATE_ATTR",
     "Authenticated",
     "TokenAllowed",

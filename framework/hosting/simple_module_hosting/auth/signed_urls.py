@@ -1,0 +1,265 @@
+"""FastAPI dependency and URL builders for HMAC-signed URLs."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+
+from fastapi import HTTPException, Request, Response
+from simple_module_core.access.tenancy import request_tenant_id
+from simple_module_core.modules.app_state import get_host_services, get_services
+from simple_module_core.runtime.signed_urls import (
+    DEFAULT_MAX_TTL,
+    QueryParams,
+    SignedUrlError,
+    SignedUrlVerification,
+    sign_temporary_url,
+    sign_url,
+    verify_signed_url,
+)
+
+from simple_module_hosting.auth.token_guard import GATE_SIGNED_URL, _refuse_token
+from simple_module_hosting.pipeline.public_urls import public_origin, trusted_request_origin
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+SIGNED_URL_RESPONSE_HEADERS: dict[str, str] = {
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "private, no-store",
+}
+_SIGNED_URL_HEADERS_STATE_KEY = "signed_url_response_headers"
+
+
+def _resolve_signing_secrets(app: FastAPI | None) -> tuple[str, ...]:
+    if app is None:
+        raise RuntimeError("No FastAPI app available to resolve signing secrets")
+    sm = get_services(app)
+    settings = getattr(sm, "settings", None)
+    if settings is None:
+        host = get_host_services(app)
+        settings = getattr(host, "settings", None)
+    if settings is None:
+        raise RuntimeError("No application settings available to resolve signing secrets")
+
+    candidates: list[str] = []
+    primary = getattr(settings, "secret_key", None)
+    if isinstance(primary, str) and primary.strip():
+        candidates.append(primary)
+    previous = getattr(settings, "previous_secret_keys", ())
+    if isinstance(previous, str):
+        previous = (previous,)
+    for item in previous or ():
+        if isinstance(item, str) and item.strip():
+            candidates.append(item)
+    if not candidates:
+        raise RuntimeError("Application secret_key is missing or blank")
+    return tuple(candidates)
+
+
+def resolve_signed_url_origin(
+    *,
+    request: Request | None = None,
+    app: FastAPI | None = None,
+    origin: str = "",
+) -> str:
+    """Resolve the public origin for a signed URL without trusting raw Host headers.
+
+    Precedence: explicit *origin* override -> configured ``host.public_base_url``
+    -> allowlisted ``trusted_request_origin(request)`` -> ``""`` (relative path).
+    """
+    target_app = app or (request.app if request is not None else None)
+    host_settings = (
+        getattr(get_host_services(target_app), "settings", None) if target_app is not None else None
+    )
+    configured = public_origin(host_settings, override=origin)
+    if configured:
+        return configured
+    if request is not None:
+        trusted = trusted_request_origin(request)
+        if trusted:
+            return trusted
+    return ""
+
+
+def _prepare_target(
+    path: str,
+    *,
+    request: Request | None,
+    app: FastAPI | None,
+    origin: str,
+    secret: str | None,
+    tenant_id: str | None,
+    bind_tenant: bool,
+) -> tuple[str, str, str | None]:
+    parts = urlsplit(path)
+    if parts.scheme or parts.netloc:
+        raise ValueError("Pass a relative path and use origin= or public_base_url for the host")
+    normalized_path = path if path.startswith("/") else f"/{path}"
+    resolved_origin = resolve_signed_url_origin(request=request, app=app, origin=origin)
+    target_url = f"{resolved_origin}{normalized_path}" if resolved_origin else normalized_path
+
+    target_app = app or (request.app if request is not None else None)
+    resolved_secret = secret if secret is not None else _resolve_signing_secrets(target_app)[0]
+    resolved_tenant = (
+        tenant_id
+        if tenant_id is not None
+        else (request_tenant_id(request) if bind_tenant and request is not None else None)
+    )
+    return target_url, resolved_secret, resolved_tenant
+
+
+def build_signed_url(
+    path: str,
+    *,
+    purpose: str,
+    request: Request | None = None,
+    app: FastAPI | None = None,
+    params: QueryParams | None = None,
+    method: str = "GET",
+    tenant_id: str | None = None,
+    bind_tenant: bool = True,
+    origin: str = "",
+    secret: str | None = None,
+) -> str:
+    """Build a permanent signed URL using the app's trusted public origin and secret."""
+    target_url, resolved_secret, resolved_tenant = _prepare_target(
+        path,
+        request=request,
+        app=app,
+        origin=origin,
+        secret=secret,
+        tenant_id=tenant_id,
+        bind_tenant=bind_tenant,
+    )
+    return sign_url(
+        target_url,
+        secret=resolved_secret,
+        purpose=purpose,
+        method=method,
+        tenant_id=resolved_tenant,
+        params=params,
+    )
+
+
+def build_temporary_signed_url(
+    path: str,
+    *,
+    purpose: str,
+    expires_in: timedelta | int | float | None = None,
+    expires_at: datetime | None = None,
+    max_ttl: timedelta | None = DEFAULT_MAX_TTL,
+    request: Request | None = None,
+    app: FastAPI | None = None,
+    params: QueryParams | None = None,
+    method: str = "GET",
+    tenant_id: str | None = None,
+    bind_tenant: bool = True,
+    origin: str = "",
+    secret: str | None = None,
+    now: datetime | None = None,
+) -> str:
+    """Build a temporary signed URL using the app's trusted public origin and secret."""
+    target_url, resolved_secret, resolved_tenant = _prepare_target(
+        path,
+        request=request,
+        app=app,
+        origin=origin,
+        secret=secret,
+        tenant_id=tenant_id,
+        bind_tenant=bind_tenant,
+    )
+    return sign_temporary_url(
+        target_url,
+        secret=resolved_secret,
+        purpose=purpose,
+        expires_in=expires_in,
+        expires_at=expires_at,
+        max_ttl=max_ttl,
+        method=method,
+        tenant_id=resolved_tenant,
+        params=params,
+        now=now,
+    )
+
+
+class RequiresSignedUrl:
+    """FastAPI dependency that verifies an HMAC-signed request URL.
+
+    Marks the route with :data:`GATE_SIGNED_URL` so ``SM031`` treats it as
+    explicitly guarded and ``token_guard`` refuses/demotes ambient API tokens.
+    Sets ``Referrer-Policy: no-referrer`` and ``Cache-Control: private, no-store``
+    on every response served through this dependency.
+    """
+
+    __sm_token_gate__ = GATE_SIGNED_URL
+
+    def __init__(
+        self,
+        purpose: str,
+        *,
+        methods: tuple[str, ...] = ("GET",),
+        bind_tenant: bool = True,
+        allow_permanent: bool = False,
+        secrets_provider: Callable[[Request], Sequence[str]] | None = None,
+    ) -> None:
+        if not isinstance(purpose, str) or not purpose.strip():
+            raise ValueError("Signed URL purpose must not be blank")
+        normalized_methods = tuple(m.strip().upper() for m in methods if m.strip())
+        if not normalized_methods:
+            raise ValueError("RequiresSignedUrl requires at least one HTTP method")
+        self.purpose = purpose
+        self.methods = normalized_methods
+        self.bind_tenant = bind_tenant
+        self.allow_permanent = allow_permanent
+        self._secrets_provider = secrets_provider
+
+    async def __call__(self, request: Request, response: Response) -> SignedUrlVerification:
+        for header_name, header_value in SIGNED_URL_RESPONSE_HEADERS.items():
+            response.headers[header_name] = header_value
+        request.scope.setdefault("state", {})[_SIGNED_URL_HEADERS_STATE_KEY] = True
+
+        # Refuses ambient API tokens on non-public routes (403) and demotes them
+        # to anonymous on public routes before tenant binding or verification.
+        await _refuse_token(request)
+
+        method = request.method.upper()
+        if method not in self.methods:
+            raise HTTPException(
+                status_code=403,
+                detail="HTTP method not allowed for this signed URL",
+                headers=SIGNED_URL_RESPONSE_HEADERS,
+            )
+
+        tenant_id = request_tenant_id(request) if self.bind_tenant else None
+        secrets = (
+            self._secrets_provider(request)
+            if self._secrets_provider is not None
+            else _resolve_signing_secrets(request.app)
+        )
+        try:
+            return verify_signed_url(
+                str(request.url),
+                secrets=secrets,
+                purpose=self.purpose,
+                method=method,
+                tenant_id=tenant_id,
+                allow_permanent=self.allow_permanent,
+            )
+        except SignedUrlError as exc:
+            raise HTTPException(
+                status_code=403,
+                detail=exc.message,
+                headers=SIGNED_URL_RESPONSE_HEADERS,
+            ) from None
+
+
+__all__ = [
+    "SIGNED_URL_RESPONSE_HEADERS",
+    "RequiresSignedUrl",
+    "build_signed_url",
+    "build_temporary_signed_url",
+    "resolve_signed_url_origin",
+]

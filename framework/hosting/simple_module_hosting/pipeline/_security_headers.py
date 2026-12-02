@@ -221,6 +221,9 @@ class SecurityHeadersMiddleware:
                 # there would replace a stricter policy the cached 200 carried.
                 if not is_not_modified:
                     headers.setdefault(_HEADER_REFERRER_POLICY, _REFERRER_STRICT_ORIGIN)
+                if (scope.get("state") or {}).get("signed_url_response_headers"):
+                    headers[_HEADER_REFERRER_POLICY] = "no-referrer"
+                    headers["Cache-Control"] = "private, no-store"
                 # A 304 refreshes the cached response's headers: a new nonce there
                 # would no longer match the cached body, so keep the cached CSP.
                 if not exempt_active and self.csp and not is_not_modified:
