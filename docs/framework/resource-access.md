@@ -176,11 +176,11 @@ async def notes_show(
 - **No N+1 and truthful with `sharing`.** `ACTION_VIEW` checks the in-memory
   `policy.can()` fast path first and runs at most one batched `policy.filter()`
   query per chunk for in-scope rows not resolved in memory (such as shared rows,
-  custom-scoped models, or rows with deferred columns). Each remaining action
+  custom-scoped models, or rows with unloaded columns). Each remaining action
   then checks `policy.can()` on the confirmed visible rows and runs at most one
-  batched `policy.filter()` query per chunk where `can()` answered `False`.
-  Empty `rows` or rows fully resolved by `can()` (such as an owner's own rows or
-  a bypass admin) run zero queries.
+  batched `policy.filter()` query per chunk where `can()` answered `False` or
+  was skipped for unloaded columns. Empty `rows` or loaded rows fully resolved
+  by `can()` (such as an owner's own rows or a bypass admin) run zero queries.
 - **Caller-controlled action keys.** Output is strictly `dict[str, bool]` over
   the caller-supplied `actions` sequence (defaulting to `view`, `edit`,
   `delete`, `share`); the resolver never derives keys from `bypass_perm`,

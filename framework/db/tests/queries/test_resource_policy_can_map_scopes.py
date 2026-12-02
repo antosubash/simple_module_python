@@ -166,6 +166,7 @@ async def test_deferred_columns_fall_back_to_scoped_sql(db_session, scoped_table
         )
 
     owner = ResourcePrincipal(str(OWNER))
+    active_id = active.id
     with tenant_context("t1"):
         can_map = await resolve_can_map(
             db_session,
@@ -175,7 +176,20 @@ async def test_deferred_columns_fall_back_to_scoped_sql(db_session, scoped_table
             deferred_rows,
             actions=(ACTION_VIEW, ACTION_EDIT),
         )
-        assert can_map == {active.id: {ACTION_VIEW: True, ACTION_EDIT: True}}
+        assert can_map == {active_id: {ACTION_VIEW: True, ACTION_EDIT: True}}
+
+    # Expired instances (even PK attribute unloaded) also resolve via identity + batched SQL.
+    db_session.expire_all()
+    with tenant_context("t1"):
+        expired_map = await resolve_can_map(
+            db_session,
+            SCOPED_POLICY,
+            owner,
+            ScopedDoc,
+            [active, deleted, other],
+            actions=(ACTION_VIEW, ACTION_EDIT),
+        )
+        assert expired_map == {active_id: {ACTION_VIEW: True, ACTION_EDIT: True}}
 
 
 async def test_custom_registered_scope_enforced_via_sql(db_session, scoped_tables, monkeypatch):

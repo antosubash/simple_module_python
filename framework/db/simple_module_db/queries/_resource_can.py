@@ -18,7 +18,7 @@ from sqlalchemy import inspect, select
 from sqlalchemy.exc import NoInspectionAvailable
 
 from simple_module_db.scoping._builtin_scopes import soft_delete_scope, tenant_scope
-from simple_module_db.scoping.scopes import ResolvedScope, ScopeFilter, resolve_scopes
+from simple_module_db.scoping.scopes import ResolvedScope, resolve_scopes
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,32 +40,24 @@ def _normalize_actions(actions: Sequence[str]) -> list[str]:
     return normalized
 
 
-def _single_pk(model: type[Any]) -> tuple[Any, str, Any, frozenset[str]]:
+def _single_pk(model: type[Any]) -> tuple[str, Any, frozenset[str]]:
     mapper = inspect(model)
     if len(mapper.primary_key) != 1:
         raise ValueError(f"{model.__name__} must have a single-column primary key")
     pk_col = mapper.primary_key[0]
     pk_attr = mapper.get_property_by_column(pk_col).key
     column_keys = frozenset(attr.key for attr in mapper.column_attrs)
-    return mapper, pk_attr, getattr(model, pk_attr), column_keys
-
-
-def _scope_applies(scope: ScopeFilter, model: type[Any], mapper: Any) -> bool:
-    if model in scope._classes:
-        return True
-    if isinstance(scope.applies_to, type):
-        return issubclass(model, scope.applies_to)
-    return bool(scope.applies_to(mapper))
+    return pk_attr, getattr(model, pk_attr), column_keys
 
 
 def _resolve_model_scopes(
-    session: AsyncSession, model: type[Any], mapper: Any
+    session: AsyncSession, model: type[Any]
 ) -> tuple[list[ResolvedScope], bool]:
     """Return active scopes for *model* and whether any custom scope requires SQL."""
     active: list[ResolvedScope] = []
     has_custom = False
     for rs in resolve_scopes(session.sync_session, {}):
-        if not _scope_applies(rs.scope, model, mapper):
+        if model not in rs.scope._classes:
             continue
         if rs.required:
             raise rs.scope.missing_error(model.__name__, "read")
@@ -77,12 +69,16 @@ def _resolve_model_scopes(
     return active, has_custom
 
 
-def _has_unloaded_columns(row: Any, column_keys: frozenset[str]) -> bool:
+def _inspect_row(row: Any, pk_attr: str, column_keys: frozenset[str]) -> tuple[Any, bool]:
+    """Return ``(row_id, has_unloaded_columns)`` without triggering lazy refreshes."""
     try:
         state = inspect(row)
     except NoInspectionAvailable:
-        return False
-    return bool(state.unloaded & column_keys)
+        return getattr(row, pk_attr), False
+    unloaded = bool(state.unloaded & column_keys)
+    if pk_attr in state.unloaded and state.identity:
+        return state.identity[0], unloaded
+    return getattr(row, pk_attr), unloaded
 
 
 def _row_passes_builtin_scopes(row: Any, active_scopes: Sequence[ResolvedScope]) -> bool:
@@ -129,19 +125,18 @@ async def resolve_can_map(
     only; server-side ``RequiresResource`` remains mandatory.
     """
     action_list = _normalize_actions(actions)
-    mapper, pk_attr, pk_col, column_keys = _single_pk(model)
+    pk_attr, pk_col, column_keys = _single_pk(model)
     if not rows:
         return {}
 
-    active_scopes, has_custom_scope = _resolve_model_scopes(session, model, mapper)
+    active_scopes, has_custom_scope = _resolve_model_scopes(session, model)
 
     rows_by_id: dict[Any, Any] = {}
     unloaded_by_id: dict[Any, bool] = {}
     for row in rows:
-        row_id = getattr(row, pk_attr)
+        row_id, unloaded = _inspect_row(row, pk_attr, column_keys)
         if row_id in rows_by_id:
             continue
-        unloaded = _has_unloaded_columns(row, column_keys)
         if (
             not unloaded
             and not has_custom_scope
