@@ -44,10 +44,14 @@ class TestBindTaskContext:
     def test_layers_identifiers_and_restores_on_exit(self) -> None:
         assert get_log_context() == {}
 
-        with bind_task_context(job_id=42, tenant_id="acme"):
-            assert get_log_context() == {"job_id": 42, "tenant_id": "acme"}
+        with bind_task_context(job_id=42, batch_id="acme"):
+            assert get_log_context() == {"job_id": 42, "batch_id": "acme"}
 
         assert get_log_context() == {}
+
+    def test_rejects_reserved_authority_keys(self) -> None:
+        with pytest.raises(ValueError, match="tenant_id"), bind_task_context(tenant_id="acme"):
+            pass
 
     def test_nests_cleanly(self) -> None:
         with bind_task_context(job_id=1):
@@ -154,3 +158,98 @@ class TestSignalBinding:
             }
         finally:
             on_task_postrun(sender=task, task_id=task_id, task=task)
+
+    def test_log_context_filter_and_json_formatter_redact_credentials(self) -> None:
+        import json
+
+        from simple_module_core.runtime.context import execution_context, sm_context
+        from simple_module_hosting.observability.logging import JsonFormatter
+
+        log_filter = LogContextFilter()
+        formatter = JsonFormatter()
+        with execution_context():
+            sm_context.put("entity_id", "Bearer super-secret-token-12345")
+            sm_context.put("path", "https://user:pass@example.com/hook")
+            record = logging.LogRecord("demo", logging.INFO, __file__, 1, "work", (), None)
+            log_filter.filter(record)
+            payload = json.loads(formatter.format(record))
+
+        assert "super-secret-token-12345" not in payload["entity_id"]
+        assert "pass" not in payload["path"]
+
+    def test_prerun_handles_full_key_and_byte_caps_without_stranding_cid(
+        self, sync_sqlite: Path
+    ) -> None:
+        from background_tasks.executions.context_propagation import PUBLIC_CONTEXT_HEADER
+        from simple_module_core.runtime.context import MAX_PUBLIC_BYTES, MAX_PUBLIC_KEYS
+        from simple_module_core.runtime.correlation import correlation_id
+
+        prior_token = correlation_id.set("prior-cid")
+        try:
+            full_keys = {f"k{i}": i for i in range(MAX_PUBLIC_KEYS)}
+            task = _fake_task("demo.full_keys")
+            task.request = SimpleNamespace(
+                is_eager=False, headers={PUBLIC_CONTEXT_HEADER: full_keys}
+            )
+            on_task_prerun(sender=task, task_id="tid-1", task=task, args=[], kwargs={})
+            try:
+                ctx = get_log_context()
+                assert ctx["task_id"] == "tid-1"
+                assert ctx["task_name"] == "demo.full_keys"
+                assert len(ctx) <= MAX_PUBLIC_KEYS
+            finally:
+                on_task_postrun(sender=task, task_id="tid-1", task=task)
+            assert correlation_id.get("") == "prior-cid"
+
+            big_val = "x" * (MAX_PUBLIC_BYTES - 16)
+            task2 = _fake_task("demo.full_bytes")
+            task2.request = SimpleNamespace(
+                is_eager=False,
+                headers={PUBLIC_CONTEXT_HEADER: {"big": big_val, "small": "ok"}},
+            )
+            on_task_prerun(sender=task2, task_id="tid-2", task=task2, args=[], kwargs={})
+            try:
+                ctx2 = get_log_context()
+                assert ctx2["task_id"] == "tid-2"
+                assert ctx2["task_name"] == "demo.full_bytes"
+            finally:
+                on_task_postrun(sender=task2, task_id="tid-2", task=task2)
+            assert correlation_id.get("") == "prior-cid"
+        finally:
+            correlation_id.reset(prior_token)
+
+    def test_nested_eager_task_isolates_hidden_and_sensitive_public(
+        self, sync_sqlite: Path
+    ) -> None:
+        from simple_module_core.runtime.context import execution_context, sm_context
+        from simple_module_core.runtime.memo import in_request_memo_scope, request_memo_scope
+
+        eager_task = _fake_task("demo.eager_child" + "\U0001f680" * 512)
+        eager_task.request = SimpleNamespace(
+            is_eager=True,
+            headers={"sm_context": '{"bad":"\ud800"}'},
+        )
+
+        with (
+            request_memo_scope(),
+            execution_context(
+                public={"safe": "yes", "api_key": "secret-val"},
+                hidden={"raw_token": "parent-only"},
+            ),
+        ):
+            assert in_request_memo_scope()
+            on_task_prerun(
+                sender=eager_task, task_id="t-eager", task=eager_task, args=[], kwargs={}
+            )
+            try:
+                assert not in_request_memo_scope()
+                assert dict(sm_context.hidden) == {}
+                assert "api_key" not in sm_context.public
+                assert sm_context.public["safe"] == "yes"
+                assert sm_context.public["task_id"] == "t-eager"
+                assert "task_name" not in sm_context.public  # exceeded JSON byte cap
+            finally:
+                on_task_postrun(sender=eager_task, task_id="t-eager", task=eager_task)
+            assert in_request_memo_scope()
+            assert sm_context.get_hidden("raw_token") == "parent-only"
+            assert sm_context.public["api_key"] == "secret-val"

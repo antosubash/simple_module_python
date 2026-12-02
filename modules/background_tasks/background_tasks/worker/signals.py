@@ -29,6 +29,7 @@ from background_tasks.core.constants import (
     DEFAULT_QUEUE,
     TaskStatus,
 )
+from background_tasks.executions.context_propagation import stamp_context
 from background_tasks.executions.tenant_context import (
     TENANT_HEADER,
     message_tenant,
@@ -71,6 +72,7 @@ def on_task_publish(
     if headers is not None and current_tenant_id.get() is not None:
         headers.setdefault(TENANT_HEADER, current_tenant_id.get())
     stamp_owner(headers)
+    stamp_context(headers)
     task_id = (headers or {}).get("id")
     task_name = sender or (headers or {}).get("task") or "unknown"
 
@@ -130,7 +132,7 @@ def on_task_prerun(
         task=task or sender,
         tenant_id=message_tenant(task=task or sender),
     )
-    signal_task_started(task_id=task_id, task_name=name)
+    signal_task_started(task_id=task_id, task_name=name, task=task or sender)
 
 
 @signals.task_postrun.connect

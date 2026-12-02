@@ -98,8 +98,26 @@ def process_dataset(job_id: int) -> None:
         logger.info("starting ingest")  # now carries job_id too
 ```
 
-Bindings nest cleanly and restore on exit. structlog users can mount the
-same `contextvars` directly via `structlog.contextvars.merge_contextvars`.
+Bindings nest cleanly and restore on exit. Because `bind_task_context(...)`
+writes to the shared `sm_context.public` bag, values must be primitives
+(`str | int | float | bool`) within the 32-key / 4 KiB cap, and reserved
+authority keys (`tenant_id`, `user_id`, `all_tenants`, `correlation_id`,
+`sm_tenant_id`, `sm_owner_id`) and stdlib `LogRecord` attribute names are
+rejected (`ValueError`); use `tenant_context(...)` or `sm_context.put_hidden(...)`
+for tenancy or non-primitive in-memory values. For structlog, add a processor
+that merges scrubbed `sm_context.public` (matching the correlation-ID processor
+in `docs/framework/middleware.md`):
+
+```python
+from simple_module_core.runtime.context import sm_context
+from simple_module_hosting.observability.logging import scrub_public_context
+
+
+def merge_execution_context(_logger, _method, event_dict):
+    for key, value in scrub_public_context(sm_context.public).items():
+        event_dict.setdefault(key, value)
+    return event_dict
+```
 
 ## Depends on
 

@@ -55,3 +55,57 @@ logged without a label.
 
 See [Retained task and app logs](/modules/background_tasks#retained-task-and-app-logs)
 for the table, settings, retention and the admin screens.
+
+## Execution context (`sm_context`)
+
+`simple_module_core.runtime.context` provides an immutable-on-write,
+`ContextVar`-backed execution context (`sm_context`) scoped per HTTP request by
+`CorrelationIdMiddleware` and per Celery task / durable outbox delivery by
+`background_tasks`:
+
+- **`public` bag** (`sm_context.put(key, value)`): bounded primitive metadata
+  (`str | int | float | bool`, up to 32 keys / 4 KiB serialized JSON). Scrubbed
+  through `is_sensitive_key()` and `scrub_text()` before being emitted to
+  `JsonFormatter`, retained log sinks, Sentry (`contexts.execution`), Celery
+  headers (`sm_context`), and durable `OutboxMessage` rows.
+- **`hidden` bag** (`sm_context.put_hidden(key, value)`): strictly in-memory
+  per execution. Never serialized to logs, Sentry, Celery headers, or outbox
+  rows.
+- **Read-only authority projections**: `sm_context.tenant_id`,
+  `sm_context.user_id`, `sm_context.all_tenants`, and
+  `sm_context.correlation_id` read their authoritative `ContextVar`s directly.
+  Writing reserved authority keys (`tenant_id`, `user_id`, `all_tenants`,
+  `correlation_id`, `sm_tenant_id`, `sm_owner_id`) raises `ValueError`, and
+  incoming Celery/outbox context headers never override tenant or owner
+  validation.
+
+```python
+from simple_module_core.runtime.context import sm_context
+
+sm_context.put("batch_id", "batch-42")
+sm_context.put_hidden("raw_token", token_obj)
+```
+
+## Per-request memoization (`@request_once`)
+
+`simple_module_core.runtime.memo.request_once` memoizes an `async` function for
+the lifetime of the active request scope (`request_memo_scope()`), deduplicating
+concurrent in-flight calls (such as `asyncio.gather`) for the same key.
+
+- Every entry is keyed on `(tenant_id, all_tenants, user_id, fn, args_key)`, so
+  switching `tenant_context(...)`, entering `all_tenants()`, or changing the
+  active `user_id` (for example to anonymous or another user) mid-request never
+  returns stale cached values. Role or permission changes that keep the same
+  `user_id` still hit the cached entry.
+- Outside an active request scope (unit tests, Celery workers, CLI commands),
+  `@request_once` is a no-op so state never bleeds across executions.
+- Never cache `AsyncSession` objects or mutable ORM instances; return
+  primitives, immutable DTOs, or frozen dataclasses.
+
+```python
+from simple_module_core.runtime.memo import request_once
+
+
+@request_once
+async def load_plan_limits(plan_slug: str) -> tuple[int, int]: ...
+```

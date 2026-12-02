@@ -6,6 +6,7 @@ from typing import Any
 
 from celery import Celery, Task
 
+from background_tasks.executions.context_propagation import stamp_context
 from background_tasks.executions.tenant_context import stamp_owner, stamp_tenant
 
 
@@ -33,6 +34,7 @@ class TenantPublishMixin:
         defaults = self._get_exec_options().get("headers") or {}
         headers = {**defaults, **(options.get("headers") or {})}
         stamp_tenant(headers)
+        stamp_context(headers)
         if self.app.conf.task_always_eager:
             stamp_owner(headers)
         options["headers"] = headers
@@ -81,5 +83,6 @@ class TenantCelery(Celery):
     def send_task(self, name: str, *args: Any, **kwargs: Any) -> Any:
         headers = dict(kwargs.get("headers") or {})
         stamp_tenant(headers)
+        stamp_context(headers)
         kwargs["headers"] = headers
         return super().send_task(name, *args, **kwargs)

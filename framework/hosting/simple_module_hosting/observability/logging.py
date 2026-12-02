@@ -5,9 +5,44 @@ from __future__ import annotations
 import json
 import logging
 import sys
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Any
 
+from simple_module_core.runtime.context import sm_context
 from simple_module_core.runtime.correlation import correlation_id
+
+from simple_module_hosting.observability.sentry_scrub_text import (
+    REDACTED,
+    is_sensitive_key,
+    scrub_text,
+)
+
+RESERVED_LOG_RECORD_KEYS: frozenset[str] = frozenset(logging.makeLogRecord({}).__dict__) | {
+    "message",
+    "asctime",
+}
+_STANDARD_JSON_KEYS: frozenset[str] = frozenset(
+    {"timestamp", "level", "logger", "message", "correlation_id", "exception"}
+)
+
+
+def scrub_public_context(
+    public: Mapping[str, Any], *, extra_reserved: frozenset[str] = frozenset()
+) -> dict[str, Any]:
+    """Return a scrubbed copy of *public* safe for logs and Sentry contexts."""
+    blocked = RESERVED_LOG_RECORD_KEYS | extra_reserved
+    scrubbed: dict[str, Any] = {}
+    for key, value in public.items():
+        if key in blocked or scrub_text(key) != key:
+            continue
+        if is_sensitive_key(key):
+            scrubbed[key] = REDACTED
+        elif isinstance(value, str):
+            scrubbed[key] = scrub_text(value)
+        else:
+            scrubbed[key] = value
+    return scrubbed
 
 
 class _CorrelationIdFilter(logging.Filter):
@@ -50,6 +85,11 @@ class JsonFormatter(logging.Formatter):
             "message": record.getMessage(),
             "correlation_id": getattr(record, "correlation_id", ""),
         }
+
+        if sm_context.public:
+            log_obj.update(
+                scrub_public_context(sm_context.public, extra_reserved=_STANDARD_JSON_KEYS)
+            )
 
         for key in self._EXTRA_KEYS:
             value = getattr(record, key, None)

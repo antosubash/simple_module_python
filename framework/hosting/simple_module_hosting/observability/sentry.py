@@ -9,17 +9,20 @@ be known before the DB opens, hence env only; it is never logged.
 from __future__ import annotations
 
 import logging
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any, Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from simple_module_core.runtime.context import sm_context
 from simple_module_core.runtime.correlation import correlation_id
 from simple_module_db.models.listeners import current_user_id
 from simple_module_db.scoping.tenancy import current_tenant_id
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from simple_module_hosting.observability.logging import scrub_public_context
 from simple_module_hosting.observability.sentry_scrub import scrub_event
 
 logger = logging.getLogger(__name__)
@@ -43,7 +46,22 @@ Event = dict[str, Any]
 # (outside the whole stack), but ``scope["state"]`` and ``scope["endpoint"]``
 # survive, so the processor reads those first.
 _request_scope: ContextVar[Scope | None] = ContextVar("sentry_request_scope", default=None)
+_MAX_EXCEPTION_CONTEXTS = 256
+# Keyed by id(exc) so we never retain exception/traceback frames or mutate exc.__dict__.
+_exception_contexts: OrderedDict[int, dict[str, Any]] = OrderedDict()
 _enabled = False
+
+
+def record_exception_context(exc: BaseException, public: Mapping[str, Any]) -> None:
+    """Associate a request's bounded public bag with *exc* without retaining *exc*."""
+    key = id(exc)
+    if public:
+        _exception_contexts[key] = dict(public)
+        _exception_contexts.move_to_end(key)
+        while len(_exception_contexts) > _MAX_EXCEPTION_CONTEXTS:
+            _exception_contexts.popitem(last=False)
+    else:
+        _exception_contexts.pop(key, None)
 
 
 def reset_sentry() -> None:
@@ -57,6 +75,7 @@ def reset_sentry() -> None:
         sentry_sdk.get_global_scope().set_client(None)
     _enabled = False
     _request_scope.set(None)
+    _exception_contexts.clear()
 
 
 def is_enabled() -> bool:
@@ -115,13 +134,31 @@ def _tags(event: Event, process: Process) -> dict[str, str]:
     return {k: str(v) for k, v in info.items() if v}
 
 
-def _tag_and_scrub(event: Event, process: Process) -> Event:
+def _public_context(process: Process, hint: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+    if process == PROCESS_WEB and hint is not None:
+        exc_info = hint.get("exc_info")
+        exc = exc_info[1] if isinstance(exc_info, tuple) and len(exc_info) >= 2 else None
+        if isinstance(exc, BaseException):
+            saved = _exception_contexts.pop(id(exc), None)
+            if saved is not None:
+                return saved
+    if sm_context.public:
+        return sm_context.public
+    return {}
+
+
+def _tag_and_scrub(event: Event, process: Process, hint: Mapping[str, Any] | None = None) -> Event:
     tags = _tags(event, process)
     event.setdefault("tags", {}).update(tags)
     if user_id := tags.get(_TAG_USER_ID):
         event["user"] = {"id": user_id}  # id only: never email/username/ip
     else:
         event.pop("user", None)
+    public_ctx = _public_context(process, hint)
+    if public_ctx:
+        scrubbed_ctx = scrub_public_context(public_ctx)
+        if scrubbed_ctx:
+            event.setdefault("contexts", {})["execution"] = scrubbed_ctx
     return scrub_event(event)
 
 
@@ -138,7 +175,7 @@ def build_before_send(process: Process) -> Callable[[Event, Mapping[str, Any]], 
 
     def before_send(event: Event, hint: Mapping[str, Any]) -> Event | None:
         try:
-            return _tag_and_scrub(event, process)
+            return _tag_and_scrub(event, process, hint)
         except Exception as exc:  # any failure must drop the event
             logger.warning("Sentry event dropped: scrubbing failed (%s)", type(exc).__name__)
             return None

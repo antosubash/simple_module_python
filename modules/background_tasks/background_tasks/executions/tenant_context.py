@@ -17,13 +17,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
 
+from simple_module_core.runtime.context import OWNER_HEADER, TENANT_HEADER
 from simple_module_db import TenantIsolationError, current_tenant_id, is_valid_tenant_id
 from simple_module_db.models.listeners import current_user_id
 
 from background_tasks.core.constants import OWNER_ID_MAX_LENGTH
-
-TENANT_HEADER = "sm_tenant_id"
-OWNER_HEADER = "sm_owner_id"
 
 _log = logging.getLogger(__name__)
 _tokens: ContextVar[tuple[tuple[str, Token[str | None], Token[str | None]], ...]] = ContextVar(
