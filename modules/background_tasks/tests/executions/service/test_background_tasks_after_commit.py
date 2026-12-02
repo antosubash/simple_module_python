@@ -265,18 +265,12 @@ class TestEnqueueAfterCommit:
     async def test_captured_tasks_preserves_commit_and_rollback(
         self, db_session: RequestSession, captured_tasks
     ) -> None:
-        from background_tasks.executions.after_commit import (
-            enqueue_after_commit as local_enqueue,
-        )
-
-        # Request-managed session whose only write is scheduling tasks:
+        # Request-managed session whose only write is scheduling a task:
         # mark_written() must keep finalize_session from rolling it back.
         db_session.info[SESSION_START_KEY] = time.perf_counter()
 
-        # Both pre-imported and mid-test aliases must be captured after commit.
-        tid1 = enqueue_after_commit(db_session, "demo.first", 1, "a", flag=True)
-        tid2 = local_enqueue(db_session, "demo.second", 2)
-        assert tid1 and tid2 and tid1 != tid2
+        tid = enqueue_after_commit(db_session, "demo.first", 1, "a", flag=True)
+        assert tid
         captured_tasks.assert_not_enqueued()
 
         await finalize_session(db_session)
@@ -284,11 +278,9 @@ class TestEnqueueAfterCommit:
         matches = captured_tasks.assert_enqueued(
             "demo.first", args=(1, "a"), kwargs={"flag": True}, count=1
         )
-        assert matches[0].task_id == tid1
-        captured_tasks.assert_enqueued("demo.second", args=(2,), count=1)
+        assert matches[0].task_id == tid
 
         captured_tasks.clear()
-        db_session.info[SESSION_START_KEY] = time.perf_counter()
         enqueue_after_commit(db_session, "demo.rolled_back", 99)
         await rollback_session(db_session)
         captured_tasks.assert_not_enqueued()

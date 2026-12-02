@@ -220,7 +220,7 @@ async def test_expiring_token(clock):
     assert clock.now == datetime(2026, 1, 1, 12, 15, tzinfo=UTC)
 ```
 
-`clock.freeze(...)` accepts an aware `datetime`, an ISO-8601 string with an offset, or `None` (freezes at the current UTC instant); naive datetimes (including `tzinfo` implementations whose `utcoffset()` returns `None`) raise `ValueError`. `clock.advance(...)` accepts seconds, a `timedelta`, or `seconds=`/`minutes=`/`hours=`/`days=` keyword arguments. `clock` controls `simple_module_core.runtime.datetimes.utcnow()` (note that `AuditMixin.created_at` uses `datetime.now(UTC)` directly as its column default) and never monkeypatches `time.monotonic` — pass `clock.timestamp` to helpers that accept a float clock callable (such as `InProcessLeaseBackend` or `InProcessWindowStore`). Activating a clock override when `SM_ENVIRONMENT` is outside `development`/`testing` raises `RuntimeError`.
+`clock.freeze(...)` accepts an aware `datetime`, an ISO-8601 string with an offset, or `None` (freezes at the current UTC instant, or keeps the existing frozen instant if already frozen); naive datetimes (including `tzinfo` implementations whose `utcoffset()` returns `None`) raise `ValueError`. `clock.advance(...)` accepts seconds, a `timedelta`, or `seconds=`/`minutes=`/`hours=`/`days=` keyword arguments. `clock` controls `simple_module_core.runtime.datetimes.utcnow()` (note that `AuditMixin.created_at` uses `datetime.now(UTC)` directly as its column default) and never monkeypatches `time.monotonic` — pass `clock.timestamp` to helpers that accept a float clock callable (such as `InProcessLeaseBackend` or `InProcessWindowStore`). Activating a clock override when `SM_ENVIRONMENT` is outside `development`/`testing` raises `RuntimeError`.
 
 Don't rely on `datetime.now()` assertions with tolerance windows — they're flaky and slower to read.
 
@@ -238,9 +238,9 @@ async def test_beta_endpoint(authenticated_client, override_flags):
         ...
 ```
 
-For apps built outside the `app` fixture (for example with `build_test_app`), instantiate `FlagOverrides(my_app)` directly.
+For a standalone `FeatureFlagRegistry` or an app built with `create_app(...)`, instantiate `FlagOverrides(target)` directly.
 
-`captured_tasks` intercepts Celery dispatch (`Celery.send_task` and `Task.apply_async`) so tests can verify background dispatches without running eager task bodies, while keeping `enqueue_after_commit` transaction commit/rollback semantics intact:
+`captured_tasks` intercepts Celery dispatch (`Celery.send_task`, `Task.apply_async`, and `Signature.apply_async`) so tests can verify background dispatches without running eager task bodies, while keeping `enqueue_after_commit` transaction commit/rollback semantics intact:
 
 ```python
 async def test_export_enqueues_job(authenticated_client, captured_tasks):

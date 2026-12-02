@@ -37,12 +37,13 @@ def test_freeze_advance_and_reset(clock: TestClock) -> None:
     )
     assert utcnow() == clock.now
 
+    frozen_before_reset = clock.now
     clock.reset()
+    before = datetime.now(UTC)
     live = utcnow()
-    assert (
-        live > datetime(2026, 3, 16, tzinfo=UTC)
-        or abs((live - datetime.now(UTC)).total_seconds()) < 5
-    )
+    after = datetime.now(UTC)
+    assert live != frozen_before_reset
+    assert before <= live <= after
 
 
 def test_freeze_accepts_iso_string_and_non_utc_offset(clock: TestClock) -> None:
@@ -76,6 +77,8 @@ def test_freeze_default_captures_current_utc(clock: TestClock) -> None:
     after = datetime.now(UTC)
     assert before <= frozen <= after
     assert utcnow() == frozen
+    # Calling freeze() with no argument while already frozen keeps the frozen instant.
+    assert clock.freeze() == frozen
 
 
 def test_clock_refuses_production_environment(

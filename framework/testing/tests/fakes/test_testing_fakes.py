@@ -192,3 +192,33 @@ class TestCapturedTasks:
         str_sig.apply_async(args=(1,))
         str_matches = captured_tasks.assert_enqueued("demo.unregistered", args=(1, 3), count=1)
         assert str_matches[0].options["queue"] == "low"
+
+    def test_reused_signature_across_setup_and_teardown(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from celery import Celery
+        from simple_module_test.fakes.tasks import captured_tasks as captured_tasks_fixture
+
+        celery_app = Celery("test_reused_signature", broker="memory://", set_as_current=False)
+        celery_app.conf.task_always_eager = True
+        runs: list[tuple[object, ...]] = []
+
+        @celery_app.task(name="demo.reusable", shared=False)
+        def _record_run(*args: object) -> str:
+            runs.append(args)
+            return "ran"
+
+        sig = _record_run.s(7)
+        # Prime the signature before capture is installed so Celery populates _apply_async.
+        assert sig.apply_async(args=(1,)).result == "ran"
+        assert runs == [(1, 7)]
+
+        with monkeypatch.context() as mp:
+            captured = captured_tasks_fixture.__wrapped__(mp)
+            sig.apply_async(args=(2,))
+            captured.assert_enqueued(_record_run, args=(2, 7), count=1)
+            assert runs == [(1, 7)]
+
+        # After teardown, reusing the same signature dispatches normally again.
+        assert sig.apply_async(args=(3,)).result == "ran"
+        assert runs == [(1, 7), (3, 7)]

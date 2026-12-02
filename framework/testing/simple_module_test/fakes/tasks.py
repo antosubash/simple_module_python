@@ -185,11 +185,43 @@ def captured_tasks(monkeypatch: pytest.MonkeyPatch) -> CapturedTasks:
         )
         return SimpleNamespace(id=call.task_id)
 
+    def _signature_apply_async(
+        self: Any,
+        args: Any = None,
+        kwargs: Any = None,
+        route_name: Any = None,
+        **options: Any,
+    ) -> Any:
+        del route_name
+        clean_options = {k: v for k, v in options.items() if v is not None}
+        if args or kwargs or clean_options:
+            merged_args, merged_kwargs, merged_options = self._merge(
+                args or (), kwargs or {}, clean_options
+            )
+            merged_options = dict(merged_options)
+        else:
+            merged_args, merged_kwargs, merged_options = (
+                self.args,
+                self.kwargs,
+                dict(self.options),
+            )
+        task_id = merged_options.pop("task_id", None)
+        call = captured.record(
+            self,
+            args=merged_args,
+            kwargs=merged_kwargs,
+            task_id=task_id,
+            options=merged_options,
+        )
+        return SimpleNamespace(id=call.task_id)
+
     with contextlib.suppress(ImportError):
         from celery import Celery, Task
+        from celery.canvas import Signature
 
         monkeypatch.setattr(Celery, "send_task", _send_task)
         monkeypatch.setattr(Task, "apply_async", _apply_async)
+        monkeypatch.setattr(Signature, "apply_async", _signature_apply_async)
 
     return captured
 
