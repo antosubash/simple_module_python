@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any
 
 from simple_module_core.web._csp_request import (
     REQUEST_CSP_SOURCES_STATE_KEY,
-    append_request_csp_source,
     append_request_csp_sources,
     get_csp_sources,
 )
@@ -148,7 +147,7 @@ def is_valid_source(directive: str, source: str) -> bool:
 
 def add_csp_source(request: Request, directive: str, source: str) -> None:
     """Allow ``source`` in ``directive`` for the current HTTP response only."""
-    append_request_csp_source(request, directive, source, _checked)
+    append_request_csp_sources(request, ((directive, source),), _checked)
 
 
 def add_csp_sources(request: Request, sources: Iterable[tuple[str, str]]) -> None:

@@ -12,24 +12,6 @@ REQUEST_CSP_SOURCES_STATE_KEY = "_sm_csp_sources"
 """Key on ``request.state`` storing per-response ``(directive, source)`` pairs."""
 
 
-def append_request_csp_source(
-    request: Request,
-    directive: str,
-    source: str,
-    check: Callable[[str, str], str],
-) -> None:
-    token = check(directive, source)
-    bucket: list[tuple[str, str]] | None = getattr(
-        request.state, REQUEST_CSP_SOURCES_STATE_KEY, None
-    )
-    if bucket is None:
-        bucket = []
-        setattr(request.state, REQUEST_CSP_SOURCES_STATE_KEY, bucket)
-    pair = (directive, token)
-    if pair not in bucket:
-        bucket.append(pair)
-
-
 def append_request_csp_sources(
     request: Request,
     sources: Iterable[tuple[str, str]],
