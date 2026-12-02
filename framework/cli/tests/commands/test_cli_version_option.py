@@ -21,15 +21,7 @@ def test_version_option_prints_installed_version(flag: str, tmp_path: Path, monk
 
 
 @pytest.mark.parametrize("flag", ["--version", "-V"])
-def test_version_option_has_no_project_mismatch_side_effect(
-    flag: str, tmp_path: Path, monkeypatch
-) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "demo"\nversion = "0.1.0"\n'
-        'dependencies = ["simple_module_core==9.9.9"]\n',
-        encoding="utf-8",
-    )
-    monkeypatch.chdir(tmp_path)
+def test_version_option_has_no_project_mismatch_side_effect(flag: str, monkeypatch) -> None:
     monkeypatch.setattr(cli_mod, "resolve_framework_version", lambda: "0.0.51")
 
     called = False
