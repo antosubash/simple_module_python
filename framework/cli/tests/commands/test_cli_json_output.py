@@ -23,6 +23,7 @@ _MIGRATIONS_KEYS = {"ok", "status", "up_to_date", "database_dialect", "alembic_i
     "current",
     "pending_heads",
     "extra_current",
+    "unknown_current",
     "branches",
     "error",
 }
@@ -153,7 +154,9 @@ def test_doctor_json_scrubs_unexpected_exception(monkeypatch) -> None:
 def test_migrations_status_json_up_to_date(alembic_host, monkeypatch) -> None:
     _, _ = alembic_host
 
-    async def _fake_state(database_url: str, alembic_ini: str | Path) -> MigrationState:
+    async def _fake_state(
+        database_url: str, alembic_ini: str | Path, *, script=None
+    ) -> MigrationState:
         print("noisy alembic print")
         return MigrationState(
             heads=frozenset({"local"}),
@@ -186,7 +189,7 @@ def test_migrations_status_json_up_to_date(alembic_host, monkeypatch) -> None:
 def test_migrations_status_json_behind_and_error_scrubbing(alembic_host, monkeypatch) -> None:
     _, _ = alembic_host
 
-    async def _uninit(database_url: str, alembic_ini: str | Path) -> MigrationState:
+    async def _uninit(database_url: str, alembic_ini: str | Path, *, script=None) -> MigrationState:
         return MigrationState(heads=frozenset({"local"}), current=frozenset(), tables=frozenset())
 
     monkeypatch.setenv("SM_DATABASE_URL", "postgresql+asyncpg://svc:hunter2@db.internal:5432/app")
@@ -200,7 +203,9 @@ def test_migrations_status_json_behind_and_error_scrubbing(alembic_host, monkeyp
     assert pending_data["database_dialect"] == "postgresql"
     assert "hunter2" not in res_pending.stdout
 
-    async def _connect_fail(database_url: str, alembic_ini: str | Path) -> MigrationState:
+    async def _connect_fail(
+        database_url: str, alembic_ini: str | Path, *, script=None
+    ) -> MigrationState:
         raise OSError(f"cannot connect to {database_url}")
 
     monkeypatch.setattr(
@@ -231,7 +236,7 @@ def test_migrations_status_json_missing_config(tmp_path: Path, monkeypatch) -> N
 def test_module_list_json_allowlist_and_stderr_isolation(monkeypatch) -> None:
     mods = [_SampleMod(), _AuthA(), _AuthB()]
 
-    def _discover():
+    def _discover(*, strict: bool = False):
         print("noisy discovery print")
         return mods
 
@@ -257,7 +262,7 @@ def test_module_list_json_allowlist_and_stderr_isolation(monkeypatch) -> None:
 
 
 def test_module_list_json_scrubs_discovery_error(monkeypatch) -> None:
-    def _fail():
+    def _fail(*, strict: bool = False):
         raise RuntimeError("broken module using postgresql://u:s3cr3t@db/app")
 
     monkeypatch.setattr("simple_module_core.modules.discovery.discover_modules", _fail)
@@ -273,7 +278,7 @@ def test_module_list_json_scrubs_discovery_error(monkeypatch) -> None:
 def test_human_mode_migrations_status_and_module_list(alembic_host, monkeypatch) -> None:
     _, _ = alembic_host
 
-    async def _state(database_url: str, alembic_ini: str | Path) -> MigrationState:
+    async def _state(database_url: str, alembic_ini: str | Path, *, script=None) -> MigrationState:
         return MigrationState(
             heads=frozenset({"local"}), current=frozenset({"local"}), tables=frozenset()
         )
@@ -286,7 +291,7 @@ def test_human_mode_migrations_status_and_module_list(alembic_host, monkeypatch)
 
     monkeypatch.setattr(
         "simple_module_core.modules.discovery.discover_modules",
-        lambda: [_SampleMod(), _AuthA()],
+        lambda *, strict=False: [_SampleMod(), _AuthA()],
     )
     monkeypatch.setattr(
         "simple_module_core.modules.discovery.resolve_auth_provider", lambda: "users"

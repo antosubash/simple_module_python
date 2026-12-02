@@ -49,7 +49,12 @@ def _heads(alembic_ini: Path) -> frozenset[str]:
     return frozenset(ScriptDirectory.from_config(Config(str(alembic_ini))).get_heads())
 
 
-async def read_migration_state(database_url: str, alembic_ini: str | Path) -> MigrationState | None:
+async def read_migration_state(
+    database_url: str,
+    alembic_ini: str | Path,
+    *,
+    script: ScriptDirectory | None = None,
+) -> MigrationState | None:
     """The heads in *alembic_ini* beside the current revisions and tables of the database.
 
     ``None`` when there is no ``alembic.ini`` or it defines no revisions: there
@@ -58,7 +63,7 @@ async def read_migration_state(database_url: str, alembic_ini: str | Path) -> Mi
     would create it. Connection errors propagate; their text can carry
     credentials, so callers must not echo it.
     """
-    heads = _heads(Path(alembic_ini))
+    heads = frozenset(script.get_heads()) if script is not None else _heads(Path(alembic_ini))
     if not heads:
         return None
     if not database_exists(database_url):

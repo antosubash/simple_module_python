@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Annotated, Any
 
 import typer
@@ -12,18 +11,7 @@ from simple_module_cli.commands._json_output import (
     redirect_stdout_to_stderr,
     scrub_text,
 )
-from simple_module_cli.sources._project_cli_check import app_framework_pin, running_cli
-
-
-def _missing_core_message() -> str:
-    if app_framework_pin(Path.cwd()) is None:
-        return "smpy doctor needs simple_module_core; run it inside a project."
-    # Inside an app, this is a global smpy outside the app's venv (GH #929).
-    return (
-        f"this smpy ({running_cli()}) is not installed in this project's venv, "
-        "so it cannot see the app's modules. Run `uv sync --all-packages`, "
-        "then `uv run smpy doctor`."
-    )
+from simple_module_cli.sources._project_cli_check import missing_core_message
 
 
 def _error_payload(message: str) -> dict[str, Any]:
@@ -56,24 +44,23 @@ def doctor_command(
     ] = False,
 ) -> None:
     """Check installed modules and their database compatibility."""
-    try:
-        from simple_module_core.__main__ import main as run_doctor
-        from simple_module_core.__main__ import run_doctor_checks
-        from simple_module_core.diagnostics import DiagnosticLevel
-    except ImportError:
-        message = _missing_core_message()
-        if json_output:
-            emit_json(_error_payload(message))
-        else:
-            typer.echo(f"ERROR: {message}", err=True)
-        raise typer.Exit(1) from None
-
     if not json_output:
+        try:
+            from simple_module_core.__main__ import main as run_doctor
+        except ImportError:
+            typer.echo(f"ERROR: {missing_core_message('smpy doctor')}", err=True)
+            raise typer.Exit(1) from None
         raise typer.Exit(run_doctor())
 
     try:
         with redirect_stdout_to_stderr():
+            from simple_module_core.__main__ import run_doctor_checks
+            from simple_module_core.diagnostics import DiagnosticLevel
+
             modules_checked, diagnostics = run_doctor_checks()
+    except ImportError:
+        emit_json(_error_payload(missing_core_message("smpy doctor")))
+        raise typer.Exit(1) from None
     except Exception as exc:
         emit_json(_error_payload(str(exc)))
         raise typer.Exit(1) from None

@@ -6,17 +6,21 @@ minimal standalone runtime dependency set.
 
 from __future__ import annotations
 
+import io
 import json
 import logging
+import os
 import re
 import sys
 from collections.abc import Generator, Iterator
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from typing import Any
+from urllib.parse import unquote
 
 REDACTED = "[Filtered]"
 TRUNCATED = "...[truncated]"
 MAX_TEXT = 64 * 1024
+_MAX_SCRUB_INPUT = MAX_TEXT * 4
 
 # Substring words: any key containing one is sensitive, case-insensitively.
 _SUBSTRING_WORDS = (
@@ -36,7 +40,8 @@ def _bounded(word: str) -> str:
 
 
 _SENSITIVE_WORDS = "|".join((_SUBSTRING_WORDS, *map(_bounded, _BOUNDED_WORDS)))
-_QUERY_CODE = re.compile(r"((?:^|[?&])code=)[^&#\s]*", re.IGNORECASE)
+_SENSITIVE_KEY_RE = re.compile(rf"(?:{_SENSITIVE_WORDS})", re.IGNORECASE)
+_QUERY_PARAM = re.compile(r"(?P<prefix>[?&])(?P<key>[^=&#\s]+)=(?P<value>[^&#\s]*)")
 _HEADER_LINE = re.compile(
     r"(?<![\w\-])(?P<key>(?:proxy-)?authori[sz]ation|(?:set-)?cookie)[ \t]*:[^\r\n]*",
     re.IGNORECASE,
@@ -45,7 +50,7 @@ _KEY_VALUE = re.compile(
     rf"""(?P<key>(?<![\w.\-])\\?["']?[\w.\-]{{0,64}}(?:{_SENSITIVE_WORDS})[\w.\-]{{0,64}}"""
     r"""\\?["']?[ \t]{0,8}[=:][ \t]{0,8})"""
     rf"""(?!{re.escape(REDACTED)})"""
-    r"""(?:(?P<quote>\\?["'])(?:(?!(?P=quote))[^\r\n]){0,4096}"""
+    r"""(?:(?P<quote>\\?["'])(?:(?!(?P=quote))(?:\\.|[^\r\n\\]))*(?P<end_quote>(?P=quote))?"""
     r"""|(?:(?:Bearer|Basic|Token|Digest)[ \t]+)?[^\s&,;"'}\]\\]+)""",
     re.IGNORECASE,
 )
@@ -55,7 +60,7 @@ _SCHEME_CREDENTIAL = re.compile(
 # scheme://user:pass@ (the password may itself hold `@` or `/`) or user@.
 _URL_USERINFO = re.compile(
     r"(?P<scheme>\b[a-z][a-z0-9+.\-]{0,30}://)"
-    r"(?:[^\s:/@?#]{0,256}:[^\s?#]{0,256}|[^\s/?#@]{1,256})@",
+    r"(?:[^\s:/@?#]*:[^\s?#]*|[^\s/?#@]+)@",
     re.IGNORECASE,
 )
 _JWT = re.compile(r"(?<![\w\-])eyJ[\w\-]{6,}\.[\w\-]{6,}\.[\w\-]*")
@@ -66,8 +71,16 @@ _IDENTIFIER = re.compile(r"[a-z][a-z0-9]*(?:[_\-][a-z0-9]+)+")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
+def _redact_query_param(match: re.Match[str]) -> str:
+    raw_key = match["key"]
+    decoded = unquote(raw_key)
+    if decoded.lower() == "code" or _SENSITIVE_KEY_RE.search(decoded):
+        return f"{match['prefix']}{raw_key}={REDACTED}"
+    return match[0]
+
+
 def _redact_key_value(match: re.Match[str]) -> str:
-    return f"{match['key']}{match['quote'] or ''}{REDACTED}"
+    return f"{match['key']}{match['quote'] or ''}{REDACTED}{match['end_quote'] or ''}"
 
 
 def _redact_long_token(match: re.Match[str]) -> str:
@@ -79,17 +92,63 @@ def _redact_long_token(match: re.Match[str]) -> str:
     return REDACTED
 
 
-def scrub_text(text: str) -> str:
-    """Redact URL userinfo and secret-looking values from CLI output strings."""
-    if len(text) > MAX_TEXT:
-        text = text[:MAX_TEXT] + TRUNCATED
+def _scrub_patterns(text: str) -> str:
     text = _URL_USERINFO.sub(rf"\g<scheme>{REDACTED}@", text)
     text = _HEADER_LINE.sub(rf"\g<key>: {REDACTED}", text)
-    text = _QUERY_CODE.sub(rf"\g<1>{REDACTED}", text)
+    text = _QUERY_PARAM.sub(_redact_query_param, text)
     text = _KEY_VALUE.sub(_redact_key_value, text)
     text = _SCHEME_CREDENTIAL.sub(rf"\1 {REDACTED}", text)
     text = _JWT.sub(REDACTED, text)
     return _LONG_TOKEN.sub(_redact_long_token, text)
+
+
+def _trim_incomplete_tail(text: str) -> str:
+    """Drop an incomplete trailing token/URL when pre-slicing oversized inputs."""
+    if not text or text[-1].isspace():
+        return text
+    idx = len(text) - 1
+    while idx >= 0 and not text[idx].isspace():
+        idx -= 1
+    return text[: idx + 1]
+
+
+def scrub_text(text: str) -> str:
+    """Redact URL userinfo and secret-looking values from CLI output strings."""
+    oversized = len(text) > _MAX_SCRUB_INPUT
+    if oversized:
+        text = _trim_incomplete_tail(text[:_MAX_SCRUB_INPUT])
+    scrubbed = _scrub_patterns(text)
+    if oversized or len(scrubbed) > MAX_TEXT:
+        return scrubbed[:MAX_TEXT] + TRUNCATED
+    return scrubbed
+
+
+class _ScrubbingStream:
+    """Line-buffered stream wrapper that scrubs credentials before writing."""
+
+    def __init__(self, target: Any) -> None:
+        self._target = target
+        self._buf = ""
+
+    def write(self, s: str) -> int:
+        if not s:
+            return 0
+        self._buf += s
+        if "\n" in self._buf:
+            lines = self._buf.splitlines(keepends=True)
+            self._buf = "" if lines[-1].endswith("\n") else lines.pop()
+            for line in lines:
+                self._target.write(scrub_text(line))
+        return len(s)
+
+    def flush(self) -> None:
+        if self._buf:
+            self._target.write(scrub_text(self._buf))
+            self._buf = ""
+        self._target.flush()
+
+    def isatty(self) -> bool:
+        return False
 
 
 def _iter_stream_handlers() -> Iterator[logging.StreamHandler[Any]]:
@@ -107,23 +166,48 @@ def _iter_stream_handlers() -> Iterator[logging.StreamHandler[Any]]:
 
 @contextmanager
 def redirect_stdout_to_stderr() -> Generator[None]:
-    """Route stray prints and stdout-bound logging handlers to stderr.
+    """Route stray prints, fd-1 writes, and logging handlers to scrubbed stderr.
 
     Ensures ``--json`` commands emit only a single valid JSON document on stdout
     even when module imports, discovery, or libraries log or print during work.
     """
     original_stdout = sys.stdout
+    original_stderr = sys.stderr
+    scrubbing_stderr = _ScrubbingStream(original_stderr)
     rebound: list[tuple[logging.StreamHandler[Any], Any]] = []
+    targets = {id(original_stdout), id(sys.__stdout__), id(original_stderr), id(sys.__stderr__)}
     for handler in _iter_stream_handlers():
-        if handler.stream is original_stdout or handler.stream is sys.__stdout__:
+        if id(handler.stream) in targets:
             rebound.append((handler, handler.stream))
-            handler.stream = sys.stderr
+            handler.stream = scrubbing_stderr
+
+    saved_stdout_fd: int | None = None
+    stdout_fd: int | None = None
     try:
-        with redirect_stdout(sys.stderr):
+        out_fd = original_stdout.fileno()
+        err_fd = original_stderr.fileno()
+        if out_fd != err_fd:
+            original_stdout.flush()
+            original_stderr.flush()
+            saved_stdout_fd = os.dup(out_fd)
+            stdout_fd = out_fd
+            os.dup2(err_fd, out_fd)
+    except (AttributeError, OSError, io.UnsupportedOperation):
+        saved_stdout_fd = None
+        stdout_fd = None
+
+    try:
+        with redirect_stdout(scrubbing_stderr), redirect_stderr(scrubbing_stderr):
             yield
     finally:
+        scrubbing_stderr.flush()
         for handler, stream in rebound:
             handler.stream = stream
+        if saved_stdout_fd is not None and stdout_fd is not None:
+            try:
+                os.dup2(saved_stdout_fd, stdout_fd)
+            finally:
+                os.close(saved_stdout_fd)
 
 
 def emit_json(payload: dict[str, Any]) -> None:

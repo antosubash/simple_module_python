@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from pathlib import Path
 from typing import Any
 
 from simple_module_cli.commands._json_output import scrub_text
 from simple_module_cli.migrations._migration_support import NO_ALEMBIC_CONFIG, resolve_alembic_ini
+
+_SAFE_DIALECT_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,31}$")
 
 
 def _resolve_database_url() -> str:
@@ -28,8 +31,17 @@ def _resolve_database_url() -> str:
     return absolutize_sqlite_url(url, anchor=find_env_file().parent)
 
 
-def _database_dialect(url: str) -> str:
-    return url.split(":", 1)[0].split("+", 1)[0]
+def _parse_database_dialect(url: str) -> str | None:
+    """Extract a validated SQLAlchemy dialect name, or ``None`` if malformed."""
+    if "://" not in url:
+        return None
+    try:
+        from sqlalchemy.engine import make_url
+
+        backend = make_url(url).get_backend_name()
+    except Exception:
+        return None
+    return backend if _SAFE_DIALECT_RE.fullmatch(backend) else None
 
 
 def _display_path(path: Path | None) -> str | None:
@@ -58,9 +70,28 @@ def _error_payload(
         "current": [],
         "pending_heads": [],
         "extra_current": [],
+        "unknown_current": [],
         "branches": [],
         "error": scrub_text(message),
     }
+
+
+def _classify_status(
+    *,
+    up_to_date: bool,
+    current: list[str],
+    pending_heads: list[str],
+    unknown_current: list[str],
+) -> str:
+    if up_to_date:
+        return "up_to_date"
+    if not current:
+        return "uninitialized"
+    if unknown_current:
+        return "diverged"
+    if pending_heads:
+        return "behind"
+    return "diverged"
 
 
 def collect_migration_status(config: Path | None = None) -> tuple[int, dict[str, Any]]:
@@ -80,55 +111,58 @@ def collect_migration_status(config: Path | None = None) -> tuple[int, dict[str,
             ini=ini,
         )
 
-    database_url = _resolve_database_url()
-    dialect = _database_dialect(database_url)
-
+    dialect: str | None = None
     try:
+        database_url = _resolve_database_url()
+        dialect = _parse_database_dialect(database_url)
+        if dialect is None:
+            return 1, _error_payload("Invalid database URL configuration.", dialect=None, ini=ini)
+
         script = ScriptDirectory.from_config(Config(str(ini)))
-        state = asyncio.run(read_migration_state(database_url, ini))
+        state = asyncio.run(read_migration_state(database_url, ini, script=script))
+        if state is None:
+            return 0, {
+                "ok": True,
+                "status": "no_revisions",
+                "up_to_date": True,
+                "database_dialect": dialect,
+                "alembic_ini": _display_path(ini),
+                "heads": [],
+                "current": [],
+                "pending_heads": [],
+                "extra_current": [],
+                "unknown_current": [],
+                "branches": [],
+                "error": None,
+            }
+
+        heads = sorted(state.heads)
+        current = sorted(state.current)
+        pending_heads = sorted(state.heads - state.current)
+        extra_current = sorted(state.current - state.heads)
+        known_revisions = {rev.revision for rev in script.walk_revisions()}
+        unknown_current = [rev_id for rev_id in extra_current if rev_id not in known_revisions]
+        up_to_date = state.current == state.heads
+        status = _classify_status(
+            up_to_date=up_to_date,
+            current=current,
+            pending_heads=pending_heads,
+            unknown_current=unknown_current,
+        )
+
+        branches: list[dict[str, Any]] = []
+        for rev_id in heads:
+            rev = script.get_revision(rev_id)
+            branches.append(
+                {
+                    "revision": rev_id,
+                    "labels": sorted(rev.branch_labels) if rev is not None else [],
+                    "applied": rev_id in state.current,
+                    "description": scrub_text(rev.doc) if rev is not None and rev.doc else "",
+                }
+            )
     except Exception as exc:
         return 1, _error_payload(str(exc), dialect=dialect, ini=ini)
-
-    if state is None:
-        return 0, {
-            "ok": True,
-            "status": "no_revisions",
-            "up_to_date": True,
-            "database_dialect": dialect,
-            "alembic_ini": _display_path(ini),
-            "heads": [],
-            "current": [],
-            "pending_heads": [],
-            "extra_current": [],
-            "branches": [],
-            "error": None,
-        }
-
-    heads = sorted(state.heads)
-    current = sorted(state.current)
-    pending_heads = sorted(state.heads - state.current)
-    extra_current = sorted(state.current - state.heads)
-    up_to_date = state.current == state.heads
-    if up_to_date:
-        status = "up_to_date"
-    elif not state.current:
-        status = "uninitialized"
-    elif pending_heads:
-        status = "behind"
-    else:
-        status = "diverged"
-
-    branches: list[dict[str, Any]] = []
-    for rev_id in heads:
-        rev = script.get_revision(rev_id)
-        branches.append(
-            {
-                "revision": rev_id,
-                "labels": sorted(rev.branch_labels) if rev is not None else [],
-                "applied": rev_id in state.current,
-                "description": scrub_text(rev.doc) if rev is not None and rev.doc else "",
-            }
-        )
 
     return 0, {
         "ok": True,
@@ -140,6 +174,7 @@ def collect_migration_status(config: Path | None = None) -> tuple[int, dict[str,
         "current": current,
         "pending_heads": pending_heads,
         "extra_current": extra_current,
+        "unknown_current": unknown_current,
         "branches": branches,
         "error": None,
     }
@@ -147,11 +182,12 @@ def collect_migration_status(config: Path | None = None) -> tuple[int, dict[str,
 
 def format_migration_status_human(payload: dict[str, Any]) -> str:
     """Format a successful migration status payload for terminal output."""
+    applied_heads = len(set(payload["heads"]) & set(payload["current"]))
     lines = [
         f"Status: {payload['status']}",
         f"Dialect: {payload['database_dialect']}",
         f"Config: {payload['alembic_ini']}",
-        f"Heads: {len(payload['heads'])} ({len(payload['current'])} applied, "
+        f"Heads: {len(payload['heads'])} ({applied_heads} applied, "
         f"{len(payload['pending_heads'])} pending)",
     ]
     for branch in payload["branches"]:
@@ -159,6 +195,11 @@ def format_migration_status_human(payload: dict[str, Any]) -> str:
         labels = f" ({', '.join(branch['labels'])})" if branch["labels"] else ""
         desc = f" — {branch['description']}" if branch["description"] else ""
         lines.append(f"  [{state_tag}] {branch['revision']}{labels}{desc}")
-    if payload["extra_current"]:
-        lines.append(f"  [unknown] {', '.join(payload['extra_current'])}")
+    unknown_set = set(payload.get("unknown_current", ()))
+    ancestors = [rev for rev in payload["extra_current"] if rev not in unknown_set]
+    unknowns = [rev for rev in payload["extra_current"] if rev in unknown_set]
+    if ancestors:
+        lines.append(f"  [ancestor] {', '.join(ancestors)}")
+    if unknowns:
+        lines.append(f"  [unknown] {', '.join(unknowns)}")
     return "\n".join(lines)

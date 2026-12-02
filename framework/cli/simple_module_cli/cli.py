@@ -20,6 +20,7 @@ from typing import Annotated
 
 import typer
 
+from simple_module_cli.commands._json_output import redirect_stdout_to_stderr
 from simple_module_cli.commands.add_cmd import add_module, run_add
 from simple_module_cli.commands.dev_cmd import dev_command
 from simple_module_cli.commands.docker_cmd import docker_app
@@ -221,7 +222,8 @@ def create_module(
         )
 
 
-discover_and_mount(app)
+with redirect_stdout_to_stderr():
+    discover_and_mount(app)
 
 
 def main() -> None:

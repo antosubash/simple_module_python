@@ -13,7 +13,7 @@ from simple_module_cli.commands._json_output import (
     redirect_stdout_to_stderr,
     scrub_text,
 )
-from simple_module_cli.sources._project_cli_check import app_framework_pin, running_cli
+from simple_module_cli.sources._project_cli_check import missing_core_message
 from simple_module_cli.tooling._module_host import (
     ModuleInfo,
     ensure_verify_host,
@@ -91,16 +91,6 @@ def build_command(
     run_build(read_module_info(Path.cwd()), fresh=fresh)
 
 
-def _missing_core_message() -> str:
-    if app_framework_pin(Path.cwd()) is None:
-        return "smpy module list needs simple_module_core; run it inside a project."
-    return (
-        f"this smpy ({running_cli()}) is not installed in this project's venv, "
-        "so it cannot see the app's modules. Run `uv sync --all-packages`, "
-        "then `uv run smpy module list`."
-    )
-
-
 def _module_list_error(message: str) -> dict[str, Any]:
     return {
         "ok": False,
@@ -113,6 +103,7 @@ def _module_list_error(message: str) -> dict[str, Any]:
 
 def _collect_module_list() -> tuple[int, dict[str, Any]]:
     try:
+        from simple_module_core.modules._auth_providers import provides_auth
         from simple_module_core.modules.discovery import (
             discover_modules,
             get_module_package_name,
@@ -122,10 +113,10 @@ def _collect_module_list() -> tuple[int, dict[str, Any]]:
         )
         from simple_module_core.runtime.exceptions import CircularDependencyError
     except ImportError:
-        return 1, _module_list_error(_missing_core_message())
+        return 1, _module_list_error(missing_core_message("smpy module list"))
 
     try:
-        discovered = discover_modules()
+        discovered = discover_modules(strict=True)
         active = select_auth_provider(discovered, resolve_auth_provider())
         active_ids = {id(mod) for mod in active}
         try:
@@ -151,7 +142,7 @@ def _collect_module_list() -> tuple[int, dict[str, Any]]:
             "admin_view_prefix": scrub_text(str(mod.meta.admin_view_prefix)),
             "depends_on": [scrub_text(str(dep)) for dep in mod.meta.depends_on],
             "optional_depends_on": [scrub_text(str(dep)) for dep in mod.meta.optional_depends_on],
-            "provides_auth": bool(mod.meta.provides_auth),
+            "provides_auth": bool(provides_auth(mod)),
             "i18n_audience": scrub_text(str(mod.meta.i18n_audience)),
         }
         for mod in ordered
