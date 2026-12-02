@@ -6,6 +6,7 @@ import asyncio
 from datetime import UTC, datetime
 
 import pytest
+from simple_module_core.runtime.context import execution_context, sm_context
 from simple_module_core.runtime.correlation import correlation_id
 from simple_module_core.runtime.leases import InProcessLeaseBackend, configure_leases, lease
 from simple_module_core.runtime.schedule import ScheduleContext, ScheduledJob
@@ -34,6 +35,8 @@ async def test_platform_job_runs_with_no_tenant_fresh_correlation_and_cleared_us
         observed["cid"] = correlation_id.get()
         observed["ctx_cid"] = ctx.correlation_id
         observed["ctx_tenant"] = ctx.tenant_id
+        observed["schedule_ctx"] = sm_context.get("schedule")
+        observed["leaked_ctx"] = sm_context.get("ambient")
 
     app.state.sm.schedules.register(
         ScheduledJob(
@@ -48,7 +51,7 @@ async def test_platform_job_runs_with_no_tenant_fresh_correlation_and_cleared_us
 
     user_tok = current_user_id.set("leaked-user")
     try:
-        with tenant_context("leaked-tenant"):
+        with execution_context(public={"ambient": "leaked"}), tenant_context("leaked-tenant"):
             result = await run_scheduled_job(app, "test.platform")
     finally:
         current_user_id.reset(user_tok)
@@ -60,6 +63,8 @@ async def test_platform_job_runs_with_no_tenant_fresh_correlation_and_cleared_us
     assert observed["cid"] == observed["ctx_cid"]
     assert observed["cid"] != ""
     assert observed["ctx_tenant"] is None
+    assert observed["schedule_ctx"] == "test.platform"
+    assert observed["leaked_ctx"] is None
 
 
 async def test_per_tenant_job_isolates_tenants_and_failures(app, monkeypatch) -> None:
@@ -71,6 +76,9 @@ async def test_per_tenant_job_isolates_tenants_and_failures(app, monkeypatch) ->
     monkeypatch.setattr(app.state, "active_tenants", active, raising=False)
 
     async def handler(ctx: ScheduleContext) -> None:
+        assert sm_context.get("tenant_marker") is None
+        assert sm_context.get("schedule") == "test.per_tenant"
+        sm_context.put("tenant_marker", ctx.tenant_id or "")
         seen.append((ctx.tenant_id, current_tenant_id.get()))
         if ctx.tenant_id == "tenant-b":
             raise ValueError("tenant-b boom")

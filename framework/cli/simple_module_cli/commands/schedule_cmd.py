@@ -8,14 +8,17 @@ standalone ``simple_module_cli`` package stays free of framework dependencies
 from __future__ import annotations
 
 import asyncio
-import json
-import logging
 import os
-import sys
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
+
+from simple_module_cli.commands._json_output import (
+    emit_json,
+    redirect_stdout_to_stderr,
+    scrub_text,
+)
 
 schedule_app = typer.Typer(help="Inspect and run scheduled jobs.", no_args_is_help=True)
 
@@ -26,19 +29,6 @@ _AppOption = Annotated[
         help="Import path 'module:factory' (or 'module:app') for a custom host app.",
     ),
 ]
-
-
-def _configure_stderr_logging() -> None:
-    """Route Python logging to stderr so stdout stays machine-readable."""
-    root = logging.getLogger()
-    if not root.handlers:
-        handler = logging.StreamHandler(sys.stderr)
-        handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
-        root.addHandler(handler)
-    else:
-        for handler in root.handlers:
-            if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stdout:
-                handler.stream = sys.stderr
 
 
 def _project_root(*, set_env: bool = True) -> Path:
@@ -52,13 +42,11 @@ def _build_app(project_root: Path, *, offline: bool) -> Any:
     try:
         from simple_module_core.settings.dotenv import load_dotenv_into_environ
         from simple_module_hosting import create_app, merge_host_settings
-    except ImportError:
-        typer.echo(
-            "error: simple_module_hosting is not installed — run this from a host "
-            "project (`uv run smpy schedule ...`).",
-            err=True,
-        )
-        raise typer.Exit(code=1) from None
+    except ImportError as exc:
+        raise RuntimeError(
+            "simple_module_hosting is not installed — run this from a host "
+            "project (`uv run smpy schedule ...`)."
+        ) from exc
 
     def warn(reason: str) -> None:
         typer.echo(f"warning: {reason}", err=True)
@@ -84,15 +72,39 @@ def _load_app(app_spec: str | None, *, offline: bool) -> Any:
 def _serialize_job(job: Any) -> dict[str, Any]:
     """Allowlisted JSON projection of a ScheduledJob."""
     return {
-        "name": job.name,
-        "module": job.module,
-        "scope": job.scope,
+        "name": scrub_text(str(job.name)),
+        "module": scrub_text(str(job.module)) if job.module is not None else None,
+        "scope": scrub_text(str(job.scope)),
         "interval_seconds": job.interval_seconds,
         "ttl": job.ttl,
         "timeout": job.timeout,
-        "run_on_shutdown": job.run_on_shutdown,
+        "run_on_shutdown": bool(job.run_on_shutdown),
         "jitter_fraction": job.jitter_fraction,
-        "description": job.description,
+        "description": scrub_text(str(job.description)),
+    }
+
+
+def _schedule_list_error(message: str) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "count": 0,
+        "schedules": [],
+        "error": scrub_text(message),
+    }
+
+
+def _collect_schedule_list(app_factory: str | None) -> tuple[int, dict[str, Any]]:
+    try:
+        host_app = _load_app(app_factory, offline=True)
+        jobs = host_app.state.sm.schedules.all()
+        items = [_serialize_job(job) for job in jobs]
+    except Exception as exc:
+        return 1, _schedule_list_error(str(exc))
+    return 0, {
+        "ok": True,
+        "count": len(items),
+        "schedules": items,
+        "error": None,
     }
 
 
@@ -105,20 +117,25 @@ def list_schedules(
     app_factory: _AppOption = None,
 ) -> None:
     """List every scheduled job registered by the host and its modules."""
-    _configure_stderr_logging()
-    host_app = _load_app(app_factory, offline=True)
-    jobs = host_app.state.sm.schedules.all()
     if json_output:
-        typer.echo(json.dumps([_serialize_job(job) for job in jobs], indent=2))
-        return
-    if not jobs:
+        with redirect_stdout_to_stderr():
+            code, payload = _collect_schedule_list(app_factory)
+        emit_json(payload)
+        raise typer.Exit(code)
+
+    code, payload = _collect_schedule_list(app_factory)
+    if code != 0:
+        typer.echo(f"error: {payload['error']}", err=True)
+        raise typer.Exit(code)
+    items = payload["schedules"]
+    if not items:
         typer.echo("No scheduled jobs registered.")
         return
-    for job in jobs:
-        owner = f" ({job.module})" if job.module else ""
+    for item in items:
+        owner = f" ({item['module']})" if item["module"] else ""
         typer.echo(
-            f"{job.name}{owner}  scope={job.scope}  interval={job.interval_seconds}s  "
-            f"timeout={job.timeout}s  ttl={job.ttl}s"
+            f"{item['name']}{owner}  scope={item['scope']}  interval={item['interval_seconds']}s  "
+            f"timeout={item['timeout']}s  ttl={item['ttl']}s"
         )
 
 
@@ -138,8 +155,11 @@ def run_schedules(
     app_factory: _AppOption = None,
 ) -> None:
     """Run due scheduled jobs (or a single ``--job``) and exit."""
-    _configure_stderr_logging()
-    host_app = _load_app(app_factory, offline=False)
+    try:
+        host_app = _load_app(app_factory, offline=False)
+    except Exception as exc:
+        typer.echo(f"error: {scrub_text(str(exc))}", err=True)
+        raise typer.Exit(code=1) from None
     if job is not None and host_app.state.sm.schedules.get(job) is None:
         typer.echo(f"error: unknown scheduled job {job!r}", err=True)
         raise typer.Exit(code=1)

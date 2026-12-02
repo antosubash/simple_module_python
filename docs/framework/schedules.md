@@ -68,7 +68,7 @@ Every `ScheduledJob` validates at registration time:
 
 - **Fail-closed leases.** Every run acquires `lease(f"schedule:{job.name}", ttl=job.ttl, blocking=False)` through `simple_module_core.runtime.leases`. If the lease is held elsewhere or the lease backend errors, the run is skipped and logged at `WARNING`; a job never executes without a lease.
 - **Hard timeout.** Execution is bounded by `asyncio.wait_for(..., timeout=job.timeout)`.
-- **Fresh request-free context.** Each run binds a fresh `correlation_id` and sets `current_user_id = None`.
+- **Fresh request-free context.** Each run binds a fresh `correlation_id`, sets `current_user_id = None`, and enters an isolated `ExecutionContext` (`sm_context`) with `public={"schedule": job.name}` (scoped per tenant for `per_tenant` jobs so context values never leak across tenants).
 - **Strict tenant isolation.**
   - `scope="platform"` runs inside `no_tenant()`. Handlers that intentionally read across tenants must explicitly opt into `all_tenants()`.
   - `scope="per_tenant"` discovers active tenant IDs via `active_tenants(app)` (installed by `tenants`, or `[default_tenant_id]` in single-tenant mode; fails closed to `[]` under `multi_tenant` with no provider). Each tenant runs inside `tenant_context(tid)` with its own DB session and exception isolation so one failing tenant is logged/reported to Sentry without aborting other tenants.

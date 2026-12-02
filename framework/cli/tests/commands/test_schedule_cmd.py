@@ -59,19 +59,24 @@ def test_schedule_list_json_emits_allowlisted_fields_on_stdout(monkeypatch) -> N
     res = runner.invoke(cli_app, ["schedule", "list", "--json"])
     assert res.exit_code == 0, res.output
     data = json.loads(res.stdout)
-    assert data == [
-        {
-            "name": "demo.sync",
-            "module": "Demo",
-            "scope": "per_tenant",
-            "interval_seconds": 120.0,
-            "ttl": 60.0,
-            "timeout": 30.0,
-            "run_on_shutdown": False,
-            "jitter_fraction": 0.1,
-            "description": "Sync demo records",
-        }
-    ]
+    assert data == {
+        "ok": True,
+        "count": 1,
+        "schedules": [
+            {
+                "name": "demo.sync",
+                "module": "Demo",
+                "scope": "per_tenant",
+                "interval_seconds": 120.0,
+                "ttl": 60.0,
+                "timeout": 30.0,
+                "run_on_shutdown": False,
+                "jitter_fraction": 0.1,
+                "description": "Sync demo records",
+            }
+        ],
+        "error": None,
+    }
 
 
 def test_schedule_run_executes_named_job_and_rejects_unknown(monkeypatch) -> None:

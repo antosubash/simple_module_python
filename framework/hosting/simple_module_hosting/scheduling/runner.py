@@ -10,6 +10,7 @@ from datetime import datetime
 
 from fastapi import FastAPI
 from simple_module_core.access.tenancy import TenancyMode, active_tenants
+from simple_module_core.runtime.context import execution_context
 from simple_module_core.runtime.correlation import correlation_id
 from simple_module_core.runtime.datetimes import utcnow
 from simple_module_core.runtime.leases import lease
@@ -132,7 +133,7 @@ async def _execute_job_body(
             app=app, db=None, job=job, tenant_id=tid, correlation_id=cid, now=started_at
         )
         try:
-            with tenant_context(tid):
+            with execution_context(public={"schedule": job.name}), tenant_context(tid):
                 await _invoke_in_session(app, job, base_ctx)
         except Exception as exc:
             tenant_results[tid] = type(exc).__name__
@@ -191,24 +192,30 @@ async def run_scheduled_job(app: FastAPI, job: ScheduledJob | str) -> ScheduleRu
     status: ScheduleRunStatus = "succeeded"
     error: str | None = None
     try:
-        await asyncio.wait_for(
-            _execute_job_body(
-                app, resolved, cid=cid, started_at=started_at, tenant_results=tenant_results
-            ),
-            timeout=resolved.timeout,
-        )
-        failed_tenants = {k: v for k, v in tenant_results.items() if v != "ok"}
-        if failed_tenants:
-            status = "failed"
-            error = f"{len(failed_tenants)} tenant(s) failed"
-    except TimeoutError as exc:
-        status = "timed_out"
-        error = f"timed out after {resolved.timeout}s"
-        _report_exception(exc, job_name=resolved.name, tenant_id=None)
-    except Exception as exc:
-        status = "failed"
-        error = type(exc).__name__
-        _report_exception(exc, job_name=resolved.name, tenant_id=None)
+        with execution_context(public={"schedule": resolved.name}):
+            try:
+                await asyncio.wait_for(
+                    _execute_job_body(
+                        app,
+                        resolved,
+                        cid=cid,
+                        started_at=started_at,
+                        tenant_results=tenant_results,
+                    ),
+                    timeout=resolved.timeout,
+                )
+                failed_tenants = {k: v for k, v in tenant_results.items() if v != "ok"}
+                if failed_tenants:
+                    status = "failed"
+                    error = f"{len(failed_tenants)} tenant(s) failed"
+            except TimeoutError as exc:
+                status = "timed_out"
+                error = f"timed out after {resolved.timeout}s"
+                _report_exception(exc, job_name=resolved.name, tenant_id=None)
+            except Exception as exc:
+                status = "failed"
+                error = type(exc).__name__
+                _report_exception(exc, job_name=resolved.name, tenant_id=None)
     finally:
         current_user_id.reset(user_token)
         correlation_id.reset(cid_token)
