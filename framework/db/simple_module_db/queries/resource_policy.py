@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, Any
 from simple_module_core.access.resources import ACTION_VIEW, ResourcePolicy, ResourcePrincipal
 from sqlalchemy import false, inspect, or_
 
+from simple_module_db.queries._resource_can import resolve_can, resolve_can_map
+
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.sql.elements import ColumnElement
@@ -154,5 +156,7 @@ __all__ = [
     "OwnedResourcePolicy",
     "ShareExists",
     "load_authorized",
+    "resolve_can",
+    "resolve_can_map",
     "select_by_id",
 ]
