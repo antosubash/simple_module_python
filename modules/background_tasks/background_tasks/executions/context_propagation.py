@@ -106,6 +106,13 @@ def _decode_header_public(raw: Any) -> dict[str, Primitive]:
     return {}
 
 
+def _propagatable_public() -> dict[str, Primitive]:
+    if not sm_context.public:
+        return {}
+    filtered = {k: v for k, v in sm_context.public.items() if k not in _TASK_IDENTITY_KEYS}
+    return scrub_propagated_public(filtered) if filtered else {}
+
+
 def stamp_context(headers: dict[str, Any] | None) -> None:
     """Attach validated ``correlation_id`` and JSON ``sm_context.public`` onto Celery headers."""
     if headers is None:
@@ -120,7 +127,7 @@ def stamp_context(headers: dict[str, Any] | None) -> None:
         else:
             headers.pop(CORRELATION_ID_HEADER, None)
 
-    active_public = scrub_propagated_public(sm_context.public) if sm_context.public else {}
+    active_public = _propagatable_public()
     existing_public = (
         _decode_header_public(headers[PUBLIC_CONTEXT_HEADER])
         if PUBLIC_CONTEXT_HEADER in headers
@@ -182,12 +189,7 @@ def pack_outbox_context(
     if OUTBOX_CONTEXT_KEY in payload or OUTBOX_CONTEXT_KEY in reserved_fields:
         return payload
     cid = validated_correlation_id(correlation_id.get(""))
-    raw_public = (
-        {k: v for k, v in sm_context.public.items() if k not in _TASK_IDENTITY_KEYS}
-        if sm_context.public
-        else {}
-    )
-    public = scrub_propagated_public(raw_public) if raw_public else {}
+    public = _propagatable_public()
     if cid is None and not public:
         return payload
     meta: dict[str, Any] = {_OUTBOX_ENVELOPE_KEY: _OUTBOX_ENVELOPE_VERSION}
@@ -244,7 +246,7 @@ def restored_outbox_context(cid: str | None, public: Mapping[str, Primitive]) ->
 def bind_current_context[T](fn: Callable[[], T]) -> Callable[[], T]:
     """Capture current correlation ID and scrubbed public context for deferred publishes."""
     cid = validated_correlation_id(correlation_id.get("")) or ""
-    public = scrub_propagated_public(sm_context.public) if sm_context.public else {}
+    public = _propagatable_public()
 
     def wrapped() -> T:
         cid_token = correlation_id.set(cid)
