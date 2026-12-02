@@ -234,6 +234,37 @@ async def test_root_path_prefix_preserved_in_builder_and_verification() -> None:
         resp = await client.get(minted)
     assert resp.status_code == 200
 
+    # Proxy-stripped mode: app.root_path="/portal" while forwarded scope["path"] omits it.
+    app_stripped = make_signed_url_app(public=True, tenant_id="tenant-1")
+    app_stripped.root_path = "/portal"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_stripped), base_url="https://app.example.com"
+    ) as client:
+        mint2 = await client.get("/api/signed/mint-url")
+        assert mint2.status_code == 200
+        minted2 = mint2.json()["url"]
+        assert minted2.startswith("/portal/api/signed/download?")
+        downstream = minted2.removeprefix("/portal")
+        assert (await client.get(downstream)).status_code == 200
+
+    # Query-bearing path equal to root_path must not double the prefix.
+    from starlette.requests import Request as StarletteRequest
+
+    fake_req = StarletteRequest(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/portal",
+            "root_path": "/portal",
+            "headers": [],
+            "app": app,
+        }
+    )
+    built = build_temporary_signed_url(
+        "/portal?download=1", purpose="x.read", expires_in=60, request=fake_req
+    )
+    assert urlsplit(built).path == "/portal"
+
 
 def test_malformed_previous_secret_keys_error_omits_secret_value(
     monkeypatch: pytest.MonkeyPatch,

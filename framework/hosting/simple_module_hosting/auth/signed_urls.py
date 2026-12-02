@@ -82,6 +82,18 @@ def resolve_signed_url_origin(
     return ""
 
 
+def _apply_root_path(path: str, request: Request | None, *, has_query: bool) -> str:
+    if request is None:
+        return path
+    root_path = (request.scope.get("root_path") or "").rstrip("/")
+    if not root_path:
+        return path
+    path_only = urlsplit(path).path if has_query else path
+    if path_only == root_path or path_only.startswith(f"{root_path}/"):
+        return path
+    return f"{root_path}{path}"
+
+
 def _prepare_target(
     path: str,
     *,
@@ -98,14 +110,7 @@ def _prepare_target(
     normalized_path = path if path.startswith("/") else f"/{path}"
     if safe_next_or_none(normalized_path) is None:
         raise ValueError("Signed URL path must be a safe same-site relative path")
-    if request is not None:
-        root_path = (request.scope.get("root_path") or "").rstrip("/")
-        if (
-            root_path
-            and normalized_path != root_path
-            and not normalized_path.startswith(f"{root_path}/")
-        ):
-            normalized_path = f"{root_path}{normalized_path}"
+    normalized_path = _apply_root_path(normalized_path, request, has_query=True)
     resolved_origin = resolve_signed_url_origin(request=request, app=app, origin=origin)
     target_url = f"{resolved_origin}{normalized_path}" if resolved_origin else normalized_path
 
@@ -249,6 +254,7 @@ class RequiresSignedUrl:
         )
         raw_query = request.scope.get("query_string", b"")
         query_str = raw_query.decode("latin-1") if isinstance(raw_query, bytes) else str(raw_query)
+        public_path = _apply_root_path(request.scope.get("path", "/"), request, has_query=False)
         try:
             return verify_signed_url(
                 secrets=secrets,
@@ -256,7 +262,7 @@ class RequiresSignedUrl:
                 method=method,
                 tenant_id=tenant_id,
                 allow_permanent=self.allow_permanent,
-                path=request.scope.get("path", "/"),
+                path=public_path,
                 query=query_str,
             )
         except SignedUrlError as exc:
