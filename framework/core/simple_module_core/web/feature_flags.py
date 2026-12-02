@@ -99,7 +99,8 @@ class FeatureFlagRegistry:
         return list(self._flags.values())
 
 
-def _flag_name(flag: FeatureFlagDefinition | str) -> str:
+def flag_name(flag: FeatureFlagDefinition | str) -> str:
+    """Return the string flag key for a ``FeatureFlagDefinition`` or raw name."""
     return flag.name if isinstance(flag, FeatureFlagDefinition) else flag
 
 
@@ -112,7 +113,7 @@ def is_flag_enabled(request: Request, flag: FeatureFlagDefinition | str) -> bool
     definition default.
     """
     registry: FeatureFlagRegistry = request.app.state.sm.feature_flags
-    return registry.is_enabled(_flag_name(flag), tenant_id=request_tenant_id(request))
+    return registry.is_enabled(flag_name(flag), tenant_id=request_tenant_id(request))
 
 
 def flag_enabled(flag: FeatureFlagDefinition | str) -> Callable[[Request], bool]:
@@ -171,7 +172,7 @@ def feature_flag(
         @feature_flag(FLAG_BULK_IMPORT)
         async def bulk_import(request: Request, payload: Payload): ...
     """
-    name = _flag_name(flag)
+    name = flag_name(flag)
 
     def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
         sig = inspect.signature(fn, eval_str=True)

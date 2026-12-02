@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 
 import pytest
 from simple_module_core.runtime.datetimes import utcnow
 from simple_module_test import TestClock
+
+
+class _NullOffsetTz(tzinfo):
+    def utcoffset(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def dst(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        return None
 
 
 def test_freeze_advance_and_reset(clock: TestClock) -> None:
@@ -47,6 +59,8 @@ def test_freeze_rejects_naive_datetimes(clock: TestClock) -> None:
         clock.freeze(datetime(2026, 1, 1, 12, 0))
     with pytest.raises(ValueError, match="timezone-aware"):
         clock.freeze("2026-01-01T12:00:00")
+    with pytest.raises(ValueError, match="timezone-aware"):
+        clock.freeze(datetime(2026, 1, 1, 12, 0, tzinfo=_NullOffsetTz()))
 
 
 def test_advance_before_freeze_auto_freezes(clock: TestClock) -> None:
@@ -86,3 +100,36 @@ def test_clock_teardown_part_1_freezes_without_explicit_reset(clock: TestClock) 
 
 def test_clock_teardown_part_2_sees_live_time() -> None:
     assert utcnow() != datetime(2020, 1, 1, tzinfo=UTC)
+
+
+async def test_clock_freeze_in_async_test_tears_down_cleanly(clock: TestClock) -> None:
+    frozen = datetime(2026, 4, 1, 9, 0, tzinfo=UTC)
+    clock.freeze(frozen)
+    await asyncio.sleep(0)
+    assert utcnow() == frozen
+    clock.advance(minutes=10)
+    assert utcnow() == frozen + timedelta(minutes=10)
+    # Intentionally do not call clock.reset(): fixture teardown must succeed.
+
+
+async def test_clock_reset_in_parent_lets_child_task_read_live_utc(clock: TestClock) -> None:
+    frozen = datetime(2020, 1, 1, tzinfo=UTC)
+    clock.freeze(frozen)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def _child() -> tuple[datetime, datetime]:
+        first = utcnow()
+        started.set()
+        await release.wait()
+        return first, utcnow()
+
+    task = asyncio.create_task(_child())
+    await started.wait()
+    clock.reset()
+    release.set()
+
+    before_reset, after_reset = await task
+    assert before_reset == frozen
+    assert after_reset != frozen
+    assert abs((after_reset - datetime.now(UTC)).total_seconds()) < 5

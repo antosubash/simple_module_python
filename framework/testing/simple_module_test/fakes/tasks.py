@@ -1,9 +1,10 @@
 """Background task capture fixture.
 
-Soft-imports ``background_tasks`` (mirroring ``_bootstrap_eager_celery`` in
-``plugin.py``) and intercepts ``enqueue_after_commit`` and Celery dispatch so
-tests can assert on enqueued tasks without executing them eagerly or talking
-to a broker.
+Soft-imports ``celery`` and intercepts dispatch at the Celery boundary
+(``Celery.send_task``, ``Task.apply_async``, ``Signature.apply_async``) so
+tests can assert on enqueued tasks without executing eager task bodies or
+talking to a broker — while preserving ``enqueue_after_commit`` transaction
+commit/rollback semantics and keeping zero dependency on plugin modules.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ def _task_name(task: Any) -> str:
 
 @dataclass(frozen=True)
 class RecordedTaskCall:
-    """One recorded background task enqueue or Celery dispatch."""
+    """One recorded Celery task dispatch."""
 
     name: str
     args: tuple[Any, ...] = ()
@@ -41,16 +42,13 @@ class RecordedTaskCall:
 
 
 class CapturedTasks:
-    """Recorder for ``enqueue_after_commit`` and Celery ``send_task``/``apply_async``."""
+    """Recorder for Celery ``send_task`` / ``apply_async`` dispatches."""
 
     def __init__(self) -> None:
         self.calls: list[RecordedTaskCall] = []
 
     def __len__(self) -> int:
         return len(self.calls)
-
-    def __bool__(self) -> bool:
-        return bool(self.calls)
 
     def clear(self) -> None:
         """Forget all recorded calls so far."""
@@ -60,14 +58,14 @@ class CapturedTasks:
         self,
         task: Any,
         *,
-        args: Sequence[Any] = (),
+        args: Sequence[Any] | None = None,
         kwargs: Mapping[str, Any] | None = None,
         task_id: str | None = None,
         options: Mapping[str, Any] | None = None,
     ) -> RecordedTaskCall:
         call = RecordedTaskCall(
             name=_task_name(task),
-            args=tuple(args),
+            args=tuple(args) if args else (),
             kwargs=dict(kwargs) if kwargs else {},
             task=task,
             task_id=task_id or str(uuid.uuid4()),
@@ -76,10 +74,12 @@ class CapturedTasks:
         self.calls.append(call)
         return call
 
+    def _for_task_name(self, target: str) -> list[RecordedTaskCall]:
+        return [c for c in self.calls if c.name == target]
+
     def for_task(self, task: Any) -> list[RecordedTaskCall]:
         """Return every recorded call whose task name matches *task*."""
-        target = _task_name(task)
-        return [c for c in self.calls if c.name == target]
+        return self._for_task_name(_task_name(task))
 
     def assert_enqueued(
         self,
@@ -91,7 +91,7 @@ class CapturedTasks:
     ) -> list[RecordedTaskCall]:
         """Assert that *task* was enqueued (optionally matching *args*, *kwargs*, *count*)."""
         target = _task_name(task)
-        matches = self.for_task(target)
+        matches = self._for_task_name(target)
         if args is not None:
             expected_args = tuple(args)
             matches = [c for c in matches if c.args == expected_args]
@@ -122,7 +122,7 @@ class CapturedTasks:
                 raise AssertionError(f"Expected no tasks to be enqueued; recorded={recorded!r}")
             return
         target = _task_name(task)
-        matches = self.for_task(target)
+        matches = self._for_task_name(target)
         if matches:
             raise AssertionError(
                 f"Expected task {target!r} not to be enqueued, but saw {len(matches)} call(s)"
@@ -131,15 +131,14 @@ class CapturedTasks:
 
 @pytest.fixture
 def captured_tasks(monkeypatch: pytest.MonkeyPatch) -> CapturedTasks:
-    """Capture ``enqueue_after_commit`` and Celery task dispatches without executing them.
+    """Capture Celery task dispatches without executing them.
 
-    Soft-imports ``background_tasks`` and ``celery``; yields an empty recorder
-    when neither is installed.
+    Intercepts ``Celery.send_task``, ``Task.apply_async``, and
+    ``Signature.apply_async`` so ``enqueue_after_commit`` retains full
+    transaction commit/rollback semantics while eager task bodies do not run.
+    Soft-imports ``celery``; yields an empty recorder when Celery is absent.
     """
     captured = CapturedTasks()
-
-    def _enqueue_after_commit(db: Any, task: Any, *args: Any, **kwargs: Any) -> str:
-        return captured.record(task, args=args, kwargs=kwargs).task_id
 
     def _send_task(
         self: Any,
@@ -157,8 +156,8 @@ def captured_tasks(monkeypatch: pytest.MonkeyPatch) -> CapturedTasks:
             options["eta"] = eta
         call = captured.record(
             name,
-            args=tuple(args or ()),
-            kwargs=kwargs or {},
+            args=args,
+            kwargs=kwargs,
             task_id=task_id,
             options=options,
         )
@@ -178,25 +177,41 @@ def captured_tasks(monkeypatch: pytest.MonkeyPatch) -> CapturedTasks:
         del producer, link, link_error, shadow
         call = captured.record(
             self,
-            args=tuple(args or ()),
-            kwargs=kwargs or {},
+            args=args,
+            kwargs=kwargs,
             task_id=task_id,
             options=options,
         )
         return SimpleNamespace(id=call.task_id)
 
-    with contextlib.suppress(ImportError):
-        import background_tasks
-        from background_tasks.executions import after_commit as after_commit_mod
-
-        monkeypatch.setattr(background_tasks, "enqueue_after_commit", _enqueue_after_commit)
-        monkeypatch.setattr(after_commit_mod, "enqueue_after_commit", _enqueue_after_commit)
+    def _signature_apply_async(
+        self: Any,
+        args: Any = None,
+        kwargs: Any = None,
+        route_name: Any = None,
+        **options: Any,
+    ) -> Any:
+        del route_name
+        merged_args = (*tuple(self.args or ()), *tuple(args or ()))
+        merged_kwargs = {**(self.kwargs or {}), **(kwargs or {})}
+        merged_options = {**(self.options or {}), **options}
+        task_id = merged_options.pop("task_id", None)
+        call = captured.record(
+            self,
+            args=merged_args,
+            kwargs=merged_kwargs,
+            task_id=task_id,
+            options=merged_options,
+        )
+        return SimpleNamespace(id=call.task_id)
 
     with contextlib.suppress(ImportError):
         from celery import Celery, Task
+        from celery.canvas import Signature
 
         monkeypatch.setattr(Celery, "send_task", _send_task)
         monkeypatch.setattr(Task, "apply_async", _apply_async)
+        monkeypatch.setattr(Signature, "apply_async", _signature_apply_async)
 
     return captured
 

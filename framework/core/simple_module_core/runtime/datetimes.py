@@ -20,9 +20,19 @@ def utcnow() -> datetime:
     if override is None:
         return datetime.now(UTC)
     value = override()
-    if value.tzinfo is None:
+    if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("Clock override must return a timezone-aware datetime")
     return value.astimezone(UTC)
+
+
+def assert_clock_override_allowed() -> None:
+    """Raise ``RuntimeError`` when ``SM_ENVIRONMENT`` is outside non-prod environments."""
+    env = (os.environ.get("SM_ENVIRONMENT") or "development").strip().lower()
+    if env not in NON_PROD_ENVIRONMENTS:
+        raise RuntimeError(
+            f"Cannot override utcnow() when SM_ENVIRONMENT={env!r}; "
+            "clock overrides are only permitted in development and testing."
+        )
 
 
 def set_clock(clock: Clock | None) -> Token[Clock | None]:
@@ -32,12 +42,7 @@ def set_clock(clock: Clock | None) -> Token[Clock | None]:
     activation outside ``NON_PROD_ENVIRONMENTS`` (e.g. ``SM_ENVIRONMENT=production``).
     """
     if clock is not None:
-        env = (os.environ.get("SM_ENVIRONMENT") or "development").strip().lower()
-        if env not in NON_PROD_ENVIRONMENTS:
-            raise RuntimeError(
-                f"Cannot override utcnow() when SM_ENVIRONMENT={env!r}; "
-                "clock overrides are only permitted in development and testing."
-            )
+        assert_clock_override_allowed()
     return _clock_override.set(clock)
 
 
@@ -54,4 +59,4 @@ def aware(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
-__all__ = ["Clock", "aware", "reset_clock", "set_clock", "utcnow"]
+__all__ = ["Clock", "assert_clock_override_allowed", "aware", "reset_clock", "set_clock", "utcnow"]

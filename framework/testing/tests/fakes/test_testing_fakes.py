@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
+from background_tasks import enqueue_after_commit as pre_imported_enqueue
 from simple_module_core.web.feature_flags import FeatureFlagDefinition, FeatureFlagRegistry
+from simple_module_db import finalize_session
+from simple_module_db.engine.transaction import SESSION_START_KEY, rollback_session
 from simple_module_test import CapturedTasks, FlagOverrides
 
 FLAG_BETA = FeatureFlagDefinition(name="demo.beta", default_enabled=False)
@@ -46,6 +51,24 @@ class TestFlagOverrides:
             assert not registry.is_enabled(FLAG_BETA.name)
         assert registry.is_enabled(FLAG_BETA.name)
 
+    def test_restore_inside_scope_does_not_resurrect_override(self) -> None:
+        registry = FeatureFlagRegistry()
+        registry.add(FLAG_BETA)
+        overrides = FlagOverrides(registry)
+
+        overrides.set(FLAG_BETA, True)
+        assert registry.is_enabled(FLAG_BETA.name)
+
+        with overrides(FLAG_BETA, False):
+            assert not registry.is_enabled(FLAG_BETA.name)
+            overrides.restore()
+            assert not registry.is_enabled(FLAG_BETA.name)
+            assert registry.system_override(FLAG_BETA.name) is None
+
+        # Exiting the scope must not replay the stale True snapshot.
+        assert not registry.is_enabled(FLAG_BETA.name)
+        assert registry.system_override(FLAG_BETA.name) is None
+
     def test_clear_and_validation_errors(self) -> None:
         registry = FeatureFlagRegistry()
         registry.add(FLAG_BETA)
@@ -80,23 +103,31 @@ class TestFlagOverrides:
 
 
 class TestCapturedTasks:
-    def test_captures_enqueue_after_commit_without_running(
-        self, captured_tasks: CapturedTasks
+    async def test_enqueue_after_commit_respects_commit_and_rollback(
+        self, db_session, captured_tasks: CapturedTasks
     ) -> None:
-        import background_tasks
         from background_tasks.executions.after_commit import enqueue_after_commit
 
         captured_tasks.assert_not_enqueued()
         assert len(captured_tasks) == 0
         assert not captured_tasks
 
-        tid1 = background_tasks.enqueue_after_commit(object(), "demo.first", 1, "a", flag=True)
-        tid2 = enqueue_after_commit(object(), "demo.second", 2)
+        # Request-managed session whose only write is scheduling tasks:
+        # mark_written() must keep finalize_session from rolling it back.
+        db_session.info[SESSION_START_KEY] = time.perf_counter()
+
+        # Enqueue through both a pre-imported alias and a mid-test import.
+        tid1 = pre_imported_enqueue(db_session, "demo.first", 1, "a", flag=True)
+        tid2 = enqueue_after_commit(db_session, "demo.second", 2)
 
         assert tid1 and tid2 and tid1 != tid2
+        # Nothing dispatched until the transaction actually commits.
+        captured_tasks.assert_not_enqueued()
+
+        await finalize_session(db_session)
+
         assert len(captured_tasks) == 2
         assert bool(captured_tasks)
-
         matches = captured_tasks.assert_enqueued(
             "demo.first", args=(1, "a"), kwargs={"flag": True}, count=1
         )
@@ -115,7 +146,15 @@ class TestCapturedTasks:
         captured_tasks.clear()
         captured_tasks.assert_not_enqueued()
 
-    def test_captures_celery_send_task_and_apply_async(self, captured_tasks: CapturedTasks) -> None:
+        # Rolled-back work must never appear in captured_tasks.
+        db_session.info[SESSION_START_KEY] = time.perf_counter()
+        pre_imported_enqueue(db_session, "demo.rolled_back", 99)
+        await rollback_session(db_session)
+        captured_tasks.assert_not_enqueued()
+
+    def test_captures_celery_send_task_apply_async_and_signature(
+        self, captured_tasks: CapturedTasks
+    ) -> None:
         from celery import current_app
 
         res = current_app.send_task("demo.direct", args=["x"], kwargs={"k": "v"}, countdown=5)
@@ -132,3 +171,9 @@ class TestCapturedTasks:
         applied = _never_runs.delay(42)
         assert applied.id
         captured_tasks.assert_enqueued(_never_runs, args=(42,), count=1)
+
+        sig = _never_runs.s(7).set(queue="mail")
+        sig_res = sig.apply_async()
+        assert sig_res.id
+        sig_matches = captured_tasks.assert_enqueued(_never_runs, args=(7,), count=1)
+        assert sig_matches[0].options["queue"] == "mail"

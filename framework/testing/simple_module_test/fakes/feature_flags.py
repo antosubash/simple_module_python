@@ -7,14 +7,15 @@ or fixture teardown, with zero dependency on ``modules/feature_flags``.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from simple_module_core.web.feature_flags import FeatureFlagDefinition, FeatureFlagRegistry
-
-
-def _flag_name(flag: FeatureFlagDefinition | str) -> str:
-    return flag.name if isinstance(flag, FeatureFlagDefinition) else flag
+from simple_module_core.web.feature_flags import (
+    FeatureFlagDefinition,
+    FeatureFlagRegistry,
+    flag_name,
+)
 
 
 def _resolve_registry(target: Any) -> FeatureFlagRegistry:
@@ -31,14 +32,23 @@ def _resolve_registry(target: Any) -> FeatureFlagRegistry:
     )
 
 
-def _apply_saved(
-    registry: FeatureFlagRegistry, saved: list[tuple[str, str | None, bool | None]]
-) -> None:
-    for name, tenant_id, prev in reversed(saved):
-        if prev is None:
-            registry.clear_override(name, tenant_id=tenant_id)
+@dataclass
+class _SavedOverride:
+    name: str
+    tenant_id: str | None
+    prev: bool | None
+    active: bool = True
+
+
+def _restore_entries(registry: FeatureFlagRegistry, entries: list[_SavedOverride]) -> None:
+    for entry in reversed(entries):
+        if not entry.active:
+            continue
+        if entry.prev is None:
+            registry.clear_override(entry.name, tenant_id=entry.tenant_id)
         else:
-            registry.set_override(name, prev, tenant_id=tenant_id)
+            registry.set_override(entry.name, entry.prev, tenant_id=entry.tenant_id)
+        entry.active = False
 
 
 class _FlagOverrideScope:
@@ -47,10 +57,10 @@ class _FlagOverrideScope:
     def __init__(
         self,
         registry: FeatureFlagRegistry,
-        saved: list[tuple[str, str | None, bool | None]],
+        entries: list[_SavedOverride],
     ) -> None:
         self._registry = registry
-        self._saved = saved
+        self._entries = entries
 
     def __enter__(self) -> _FlagOverrideScope:
         return self
@@ -59,9 +69,9 @@ class _FlagOverrideScope:
         self.restore()
 
     def restore(self) -> None:
-        if self._saved:
-            _apply_saved(self._registry, self._saved)
-            self._saved.clear()
+        if self._entries:
+            _restore_entries(self._registry, self._entries)
+            self._entries.clear()
 
 
 class FlagOverrides:
@@ -69,15 +79,17 @@ class FlagOverrides:
 
     def __init__(self, target: Any) -> None:
         self._registry = _resolve_registry(target)
-        self._saved: list[tuple[str, str | None, bool | None]] = []
+        self._saved: list[_SavedOverride] = []
 
-    def _snapshot(self, name: str, tenant_id: str | None) -> tuple[str, str | None, bool | None]:
+    def _record_snapshot(self, name: str, tenant_id: str | None) -> _SavedOverride:
         prev = (
             self._registry.system_override(name)
             if tenant_id is None
             else self._registry.tenant_override(name, tenant_id)
         )
-        return (name, tenant_id, prev)
+        entry = _SavedOverride(name=name, tenant_id=tenant_id, prev=prev)
+        self._saved.append(entry)
+        return entry
 
     def set(
         self,
@@ -87,8 +99,8 @@ class FlagOverrides:
         tenant_id: str | None = None,
     ) -> None:
         """Override *flag* for the rest of the test (or until :meth:`restore`)."""
-        name = _flag_name(flag)
-        self._saved.append(self._snapshot(name, tenant_id))
+        name = flag_name(flag)
+        self._record_snapshot(name, tenant_id)
         self._registry.set_override(name, enabled, tenant_id=tenant_id)
 
     def clear(
@@ -98,8 +110,8 @@ class FlagOverrides:
         tenant_id: str | None = None,
     ) -> None:
         """Clear any override on *flag* for the rest of the test."""
-        name = _flag_name(flag)
-        self._saved.append(self._snapshot(name, tenant_id))
+        name = flag_name(flag)
+        self._record_snapshot(name, tenant_id)
         self._registry.clear_override(name, tenant_id=tenant_id)
 
     def __call__(
@@ -128,28 +140,26 @@ class FlagOverrides:
         if isinstance(flags, (FeatureFlagDefinition, str)):
             if enabled is None:
                 raise TypeError("enabled must be provided when passing a single flag")
-            entries.append((_flag_name(flags), enabled))
+            entries.append((flag_name(flags), enabled))
         elif flags is not None:
             if enabled is not None:
                 raise TypeError("enabled cannot be combined with a mapping of flags")
-            entries.extend((_flag_name(k), v) for k, v in flags.items())
+            entries.extend((flag_name(k), v) for k, v in flags.items())
         elif enabled is not None:
             raise TypeError("flag must be provided when passing enabled")
 
         entries.extend((name, value) for name, value in named_flags.items())
 
-        scope_saved: list[tuple[str, str | None, bool | None]] = []
+        scope_entries: list[_SavedOverride] = []
         for name, value in entries:
-            snap = self._snapshot(name, tenant_id)
-            scope_saved.append(snap)
-            self._saved.append(snap)
+            scope_entries.append(self._record_snapshot(name, tenant_id))
             self._registry.set_override(name, value, tenant_id=tenant_id)
-        return _FlagOverrideScope(self._registry, scope_saved)
+        return _FlagOverrideScope(self._registry, scope_entries)
 
     def restore(self) -> None:
         """Restore every override touched through this helper."""
         if self._saved:
-            _apply_saved(self._registry, self._saved)
+            _restore_entries(self._registry, self._saved)
             self._saved.clear()
 
 

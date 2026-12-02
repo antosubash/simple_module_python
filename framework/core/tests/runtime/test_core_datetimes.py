@@ -4,10 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 
 import pytest
 from simple_module_core.runtime.datetimes import aware, reset_clock, set_clock, utcnow
+
+
+class _NullOffsetTz(tzinfo):
+    """A ``tzinfo`` whose ``utcoffset()`` returns ``None`` (effectively naive)."""
+
+    def utcoffset(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def dst(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        return None
 
 
 def test_naive_is_utc_and_aware_keeps_its_offset():
@@ -51,6 +64,13 @@ def test_set_clock_normalizes_non_utc_and_rejects_naive():
             utcnow()
     finally:
         reset_clock(naive_token)
+
+    null_offset_token = set_clock(lambda: datetime(2026, 5, 1, 8, 30, tzinfo=_NullOffsetTz()))
+    try:
+        with pytest.raises(ValueError, match="timezone-aware"):
+            utcnow()
+    finally:
+        reset_clock(null_offset_token)
 
 
 @pytest.mark.parametrize("env", ["production", "staging", "PROD"])
