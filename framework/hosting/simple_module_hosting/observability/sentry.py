@@ -9,6 +9,7 @@ be known before the DB opens, hence env only; it is never logged.
 from __future__ import annotations
 
 import logging
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any, Literal
@@ -45,7 +46,22 @@ Event = dict[str, Any]
 # (outside the whole stack), but ``scope["state"]`` and ``scope["endpoint"]``
 # survive, so the processor reads those first.
 _request_scope: ContextVar[Scope | None] = ContextVar("sentry_request_scope", default=None)
+_MAX_EXCEPTION_CONTEXTS = 256
+# Keyed by id(exc) so we never retain exception/traceback frames or mutate exc.__dict__.
+_exception_contexts: OrderedDict[int, dict[str, Any]] = OrderedDict()
 _enabled = False
+
+
+def record_exception_context(exc: BaseException, public: Mapping[str, Any]) -> None:
+    """Associate a request's bounded public bag with *exc* without retaining *exc*."""
+    key = id(exc)
+    if public:
+        _exception_contexts[key] = dict(public)
+        _exception_contexts.move_to_end(key)
+        while len(_exception_contexts) > _MAX_EXCEPTION_CONTEXTS:
+            _exception_contexts.popitem(last=False)
+    else:
+        _exception_contexts.pop(key, None)
 
 
 def reset_sentry() -> None:
@@ -59,6 +75,7 @@ def reset_sentry() -> None:
         sentry_sdk.get_global_scope().set_client(None)
     _enabled = False
     _request_scope.set(None)
+    _exception_contexts.clear()
 
 
 def is_enabled() -> bool:
@@ -121,9 +138,9 @@ def _public_context(process: Process, hint: Mapping[str, Any] | None = None) -> 
     if process == PROCESS_WEB and hint is not None:
         exc_info = hint.get("exc_info")
         exc = exc_info[1] if isinstance(exc_info, tuple) and len(exc_info) >= 2 else None
-        if exc is not None:
-            saved = getattr(exc, "_sm_context_public", None)
-            if isinstance(saved, Mapping):
+        if isinstance(exc, BaseException):
+            saved = _exception_contexts.pop(id(exc), None)
+            if saved is not None:
                 return saved
     if sm_context.public:
         return sm_context.public

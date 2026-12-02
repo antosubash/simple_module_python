@@ -47,6 +47,17 @@ def _fits_public_caps(candidate: Mapping[str, Primitive]) -> bool:
     return len(encoded) <= MAX_PUBLIC_BYTES
 
 
+def _try_insert_public(
+    clean: dict[str, Primitive], key: Any, value: Any
+) -> tuple[dict[str, Primitive], bool]:
+    if not isinstance(key, str) or not key or not isinstance(value, str | int | float | bool):
+        return clean, False
+    candidate = {**clean, key: value}
+    if _fits_public_caps(candidate):
+        return candidate, True
+    return clean, False
+
+
 def scrub_propagated_public(
     raw: Mapping[str, Any] | None,
     *,
@@ -57,37 +68,27 @@ def scrub_propagated_public(
     Drops reserved authority keys, LogRecord attribute names, sensitive keys,
     credential-shaped keys, non-primitive values, and entries exceeding the
     public key/byte caps. When *base* is provided (e.g. ``task_id`` /
-    ``task_name``), those entries are preserved first (within the byte cap) and
-    *raw* fills only the remaining budget.
+    ``task_name``), those keys are reserved first (even if an oversized value is
+    dropped) and *raw* fills only the remaining budget.
     """
     clean: dict[str, Primitive] = {}
+    reserved_base: set[str] = set()
     if base:
         for key, value in base.items():
-            if (
-                not isinstance(key, str)
-                or not key
-                or not isinstance(value, str | int | float | bool)
-            ):
-                continue
-            candidate = {**clean, key: value}
-            if _fits_public_caps(candidate):
-                clean = candidate
+            if isinstance(key, str) and key:
+                reserved_base.add(key)
+            clean, _ = _try_insert_public(clean, key, value)
     if not raw:
         return clean
     for key, value in raw.items():
-        if not isinstance(key, str) or not key or key in clean:
+        if not isinstance(key, str) or not key or key in clean or key in reserved_base:
             continue
         if key in _BLOCKED_KEYS or is_sensitive_key(key) or scrub_text(key) != key:
             continue
-        if not isinstance(value, str | int | float | bool):
-            continue
-        scrubbed_value: Primitive = scrub_text(value) if isinstance(value, str) else value
-        candidate = {**clean, key: scrubbed_value}
-        if len(candidate) > MAX_PUBLIC_KEYS:
+        if len(clean) >= MAX_PUBLIC_KEYS:
             break
-        if not _fits_public_caps(candidate):
-            continue
-        clean = candidate
+        scrubbed_value: Any = scrub_text(value) if isinstance(value, str) else value
+        clean, _ = _try_insert_public(clean, key, scrubbed_value)
     return clean
 
 
@@ -167,7 +168,7 @@ def event_wire_names(event_type: type) -> frozenset[str]:
     """Return Python field names and Pydantic wire aliases declared on *event_type*."""
     names: set[str] = set(getattr(event_type, "__dataclass_fields__", ()))
     for field_info in getattr(event_type, "__pydantic_fields__", {}).values():
-        for attr in ("alias", "validation_alias", "serialization_alias"):
+        for attr in ("alias", "validation_alias"):
             _collect_alias_names(getattr(field_info, attr, None), names)
     return frozenset(names)
 

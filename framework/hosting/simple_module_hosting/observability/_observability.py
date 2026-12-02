@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import time
 import uuid
@@ -14,6 +13,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from simple_module_hosting.observability.logging import correlation_id
+from simple_module_hosting.observability.sentry import record_exception_context
 from simple_module_hosting.pipeline.path_matching import matches_path, validated_prefixes
 
 _LOGGER_NAME = "simple_module.request"
@@ -75,11 +75,9 @@ class CorrelationIdMiddleware:
                 try:
                     await self.app(scope, receive, send_with_header)
                 except Exception as exc:
-                    # Attach only the bounded public bag directly to the exception (not
-                    # scope["state"]) so Sentry can read it without retaining scope/frames.
-                    if sm_context.public:
-                        with contextlib.suppress(AttributeError, TypeError):
-                            exc._sm_context_public = dict(sm_context.public)  # type: ignore[attr-defined]
+                    # Associate the bounded public bag with *exc* via a weakref table so
+                    # Sentry can read it without mutating exc or retaining scope/frames.
+                    record_exception_context(exc, sm_context.public)
                     raise
         finally:
             correlation_id.reset(token)
