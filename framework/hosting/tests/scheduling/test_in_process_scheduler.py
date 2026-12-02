@@ -280,6 +280,15 @@ async def test_deferred_startup_gates_scheduler_start(settings, db_state, monkey
         "simple_module_hosting.boot.app_builder.discover_modules",
         lambda **_kw: [mod],
     )
+
+    async def _unmigrated(_engine):
+        return {"is_current": False, "current_revision": None, "head_revisions": ["head"]}
+
+    async def _first_run(_app, _migration):
+        return True
+
+    monkeypatch.setattr("simple_module_hosting.boot._lifespan.migration_status", _unmigrated)
+    monkeypatch.setattr("simple_module_hosting.boot._lifespan.is_first_run", _first_run)
     application = create_app(enabled_settings, database=db_state)
     lifespan = build_lifespan([mod], dispose_database=False)
     async with lifespan(application):
