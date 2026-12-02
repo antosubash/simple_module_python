@@ -192,12 +192,12 @@ class TestMiddleware:
             == "default-src 'self'; connect-src 'self' https://api.example"
         )
 
-        # Trailing commas and non-restricting policy members don't narrow img-src.
+        # Trailing commas, empty-parsed members, and non-restricting members don't narrow img-src.
         inner_frame = Starlette(routes=[Route("/mixed", mixed_case)])
         inner_frame.add_middleware(
             SecurityHeadersMiddleware,
             content_security_policy=(
-                "default-src 'self'; img-src https:, frame-ancestors 'none', "
+                "default-src 'self'; img-src https:, frame-ancestors 'none', ;, "
             ),
         )
         assert await _csp(inner_frame, "/mixed") == (

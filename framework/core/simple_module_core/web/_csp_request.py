@@ -2,11 +2,32 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from starlette.requests import Request
+
+_CSP_TOKEN_RE = re.compile(r"[^ \t\n\r\f]+")
+
+
+def parse_csp_policy(policy: str) -> tuple[dict[str, list[str]], list[str]]:
+    """Parse one serialized CSP into ``(directives, order)`` per CSP3 §2.2.1."""
+    directives: dict[str, list[str]] = {}
+    order: list[str] = []
+    for clause in policy.split(";"):
+        if not clause.isascii():
+            continue
+        tokens = _CSP_TOKEN_RE.findall(clause)
+        if not tokens:
+            continue
+        directive = tokens[0].lower()
+        if directive in directives:
+            continue
+        directives[directive] = tokens[1:]
+        order.append(directive)
+    return directives, order
 
 
 class _KwRequestCspProvider(Protocol):

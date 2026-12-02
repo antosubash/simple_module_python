@@ -19,6 +19,7 @@ from simple_module_core.web._csp_request import (
     CspProvider,
     append_request_csp_sources,
     get_csp_sources,
+    parse_csp_policy,
 )
 
 if TYPE_CHECKING:
@@ -64,7 +65,6 @@ _EXTENDABLE_DIRECTIVES = frozenset(
 # h11 rejects control bytes, so anything else would fail at send time — on
 # every response, for a provider reading an admin-edited setting.
 _SOURCE_RE = re.compile(r"(?:[A-Za-z][A-Za-z0-9+.-]*:(?://)?)?(?:(?:\*\.)?(?:(?![;,'\"*])[!-~])+)?")
-_CSP_TOKEN_RE = re.compile(r"[^ \t\n\r\f]+")
 
 # CSP3 fallback chains: when a directive is absent from a policy, the browser
 # consults these directives in order (ending at ``default-src``). A clause we
@@ -170,13 +170,14 @@ class CspSourceRegistry:
         """Contribute sources that depend on runtime or request state.
 
         ``provider(app)``, ``provider(app, request)`` (required 2nd positional),
-        or ``provider(app, *, request)`` (required keyword-only) runs when the
-        host emits CSP and returns ``(directive, source)`` pairs. Defaulted
-        parameters (e.g. ``request=None``) keep the legacy ``provider(app)``
-        call. Providers must be synchronous and read only in-memory state —
-        never the DB. For DB-loaded origins, call :func:`add_csp_source` /
-        :func:`add_csp_sources` on ``request``. Invalid pairs or exceptions are
-        logged and dropped so the static policy still applies.
+        or ``provider(app, *, request)`` (required keyword-only ``request``)
+        runs when the host emits CSP and returns ``(directive, source)`` pairs.
+        A defaulted 2nd positional or keyword-only ``request`` parameter (e.g.
+        ``request=None``) keeps the legacy ``provider(app)`` call. Providers
+        must be synchronous and read only in-memory state — never the DB. For
+        DB-loaded origins, call :func:`add_csp_source` / :func:`add_csp_sources`
+        on ``request``. Invalid pairs or exceptions are logged and dropped so
+        the static policy still applies.
         """
         self._providers.append(provider)
 
@@ -243,30 +244,23 @@ class CspSourceRegistry:
                 bucket.append(source)
         if not sources:
             return policy
-        members = [m for m in (p.strip(" \t\n\r\f") for p in policy.split(",")) if m]
-        if not members:
-            return self._extend_single_policy("", sources, multi_policy=False)
-        multi = len(members) > 1
+        parsed = [p for p in (parse_csp_policy(m) for m in policy.split(",")) if p[1]]
+        if not parsed:
+            return self._extend_parsed({}, [], sources, multi_policy=False)
+        multi = len(parsed) > 1
         return ", ".join(
-            self._extend_single_policy(m, sources, multi_policy=multi) for m in members
+            self._extend_parsed(directives, order, sources, multi_policy=multi)
+            for directives, order in parsed
         )
 
-    def _extend_single_policy(
-        self, policy: str, sources: dict[str, list[str]], *, multi_policy: bool
+    def _extend_parsed(
+        self,
+        directives: dict[str, list[str]],
+        order: list[str],
+        sources: dict[str, list[str]],
+        *,
+        multi_policy: bool,
     ) -> str:
-        directives: dict[str, list[str]] = {}
-        order: list[str] = []
-        for clause in policy.split(";"):
-            if not clause.isascii():
-                continue
-            tokens = _CSP_TOKEN_RE.findall(clause)
-            if not tokens:
-                continue
-            directive = tokens[0].lower()
-            if directive in directives:
-                continue
-            directives[directive] = tokens[1:]
-            order.append(directive)
         for directive, extras in sources.items():
             if directive not in directives:
                 seed = self._seed_sources(directive, directives)
