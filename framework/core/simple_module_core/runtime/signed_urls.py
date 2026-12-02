@@ -12,6 +12,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -99,13 +100,8 @@ def _flatten_params(params: QueryParams | None) -> list[tuple[str, str]]:
 def _canonical_payload(
     purpose: str, method: str, path: str, tenant_id: str | None, params: Sequence[tuple[str, str]]
 ) -> bytes:
-    # Stable key-only sort: distinct keys reorder freely; repeated keys keep order.
-    ordered = [[k, v] for k, v in sorted(params, key=lambda pair: pair[0])]
-    return json.dumps(
-        ["v1", purpose, method, path, tenant_id or None, ordered],
-        separators=(",", ":"),
-        ensure_ascii=True,
-    ).encode("utf-8")
+    body = ["v1", purpose, method, path, tenant_id or None, [[k, v] for k, v in params]]
+    return json.dumps(body, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
 
 
 def _compute_signature(secret: str, payload: bytes) -> bytes:
@@ -132,19 +128,13 @@ def _build_signed(
             raise ValueError(f"Query parameter {key!r} is reserved for signed URLs")
     if expires_ts is not None:
         pairs.append((EXPIRES_PARAM, str(expires_ts)))
+    ordered = sorted(pairs, key=lambda pair: pair[0])
     payload = _canonical_payload(
-        purpose, norm_method, _canonical_path(parts.path, decode=True), tenant_id, pairs
+        purpose, norm_method, _canonical_path(parts.path, decode=True), tenant_id, ordered
     )
     sig = _compute_signature(secret, payload).decode("ascii")
-    return urlunsplit(
-        (
-            parts.scheme,
-            parts.netloc,
-            parts.path or "/",
-            urlencode([*pairs, (SIGNATURE_PARAM, sig)]),
-            "",
-        )
-    )
+    query = urlencode([*pairs, (SIGNATURE_PARAM, sig)])
+    return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", query, ""))
 
 
 def sign_url(
@@ -196,11 +186,13 @@ def sign_temporary_url(
         if delta > max_ttl:
             raise ValueError(f"Requested TTL ({delta}) exceeds maximum allowed TTL ({max_ttl})")
 
-    expires_ts = int(target.timestamp())
+    expires_ts = math.floor(target.timestamp())
     if target.microsecond and (
         max_ttl is None or (datetime.fromtimestamp(expires_ts + 1, tz=UTC) - current) <= max_ttl
     ):
         expires_ts += 1
+    if expires_ts <= 0:
+        raise ValueError("Signed URL expiration must be after the Unix epoch")
     if datetime.fromtimestamp(expires_ts, tz=UTC) <= current:
         raise ValueError("Requested TTL cannot be represented within max_ttl")
 
@@ -210,7 +202,7 @@ def sign_temporary_url(
 
 
 def _validate_expires(
-    pairs: list[tuple[str, str]], *, allow_permanent: bool, now: datetime | None
+    pairs: Sequence[tuple[str, str]], *, allow_permanent: bool, now: datetime | None
 ) -> datetime | None:
     vals = [v for k, v in pairs if k == EXPIRES_PARAM]
     if len(vals) > 1:
@@ -261,8 +253,10 @@ def verify_signed_url(
         raise SignedUrlError(SignedUrlErrorCode.INVALID_SIGNATURE, "Duplicate signature parameter")
     provided = sigs[0].encode("utf-8")
 
-    signed_pairs = [(k, v) for k, v in all_pairs if k != SIGNATURE_PARAM]
-    payload = _canonical_payload(purpose, norm_method, canon_path, tenant_id, signed_pairs)
+    ordered = tuple(
+        sorted(((k, v) for k, v in all_pairs if k != SIGNATURE_PARAM), key=lambda p: p[0])
+    )
+    payload = _canonical_payload(purpose, norm_method, canon_path, tenant_id, ordered)
     matched = -1
     for i, s in enumerate(secret_list):
         if hmac.compare_digest(_compute_signature(s, payload), provided):
@@ -271,14 +265,14 @@ def verify_signed_url(
     if matched < 0:
         raise SignedUrlError(SignedUrlErrorCode.INVALID_SIGNATURE, "Invalid URL signature")
 
-    expires_dt = _validate_expires(signed_pairs, allow_permanent=allow_permanent, now=now)
+    expires_dt = _validate_expires(ordered, allow_permanent=allow_permanent, now=now)
     return SignedUrlVerification(
         purpose=purpose,
         method=norm_method,
         path=canon_path,
         tenant_id=tenant_id or None,
         expires_at=expires_dt,
-        params=tuple(sorted(signed_pairs, key=lambda pair: pair[0])),
+        params=ordered,
         key_index=matched,
     )
 

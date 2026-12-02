@@ -92,10 +92,12 @@ class BootstrapSettings(BaseSettings):
                     raise ValueError("previous_secret_keys JSON value must be a list of strings")
                 items: Any = parsed
             else:
-                items = [part.strip() for part in stripped.split(",")]
+                return tuple(part.strip() for part in stripped.split(",") if part.strip())
         else:
             items = value
-        return tuple(item.strip() for item in items if isinstance(item, str) and item.strip())
+        # Preserve exact bytes for JSON arrays and programmatic sequences so
+        # rotating a whitespace-bearing secret_key keeps existing links valid.
+        return tuple(item for item in items if isinstance(item, str) and item.strip())
 
     @property
     def is_development(self) -> bool:
@@ -126,5 +128,13 @@ class BootstrapSettings(BaseSettings):
                 f"SM_SECRET_KEY must be set to a non-default value when "
                 f"SM_ENVIRONMENT={self.environment!r}. Generate one with "
                 "`python -c 'import secrets; print(secrets.token_urlsafe(48))'`."
+            )
+        if (
+            self.environment not in NON_PROD_ENVIRONMENTS
+            and PLACEHOLDER_SECRET_KEY in self.previous_secret_keys
+        ):
+            raise ValueError(
+                f"SM_PREVIOUS_SECRET_KEYS must not contain the placeholder secret when "
+                f"SM_ENVIRONMENT={self.environment!r}."
             )
         return self

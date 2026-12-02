@@ -168,22 +168,28 @@ def gate_kinds_admit_tokens(kinds: Set[str]) -> bool:
     return GATE_PERMISSION in kinds
 
 
+def _route_policy(route: Any) -> tuple[bool, bool]:
+    """Return cached ``(admits_tokens, is_signed_url)`` for *route*."""
+    cached = getattr(route, _POLICY_ATTR, None)
+    if isinstance(cached, tuple) and len(cached) == 2:
+        return cached
+    dependant = getattr(route, "dependant", None)
+    if dependant is None:
+        return False, False
+    kinds = dependant_gate_kinds(dependant)
+    policy = (gate_kinds_admit_tokens(kinds), GATE_SIGNED_URL in kinds)
+    with contextlib.suppress(AttributeError, TypeError):  # a slotted/frozen route
+        setattr(route, _POLICY_ATTR, policy)
+    return policy
+
+
 def route_admits_tokens(route: Any) -> bool:
     """Whether *route* (the matched ``APIRoute``) may serve a token principal.
 
     Computed from the route's dependency tree and cached on the route object;
     anything unexpected answers ``False`` (refuse).
     """
-    cached = getattr(route, _POLICY_ATTR, None)
-    if isinstance(cached, bool):
-        return cached
-    dependant = getattr(route, "dependant", None)
-    if dependant is None:
-        return False
-    admits = gate_kinds_admit_tokens(dependant_gate_kinds(dependant))
-    with contextlib.suppress(AttributeError, TypeError):  # a slotted/frozen route
-        setattr(route, _POLICY_ATTR, admits)
-    return admits
+    return _route_policy(route)[0]
 
 
 def is_token_principal(user: Any) -> bool:
@@ -231,11 +237,10 @@ async def token_route_guard(request: HTTPConnection) -> None:
     """App-wide dependency enforcing the rule in this module's docstring."""
     if not is_token_principal(getattr(request.state, "user", None)):
         return  # the common case: one attribute read, no tree inspection
-    route = effective_route(request.scope)
-    if route_admits_tokens(route):
+    admits, is_signed_url = _route_policy(effective_route(request.scope))
+    if admits:
         return
-    dependant = getattr(route, "dependant", None)
-    if dependant is not None and GATE_SIGNED_URL in dependant_gate_kinds(dependant):
+    if is_signed_url:
         request.scope.setdefault("state", {})[SIGNED_URL_HEADERS_STATE_KEY] = True
     await _refuse_token(request)
 

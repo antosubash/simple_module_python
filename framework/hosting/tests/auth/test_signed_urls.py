@@ -5,6 +5,7 @@ from __future__ import annotations
 from urllib.parse import urlsplit
 
 import httpx
+import pytest
 from _signed_urls_helpers import SECRET_1, SECRET_2, make_signed_url_app
 from simple_module_core.runtime.signed_urls import sign_temporary_url, sign_url
 from simple_module_hosting.auth.signed_urls import build_temporary_signed_url
@@ -204,3 +205,51 @@ async def test_catchall_path_params_preserve_segments_and_literal_escapes() -> N
         assert (
             await client.get(f"/api/signed/files/a%3Fb%23c/d?{query_special}")
         ).status_code == 403
+
+
+async def test_previous_secret_keys_preserves_whitespace_and_forbids_placeholder_in_prod(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic import ValidationError
+    from simple_module_hosting.config.bootstrap_settings import (
+        PLACEHOLDER_SECRET_KEY,
+        BootstrapSettings,
+    )
+
+    padded_secret = "  rotated-secret-with-spaces  "
+    monkeypatch.setenv("SM_PREVIOUS_SECRET_KEYS", f'["{padded_secret}"]')
+    loaded = BootstrapSettings(_env_file=None, secret_key=SECRET_1)
+    assert loaded.previous_secret_keys == (padded_secret,)
+
+    app = make_signed_url_app(
+        tenant_id="tenant-1", secrets=(SECRET_1, *loaded.previous_secret_keys)
+    )
+    old_url = sign_temporary_url(
+        "/api/signed/download",
+        secret=padded_secret,
+        purpose="exports.download",
+        tenant_id="tenant-1",
+        expires_in=300,
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://app.example.com"
+    ) as client:
+        resp = await client.get(old_url)
+    assert resp.status_code == 200 and resp.json()["key_index"] == 1
+
+    monkeypatch.delenv("SM_PREVIOUS_SECRET_KEYS", raising=False)
+    prod_ok = BootstrapSettings(
+        _env_file=None,
+        environment="production",
+        secret_key=SECRET_1,
+        previous_secret_keys=(SECRET_2,),
+    )
+    assert prod_ok.previous_secret_keys == (SECRET_2,)
+
+    with pytest.raises(ValidationError, match="placeholder"):
+        BootstrapSettings(
+            _env_file=None,
+            environment="production",
+            secret_key=SECRET_1,
+            previous_secret_keys=(PLACEHOLDER_SECRET_KEY,),
+        )

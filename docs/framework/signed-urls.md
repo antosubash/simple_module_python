@@ -76,7 +76,9 @@ Key properties:
 - **Signature parameter name:** The query parameter is always `signature`,
   which `framework/hosting/simple_module_hosting/observability/sentry_scrub_text.py`
   already redacts in Sentry payloads, and `RequestLoggingMiddleware` logs only
-  the request path (never query strings).
+  the request path (never query strings). In production, disable ASGI server
+  access logs (`--no-access-log`) or redact query strings at your reverse proxy
+  so replayable URLs are not written to proxy or Uvicorn access logs.
 
 ## Protecting FastAPI routes
 
@@ -89,12 +91,19 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Request
 from simple_module_core.runtime.signed_urls import SignedUrlVerification
+from simple_module_core.web.public_routes import PublicRouteRegistry
+from simple_module_hosting.auth.permissions import RequiresPermission
 from simple_module_hosting.auth.signed_urls import (
     RequiresSignedUrl,
     build_temporary_signed_url,
 )
 
 router = APIRouter(prefix="/api/exports")
+
+
+def register_public_routes(registry: PublicRouteRegistry) -> None:
+    # Allow anonymous recipients to hit the GET download route; keep POST minting private.
+    registry.add_prefix("/api/exports/download/", methods={"GET"})
 
 
 @router.get("/download/{export_id}")
@@ -107,7 +116,10 @@ async def download_export(
     return {"export_id": export_id, "tenant_id": verified.tenant_id}
 
 
-@router.post("/links/{export_id}")
+@router.post(
+    "/links/{export_id}",
+    dependencies=[Depends(RequiresPermission("exports.read"))],
+)
 async def create_download_link(export_id: str, request: Request) -> dict[str, str]:
     url = build_temporary_signed_url(
         f"/api/exports/download/{export_id}",
@@ -120,12 +132,12 @@ async def create_download_link(export_id: str, request: Request) -> dict[str, st
 
 ### Security behavior of `RequiresSignedUrl`
 
-- **Response headers:** Every response (including `403` errors from
-  `RequiresSignedUrl` or `token_route_guard`, unhandled `500` responses after
-  verification, and direct `Response`/`FileResponse`/`StreamingResponse`
-  returns) is stamped with `Referrer-Policy: no-referrer` and
-  `Cache-Control: private, no-store` so signed URLs do not leak through
-  `Referer` headers or shared caches.
+- **Response headers:** Every response produced once routing reaches
+  `RequiresSignedUrl` or `token_route_guard` (including `403` errors,
+  unhandled `500` responses after verification, and direct
+  `Response`/`FileResponse`/`StreamingResponse` returns) is stamped with
+  `Referrer-Policy: no-referrer` and `Cache-Control: private, no-store` so
+  signed URLs do not leak through `Referer` headers or shared caches.
 - **Origin & path safety:** `build_signed_url` and `build_temporary_signed_url`
   resolve the host via `public_origin()` and `trusted_request_origin()` from
   `framework/hosting/simple_module_hosting/pipeline/public_urls.py` — never raw

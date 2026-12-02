@@ -165,3 +165,55 @@ def test_permanent_sign_url_rejects_reserved_expires_param() -> None:
         sign_url("/api/x?expires=123", secret=SECRET_A, purpose="x.read")
     with pytest.raises(ValueError, match="reserved"):
         sign_url("/api/x", secret=SECRET_A, purpose="x.read", params={"expires": "123"})
+
+
+def test_expires_at_boundaries_and_exclusive_args() -> None:
+    cap = timedelta(seconds=60)
+    url = sign_temporary_url(
+        "/api/x",
+        secret=SECRET_A,
+        purpose="x.read",
+        expires_at=FIXED_NOW + cap,
+        max_ttl=cap,
+        now=FIXED_NOW,
+    )
+    verified = verify_signed_url(url, secrets=SECRET_A, purpose="x.read", now=FIXED_NOW)
+    assert verified.expires_at == FIXED_NOW + cap
+
+    with pytest.raises(ValueError, match="exceeds maximum"):
+        sign_temporary_url(
+            "/api/x",
+            secret=SECRET_A,
+            purpose="x.read",
+            expires_at=FIXED_NOW + cap + timedelta(seconds=1),
+            max_ttl=cap,
+            now=FIXED_NOW,
+        )
+    with pytest.raises(ValueError, match="in the future"):
+        sign_temporary_url(
+            "/api/x", secret=SECRET_A, purpose="x.read", expires_at=FIXED_NOW, now=FIXED_NOW
+        )
+    with pytest.raises(ValueError, match="exactly one"):
+        sign_temporary_url(
+            "/api/x",
+            secret=SECRET_A,
+            purpose="x.read",
+            expires_in=60,
+            expires_at=FIXED_NOW + cap,
+            now=FIXED_NOW,
+        )
+
+
+def test_pre_epoch_expiration_rejected() -> None:
+    for pre_epoch_now in (
+        datetime(1969, 12, 31, 23, 59, 0, tzinfo=UTC),
+        datetime(1969, 12, 31, 23, 59, 0, 500_000, tzinfo=UTC),
+    ):
+        with pytest.raises(ValueError, match="Unix epoch"):
+            sign_temporary_url(
+                "/api/x",
+                secret=SECRET_A,
+                purpose="x.read",
+                expires_in=timedelta(seconds=10),
+                now=pre_epoch_now,
+            )
