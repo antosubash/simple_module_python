@@ -8,21 +8,22 @@ a static ``add()``. A provider is evaluated per response against ``app``.
 from __future__ import annotations
 
 import logging
-import re
 from types import SimpleNamespace
 
 import httpx
 import pytest
 import simple_module_hosting.boot.app_builder as app_builder
-from simple_module_core import ModuleBase, ModuleMeta
+from _csp_helpers import CSP_HEADER as _CSP
+from _csp_helpers import fetch_csp as _csp
+from _csp_helpers import make_csp_app as _app
+from simple_module_core import ModuleBase, ModuleMeta, add_csp_source
 from simple_module_core.web.csp import CspSourceRegistry
+from simple_module_hosting.pipeline._csp_dynamic import _CACHE_MAX
 from simple_module_hosting.pipeline.middleware import SecurityHeadersMiddleware
 from simple_module_test.app.fixtures import _build_app
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
-
-_CSP = "content-security-policy"
 
 
 class TilesModule(ModuleBase):
@@ -47,14 +48,6 @@ async def tiles_app(monkeypatch, settings):
         yield application
 
 
-async def _csp(app, path: str = "/health/live") -> str:
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
-        resp = await c.get(path)
-    # Compare the policy structure independently of the per-request nonce.
-    return re.sub(r"'nonce-[^']+' ", "", resp.headers[_CSP])
-
-
 class TestThroughCreateApp:
     async def test_provider_origin_reaches_real_response(self, tiles_app) -> None:
         assert "https://tiles-a.example" in await _csp(tiles_app)
@@ -65,25 +58,6 @@ class TestThroughCreateApp:
         csp = await _csp(tiles_app)
         assert "https://tiles-b.example" in csp
         assert "https://tiles-a.example" not in csp
-
-
-def _app(
-    registry: CspSourceRegistry | None,
-    state: dict | None = None,
-    csp: str = SecurityHeadersMiddleware.DEFAULT_CSP,
-) -> Starlette:
-    async def ok(_request):
-        return PlainTextResponse("ok")
-
-    inner = Starlette(routes=[Route("/", ok)])
-    for k, v in (state or {}).items():
-        setattr(inner.state, k, v)
-    inner.add_middleware(
-        SecurityHeadersMiddleware,
-        content_security_policy=csp,
-        csp_registry=registry,
-    )
-    return inner
 
 
 class TestMiddleware:
@@ -163,3 +137,90 @@ class TestMiddleware:
 
         monkeypatch.setattr(reg, "extend_policy", broken)
         assert await _csp(_app(reg), "/") == SecurityHeadersMiddleware.DEFAULT_CSP
+
+    async def test_duplicate_directive_in_base_policy_keeps_first_occurrence(self) -> None:
+        async def page(request):
+            add_csp_source(request, "connect-src", "https://api.example")
+            return PlainTextResponse("ok")
+
+        async def mixed_case(request):
+            add_csp_source(request, "img-src", "https://tiles.example")
+            return PlainTextResponse("ok")
+
+        inner = Starlette(routes=[Route("/page", page)])
+        inner.add_middleware(
+            SecurityHeadersMiddleware,
+            content_security_policy="default-src 'self'; img-src 'self'; img-src https:",
+        )
+        assert (
+            await _csp(inner, "/page")
+            == "default-src 'self'; img-src 'self'; connect-src 'self' https://api.example"
+        )
+
+        # Case-insensitive directives and tab whitespace merge into one clause.
+        inner_case = Starlette(routes=[Route("/mixed", mixed_case)])
+        inner_case.add_middleware(
+            SecurityHeadersMiddleware,
+            content_security_policy="default-src 'self'; IMG-SRC\t'self'",
+        )
+        assert (
+            await _csp(inner_case, "/mixed")
+            == "default-src 'self'; img-src 'self' https://tiles.example"
+        )
+
+        # Comma-separated multi-policy CSP preserves each policy's restrictions.
+        inner_multi = Starlette(routes=[Route("/page", page)])
+        inner_multi.add_middleware(
+            SecurityHeadersMiddleware,
+            content_security_policy=(
+                "default-src 'self'; img-src https:, default-src https:; img-src 'none'"
+            ),
+        )
+        assert await _csp(inner_multi, "/page") == (
+            "default-src 'self'; img-src https:; connect-src 'self' https://api.example, "
+            "default-src https:; img-src 'none'; connect-src https: https://api.example"
+        )
+
+        # Non-ASCII clauses are ignored per CSP3 (never promoted to active directives).
+        inner_non_ascii = Starlette(routes=[Route("/page", page)])
+        inner_non_ascii.add_middleware(
+            SecurityHeadersMiddleware,
+            content_security_policy="default-src 'self'; img-src\u00a0https:",
+        )
+        assert (
+            await _csp(inner_non_ascii, "/page")
+            == "default-src 'self'; connect-src 'self' https://api.example"
+        )
+
+        # Trailing commas, empty-parsed members, and non-restricting members don't narrow img-src.
+        inner_frame = Starlette(routes=[Route("/mixed", mixed_case)])
+        inner_frame.add_middleware(
+            SecurityHeadersMiddleware,
+            content_security_policy=(
+                "default-src 'self'; img-src https:, frame-ancestors 'none', ;, "
+            ),
+        )
+        assert await _csp(inner_frame, "/mixed") == (
+            "default-src 'self'; img-src https: https://tiles.example, frame-ancestors 'none'"
+        )
+
+    async def test_request_source_cache_eviction_stays_bounded(self) -> None:
+        async def item(request):
+            idx = request.path_params["idx"]
+            add_csp_source(request, "img-src", f"https://item-{idx}.tiles.example")
+            return PlainTextResponse("ok")
+
+        inner = Starlette(routes=[Route("/items/{idx}", item)])
+        mw = SecurityHeadersMiddleware(
+            inner, content_security_policy=SecurityHeadersMiddleware.DEFAULT_CSP
+        )
+        transport = httpx.ASGITransport(app=mw)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            for idx in range(_CACHE_MAX + 5):
+                resp = await client.get(f"/items/{idx}")
+                assert f"https://item-{idx}.tiles.example" in resp.headers[_CSP]
+            assert mw._dynamic is not None
+            assert len(mw._dynamic._cache) <= _CACHE_MAX
+            revisit = await client.get("/items/0")
+            assert "https://item-0.tiles.example" in revisit.headers[_CSP]
+            assert "https://item-1.tiles.example" not in revisit.headers[_CSP]

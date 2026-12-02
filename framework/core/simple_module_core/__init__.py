@@ -74,7 +74,13 @@ from simple_module_core.web.admin_surface import AdminSurface
 from simple_module_core.web.audit_links import AuditLink, AuditLinkRegistry, LabelResolver
 from simple_module_core.web.body_limits import BodyLimitRegistry
 from simple_module_core.web.cors import CorsPolicy, CorsPolicyRegistry
-from simple_module_core.web.csp import CspSourceError, CspSourceRegistry
+from simple_module_core.web.csp import (
+    CspSourceError,
+    CspSourceRegistry,
+    add_csp_source,
+    add_csp_sources,
+    get_csp_sources,
+)
 from simple_module_core.web.design_packs import DesignPack, DesignPackRegistry
 from simple_module_core.web.feature_flags import (
     FeatureFlagDefinition,
@@ -163,11 +169,14 @@ __all__ = [
     "TenantRole",
     "Translator",
     "ValidationError",
+    "add_csp_source",
+    "add_csp_sources",
     "check_framework_compatibility",
     "discover_modules",
     "execution_context",
     "feature_flag",
     "flag_enabled",
+    "get_csp_sources",
     "get_module_package_name",
     "is_flag_enabled",
     "is_tenant_role",

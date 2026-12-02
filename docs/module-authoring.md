@@ -739,20 +739,47 @@ imports loaded by those trusted entries inherit trust. Registered script
 origins remain in the policy for older browsers; other asset directives
 continue to use their allowlists. See [security headers](framework/middleware.md#securityheadersmiddleware).
 
-An origin that comes from a DB-backed setting (a configurable tile server)
-can't be added at boot — the hook runs before settings hydrate. Register a
-provider, evaluated per response:
+An origin that comes from a DB-backed setting (a configurable tile server) or
+depends on the current request can't be added at boot — the hook runs before
+settings hydrate. Register a provider, evaluated per response, receiving either
+`(app)` or `(app, request)`:
 
 ```python
 def register_csp_sources(self, registry):
     registry.add_provider(lambda app: [("img-src", app.state.maps.settings.tile_origin)])
+    registry.add_provider(
+        lambda app, request: (
+            [("connect-src", "https://tiles.example")]
+            if request.url.path.startswith("/campaigns/")
+            else []
+        )
+    )
 ```
 
 Providers must be synchronous and read in-memory state only
-(`app.state.<pkg>.settings`); a raising provider or an invalid pair is logged
-once and dropped, leaving the static policy in force. Sources must be
-printable ASCII, as CSP's own grammar requires, so an internationalised domain
-is written in its punycode form (`https://xn--exmple-cua.com`). See
+(`app.state.<pkg>.settings` or `request`); a raising provider or an invalid pair
+is logged once and dropped, leaving the static policy in force.
+
+For origins loaded asynchronously from the database for a specific resource
+(e.g. a per-campaign tile server), call `add_csp_source` or `add_csp_sources`
+from `simple_module_core` inside the route handler — the origins are validated
+immediately (raising `CspSourceError` on invalid input) and folded into that
+response's CSP without leaking to other requests:
+
+```python
+from simple_module_core import add_csp_source, add_csp_sources
+
+
+@view_router.get("/campaigns/{campaign_id}")
+async def show_campaign(campaign_id: str, request: Request):
+    add_csp_source(request, "img-src", "https://tiles.example")
+    add_csp_sources(request, [("connect-src", "https://tiles.example")])
+    ...
+```
+
+Sources must be printable ASCII, as CSP's own grammar requires, so an
+internationalised domain is written in its punycode form
+(`https://xn--exmple-cua.com`). See
 [docs/framework/lifecycle.md](framework/lifecycle.md#register_csp_sourcesregistry).
 
 To make one page *stricter* than the app policy, set `Content-Security-Policy`
