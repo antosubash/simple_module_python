@@ -93,8 +93,10 @@ the lifetime of the active request scope (`request_memo_scope()`), deduplicating
 concurrent in-flight calls (such as `asyncio.gather`) for the same key.
 
 - Every entry is keyed on `(tenant_id, all_tenants, user_id, fn, args_key)`, so
-  switching `tenant_context(...)`, entering `all_tenants()`, or demoting a user
-  mid-request never returns stale cached values.
+  switching `tenant_context(...)`, entering `all_tenants()`, or changing the
+  active `user_id` (for example to anonymous or another user) mid-request never
+  returns stale cached values. Role or permission changes that keep the same
+  `user_id` still hit the cached entry.
 - Outside an active request scope (unit tests, Celery workers, CLI commands),
   `@request_once` is a no-op so state never bleeds across executions.
 - Never cache `AsyncSession` objects or mutable ORM instances; return

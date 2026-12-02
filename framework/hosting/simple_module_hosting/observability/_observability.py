@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import logging
-import re
 import time
 import uuid
 
 from simple_module_core.runtime.context import execution_context, sm_context
+from simple_module_core.runtime.correlation import validated_correlation_id
 from simple_module_core.runtime.memo import request_memo_scope
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -26,15 +26,11 @@ _EVENT_REQUEST_COMPLETED = "request.completed"
 # Paths that produce noisy, low-value log entries
 _QUIET_EXACT = ("/health",)
 _QUIET_PREFIXES = validated_prefixes("/health/", "/static/")
-_MAX_CORRELATION_ID_LENGTH = 128
-_VALID_CORRELATION_ID = re.compile(r"^[A-Za-z0-9._:/-]+$")
 
 
 def _validated_correlation_id(raw: str | None) -> str:
     """Return *raw* when bounded and free of control/whitespace chars, else a fresh UUID."""
-    if raw and len(raw) <= _MAX_CORRELATION_ID_LENGTH and _VALID_CORRELATION_ID.fullmatch(raw):
-        return raw
-    return uuid.uuid4().hex
+    return validated_correlation_id(raw) or uuid.uuid4().hex
 
 
 class CorrelationIdMiddleware:
@@ -77,11 +73,12 @@ class CorrelationIdMiddleware:
             with execution_context(), request_memo_scope():
                 try:
                     await self.app(scope, receive, send_with_header)
-                finally:
-                    # Snapshot only the public bag before execution_context resets so
-                    # outer Sentry capture (outside the ASGI stack) can still attach it.
+                except BaseException:
+                    # Snapshot only the public bag on unhandled errors before
+                    # execution_context resets so outer Sentry capture can attach it.
                     if sm_context.public:
                         scope.setdefault("state", {})["sm_context_public"] = dict(sm_context.public)
+                    raise
         finally:
             correlation_id.reset(token)
 

@@ -18,7 +18,7 @@ from simple_module_hosting.observability.sentry_scrub_text import (
     scrub_text,
 )
 
-_RESERVED_RECORD_KEYS: frozenset[str] = frozenset(logging.makeLogRecord({}).__dict__) | {
+RESERVED_LOG_RECORD_KEYS: frozenset[str] = frozenset(logging.makeLogRecord({}).__dict__) | {
     "message",
     "asctime",
 }
@@ -31,10 +31,10 @@ def scrub_public_context(
     public: Mapping[str, Any], *, extra_reserved: frozenset[str] = frozenset()
 ) -> dict[str, Any]:
     """Return a scrubbed copy of *public* safe for logs and Sentry contexts."""
-    blocked = _RESERVED_RECORD_KEYS | extra_reserved
+    blocked = RESERVED_LOG_RECORD_KEYS | extra_reserved
     scrubbed: dict[str, Any] = {}
     for key, value in public.items():
-        if key in blocked:
+        if key in blocked or scrub_text(key) != key:
             continue
         if is_sensitive_key(key):
             scrubbed[key] = REDACTED

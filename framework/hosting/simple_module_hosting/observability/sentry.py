@@ -122,10 +122,11 @@ def _public_context(process: Process) -> Mapping[str, Any]:
         return sm_context.public
     if process == PROCESS_WEB:
         scope = _request_scope.get()
-        state = (scope or {}).get("state", {})
-        saved = state.get("sm_context_public")
-        if isinstance(saved, Mapping):
-            return saved
+        state = (scope or {}).get("state")
+        if isinstance(state, dict):
+            saved = state.pop("sm_context_public", None)
+            if isinstance(saved, Mapping):
+                return saved
     return {}
 
 

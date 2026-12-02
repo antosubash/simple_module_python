@@ -139,8 +139,10 @@ class TestEndToEndHttpToOutboxToWorker:
         assert seen_in_handler["tenant_id"] == "acme"
 
         # Verify Celery headers stamped by the handler, then simulate worker prerun/postrun.
+        import json
+
         assert captured_headers[CORRELATION_ID_HEADER] == "cid-http-99"
-        assert captured_headers[PUBLIC_CONTEXT_HEADER]["feature"] == "checkout"
+        assert json.loads(captured_headers[PUBLIC_CONTEXT_HEADER])["feature"] == "checkout"
         assert "raw_secret" not in str(captured_headers)
 
         fake_worker_task = SimpleNamespace(
@@ -231,5 +233,5 @@ class TestAuthorityHeadersNeverOverridden:
         assert TENANT_HEADER not in headers
         assert OWNER_HEADER not in headers
         assert headers[CORRELATION_ID_HEADER] == "cid-123"
-        assert headers[PUBLIC_CONTEXT_HEADER] == {"region": "us"}
+        assert headers[PUBLIC_CONTEXT_HEADER] == '{"region":"us"}'
         assert "hidden-val" not in str(headers)

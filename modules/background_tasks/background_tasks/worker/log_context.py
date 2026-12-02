@@ -24,17 +24,15 @@ from simple_module_core.runtime.context import (
     sm_context,
 )
 from simple_module_core.runtime.correlation import correlation_id
+from simple_module_hosting.observability.logging import (
+    RESERVED_LOG_RECORD_KEYS,
+    scrub_public_context,
+)
 
-from background_tasks.executions.context_propagation import extract_task_context
-
-# Stdlib LogRecord populates these attrs by default. Binding a key with
-# the same name would be silently shadowed by the LogRecord attr (or
-# rejected by stdlib's own makeRecord guard), so we reject at bind time
-# instead of at log time.
-_RESERVED_RECORD_KEYS: frozenset[str] = frozenset(logging.makeLogRecord({}).__dict__) | {
-    "message",
-    "asctime",
-}
+from background_tasks.executions.context_propagation import (
+    extract_task_context,
+    scrub_propagated_public,
+)
 
 # Immutable stacks keep overlapping UUIDs and nested eager executions isolated.
 _signal_tokens: ContextVar[tuple[tuple[str, Token[ContextSnapshot], Token[str]], ...]] = ContextVar(
@@ -48,13 +46,14 @@ def get_log_context() -> dict[str, Any]:
 
 
 @contextmanager
-def bind_task_context(**identifiers: Any) -> Generator[None]:
-    """Layer ``identifiers`` onto the active task's public execution context.
+def bind_task_context(**identifiers: Primitive) -> Generator[None]:
+    """Layer primitive ``identifiers`` onto the active task's public execution context.
 
     Nests cleanly. Raises ``ValueError`` if any key collides with a stdlib
-    :class:`LogRecord` attribute or a reserved authority key.
+    :class:`LogRecord` attribute or a reserved authority key, or exceeds the
+    public-bag key/byte caps; raises ``TypeError`` for non-primitive values.
     """
-    collisions = identifiers.keys() & _RESERVED_RECORD_KEYS
+    collisions = identifiers.keys() & RESERVED_LOG_RECORD_KEYS
     if collisions:
         raise ValueError(
             f"Cannot bind log-context keys that collide with LogRecord "
@@ -65,7 +64,7 @@ def bind_task_context(**identifiers: Any) -> Generator[None]:
 
 
 class LogContextFilter(logging.Filter):
-    """Copy bound public execution-context keys onto each :class:`LogRecord`.
+    """Copy scrubbed public execution-context keys onto each :class:`LogRecord`.
 
     Attached via :func:`install_log_filter`; downstream formatters read
     ``record.task_id`` etc. when emitting the line. Never reads ``hidden``.
@@ -76,9 +75,7 @@ class LogContextFilter(logging.Filter):
         if not ctx:
             return True
         record_dict = record.__dict__
-        for key, value in ctx.items():
-            if key in _RESERVED_RECORD_KEYS:
-                continue
+        for key, value in scrub_public_context(ctx).items():
             # An explicit ``extra={key: ...}`` on the logger call wins.
             record_dict.setdefault(key, value)
         return True
@@ -104,12 +101,18 @@ def signal_task_started(*, task_id: str | None, task_name: str | None, task: Any
         return
     eager = bool(getattr(getattr(task, "request", None), "is_eager", False))
     incoming_cid, incoming_public = extract_task_context(task) if task is not None else (None, {})
-    public: dict[str, Primitive] = {**incoming_public, "task_id": task_id}
+    task_fields: dict[str, Primitive] = {"task_id": task_id}
     if task_name is not None:
-        public["task_name"] = task_name
+        task_fields["task_name"] = task_name
+    source_public = incoming_public if incoming_public else (sm_context.public if eager else None)
+    public = scrub_propagated_public(source_public, base=task_fields)
     cid = incoming_cid if incoming_cid is not None else (correlation_id.get("") if eager else "")
     cid_token = correlation_id.set(cid)
-    ctx_token = enter_execution_context(public=public, inherit=eager)
+    try:
+        ctx_token = enter_execution_context(public=public, inherit=False)
+    except BaseException:
+        correlation_id.reset(cid_token)
+        raise
     _signal_tokens.set((*_signal_tokens.get(), (task_id, ctx_token, cid_token)))
 
 

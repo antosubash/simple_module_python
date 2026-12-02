@@ -4,8 +4,9 @@
 of an active :func:`request_memo_scope` (entered by the hosting ASGI
 middleware). Every cache entry is keyed on
 ``(tenant_id, all_tenants, user_id, fn, args_key)`` so switching tenants,
-entering ``all_tenants()``, or demoting a user mid-request never returns stale
-values.
+entering ``all_tenants()``, or changing the active ``user_id`` (for example to
+anonymous or another user) mid-request never returns stale values. Role or
+permission changes that keep the same ``user_id`` still hit the cached entry.
 
 Outside an active request scope (unit tests, Celery workers, CLI commands),
 ``@request_once`` is a strict no-op so state never bleeds across executions.
@@ -26,13 +27,24 @@ import inspect
 from collections.abc import Awaitable, Callable, Generator, Hashable
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, overload
 
 from simple_module_core.runtime.context import sm_context
 
-_request_memo_scope: ContextVar[dict[Any, Any] | None] = ContextVar(
+
+@dataclass
+class _MemoScope:
+    entries: dict[Any, Any] = field(default_factory=dict)
+    loop: asyncio.AbstractEventLoop | None = None
+    closed: bool = False
+
+
+_request_memo_scope: ContextVar[_MemoScope | None] = ContextVar(
     "sm_request_memo_scope", default=None
+)
+_in_flight_keys: ContextVar[frozenset[Any]] = ContextVar(
+    "sm_request_memo_in_flight", default=frozenset()
 )
 
 
@@ -48,30 +60,45 @@ class _InFlight:
 
 
 def in_request_memo_scope() -> bool:
-    """Return ``True`` when inside an active :func:`request_memo_scope`."""
-    return _request_memo_scope.get() is not None
+    """Return ``True`` when inside an active, open :func:`request_memo_scope`."""
+    scope = _request_memo_scope.get()
+    return scope is not None and not scope.closed
 
 
 @contextmanager
 def request_memo_scope() -> Generator[None]:
-    """Activate a fresh per-request memoization store and discard it on exit."""
-    store: dict[Any, Any] = {}
-    token = _request_memo_scope.set(store)
+    """Activate a fresh per-request memoization store and close it on exit."""
+    scope = _MemoScope()
+    token = _request_memo_scope.set(scope)
     try:
         yield
     finally:
-        store.clear()
+        scope.closed = True
+        scope.entries.clear()
+        _request_memo_scope.reset(token)
+
+
+@contextmanager
+def suspend_request_memo_scope() -> Generator[None]:
+    """Temporarily disable request memoization (e.g. for in-process outbox/task boundaries)."""
+    token = _request_memo_scope.set(None)
+    try:
+        yield
+    finally:
         _request_memo_scope.reset(token)
 
 
 def reset_request_memo() -> None:
     """Discard any active request memoization scope (for test/process isolation)."""
+    scope = _request_memo_scope.get()
+    if scope is not None:
+        scope.closed = True
+        scope.entries.clear()
     _request_memo_scope.set(None)
+    _in_flight_keys.set(frozenset())
 
 
 def _default_args_key(args: tuple[Any, ...], kwargs: dict[str, Any]) -> Hashable:
-    if not kwargs:
-        return args
     return (args, tuple(sorted(kwargs.items())))
 
 
@@ -129,24 +156,34 @@ def request_once[**P, R](
 
         @functools.wraps(target)
         async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            store = _request_memo_scope.get()
-            if store is None:
+            scope = _request_memo_scope.get()
+            if scope is None or scope.closed:
+                return await target(*args, **kwargs)
+
+            loop = asyncio.get_running_loop()
+            if scope.loop is None:
+                scope.loop = loop
+            elif scope.loop is not loop:
                 return await target(*args, **kwargs)
 
             cache_key = _make_cache_key(target, args, kwargs, key)
+            store = scope.entries
             entry = store.get(cache_key)
             if isinstance(entry, _CachedValue):
                 return entry.value
             if isinstance(entry, _InFlight):
+                if cache_key in _in_flight_keys.get():
+                    return await target(*args, **kwargs)
                 entry.waiters += 1
                 try:
                     return await asyncio.shield(entry.future)
                 finally:
                     entry.waiters -= 1
 
-            loop = asyncio.get_running_loop()
             flight = _InFlight(future=loop.create_future())
             store[cache_key] = flight
+            active_keys = _in_flight_keys.get()
+            in_flight_token = _in_flight_keys.set(active_keys | {cache_key})
             try:
                 result = await target(*args, **kwargs)
             except BaseException as exc:
@@ -159,11 +196,13 @@ def request_once[**P, R](
                         flight.future.set_exception(exc)
                 raise
             else:
-                if store.get(cache_key) is flight:
+                if not scope.closed and store.get(cache_key) is flight:
                     store[cache_key] = _CachedValue(result)
                 if not flight.future.done():
                     flight.future.set_result(result)
                 return result
+            finally:
+                _in_flight_keys.reset(in_flight_token)
 
         return wrapper
 
@@ -177,4 +216,5 @@ __all__ = [
     "request_memo_scope",
     "request_once",
     "reset_request_memo",
+    "suspend_request_memo_scope",
 ]

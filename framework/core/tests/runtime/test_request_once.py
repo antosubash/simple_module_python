@@ -199,3 +199,96 @@ class TestRequestOnceAuthorityIsolation:
             assert in_request_memo_scope()
             reset_request_memo()
             assert not in_request_memo_scope()
+
+    async def test_positional_and_keyword_args_do_not_collide(self) -> None:
+        @request_once
+        async def echo(
+            *args: object, **kwargs: object
+        ) -> tuple[tuple[object, ...], dict[str, object]]:
+            return args, kwargs
+
+        with request_memo_scope():
+            r_kw = await echo(x=1)
+            r_pos = await echo((), (("x", 1),))
+            assert r_kw == ((), {"x": 1})
+            assert r_pos == (((), (("x", 1),)), {})
+
+    async def test_closed_scope_is_inactive_in_detached_child_task(self) -> None:
+        calls = 0
+        release = asyncio.Event()
+
+        @request_once
+        async def compute() -> int:
+            nonlocal calls
+            calls += 1
+            return calls
+
+        async def child() -> tuple[int, int]:
+            await release.wait()
+            return await compute(), await compute()
+
+        with request_memo_scope():
+            assert await compute() == 1
+            task = asyncio.create_task(child())
+            await asyncio.sleep(0)
+
+        release.set()
+        c1, c2 = await task
+        assert (c1, c2) == (2, 3)
+
+    async def test_inherited_scope_bypasses_on_different_event_loop(self) -> None:
+        import contextvars
+        import threading
+
+        calls = 0
+        started = asyncio.Event()
+        finish = asyncio.Event()
+
+        @request_once
+        async def slow(k: str) -> tuple[str, int]:
+            nonlocal calls
+            calls += 1
+            n = calls
+            if n == 1:
+                started.set()
+                await finish.wait()
+            return k, n
+
+        results: list[tuple[str, int]] = []
+        errors: list[BaseException] = []
+
+        with request_memo_scope():
+            t1 = asyncio.create_task(slow("a"))
+            await started.wait()
+            ctx_copy = contextvars.copy_context()
+
+            def run_other_loop() -> None:
+                try:
+                    results.append(ctx_copy.run(asyncio.run, slow("a")))
+                except BaseException as exc:  # pragma: no cover
+                    errors.append(exc)
+
+            thread = threading.Thread(target=run_other_loop)
+            thread.start()
+            thread.join(timeout=5)
+            finish.set()
+            r1 = await t1
+
+        assert errors == []
+        assert r1 == ("a", 1)
+        assert results == [("a", 2)]
+
+    async def test_same_key_reentry_does_not_deadlock(self) -> None:
+        calls = 0
+
+        @request_once
+        async def reenter(depth: int) -> int:
+            nonlocal calls
+            calls += 1
+            if depth == 0 and calls == 1:
+                return 10 + await reenter(0)
+            return 1
+
+        with request_memo_scope():
+            assert await asyncio.wait_for(reenter(0), timeout=2.0) == 11
+        assert calls == 2

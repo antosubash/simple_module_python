@@ -152,7 +152,9 @@ async def deliver_one(
         )
         logger.warning("outbox.unknown_handler attempt=%d %s", row.attempts, error)
         return await _record_failure(factory, row, error, failed_at=clock(), policy=policy)
-    event_payload, outbox_cid, outbox_public = unpack_outbox_context(row.payload)
+    event_payload, outbox_cid, outbox_public = unpack_outbox_context(
+        row.payload, reserved_fields=frozenset(sub.event_type.__dataclass_fields__)
+    )
     try:
         event = deserialize_event(sub.event_type, event_payload)
     except Exception as exc:

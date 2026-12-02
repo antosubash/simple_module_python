@@ -35,7 +35,6 @@ from background_tasks.core.constants import (
 from background_tasks.core.settings import BackgroundTasksSettings
 from background_tasks.core.sync_db import sync_session
 from background_tasks.models import RetainedLog
-from background_tasks.worker.log_context import LogContextFilter
 
 _log = logging.getLogger(__name__)
 
@@ -107,9 +106,9 @@ def install_log_sink(settings: BackgroundTasksSettings) -> QueueSinkHandler | No
         return None
     level = logging.getLevelNamesMapping()[settings.log_sink_level.upper()]
     handler = install_sink(DbLogSink(), level=level)
-    # Handler filters run on the emitting thread, where the task's log context
-    # and tenant are bound; the listener thread sees neither.
-    handler.addFilter(LogContextFilter())
+    # Handler filters run on the emitting thread, where the task's tenant is
+    # bound; the listener thread does not see it. QueueSinkHandler.prepare()
+    # copies scrubbed sm_context.public onto the queued record.
     handler.addFilter(TenantStampFilter())
     _handler = handler
     _log.info("Retained log sink installed (level=%s)", settings.log_sink_level)

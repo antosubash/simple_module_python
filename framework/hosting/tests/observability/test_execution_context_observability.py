@@ -132,8 +132,48 @@ class TestSentryContextScrubbing:
             assert dict(sm_context.public) == {}
             assert dict(sm_context.hidden) == {}
             assert not in_request_memo_scope()
+
+            # A subsequent unrelated capture after a normal request must not inherit metadata.
+            @app.get("/ok")
+            async def ok() -> JSONResponse:
+                sm_context.put("campaign_id", "camp-after")
+                return JSONResponse({"ok": True})
+
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+            ) as client:
+                resp = await client.get("/ok")
+                assert resp.status_code == 200
+
+            sentry_sdk.capture_message("after-request-event")
+            sentry_sdk.flush()
+            assert len(fake.events) == 2
+            assert "execution" not in fake.events[1].get("contexts", {})
         finally:
             sm_sentry.reset_sentry()
+
+    def test_credential_shaped_public_key_is_dropped_from_logs_and_sinks(self) -> None:
+        jwt_key = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig1234567890"
+        formatter = JsonFormatter()
+        sink_records: list[logging.LogRecord] = []
+
+        class _CaptureSink:
+            def emit_batch(self, records: list[logging.LogRecord]) -> None:
+                sink_records.extend(records)
+
+        handler = QueueSinkHandler(_CaptureSink())  # type: ignore[arg-type]
+        with execution_context():
+            sm_context.put(jwt_key, "val")
+            sm_context.put("safe_key", "ok")
+            rec = logging.LogRecord("demo", logging.INFO, __file__, 1, "hi", (), None)
+            parsed = json.loads(formatter.format(rec))
+            prepared = handler.prepare(rec)
+
+        assert jwt_key not in parsed
+        assert parsed["safe_key"] == "ok"
+        assert jwt_key not in prepared.__dict__
+        assert prepared.__dict__["safe_key"] == "ok"
 
 
 class TestAsgiMiddlewareScoping:

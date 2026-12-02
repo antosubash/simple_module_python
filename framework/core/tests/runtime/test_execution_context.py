@@ -73,8 +73,13 @@ class TestBagsAndImmutability:
                 sm_context.put("overflow", 1)
 
     def test_public_enforces_byte_size_cap(self) -> None:
+        # Exact serialized boundary: {"k":"<N bytes>"} -> overhead is len('{"k":""}') = 8 bytes.
+        overhead = len('{"k":""}')
+        with execution_context():
+            sm_context.put("k", "x" * (MAX_PUBLIC_BYTES - overhead))
+            assert len(sm_context.public["k"]) == MAX_PUBLIC_BYTES - overhead
         with execution_context(), pytest.raises(ValueError, match="bytes"):
-            sm_context.put("big", "x" * MAX_PUBLIC_BYTES)
+            sm_context.put("k", "x" * (MAX_PUBLIC_BYTES - overhead + 1))
 
     def test_rejects_empty_key(self) -> None:
         with execution_context(), pytest.raises(ValueError, match="non-empty"):

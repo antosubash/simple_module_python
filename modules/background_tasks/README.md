@@ -98,7 +98,13 @@ def process_dataset(job_id: int) -> None:
         logger.info("starting ingest")  # now carries job_id too
 ```
 
-Bindings nest cleanly and restore on exit. structlog users can mount the
+Bindings nest cleanly and restore on exit. Because `bind_task_context(...)`
+writes to the shared `sm_context.public` bag, values must be primitives
+(`str | int | float | bool`) within the 32-key / 4 KiB cap, and reserved
+authority keys (`tenant_id`, `user_id`, `all_tenants`, `correlation_id`,
+`sm_tenant_id`, `sm_owner_id`) and stdlib `LogRecord` attribute names are
+rejected (`ValueError`); use `tenant_context(...)` or `sm_context.put_hidden(...)`
+for tenancy or non-primitive in-memory values. structlog users can mount the
 same `contextvars` directly via `structlog.contextvars.merge_contextvars`.
 
 ## Depends on
