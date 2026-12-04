@@ -15,14 +15,24 @@ if TYPE_CHECKING:
 
 
 @lru_cache(maxsize=32)
-def _regional_s3_hostname(region: str) -> str:
-    from botocore.loaders import create_loader
-    from botocore.regions import EndpointResolver
+def _aws_path_style_origin(region: str) -> str:
+    """Origin botocore presigns path-style AWS URLs for in ``region``.
 
-    resolver = EndpointResolver(create_loader().load_data("endpoints"))
-    endpoint = resolver.construct_endpoint("s3", region)
-    # botocore knows no partition for the region: it presigns the aws pattern.
-    return endpoint["hostname"] if endpoint else f"s3.{region}.amazonaws.com"
+    Asking botocore (offline) keeps partition, FIPS and legacy-region rules in
+    one place instead of mirroring its endpoint resolution here.
+    """
+    import botocore.session
+    from botocore.config import Config
+
+    client = botocore.session.get_session().create_client(
+        "s3",
+        region_name=region,
+        config=Config(s3={"addressing_style": "path"}),
+        aws_access_key_id="csp",
+        aws_secret_access_key="csp",  # placeholder: only signs locally, never sent
+    )
+    url = urlsplit(client.generate_presigned_url("put_object", Params={"Bucket": "b", "Key": "k"}))
+    return f"{url.scheme}://{url.netloc}"
 
 
 def s3_connect_origins(settings: FileStorageSettings) -> list[str]:
@@ -32,8 +42,8 @@ def s3_connect_origins(settings: FileStorageSettings) -> list[str]:
     ``s3_public_endpoint_url`` when set. ``virtual`` also allows
     ``<bucket>.<host>``; the endpoint origin remains allowed for botocore's
     path-style fallbacks (e.g. dotted buckets over HTTPS or IP endpoints).
-    With none, botocore presigns AWS URLs, so the bucket's virtual-hosted names
-    are allowed, plus the partition's regional host for ``path`` style.
+    With none, ``path`` allows the partition's regional host and the global
+    S3 host; other styles allow the bucket's virtual-hosted names.
     """
     if settings.backend != constants.BackendId.S3:
         return []
@@ -49,7 +59,8 @@ def s3_connect_origins(settings: FileStorageSettings) -> list[str]:
         return origins
     region = settings.s3_region
     if settings.s3_addressing_style == "path":
-        return [f"https://{_regional_s3_hostname(region)}", "https://s3.amazonaws.com"]
+        origin = _aws_path_style_origin(region)
+        return list(dict.fromkeys([origin, "https://s3.amazonaws.com"]))
     return [
         f"https://{bucket}.s3.{region}.amazonaws.com",
         f"https://{bucket}.s3.amazonaws.com",

@@ -26,6 +26,15 @@ def test_backend_construction_fields_advertise_restart(name):
     assert field.requires_restart is True
 
 
+@pytest.mark.parametrize("value", ["host", "", "PATH", "path ", None])
+def test_unknown_addressing_style_is_rejected_at_config_time(value) -> None:
+    from file_storage.core.settings import FileStorageSettings
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        FileStorageSettings(s3_addressing_style=value)
+
+
 def test_addressing_style_exposes_choices_and_import_env_name():
     from file_storage.core.settings import FileStorageSettings
     from settings.core.env_vars import env_prefix_for
@@ -36,6 +45,17 @@ def test_addressing_style_exposes_choices_and_import_env_name():
     )
     assert field.choices == ["auto", "path", "virtual"]
     assert field.env_var == "SM_FILE_STORAGE_S3_ADDRESSING_STYLE"
+
+
+@pytest.mark.parametrize("region", ["fips-us-east-1", "us-east-1-fips"])
+def test_path_csp_allows_fips_region_aliases(region):
+    from file_storage.core.settings import FileStorageSettings
+    from file_storage.web.csp import s3_connect_origins
+
+    settings = FileStorageSettings(
+        backend="s3", s3_bucket="my-bucket", s3_region=region, s3_addressing_style="path"
+    )
+    assert "https://s3-fips.us-east-1.amazonaws.com" in s3_connect_origins(settings)
 
 
 async def test_health_check_reads_current_backend(tmp_path):

@@ -236,14 +236,6 @@ async def test_s3_addressing_style_is_pinned(s3_settings, style, expected_prefix
     assert url.startswith(expected_prefix + "any/key.txt")
 
 
-@pytest.mark.parametrize("value", ["host", "", "PATH", "path ", None])
-def test_unknown_addressing_style_is_rejected_at_config_time(value) -> None:
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError):
-        FileStorageSettings(s3_addressing_style=value)
-
-
 @pytest.mark.parametrize("value", ["s3v5", "", "v4"])
 def test_unknown_signature_version_is_rejected_at_config_time(value) -> None:
     # A typo saved in the admin UI must fail validation, not every upload.
@@ -254,7 +246,10 @@ def test_unknown_signature_version_is_rejected_at_config_time(value) -> None:
         FileStorageSettings(s3_signature_version=value)
 
 
-@pytest.mark.parametrize("region", ["cn-north-1", "us-iso-east-1", "not-a-region"])
+@pytest.mark.parametrize(
+    "region",
+    ["cn-north-1", "us-iso-east-1", "not-a-region", "fips-us-east-1", "us-east-1-fips"],
+)
 async def test_path_csp_uses_aws_partition_hostname(s3_settings, region):
     from urllib.parse import urlsplit
 
