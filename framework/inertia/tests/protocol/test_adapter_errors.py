@@ -109,3 +109,17 @@ def test_error_payload_sanitizer_keeps_surrogate_keys_distinct():
     assert set(payload) == {"\\ud800", "\\udfff", "�", "ok"}
     assert payload["\\ud800"] == "a�"
     json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+
+def test_error_payload_sanitizer_replaces_non_finite_floats():
+    # Strict JSON cannot encode an echoed NaN/Infinity input (#1364).
+    import math
+
+    from simple_module_inertia.protocol.validation import sanitize_error_payload
+
+    payload = {"input": math.nan, "ctx": {"ge": -math.inf, "le": 1.5}, "list": [math.inf]}
+    assert sanitize_error_payload(payload) == {
+        "input": "NaN",
+        "ctx": {"ge": "-Infinity", "le": 1.5},
+        "list": ["Infinity"],
+    }

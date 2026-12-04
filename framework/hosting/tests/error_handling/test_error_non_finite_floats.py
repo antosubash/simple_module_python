@@ -1,14 +1,11 @@
 """A non-finite float echoed in a validation error still answers 422 (#1364)."""
 
-import math
-
 import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from simple_module_hosting.error_handling._error_handlers import request_validation_error_handler
-from simple_module_inertia.protocol.validation import sanitize_error_payload
 
 
 class _Point(BaseModel):
@@ -44,12 +41,3 @@ async def test_non_finite_input_returns_422(client, raw, echoed):
     [error] = resp.json()["detail"]
     assert error["loc"] == ["body", "lon"]
     assert error["input"] == echoed
-
-
-def test_sanitizer_replaces_non_finite_floats_everywhere():
-    payload = {"input": math.nan, "ctx": {"ge": -math.inf, "le": 1.5}, "list": [math.inf]}
-    assert sanitize_error_payload(payload) == {
-        "input": "NaN",
-        "ctx": {"ge": "-Infinity", "le": 1.5},
-        "list": ["Infinity"],
-    }
