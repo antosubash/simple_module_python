@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from functools import lru_cache
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -15,7 +16,7 @@ if TYPE_CHECKING:
 
 
 @lru_cache(maxsize=32)
-def _aws_path_style_origin(region: str) -> str:
+def _aws_path_style_origin(region: str) -> str | None:
     """Origin botocore presigns path-style AWS URLs for in ``region``.
 
     Asking botocore (offline) keeps partition, FIPS and legacy-region rules in
@@ -23,15 +24,25 @@ def _aws_path_style_origin(region: str) -> str:
     """
     import botocore.session
     from botocore.config import Config
+    from botocore.exceptions import BotoCoreError
 
-    client = botocore.session.get_session().create_client(
-        "s3",
-        region_name=region,
-        config=Config(s3={"addressing_style": "path"}),
-        aws_access_key_id="csp",
-        aws_secret_access_key="csp",  # placeholder: only signs locally, never sent
-    )
-    url = urlsplit(client.generate_presigned_url("put_object", Params={"Bucket": "b", "Key": "k"}))
+    try:
+        with closing(
+            botocore.session.get_session().create_client(
+                "s3",
+                region_name=region,
+                # Auto SDK defaults can probe EC2 metadata even with explicit credentials.
+                config=Config(s3={"addressing_style": "path"}, defaults_mode="standard"),
+                aws_access_key_id="csp",
+                aws_secret_access_key="csp",  # placeholder: only signs locally, never sent
+            )
+        ) as client:
+            url = urlsplit(
+                client.generate_presigned_url("put_object", Params={"Bucket": "b", "Key": "k"})
+            )
+    except (BotoCoreError, ValueError):
+        # Cache invalid regions too, so response-time CSP evaluation stays fail-closed.
+        return None
     return f"{url.scheme}://{url.netloc}"
 
 
@@ -42,8 +53,8 @@ def s3_connect_origins(settings: FileStorageSettings) -> list[str]:
     ``s3_public_endpoint_url`` when set. ``virtual`` also allows
     ``<bucket>.<host>``; the endpoint origin remains allowed for botocore's
     path-style fallbacks (e.g. dotted buckets over HTTPS or IP endpoints).
-    With none, ``path`` allows the partition's regional host and the global
-    S3 host; other styles allow the bucket's virtual-hosted names.
+    With none, ``path`` allows botocore's resolved AWS origin plus the global
+    S3 origin (deduplicated); other styles allow the bucket's virtual-hosted names.
     """
     if settings.backend != constants.BackendId.S3:
         return []
@@ -60,7 +71,7 @@ def s3_connect_origins(settings: FileStorageSettings) -> list[str]:
     region = settings.s3_region
     if settings.s3_addressing_style == "path":
         origin = _aws_path_style_origin(region)
-        return list(dict.fromkeys([origin, "https://s3.amazonaws.com"]))
+        return list(dict.fromkeys([origin, "https://s3.amazonaws.com"])) if origin else []
     return [
         f"https://{bucket}.s3.{region}.amazonaws.com",
         f"https://{bucket}.s3.amazonaws.com",
