@@ -154,6 +154,11 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
                 if display_name is None:
                     display_name = text_or_none(profile.get("name"))
 
+        if issuer_vouches and tenant is not None and email is not None:
+            # Entra's ``email`` is editable and unverified; vouch only for the
+            # sign-in name or a domain-verified (``xms_edov``) email, the rule the
+            # built-in microsoft provider applies.
+            issuer_vouches = email.casefold() in _entra_proven_addresses(claims)
         identity = OAuthIdentity(
             account_id=sub,
             email=email,
@@ -210,3 +215,17 @@ def _fetch_discovery(url: str) -> dict[str, Any]:
                 f"OIDC discovery issuer {doc['issuer']!r} does not match discovery URL"
             )
     return doc
+
+
+def _entra_proven_addresses(claims: dict[str, Any]) -> set[str]:
+    """Addresses Entra itself vouches for: the UPN/username, or ``email`` with ``xms_edov``."""
+    names = ["upn", "preferred_username"]
+    if claims.get("xms_edov") is True:
+        names.append("email")
+    return {
+        value.casefold()
+        for name in names
+        if isinstance(value := claims.get(name), str)
+        and "@" in value
+        and "#EXT#" not in value.upper()
+    }

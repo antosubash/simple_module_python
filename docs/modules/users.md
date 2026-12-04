@@ -826,8 +826,11 @@ unchanged.
 
 Issuer email trust is off by default. When enabled, a returned email counts as
 verified only for an allowlisted, validated issuer; explicit `email_verified:
-false` still wins. This trusts the issuer's administrators and email assignment
-policy, not proof of mailbox ownership or Entra's `xms_edov` claim. Enable it
+false` still wins. For an Entra issuer the email must also be one Entra
+vouches for: the `upn`/`preferred_username` sign-in name, or `email` when the
+`xms_edov` optional claim is `true` (the same rule as the built-in Microsoft
+provider); Entra's editable `email` attribute alone stays unverified. This trusts the issuer's administrators and email assignment
+policy, not proof of mailbox ownership. Enable it
 only when users cannot supply arbitrary email addresses: a matching email can
 link to an invited or verified local account. The built-in Microsoft provider's
 UPN and `xms_edov` domain policy remains available when that narrower policy is

@@ -217,7 +217,9 @@ async def test_pinned_entra_member_can_use_issuer_email_trust(httpx_mock):
         oauth_oidc_allowed_issuers=[_ENTRA],
         oauth_oidc_trust_email_from_issuer=True,
     )
-    identity = await provider.get_identity(_token(_ENTRA, acct=0), _LOGIN)
+    identity = await provider.get_identity(
+        _token(_ENTRA, acct=0, preferred_username="Staff@example.com"), _LOGIN
+    )
     assert identity.email_verified is True
 
 
@@ -246,3 +248,28 @@ async def test_allowlist_never_bypasses_token_validation(httpx_mock, claims):
     )
     with pytest.raises(IdTokenError):
         await provider.get_identity(_token(**claims), _LOGIN)
+
+
+@pytest.mark.parametrize(
+    ("claims", "verified"),
+    [
+        # The editable ``email`` attribute alone proves nothing (nOAuth).
+        ({"preferred_username": "other@example.com"}, False),
+        ({}, False),
+        ({"xms_edov": False}, False),
+        # Entra marks the email's domain as verified.
+        ({"xms_edov": True}, True),
+        # The sign-in name matches the email.
+        ({"upn": "STAFF@example.com"}, True),
+    ],
+)
+async def test_entra_issuer_trust_vouches_only_for_proven_addresses(httpx_mock, claims, verified):
+    provider = _provider(
+        httpx_mock,
+        _ENTRA,
+        oauth_oidc_allowed_issuers=[_ENTRA],
+        oauth_oidc_trust_email_from_issuer=True,
+    )
+    identity = await provider.get_identity(_token(_ENTRA, **claims), _LOGIN)
+    assert identity.email == "staff@example.com"
+    assert identity.email_verified is verified
