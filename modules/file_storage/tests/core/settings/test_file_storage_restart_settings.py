@@ -26,6 +26,18 @@ def test_backend_construction_fields_advertise_restart(name):
     assert field.requires_restart is True
 
 
+def test_addressing_style_exposes_choices_and_import_env_name():
+    from file_storage.core.settings import FileStorageSettings
+    from settings.core.env_vars import env_prefix_for
+    from settings.module_settings.discovery import _field_view
+
+    field = _field_view(
+        "s3_addressing_style", FileStorageSettings(), env_prefix_for("file_storage")
+    )
+    assert field.choices == ["auto", "path", "virtual"]
+    assert field.env_var == "SM_FILE_STORAGE_S3_ADDRESSING_STYLE"
+
+
 async def test_health_check_reads_current_backend(tmp_path):
     from types import SimpleNamespace
 

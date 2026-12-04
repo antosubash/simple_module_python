@@ -12,6 +12,7 @@ can render them under their respective backend sections.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
@@ -22,8 +23,6 @@ from file_storage.core import constants
 
 # "s3" is SigV2, kept only for legacy S3-compatible stores that lack SigV4.
 _SIGNATURE_VERSIONS = frozenset({"s3v4", "s3"})
-# botocore's ``s3.addressing_style``; "auto" leaves the choice to botocore.
-_ADDRESSING_STYLES = frozenset({"auto", "path", "virtual"})
 
 
 class FileStorageSettings(DbBackedSettings):
@@ -79,7 +78,7 @@ class FileStorageSettings(DbBackedSettings):
         json_schema_extra={"group": "S3", "requires_restart": True},
         description="Presign signature version. Keep s3v4; SigV2 is rejected by most providers.",
     )
-    s3_addressing_style: str = Field(
+    s3_addressing_style: Literal["auto", "path", "virtual"] = Field(
         default="auto",
         json_schema_extra={"group": "S3", "requires_restart": True},
         description=(
@@ -155,13 +154,6 @@ class FileStorageSettings(DbBackedSettings):
         # built, so an admin-UI typo would otherwise surface as failed uploads.
         if value not in _SIGNATURE_VERSIONS:
             raise ValueError(f"s3_signature_version must be one of {sorted(_SIGNATURE_VERSIONS)}")
-        return value
-
-    @field_validator("s3_addressing_style")
-    @classmethod
-    def _known_addressing_style(cls, value: str) -> str:
-        if value not in _ADDRESSING_STYLES:
-            raise ValueError(f"s3_addressing_style must be one of {sorted(_ADDRESSING_STYLES)}")
         return value
 
     @model_validator(mode="after")

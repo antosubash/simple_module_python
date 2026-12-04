@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Generator
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 import boto3
 import httpx
@@ -126,15 +127,38 @@ async def test_a_part_url_is_bound_to_the_part_length(s3_settings):
     assert "content-length" not in unbound.lower().split("x-amz-signedheaders=")[1].split("&")[0]
 
 
-async def test_public_endpoint_is_what_gets_signed(s3_settings):
+@pytest.mark.parametrize("style", ["auto", "path", "virtual"])
+async def test_public_endpoint_is_what_gets_signed(s3_settings, style):
     settings = s3_settings.model_copy(
-        update={"s3_public_endpoint_url": "https://files.example.test"}
+        update={
+            "s3_public_endpoint_url": "https://files.example.test",
+            "s3_addressing_style": style,
+        }
     )
     backend = build_backend(settings)
     url = await backend.presign_part("k", "uid", 1, 300)
-    assert url.startswith("https://files.example.test/")
+    host = f"{_BUCKET}.files.example.test" if style == "virtual" else "files.example.test"
+    assert url.startswith(f"https://{host}/")
     assert "X-Amz-Signature" in url
-    assert (await backend.presigned_get_url("k", 300)).startswith("https://files.example.test/")
+    assert (await backend.presigned_get_url("k", 300)).startswith(f"https://{host}/")
+    assert f"https://{host}" in s3_connect_origins(settings)
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "bucket"),
+    [("https://files.example.test", "my.bucket"), ("http://127.0.0.1:9000", "my-bucket")],
+)
+async def test_csp_allows_virtual_style_falling_back_to_path(s3_settings, endpoint, bucket):
+    settings = s3_settings.model_copy(
+        update={
+            "s3_public_endpoint_url": endpoint,
+            "s3_bucket": bucket,
+            "s3_addressing_style": "virtual",
+        }
+    )
+    url = urlsplit(await build_backend(settings).presign_part("k", "uid", 1, 300))
+    assert f"{url.scheme}://{url.netloc}" == endpoint
+    assert endpoint in s3_connect_origins(settings)
 
 
 async def test_list_stale_multipart_lists_in_progress_uploads(s3_settings):
@@ -174,7 +198,10 @@ class TestCsp:
                 "s3_addressing_style": "virtual",
             }
         )
-        assert s3_connect_origins(settings) == [f"https://{_BUCKET}.files.example.test"]
+        assert s3_connect_origins(settings) == [
+            "https://files.example.test",
+            f"https://{_BUCKET}.files.example.test",
+        ]
 
     def test_aws_path_style_allows_the_regional_host(self):
         settings = FileStorageSettings(

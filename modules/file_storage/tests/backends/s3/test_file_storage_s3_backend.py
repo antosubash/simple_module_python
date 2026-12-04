@@ -218,12 +218,12 @@ async def test_s3_signature_version_is_configurable(s3_settings):
 @pytest.mark.parametrize(
     ("style", "expected_prefix"),
     [
+        ("auto", "https://s3.example.test/my-bucket/"),
         ("path", "https://s3.example.test/my-bucket/"),
         ("virtual", "https://my-bucket.s3.example.test/"),
     ],
 )
 async def test_s3_addressing_style_is_pinned(s3_settings, style, expected_prefix):
-    # On-prem stores (MinIO, StorageGRID) serve only path-style buckets (#1366).
     settings = s3_settings.model_copy(
         update={
             "s3_bucket": "my-bucket",
@@ -236,11 +236,12 @@ async def test_s3_addressing_style_is_pinned(s3_settings, style, expected_prefix
     assert url.startswith(expected_prefix + "any/key.txt")
 
 
-def test_unknown_addressing_style_is_rejected_at_config_time() -> None:
+@pytest.mark.parametrize("value", ["host", "", "PATH", "path ", None])
+def test_unknown_addressing_style_is_rejected_at_config_time(value) -> None:
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
-        FileStorageSettings(s3_addressing_style="host")
+        FileStorageSettings(s3_addressing_style=value)
 
 
 @pytest.mark.parametrize("value", ["s3v5", "", "v4"])
@@ -251,3 +252,16 @@ def test_unknown_signature_version_is_rejected_at_config_time(value) -> None:
 
     with pytest.raises(ValidationError):
         FileStorageSettings(s3_signature_version=value)
+
+
+@pytest.mark.parametrize("region", ["cn-north-1", "us-iso-east-1", "not-a-region"])
+async def test_path_csp_uses_aws_partition_hostname(s3_settings, region):
+    from urllib.parse import urlsplit
+
+    from file_storage.web.csp import s3_connect_origins
+
+    settings = s3_settings.model_copy(
+        update={"s3_endpoint_url": "", "s3_region": region, "s3_addressing_style": "path"}
+    )
+    url = urlsplit(await build_backend(settings).presign_part("k", "uid", 1, 300))
+    assert f"{url.scheme}://{url.netloc}" in s3_connect_origins(settings)
