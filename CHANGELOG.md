@@ -34,6 +34,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - Hosting / Inertia: JSON validation errors containing non-finite floats (`NaN`, `Infinity`, `-Infinity`, `1e999`) now return the usual 422 instead of a 500; `sanitize_error_payload` replaces non-finite floats in echoed `input`/`ctx` with `"NaN"`/`"Infinity"`/`"-Infinity"`. Inertia form submissions keep their redirect with flashed field errors (#1364).
+- Background tasks: the durable-event outbox engine (hard-coded 1 + 2 connections, opened in the web process in `inprocess` outbox mode and in workers) is now capped by `SM_BG_TASKS_DB_POOL_SIZE` / `SM_BG_TASKS_DB_MAX_OVERFLOW`, so every engine the module opens fits a per-role Postgres `CONNECTION LIMIT`; the deployment guide documents the per-process budget. The web-side signals engine already honoured these settings (#1367).
 
 ## [0.0.52] — 2026-12-02
 

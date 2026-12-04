@@ -48,6 +48,8 @@ _lock = threading.Lock()
 _ENGINE_KEY = "outbox_worker_engine"
 _bus: EventBus | None = None
 _bus_override: EventBus | None = None
+_OUTBOX_POOL_SIZE = 1
+_OUTBOX_MAX_OVERFLOW = 2
 
 
 def worker_session_factory() -> async_sessionmaker[Any]:
@@ -73,11 +75,13 @@ def worker_session_factory() -> async_sessionmaker[Any]:
     if cached is not None:
         _dispose_soon(cached[2])
     # Small pool of its own: one thread delivers one row at a time. Timeouts and
-    # recycle are shared with the sync workers.
+    # recycle are shared with the sync workers, and SM_BG_TASKS_DB_POOL_SIZE /
+    # _MAX_OVERFLOW cap it too, so a per-role CONNECTION LIMIT can budget every
+    # engine this module opens, web process included (#1367).
     state = init_db(
         url,
-        pool_size=1,
-        max_overflow=2,
+        pool_size=min(_OUTBOX_POOL_SIZE, options.get("pool_size", _OUTBOX_POOL_SIZE)),
+        max_overflow=min(_OUTBOX_MAX_OVERFLOW, options.get("max_overflow", _OUTBOX_MAX_OVERFLOW)),
         pool_recycle=options.get("pool_recycle", 1800),
         pool_timeout=options.get("pool_timeout", 30),
         connect_timeout=options.get("connect_timeout", 10),

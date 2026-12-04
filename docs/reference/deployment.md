@@ -133,6 +133,8 @@ The shipped `CMD` runs a single Uvicorn worker. Tune worker count with `--worker
 
 **Size the DB pool to the worker count.** Each worker keeps its own connection pool of up to `SM_DB_POOL_SIZE + SM_DB_MAX_OVERFLOW` (default `10 + 20 = 30`) connections, so the deployment's ceiling is `workers × (pool_size + max_overflow)`. Keep that under the database's `max_connections` (Postgres default `100`) or workers will throw `asyncpg.TooManyConnectionsError: sorry, too many clients already` under load. For example, 4 workers want roughly `SM_DB_POOL_SIZE=5`, `SM_DB_MAX_OVERFLOW=10` (≤ 60 connections). For larger fleets, put PgBouncer in front instead of growing every pool.
 
+With `background_tasks` installed, each web process and each Celery worker process also opens a sync engine for task signals of up to `SM_BG_TASKS_DB_POOL_SIZE + SM_BG_TASKS_DB_MAX_OVERFLOW` (default `2 + 3`), and the durable-event outbox engine adds up to `min(1, pool_size) + min(2, max_overflow)` more. Both read the same two settings in the web process and in workers, so under a per-role `CONNECTION LIMIT` set them low, for example `SM_BG_TASKS_DB_POOL_SIZE=1` and `SM_BG_TASKS_DB_MAX_OVERFLOW=0`.
+
 ### Migrations on container start
 
 The shipped `CMD` runs `alembic upgrade heads && uvicorn …`. Note **`heads` (plural)**: a history that carries per-module `branch_labels` can end up with several heads, and `upgrade head` (singular) errors out when it does.
