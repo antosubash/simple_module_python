@@ -16,6 +16,7 @@ from typing import Annotated
 import typer
 from simple_module_core import discover_modules, resolve_auth_provider, select_auth_provider
 
+from simple_module_hosting.frontend.generation import FRONTEND_BUILD_STEPS
 from simple_module_hosting.frontend.manifest import (
     collect_module_js_deps,
     repo_root_from_client_app,
@@ -35,6 +36,34 @@ app = typer.Typer(
     help="Project-time helpers (frontend pages manifest, module JS dep sync).",
     no_args_is_help=True,
 )
+
+
+@app.command("gen")
+def gen(
+    for_build: Annotated[
+        bool, typer.Option("--for-build", help="Generate frontend build inputs without API types.")
+    ],
+    host_dir: Annotated[Path, typer.Option("--host-dir")] = Path("client_app"),
+    allow_removals: Annotated[
+        bool,
+        typer.Option(
+            "--allow-removals", help="Permit i18n namespace removal for excluded modules."
+        ),
+    ] = False,
+) -> None:
+    """Prepare a production frontend build without the development CLI."""
+    steps = {
+        "deps": lambda: sync_js_deps(host_client_app=host_dir),
+        "pages": lambda: gen_pages(host_dir=host_dir),
+        "i18n": lambda: gen_i18n(allow_removals=allow_removals),
+    }
+    for name in FRONTEND_BUILD_STEPS:
+        try:
+            steps[name]()
+        except typer.Exit as exc:
+            # The npm installer exits even on success; continue with generation.
+            if exc.exit_code:
+                raise
 
 
 @app.command("gen-pages")

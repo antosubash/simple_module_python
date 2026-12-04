@@ -47,6 +47,7 @@ def run_generation(project_root: Path | None = None) -> list[str]:
         framework_assets,
         render_assets_json,
     )
+    from simple_module_hosting.frontend.generation import FRONTEND_BUILD_STEPS
     from simple_module_hosting.frontend.manifest import (
         collect_module_js_deps,
         write_module_pages_manifest,
@@ -73,11 +74,16 @@ def run_generation(project_root: Path | None = None) -> list[str]:
     cache = GenerationCache(root / ".smpy/gen.json")
     changed = []
     # Code changes in the pipeline itself invalidate old cache formats and decisions.
-    version = file_hashes([Path(p) for p in (__file__, _generation_cache.__file__) if p])
+    version = file_hashes(
+        [Path(p) for p in (__file__, _generation_cache.__file__) if p]
+        + [hosting / "frontend/generation.py"]
+    )
+    steps = {}
 
-    def run(name, inputs, outputs, action):
-        if cache.run(name, lambda: {"version": version, "data": inputs()}, outputs, action):
-            changed.append(name)
+    def add_step(name, inputs, outputs, action):
+        steps[name] = lambda: cache.run(
+            name, lambda: {"version": version, "data": inputs()}, outputs, action
+        )
 
     target, _ = resolve_i18n_types_dir(root)
     if target is None:
@@ -90,7 +96,7 @@ def run_generation(project_root: Path | None = None) -> list[str]:
     catalogs = [Path(directory) for _namespace, directory in locale_sources]
     catalogs += [hosting / "locales", hosting / "ui_locales", root / "host/locales"]
     i18n_inputs = [p for d in catalogs for p in d.rglob("*.json")]
-    run(
+    add_step(
         "i18n",
         lambda: {
             "catalogs": file_hashes(i18n_inputs),
@@ -126,7 +132,7 @@ def run_generation(project_root: Path | None = None) -> list[str]:
         host_tsconfig_chain,
     )
 
-    run(
+    add_step(
         "pages",
         lambda: {
             "assets": render_assets_json(assets),
@@ -163,7 +169,7 @@ def run_generation(project_root: Path | None = None) -> list[str]:
         for base in {npm_root, client}
     ]
     manifests = [root / "package.json", client / "package.json", npm_root / "package-lock.json"]
-    run(
+    add_step(
         "deps",
         lambda: {
             "dependencies": deps,
@@ -198,7 +204,7 @@ def run_generation(project_root: Path | None = None) -> list[str]:
                 for operation in untyped:
                     typer.echo(f"untyped response: {operation} (add response_model=)", err=True)
 
-    run(
+    add_step(
         "api",
         lambda: {
             "sources": file_hashes(api_files),
@@ -211,6 +217,9 @@ def run_generation(project_root: Path | None = None) -> list[str]:
         [t.output for t in targets],
         api,
     )
+    for name in (*FRONTEND_BUILD_STEPS, "api"):
+        if steps[name]():
+            changed.append(name)
     return changed
 
 

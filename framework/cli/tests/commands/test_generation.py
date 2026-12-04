@@ -73,7 +73,7 @@ def test_noop_touches_no_files(project):
     from simple_module_cli.commands.gen_cmd import run_generation
 
     root, _, _, calls = project
-    assert run_generation(root) == ["i18n", "pages", "deps", "api"]
+    assert run_generation(root) == ["deps", "i18n", "pages", "api"]
     before = snapshot(root)
     assert run_generation(root) == []
     assert snapshot(root) == before

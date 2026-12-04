@@ -9,6 +9,10 @@ export { i18nGenerated } from './i18n.js';
 export type { Alias, ModuleAssetIndex } from './module-assets.js';
 export { loadModuleAssets } from './module-assets.js';
 
+// Vite embeds this in font URLs and lazy-import preloads; match hosting's _ASSETS_PREFIX.
+// Development keeps Vite's normal root so the backend can load main.tsx directly.
+const PRODUCTION_BASE = '/static/dist/';
+
 /** Shared module integration. The root is the app's client_app directory. */
 export function simpleModule({ root }: { root: string }): Plugin[] {
   const fsRoot = findNodeModulesRoot(root);
@@ -18,8 +22,9 @@ export function simpleModule({ root }: { root: string }): Plugin[] {
     moduleBareImportResolver(assets.pagesPrefixes, path.join(fsRoot, 'package.json')),
     {
       name: 'simple-module:assets',
-      config() {
+      config(config, { command }) {
         return {
+          ...(command === 'build' && config.base === undefined ? { base: PRODUCTION_BASE } : {}),
           resolve: {
             tsconfigPaths: true,
             alias: assets.aliases.filter((entry) => entry.find !== '#host'),
