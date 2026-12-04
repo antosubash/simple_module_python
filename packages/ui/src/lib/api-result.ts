@@ -7,11 +7,21 @@
 export type FieldErrors = Record<string, string>;
 
 export type ApiResult<T> =
-  | { ok: true; status: number; data: T; detail: null; fieldErrors: FieldErrors; error: null }
+  | {
+      ok: true;
+      status: number;
+      headers: Headers;
+      data: T;
+      detail: null;
+      fieldErrors: FieldErrors;
+      error: null;
+    }
   | {
       ok: false;
       /** 0 when the request never reached the server. */
       status: number;
+      /** Response headers; empty for a network failure (`status: 0`). */
+      headers: Headers;
       data: null;
       /** The server's `detail` when it is a string (a message or a stable code). */
       detail: string | null;
@@ -35,15 +45,16 @@ function fieldErrorsOf(status: number, body: unknown): FieldErrors {
   return out;
 }
 
-export function success<T>(status: number, data: T): ApiResult<T> {
-  return { ok: true, status, data, detail: null, fieldErrors: {}, error: null };
+export function success<T>(status: number, data: T, headers = new Headers()): ApiResult<T> {
+  return { ok: true, status, headers, data, detail: null, fieldErrors: {}, error: null };
 }
 
-export function failure<T>(status: number, body: unknown): ApiResult<T> {
+export function failure<T>(status: number, body: unknown, headers = new Headers()): ApiResult<T> {
   const detail = (body as { detail?: unknown } | null)?.detail;
   return {
     ok: false,
     status,
+    headers,
     data: null,
     detail: typeof detail === 'string' ? detail : null,
     fieldErrors: fieldErrorsOf(status, body),
@@ -57,8 +68,8 @@ export async function apiResult<T, E>(
 ): Promise<ApiResult<T>> {
   try {
     const { data, error, response } = await call;
-    if (!response.ok) return failure<T>(response.status, error);
-    return success(response.status, data as T);
+    if (!response.ok) return failure<T>(response.status, error, response.headers);
+    return success(response.status, data as T, response.headers);
   } catch {
     return failure<T>(NETWORK_FAILURE, null);
   }

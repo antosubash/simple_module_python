@@ -31,12 +31,12 @@ interface paths {
   };
 }
 
-function stubFetch(status: number, body: unknown) {
+function stubFetch(status: number, body: unknown, headers: Record<string, string> = {}) {
   const fetchMock = vi.fn(
     async (_input: Request) =>
       new Response(body === undefined ? null : JSON.stringify(body), {
         status,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...headers },
       }),
   );
   vi.stubGlobal('fetch', fetchMock);
@@ -151,11 +151,6 @@ describe('apiResult', () => {
     expect(result.detail).toBeNull();
     expect(result.fieldErrors).toEqual({ name: 'too short', '0': 'bad item' });
   });
-
-  it('turns a network failure into status 0', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
-    expect(await apiResult(call())).toMatchObject({ ok: false, status: 0, detail: null });
-  });
 });
 
 describe('apiFetch', () => {
@@ -203,14 +198,40 @@ describe('apiFetch', () => {
     expect(request.signal.aborted).toBe(true);
   });
 
-  it('keeps a non-JSON error body as text and a network error as status 0', async () => {
+  it('keeps a non-JSON error body as text', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response('boom', { status: 500 })),
     );
     expect(await apiFetch('/x')).toMatchObject({ ok: false, status: 500, error: 'boom' });
+  });
+});
+
+describe.each([
+  ['apiFetch', () => apiFetch('/x')],
+  [
+    'apiResult',
+    () => apiResult(createApi<paths>().GET('/api/things/{id}', { params: { path: { id: '1' } } })),
+  ],
+] as const)('%s response headers', (_name, call) => {
+  it.each([
+    [201, true, 'Location', '/api/things/1'],
+    [204, true, 'X-Request-Id', 'empty-body'],
+    [429, false, 'Retry-After', '60'],
+  ] as const)('exposes headers for status %s', async (status, ok, header, value) => {
+    stubFetch(status, status === 204 ? undefined : {}, { [header]: value });
+    const result = await call();
+    expect(result).toMatchObject({ ok, status });
+    expect(result.headers).toBeInstanceOf(Headers);
+    expect(result.headers.get(header)).toBe(value);
+  });
+
+  it('returns empty Headers on network failure', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
-    expect(await apiFetch('/x')).toMatchObject({ ok: false, status: 0 });
+    const result = await call();
+    expect(result).toMatchObject({ ok: false, status: 0, data: null, detail: null });
+    expect(result.headers).toBeInstanceOf(Headers);
+    expect([...result.headers]).toEqual([]);
   });
 });
 

@@ -4,7 +4,7 @@
  * `createApi<paths>()` wraps `openapi-fetch` with the session conventions:
  * same-origin credentials, `Accept: application/json`, and the `csrfToken`
  * shared prop echoed as `X-CSRF-Token` on POST/PUT/PATCH/DELETE. Wrap a call
- * in `apiResult()` for the `{ ok, status, data, detail, fieldErrors }` shape.
+ * in `apiResult()` for the `{ ok, status, headers, data, detail, fieldErrors, error }` shape.
  * `apiFetch()` is the untyped twin for routes outside the OpenAPI document
  * (`/setup/*`) and multipart uploads.
  */
@@ -80,7 +80,9 @@ export async function apiFetch<T = unknown>(
     });
     const response = await globalThis.fetch(prepare(request, currentCsrfToken));
     const body = await readBody(response);
-    return response.ok ? success(response.status, body as T) : failure<T>(response.status, body);
+    return response.ok
+      ? success(response.status, body as T, response.headers)
+      : failure<T>(response.status, body, response.headers);
   } catch {
     return failure<T>(NETWORK_FAILURE, null);
   }
