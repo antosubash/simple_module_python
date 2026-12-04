@@ -974,6 +974,10 @@ export const keys = {
           help: 'file_storage.settings_form.fields.s3_access_key_id.help',
           label: 'file_storage.settings_form.fields.s3_access_key_id.label',
         },
+        s3_addressing_style: {
+          help: 'file_storage.settings_form.fields.s3_addressing_style.help',
+          label: 'file_storage.settings_form.fields.s3_addressing_style.label',
+        },
         s3_bucket: {
           help: 'file_storage.settings_form.fields.s3_bucket.help',
           label: 'file_storage.settings_form.fields.s3_bucket.label',

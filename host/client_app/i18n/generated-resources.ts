@@ -708,6 +708,8 @@ const resources = {
     'file_storage.settings_form.fields.quota_bytes.label': '',
     'file_storage.settings_form.fields.s3_access_key_id.help': '',
     'file_storage.settings_form.fields.s3_access_key_id.label': '',
+    'file_storage.settings_form.fields.s3_addressing_style.help': '',
+    'file_storage.settings_form.fields.s3_addressing_style.label': '',
     'file_storage.settings_form.fields.s3_bucket.help': '',
     'file_storage.settings_form.fields.s3_bucket.label': '',
     'file_storage.settings_form.fields.s3_endpoint_url.help': '',

@@ -15,6 +15,7 @@ import pytest
         "s3_endpoint_url",
         "s3_public_endpoint_url",
         "s3_signature_version",
+        "s3_addressing_style",
     ],
 )
 def test_backend_construction_fields_advertise_restart(name):

@@ -151,6 +151,10 @@
         "label": "Signature version",
         "help": "Signing method for all S3 requests and presigned links. Keep s3v4 unless a legacy storage service needs the older version."
       },
+      "s3_addressing_style": {
+        "label": "Addressing style",
+        "help": "How bucket URLs are built: auto lets the client decide, path uses host/bucket (MinIO, NetApp StorageGRID and most on-premises stores), virtual uses bucket.host."
+      },
       "s3_presign_ttl_seconds": {
         "label": "Presigned link lifetime (seconds)",
         "help": "How long a presigned download or upload link stays valid."

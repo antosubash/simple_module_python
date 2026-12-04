@@ -540,6 +540,7 @@ DB-backed via `register_module_settings`; pydantic defaults seed at boot. Live e
 | `s3_secret_access_key` | `""` | optional |
 | `s3_endpoint_url` | `""` | optional — set for MinIO / Cloudflare R2 |
 | `s3_signature_version` | `"s3v4"` | presign signature version; pinned so custom endpoints get SigV4 |
+| `s3_addressing_style` | `"auto"` | bucket addressing: `auto` (botocore decides), `path` (`<host>/<bucket>`, needed by MinIO, NetApp StorageGRID and most on-prem stores) or `virtual` (`<bucket>.<host>`); env name for `smpy settings import-from-env`: `SM_FILE_STORAGE_S3_ADDRESSING_STYLE` |
 | `s3_presign_ttl_seconds` | `300` | TTL for presigned `GET` URLs |
 | `max_file_size_bytes` | `100 * 1024 * 1024` | upload limit (100 MB) |
 | `quota_bytes` | `None` | Enforced on plain and resumable uploads: stored bytes plus unexpired active session reservations; `None` means unlimited aggregate storage. Usage follows file-listing tenant scope; platform uploads count platform-owned files separately. Postgres advisory locks and SQLite writer locks serialize quota admissions until the recording transaction commits. SQLite lock contention or a stale WAL snapshot returns a retryable `409` with code `file_storage.storage_busy`. Rejected plain uploads delete the uploaded object. |

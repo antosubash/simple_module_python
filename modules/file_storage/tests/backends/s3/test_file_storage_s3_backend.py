@@ -215,6 +215,35 @@ async def test_s3_signature_version_is_configurable(s3_settings):
     assert "AWSAccessKeyId=" in url
 
 
+@pytest.mark.parametrize(
+    ("style", "expected_prefix"),
+    [
+        ("path", "https://s3.example.test/my-bucket/"),
+        ("virtual", "https://my-bucket.s3.example.test/"),
+    ],
+)
+async def test_s3_addressing_style_is_pinned(s3_settings, style, expected_prefix):
+    # On-prem stores (MinIO, StorageGRID) serve only path-style buckets (#1366).
+    settings = s3_settings.model_copy(
+        update={
+            "s3_bucket": "my-bucket",
+            "s3_endpoint_url": "https://s3.example.test",
+            "s3_addressing_style": style,
+        }
+    )
+    backend = build_backend(settings)
+    url = await backend.presigned_get_url("any/key.txt", ttl_seconds=300)
+    assert url.startswith(expected_prefix + "any/key.txt")
+
+
+def test_unknown_addressing_style_is_rejected_at_config_time() -> None:
+    from file_storage.core.settings import FileStorageSettings
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        FileStorageSettings(s3_addressing_style="host")
+
+
 @pytest.mark.parametrize("value", ["s3v5", "", "v4"])
 def test_unknown_signature_version_is_rejected_at_config_time(value) -> None:
     # A typo saved in the admin UI must fail validation, not every upload.

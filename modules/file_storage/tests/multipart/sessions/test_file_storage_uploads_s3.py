@@ -167,6 +167,27 @@ class TestCsp:
             "https://b.s3.amazonaws.com",
         ]
 
+    def test_virtual_style_custom_endpoint_uses_the_bucket_host(self, s3_settings):
+        settings = s3_settings.model_copy(
+            update={
+                "s3_public_endpoint_url": "https://files.example.test",
+                "s3_addressing_style": "virtual",
+            }
+        )
+        assert s3_connect_origins(settings) == [f"https://{_BUCKET}.files.example.test"]
+
+    def test_aws_path_style_allows_the_regional_host(self):
+        settings = FileStorageSettings(
+            backend=constants.BackendId.S3,
+            s3_bucket="b",
+            s3_region="eu-west-1",
+            s3_addressing_style="path",
+        )
+        assert s3_connect_origins(settings) == [
+            "https://s3.eu-west-1.amazonaws.com",
+            "https://s3.amazonaws.com",
+        ]
+
     def test_filesystem_adds_nothing(self):
         assert s3_connect_origins(FileStorageSettings()) == []
 
