@@ -13,7 +13,7 @@ returned by `apiResult` and `apiFetch`, with empty headers for network failures 
   `createApi<Paths>()` returns an `openapi-fetch` client whose middleware sets
   `credentials: 'same-origin'`, `Accept: application/json`, and `X-CSRF-Token` on
   POST/PUT/PATCH/DELETE when a token is known. Results normalise to
-  `{ ok, status, data, detail, fieldErrors }` (`detail`: string `detail` or null; `fieldErrors`: last
+  `{ ok, status, headers, data, detail, fieldErrors, error }` (`detail`: string `detail` or null; `fieldErrors`: last
   `loc` element → `msg` for 422). Untyped `apiFetch<T>(url, init)` for non-`/api` routes (`/setup/*`)
   and multipart uploads. No English strings in the wrapper.
 - `useApiErrorToast(fallbackKey)` hook: opt-in toast of `detail ?? t(fallbackKey)`.
