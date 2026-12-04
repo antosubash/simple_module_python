@@ -65,3 +65,18 @@ def test_admin_not_found_renders_inside_the_admin_shell(authenticated_page: Page
     expect(page.get_by_role("heading", level=1)).to_be_visible(timeout=10_000)
     # The admin panel badge links to /admin; the bare public error page has none.
     expect(page.locator("a[href='/admin']").first).to_be_attached()
+
+
+@pytest.mark.parametrize("raw", ["NaN", "Infinity", "1e999"])
+def test_non_finite_number_in_json_body_is_a_422(authenticated_page: Page, raw: str) -> None:
+    """A non-finite number echoed back in the validation detail is not a 500 (#1364)."""
+    response = authenticated_page.request.post(
+        "/api/file-storage/uploads",
+        # Raw bytes: Playwright would JSON-encode a str body into a JSON string.
+        data=f'{{"filename": "a.bin", "total_size": {raw}, "content_type": "text/plain"}}'.encode(),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+    )
+    assert response.status == 422, response.text()
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["body", "total_size"]
+    assert error["input"] in {"NaN", "Infinity"}

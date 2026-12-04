@@ -69,7 +69,7 @@ async def test_failed_check_returns_safe_bounded_result(monkeypatch, caplog, con
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as client:
                 response = await asyncio.wait_for(client.get("/health/ready"), 1)
-            assert response.status_code == 200
+            assert response.status_code == 503
             payload = response.json()
             assert payload["status"] == "unhealthy"
             results = payload["checks"]

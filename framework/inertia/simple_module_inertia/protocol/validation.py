@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -17,9 +18,17 @@ def _escape_surrogates(text: str) -> str:
 
 
 def sanitize_error_payload(value: Any) -> Any:
-    """Make JSON-shaped error data encodable: U+FFFD in values, escapes in keys."""
+    """Make JSON-shaped error data encodable: U+FFFD in values, escapes in keys.
+
+    Non-finite floats (an echoed ``NaN``/``Infinity``/``1e999`` input, #1364)
+    become their JSON5-style names: strict JSON has no encoding for them.
+    """
     if isinstance(value, str):
         return _SURROGATES.sub("\ufffd", value)
+    if isinstance(value, float) and not math.isfinite(value):
+        if math.isnan(value):
+            return "NaN"
+        return "Infinity" if value > 0 else "-Infinity"
     if isinstance(value, dict):
         return {
             (_escape_surrogates(key) if isinstance(key, str) else key): sanitize_error_payload(

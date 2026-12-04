@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from simple_module_core.web.health import (
     HealthCheck,
@@ -48,17 +49,24 @@ class TestHealthReady:
         assert "checks" in data
         assert data["checks"]["test_service"]["status"] == "healthy"
 
-    async def test_ready_degraded_status(self, app: FastAPI, client: httpx.AsyncClient):
+    @pytest.mark.parametrize(
+        ("status", "http_status"),
+        [(HealthStatus.DEGRADED, 200), (HealthStatus.UNHEALTHY, 503)],
+    )
+    async def test_ready_reported_status(
+        self, app: FastAPI, client: httpx.AsyncClient, status, http_status
+    ):
         registry: HealthRegistry = app.state.sm.health_registry
 
-        async def check_degraded() -> HealthCheckResult:
-            return HealthCheckResult(status=HealthStatus.DEGRADED, detail="slow")
+        async def check_service() -> HealthCheckResult:
+            return HealthCheckResult(status=status, detail="slow")
 
-        registry.add(HealthCheck(name="slow_service", check=check_degraded))
+        registry.add(HealthCheck(name="slow_service", check=check_service))
 
         resp = await client.get("/health/ready")
+        assert resp.status_code == http_status
         data = resp.json()
-        assert data["status"] == "degraded"
+        assert data["status"] == status.value
         assert data["checks"]["slow_service"]["detail"] == "slow"
 
     async def test_ready_unhealthy_on_exception(self, app: FastAPI, client: httpx.AsyncClient):
@@ -70,6 +78,8 @@ class TestHealthReady:
         registry.add(HealthCheck(name="broken_service", check=check_broken))
 
         resp = await client.get("/health/ready")
+        # Probes read only the status code (#1369).
+        assert resp.status_code == 503
         data = resp.json()
         assert data["status"] == "unhealthy"
         assert data["checks"]["broken_service"]["status"] == "unhealthy"

@@ -21,6 +21,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- Hosting: **behaviour change** — `GET /health/ready` answers 503 (same JSON body) when the aggregate status of probe-safe checks is `unhealthy`, allowing readiness probes configured for this endpoint to detect failure from the HTTP status; `healthy` and `degraded` stay 200. `/health/live` and the Docker healthchecks targeting `/health` are unchanged (#1369).
+
+### Fixed
+
+- Hosting / Inertia: JSON validation errors containing non-finite floats (`NaN`, `Infinity`, `-Infinity`, `1e999`) now return the usual 422 instead of a 500; `sanitize_error_payload` replaces non-finite floats in echoed `input`/`ctx` with `"NaN"`/`"Infinity"`/`"-Infinity"`. Inertia form submissions keep their redirect with flashed field errors (#1364).
+
 ## [0.0.52] — 2026-12-02
 
 ### Added
