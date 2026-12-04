@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from simple_module_core.modules.app_state import get_migration_status
 from simple_module_core.runtime.correlation import correlation_id
 from simple_module_core.web.health import (
@@ -70,7 +70,7 @@ async def liveness() -> dict:
 
 
 @router.get("/health/ready")
-async def readiness(request: Request) -> dict:
+async def readiness(request: Request, response: Response) -> dict:
     registry: HealthRegistry = request.app.state.sm.health_registry
     # Probe-safe checks only. Readiness is polled on a timer, and a check that
     # opens an SMTP session or hits S3 on that schedule gets rate-limited and
@@ -90,10 +90,16 @@ async def readiness(request: Request) -> dict:
         if _STATUS_SEVERITY[result.status] > _STATUS_SEVERITY[worst]:
             worst = result.status
 
-    return {
+    # Probes (Kubernetes httpGet, Docker, load balancers) read only the status
+    # code, so an unhealthy aggregate must not answer 200 (#1369). Degraded
+    # still serves traffic and stays 200.
+    body = {
         _KEY_STATUS: worst.value,
         _KEY_CHECKS: {
             name: {_KEY_STATUS: r.status.value, **({_KEY_DETAIL: r.detail} if r.detail else {})}
             for name, r in results.items()
         },
     }
+    if worst == HealthStatus.UNHEALTHY:
+        response.status_code = 503
+    return body

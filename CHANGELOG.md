@@ -21,6 +21,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- Hosting: **behaviour change** — `GET /health/ready` answers 503 (same JSON body) when the aggregate status is `unhealthy`, so Kubernetes `httpGet` readiness probes, Docker healthchecks and load balancers stop routing to the pod; `healthy` and `degraded` stay 200 and `/health/live` is unchanged (#1369).
+
+### Fixed
+
+- Hosting / Inertia: a request whose invalid input is a non-finite float (`NaN`, `Infinity`, `1e999`) now gets the usual 422 instead of a 500; `sanitize_error_payload` replaces non-finite floats in echoed `input`/`ctx` with `"NaN"`/`"Infinity"`/`"-Infinity"` (#1364).
+
 ## [0.0.52] — 2026-12-02
 
 ### Added

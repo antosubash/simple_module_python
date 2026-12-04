@@ -57,6 +57,7 @@ class TestHealthReady:
         registry.add(HealthCheck(name="slow_service", check=check_degraded))
 
         resp = await client.get("/health/ready")
+        assert resp.status_code == 200  # degraded still serves traffic
         data = resp.json()
         assert data["status"] == "degraded"
         assert data["checks"]["slow_service"]["detail"] == "slow"
@@ -70,6 +71,8 @@ class TestHealthReady:
         registry.add(HealthCheck(name="broken_service", check=check_broken))
 
         resp = await client.get("/health/ready")
+        # Probes read only the status code (#1369).
+        assert resp.status_code == 503
         data = resp.json()
         assert data["status"] == "unhealthy"
         assert data["checks"]["broken_service"]["status"] == "unhealthy"
