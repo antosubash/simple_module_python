@@ -31,13 +31,16 @@ settings. Leave the millisecond settings at zero and configure limits on the
 server or database role when using that mode.
 
 Background workers inherit the resolved host timeouts. Their sync engine and
-each outbox thread's async engine have separate pools, defaulting to size 2,
-overflow 3 and recycling after 1800 seconds. Size the database connection budget
-for all processes and outbox threads. Override these through
+each outbox thread's async engine have separate pools. The sync pool defaults
+to size 2 and overflow 3; each outbox pool uses the smaller of those settings
+and size 1 / overflow 2. Both recycle after 1800 seconds. Size the database
+connection budget for all processes and outbox threads. Override these through
 `SM_BG_TASKS_DB_POOL_SIZE`, `SM_BG_TASKS_DB_MAX_OVERFLOW` and
 `SM_BG_TASKS_DB_RECYCLE`. Optional `SM_BG_TASKS_DB_STATEMENT_TIMEOUT_MS`
-overrides the host statement limit, including zero to omit it. Restart workers
-after changing these settings.
+overrides the host statement limit, including zero to omit it. These settings
+also apply when worker engines run in the web process; in-process durable
+delivery reuses the app pool. Restart affected web and worker processes after
+changing these settings.
 
 ## Supplying an engine and session factory
 

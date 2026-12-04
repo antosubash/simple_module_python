@@ -446,10 +446,12 @@ long-lived outbox event loop owned by the calling worker thread (a daemon
 thread, started on first use; under `prefork` one per child, under `threads`
 one per Celery thread, so concurrent deliveries in one process never share a
 loop). Each loop has its own async engine on the same database URL as
-`sync_db`, with a small pool (1 + 2 overflow: a thread delivers one row at a
-time) and the host's tenancy policy — so budget up to three database
-connections per worker thread. The worker builds its own `EventBus` once per
-process by calling every installed module's `register_event_handlers(bus, None)`.
+`sync_db`, with a small pool (default 1 + 2 overflow: a thread delivers one row
+at a time), capped by `SM_BG_TASKS_DB_POOL_SIZE` and
+`SM_BG_TASKS_DB_MAX_OVERFLOW`, and the host's tenancy policy — so budget up to
+three database connections per worker thread at the defaults. The worker builds
+its own `EventBus` once per process by calling every installed module's
+`register_event_handlers(bus, None)`.
 That bus carries a durable transport too, so a durable handler can itself
 `publish_durable(..., ctx.db)`: the new rows commit with the handler's delivery
 and are handed to `dispatch_outbox` after that commit. A module whose
@@ -725,12 +727,14 @@ It reads SYSTEM-scope overrides through the worker's sync session and caches per
 ## Worker database tuning
 
 Sync task sessions and async outbox sessions inherit host pool, connect,
-statement and idle-in-transaction timeouts. Worker pools default to size 2,
-overflow 3 and recycling after 1800 seconds. Set `SM_BG_TASKS_DB_POOL_SIZE`,
+statement and idle-in-transaction timeouts. Sync pools default to size 2 and
+overflow 3; each outbox thread's pool uses the smaller of those settings and
+size 1 / overflow 2. Both recycle after 1800 seconds. Set `SM_BG_TASKS_DB_POOL_SIZE`,
 `SM_BG_TASKS_DB_MAX_OVERFLOW`, `SM_BG_TASKS_DB_RECYCLE` and optionally
-`SM_BG_TASKS_DB_STATEMENT_TIMEOUT_MS` to tune them; restart workers afterward.
-Each outbox thread owns a separate pool. PgBouncer transaction pooling rejects
-timeout startup parameters; see [database tuning](../database/tuning.md).
+`SM_BG_TASKS_DB_STATEMENT_TIMEOUT_MS` to tune them; restart affected web and
+worker processes afterward. In-process durable delivery reuses the app pool.
+PgBouncer transaction pooling rejects timeout startup parameters; see
+[database tuning](../database/tuning.md).
 
 Retry limits belong to each task. The detail page shows the actual attempt
 number; the removed module `max_retries` setting never controlled retry policy.

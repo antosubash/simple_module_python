@@ -7,6 +7,7 @@ from background_tasks.core import sync_db
 from background_tasks.core.db_settings import worker_database_options
 from background_tasks.core.settings import BackgroundTasksSettings
 from background_tasks.outbox import worker as outbox_worker
+from pydantic import ValidationError
 from simple_module_test.db.database import database_url_for_tests
 from sqlalchemy import event, text
 from sqlalchemy.exc import DBAPIError
@@ -46,6 +47,16 @@ def test_worker_env(monkeypatch):
     }
 
 
+def test_worker_env_rejects_unlimited_pool_size(monkeypatch):
+    monkeypatch.setenv("SM_BG_TASKS_DB_POOL_SIZE", "0")
+    with pytest.raises(ValidationError) as exc:
+        options()
+    assert any(
+        error["loc"] == ("db_pool_size",) and error["type"] == "greater_than_equal"
+        for error in exc.value.errors()
+    )
+
+
 def test_sync_options():
     sync_db.set_database_url("postgresql+asyncpg://localhost/db")
     sync_db.configure_database(options())
@@ -74,11 +85,13 @@ def test_sync_options():
         # SM_BG_TASKS_DB_POOL_SIZE=1 / _MAX_OVERFLOW=0 must bound the outbox engine
         # too, so a per-role CONNECTION LIMIT can budget the web process (#1367).
         ({"db_pool_size": 1, "db_max_overflow": 0}, {"pool_size": 1, "max_overflow": 0}),
+        ({"db_pool_size": 4, "db_max_overflow": 1}, {"pool_size": 1, "max_overflow": 1}),
     ],
 )
-async def test_outbox_options(monkeypatch, overrides, pool):
-    sync_db.set_database_url("sqlite+aiosqlite://")
+async def test_outbox_options(monkeypatch, settings, overrides, pool):
+    sync_db.set_database_url("postgresql+asyncpg://localhost/db")
     sync_db.configure_database(options(**overrides))
+    outbox_worker.configure_principals(settings)
     captured = {}
     cache = {}
     monkeypatch.setattr(outbox_worker, "worker_loop_cache", lambda: cache)
@@ -89,8 +102,11 @@ async def test_outbox_options(monkeypatch, overrides, pool):
         return original(url, **kwargs)
 
     monkeypatch.setattr(outbox_worker, "init_db", capture)
-    outbox_worker.worker_session_factory()
+    factory = outbox_worker.worker_session_factory()
     assert captured == options(**overrides) | pool
+    engine = factory.kw["bind"]
+    assert engine.pool.size() == pool["pool_size"]
+    assert engine.pool._max_overflow == pool["max_overflow"]
     await outbox_worker._dispose_cached(cache)
 
 
