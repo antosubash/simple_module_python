@@ -237,7 +237,6 @@ async def test_s3_addressing_style_is_pinned(s3_settings, style, expected_prefix
 
 
 def test_unknown_addressing_style_is_rejected_at_config_time() -> None:
-    from file_storage.core.settings import FileStorageSettings
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
