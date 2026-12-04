@@ -72,7 +72,8 @@ def test_non_finite_number_in_json_body_is_a_422(authenticated_page: Page, raw: 
     """A non-finite number echoed back in the validation detail is not a 500 (#1364)."""
     response = authenticated_page.request.post(
         "/api/file-storage/uploads",
-        data=f'{{"filename": "a.bin", "total_size": {raw}, "content_type": "text/plain"}}',
+        # Raw bytes: Playwright would JSON-encode a str body into a JSON string.
+        data=f'{{"filename": "a.bin", "total_size": {raw}, "content_type": "text/plain"}}'.encode(),
         headers={"Content-Type": "application/json", "Accept": "application/json"},
     )
     assert response.status == 422, response.text()
