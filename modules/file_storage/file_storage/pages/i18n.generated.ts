@@ -120,6 +120,11 @@ export const keys = {
           label: 'file_storage.settings_form.fields.s3_access_key_id.label',
         },
         s3_addressing_style: {
+          choices: {
+            auto: 'file_storage.settings_form.fields.s3_addressing_style.choices.auto',
+            path: 'file_storage.settings_form.fields.s3_addressing_style.choices.path',
+            virtual: 'file_storage.settings_form.fields.s3_addressing_style.choices.virtual',
+          },
           help: 'file_storage.settings_form.fields.s3_addressing_style.help',
           label: 'file_storage.settings_form.fields.s3_addressing_style.label',
         },
@@ -286,6 +291,9 @@ type ModuleTranslationResources = {
   readonly 'file_storage.settings_form.fields.quota_bytes.label': '';
   readonly 'file_storage.settings_form.fields.s3_access_key_id.help': '';
   readonly 'file_storage.settings_form.fields.s3_access_key_id.label': '';
+  readonly 'file_storage.settings_form.fields.s3_addressing_style.choices.auto': '';
+  readonly 'file_storage.settings_form.fields.s3_addressing_style.choices.path': '';
+  readonly 'file_storage.settings_form.fields.s3_addressing_style.choices.virtual': '';
   readonly 'file_storage.settings_form.fields.s3_addressing_style.help': '';
   readonly 'file_storage.settings_form.fields.s3_addressing_style.label': '';
   readonly 'file_storage.settings_form.fields.s3_bucket.help': '';

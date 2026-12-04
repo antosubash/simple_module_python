@@ -972,6 +972,11 @@ export const keys = {
           label: 'file_storage.settings_form.fields.s3_access_key_id.label',
         },
         s3_addressing_style: {
+          choices: {
+            auto: 'file_storage.settings_form.fields.s3_addressing_style.choices.auto',
+            path: 'file_storage.settings_form.fields.s3_addressing_style.choices.path',
+            virtual: 'file_storage.settings_form.fields.s3_addressing_style.choices.virtual',
+          },
           help: 'file_storage.settings_form.fields.s3_addressing_style.help',
           label: 'file_storage.settings_form.fields.s3_addressing_style.label',
         },

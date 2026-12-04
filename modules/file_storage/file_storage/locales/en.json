@@ -153,7 +153,12 @@
       },
       "s3_addressing_style": {
         "label": "Addressing style",
-        "help": "How bucket URLs are built: auto lets the client decide, path uses host/bucket (MinIO, NetApp StorageGRID and most on-premises stores), virtual uses bucket.host."
+        "help": "How bucket URLs are built: auto lets the client decide, path uses host/bucket (MinIO, NetApp StorageGRID and most on-premises stores), virtual uses bucket.host.",
+        "choices": {
+          "auto": "Automatic",
+          "path": "Path style (host/bucket)",
+          "virtual": "Virtual-hosted (bucket.host)"
+        }
       },
       "s3_presign_ttl_seconds": {
         "label": "Presigned link lifetime (seconds)",
