@@ -67,9 +67,18 @@ def test_sync_options():
     )
 
 
-async def test_outbox_options(monkeypatch):
+@pytest.mark.parametrize(
+    ("overrides", "pool"),
+    [
+        ({}, {"pool_size": 1, "max_overflow": 2}),
+        # SM_BG_TASKS_DB_POOL_SIZE=1 / _MAX_OVERFLOW=0 must bound the outbox engine
+        # too, so a per-role CONNECTION LIMIT can budget the web process (#1367).
+        ({"db_pool_size": 1, "db_max_overflow": 0}, {"pool_size": 1, "max_overflow": 0}),
+    ],
+)
+async def test_outbox_options(monkeypatch, overrides, pool):
     sync_db.set_database_url("sqlite+aiosqlite://")
-    sync_db.configure_database(options())
+    sync_db.configure_database(options(**overrides))
     captured = {}
     cache = {}
     monkeypatch.setattr(outbox_worker, "worker_loop_cache", lambda: cache)
@@ -81,27 +90,7 @@ async def test_outbox_options(monkeypatch):
 
     monkeypatch.setattr(outbox_worker, "init_db", capture)
     outbox_worker.worker_session_factory()
-    assert captured == options() | {"pool_size": 1, "max_overflow": 2}
-    await outbox_worker._dispose_cached(cache)
-
-
-async def test_outbox_pool_is_capped_by_worker_settings(monkeypatch):
-    # SM_BG_TASKS_DB_POOL_SIZE=1 / _MAX_OVERFLOW=0 must bound the outbox engine
-    # too, so a per-role CONNECTION LIMIT can budget the web process (#1367).
-    sync_db.set_database_url("sqlite+aiosqlite://")
-    sync_db.configure_database(options(db_pool_size=1, db_max_overflow=0))
-    captured = {}
-    cache = {}
-    monkeypatch.setattr(outbox_worker, "worker_loop_cache", lambda: cache)
-    original = outbox_worker.init_db
-
-    def capture(url, **kwargs):
-        captured.update(kwargs)
-        return original(url, **kwargs)
-
-    monkeypatch.setattr(outbox_worker, "init_db", capture)
-    outbox_worker.worker_session_factory()
-    assert (captured["pool_size"], captured["max_overflow"]) == (1, 0)
+    assert captured == options(**overrides) | pool
     await outbox_worker._dispose_cached(cache)
 
 
