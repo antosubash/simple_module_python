@@ -31,12 +31,12 @@ interface paths {
   };
 }
 
-function stubFetch(status: number, body: unknown) {
+function stubFetch(status: number, body: unknown, headers: Record<string, string> = {}) {
   const fetchMock = vi.fn(
     async (_input: Request) =>
       new Response(body === undefined ? null : JSON.stringify(body), {
         status,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...headers },
       }),
   );
   vi.stubGlobal('fetch', fetchMock);
@@ -226,15 +226,11 @@ describe.each([
     [204, true, 'X-Request-Id', 'empty-body'],
     [429, false, 'Retry-After', '60'],
   ] as const)('exposes headers for status %s', async (status, ok, header, value) => {
-    const response = new Response(status === 204 ? null : '{}', {
-      status,
-      headers: { [header]: value, 'Content-Type': 'application/json' },
-    });
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    stubFetch(status, status === 204 ? undefined : {}, { [header]: value });
     const result = await call();
     expect(result).toMatchObject({ ok, status });
     expect(result.headers).toBeInstanceOf(Headers);
-    expect(result.headers.get(header.toLowerCase())).toBe(value);
+    expect(result.headers.get(header)).toBe(value);
   });
 
   it('returns empty Headers on network failure', async () => {
