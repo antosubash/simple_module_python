@@ -21,9 +21,11 @@ def test_probe_paths_answer_anonymously(playwright, base_url: str, path: str) ->
     request: APIRequestContext = playwright.request.new_context(base_url=base_url)
     try:
         response = request.get(path, max_redirects=0)
-        assert response.status == 200
         body = response.json()
         assert body["status"] in {"healthy", "degraded", "unhealthy"}
+        # Readiness reports an unhealthy aggregate as 503 (#1369); /health never does.
+        expected = 503 if path == "/health/ready" and body["status"] == "unhealthy" else 200
+        assert response.status == expected
     finally:
         request.dispose()
 
