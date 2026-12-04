@@ -731,6 +731,11 @@ git commit -m "refactor: restructure create_app boot sequence with new hook phas
 
 ### Task 6: Update health.py to use HealthRegistry
 
+> Historical implementation below: readiness now runs only `probe=True` checks
+> and returns HTTP 503 for an unhealthy aggregate (200 for healthy or degraded).
+> See [Health checks](../../framework/lifecycle.md#register_health_checksregistry)
+> for the current contract.
+
 **Files:**
 - Modify: `framework/hosting/src/simple_module_hosting/health.py:1-21`
 - Test: `framework/hosting/tests/test_app.py`

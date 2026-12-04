@@ -90,9 +90,7 @@ async def readiness(request: Request, response: Response) -> dict:
         if _STATUS_SEVERITY[result.status] > _STATUS_SEVERITY[worst]:
             worst = result.status
 
-    # Probes (Kubernetes httpGet, Docker, load balancers) read only the status
-    # code, so an unhealthy aggregate must not answer 200 (#1369). Degraded
-    # still serves traffic and stays 200.
+    # Readiness probes must detect failure from the HTTP status (#1369).
     if worst == HealthStatus.UNHEALTHY:
         response.status_code = 503
     return {

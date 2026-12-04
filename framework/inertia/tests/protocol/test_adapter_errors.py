@@ -123,3 +123,23 @@ def test_error_payload_sanitizer_replaces_non_finite_floats():
         "ctx": {"ge": "-Infinity", "le": 1.5},
         "list": ["Infinity"],
     }
+
+
+@pytest.mark.parametrize(
+    ("raw", "echoed"),
+    [("NaN", "NaN"), ("Infinity", "Infinity"), ("-Infinity", "-Infinity"), ("1e999", "Infinity")],
+)
+@pytest.mark.parametrize("inertia", [False, True])
+async def test_adapter_non_finite_validation_keeps_json_and_form_behavior(raw, echoed, inertia):
+    req = _request({"X-Inertia": "true", "Referer": "/form"} if inertia else {})
+    exc = RequestValidationError(
+        [{"loc": ("body", "lon"), "msg": "out of range", "input": json.loads(raw)}]
+    )
+    resp = await inertia_request_validation_exception_handler(req, exc)
+    if inertia:
+        assert resp.status_code == 303
+        assert resp.headers["location"] == "/form"
+        assert req.session["_errors"] == {"lon": "out of range"}
+    else:
+        assert resp.status_code == 422
+        assert json.loads(resp.body)["detail"][0]["input"] == echoed

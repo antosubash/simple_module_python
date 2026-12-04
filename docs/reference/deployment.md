@@ -171,7 +171,7 @@ For small deployments, one web container is plenty. Scale by adding:
 
 - `/health` — returns 200 with `{"status": "healthy", "migration": ...}` (includes the cached migration state). No dependency checks.
 - `/health/live` — Kubernetes liveness. Returns 200 `{"status": "alive"}` if the process is up.
-- `/health/ready` — readiness. Runs every module's registered health checks concurrently and aggregates the worst status into the JSON body (`healthy`/`degraded`/`unhealthy`). Each check has a 5 s deadline (`timed out`), and a failing check reports only its exception class name; the error itself goes to the server log. Answers 503 when the aggregate is `unhealthy` (same body), so Kubernetes `httpGet` readiness probes, Docker healthchecks and load balancers take the pod out of rotation; `healthy` and `degraded` answer 200.
+- `/health/ready` — readiness. Runs registered checks with `probe=True` (the default) concurrently and aggregates the worst status into the JSON body (`healthy`/`degraded`/`unhealthy`); `probe=False` checks are excluded. Each check has a 5 s deadline (`timed out`), and a failing check reports only its exception class name; the class is logged at WARNING and the full error at DEBUG. Answers 503 when the aggregate is `unhealthy` (same body); `healthy` and `degraded` answer 200. Configure Kubernetes `httpGet` readiness probes or load-balancer health checks to use this endpoint to detect readiness failures. The shipped web-container Docker healthchecks target `/health`, so this change does not affect them.
 
 ### Metrics
 
