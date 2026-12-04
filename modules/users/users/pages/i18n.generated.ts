@@ -529,6 +529,10 @@ export const keys = {
           help: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.help',
           label: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.label',
         },
+        oauth_oidc_allowed_issuers: {
+          help: 'users.settings_form.fields.oauth_oidc_allowed_issuers.help',
+          label: 'users.settings_form.fields.oauth_oidc_allowed_issuers.label',
+        },
         oauth_oidc_associate_by_email: {
           help: 'users.settings_form.fields.oauth_oidc_associate_by_email.help',
           label: 'users.settings_form.fields.oauth_oidc_associate_by_email.label',
@@ -548,6 +552,10 @@ export const keys = {
         oauth_oidc_display_name: {
           help: 'users.settings_form.fields.oauth_oidc_display_name.help',
           label: 'users.settings_form.fields.oauth_oidc_display_name.label',
+        },
+        oauth_oidc_trust_email_from_issuer: {
+          help: 'users.settings_form.fields.oauth_oidc_trust_email_from_issuer.help',
+          label: 'users.settings_form.fields.oauth_oidc_trust_email_from_issuer.label',
         },
         oauth_signup_default_role: {
           help: 'users.settings_form.fields.oauth_signup_default_role.help',
@@ -1067,6 +1075,8 @@ type ModuleTranslationResources = {
   readonly 'users.settings_form.fields.oauth_microsoft_tenant.label': '';
   readonly 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.help': '';
   readonly 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.label': '';
+  readonly 'users.settings_form.fields.oauth_oidc_allowed_issuers.help': '';
+  readonly 'users.settings_form.fields.oauth_oidc_allowed_issuers.label': '';
   readonly 'users.settings_form.fields.oauth_oidc_associate_by_email.help': '';
   readonly 'users.settings_form.fields.oauth_oidc_associate_by_email.label': '';
   readonly 'users.settings_form.fields.oauth_oidc_client_id.help': '';
@@ -1077,6 +1087,8 @@ type ModuleTranslationResources = {
   readonly 'users.settings_form.fields.oauth_oidc_discovery_url.label': '';
   readonly 'users.settings_form.fields.oauth_oidc_display_name.help': '';
   readonly 'users.settings_form.fields.oauth_oidc_display_name.label': '';
+  readonly 'users.settings_form.fields.oauth_oidc_trust_email_from_issuer.help': '';
+  readonly 'users.settings_form.fields.oauth_oidc_trust_email_from_issuer.label': '';
   readonly 'users.settings_form.fields.oauth_signup_default_role.help': '';
   readonly 'users.settings_form.fields.oauth_signup_default_role.label': '';
   readonly 'users.settings_form.fields.oauth_signup_providers.help': '';

@@ -11,10 +11,13 @@ import logging
 import os
 import re
 import uuid
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from simple_module_core.settings.environments import NON_PROD_ENVIRONMENTS
 from simple_module_core.settings.settings_base import DbBackedSettings
+from simple_module_core.settings.stored_settings import field_error
+from simple_module_core.settings.url_validation import validate_http_base_url
 
 from users.core._signup_role import _validate_signup_role
 
@@ -68,6 +71,14 @@ def is_tenant_guid(tenant: str) -> bool:
     return str(parsed) == tenant.lower() and parsed != MICROSOFT_CONSUMERS_TENANT
 
 
+def entra_issuer_tenant(issuer: str) -> str | None:
+    """The tenant segment for an Entra issuer, or None for another provider."""
+    parts = urlsplit(issuer)
+    if parts.hostname in {"login.microsoftonline.com", "sts.windows.net"}:
+        return parts.path.strip("/").split("/")[0]
+    return None
+
+
 class OAuthSettings(DbBackedSettings):
     """Provider credentials and SSO policy for the ``users`` module."""
 
@@ -89,6 +100,38 @@ class OAuthSettings(DbBackedSettings):
     # Link an unlinked OIDC sign-in to an existing local user with a matching
     # verified email. Turn off to link only by stored (iss, sub) identity (#1222).
     oauth_oidc_associate_by_email: bool = Field(default=True, json_schema_extra={"group": "OIDC"})
+    oauth_oidc_allowed_issuers: list[str] = Field(
+        default_factory=list, json_schema_extra={"group": "OIDC"}
+    )
+    oauth_oidc_trust_email_from_issuer: bool = Field(
+        default=False, json_schema_extra={"group": "OIDC"}
+    )
+
+    @field_validator("oauth_oidc_allowed_issuers")
+    @classmethod
+    def _valid_oidc_issuers(cls, value: list[str]) -> list[str]:
+        for issuer in value:
+            if not issuer or issuer != issuer.strip() or "{" in issuer or "}" in issuer:
+                raise ValueError("oauth_oidc_allowed_issuers must contain exact issuer URLs")
+            validate_http_base_url(issuer, "oauth_oidc_allowed_issuers")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_oidc_email_trust(self) -> OAuthSettings:
+        if self.oauth_oidc_trust_email_from_issuer:
+            tenants = [entra_issuer_tenant(issuer) for issuer in self.oauth_oidc_allowed_issuers]
+            if not tenants or any(t is not None and not is_tenant_guid(t) for t in tenants):
+                raise field_error(
+                    type(self),
+                    "oauth_oidc_trust_email_from_issuer",
+                    "oidc_issuer_trust",
+                    "OIDC email trust requires allowed issuers; Entra issuers must pin "
+                    "single work/school tenant GUIDs",
+                    value=True,
+                    related=["oauth_oidc_allowed_issuers"],
+                )
+        return self
+
     # Microsoft Entra ID / Microsoft accounts. tenant: "common" (any work/school
     # or personal account), "organizations" (work/school only), or a tenant GUID
     # to restrict sign-in to a single Entra tenant.

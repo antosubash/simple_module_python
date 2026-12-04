@@ -8,7 +8,6 @@ with issuer-scoped ``(iss, sub)`` linking.
 
 from __future__ import annotations
 
-import secrets
 from collections.abc import Collection
 from typing import Any, get_args
 from urllib.parse import urlsplit
@@ -18,8 +17,9 @@ from auth.oidc_common.jwks import JWKSCache
 from httpx_oauth.clients.openid import OpenIDConfigurationError
 from httpx_oauth.oauth2 import BaseOAuth2, OAuth2ClientAuthMethod
 
+from users.core.oauth_settings import entra_issuer_tenant
 from users.oauth.identity import OAuthIdentity, text_or_none
-from users.oauth.microsoft import IdTokenError
+from users.oauth.microsoft import IdTokenError, _guest_account, _validated_id_token
 
 _SCOPES = ["openid", "profile", "email"]
 _REQUIRED_DISCOVERY_KEYS = ("issuer", "authorization_endpoint", "token_endpoint", "jwks_uri")
@@ -60,10 +60,14 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
         *,
         name: str = "oidc",
         base_scopes: list[str] | None = None,
+        allowed_issuers: Collection[str] = (),
+        trust_email_from_issuer: bool = False,
     ) -> None:
         doc = _fetch_discovery(openid_configuration_endpoint)
         self.openid_configuration = doc
         self.issuer: str = doc["issuer"]
+        self._allowed_issuers = frozenset(allowed_issuers)
+        self._trust_email_from_issuer = trust_email_from_issuer
         self.jwks_uri: str = doc["jwks_uri"]
         userinfo = doc.get("userinfo_endpoint")
         self.userinfo_endpoint: str | None = (
@@ -107,20 +111,24 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
         id_token = token.get("id_token")
         if not isinstance(id_token, str) or not id_token or not nonce:
             raise IdTokenError("ID token or nonce missing")
-        claims = await self._jwks.validate_jwt(id_token)
-        if claims is None:
-            raise IdTokenError("ID token validation failed")
-        claimed_nonce = claims.get("nonce")
-        if not isinstance(claimed_nonce, str) or not secrets.compare_digest(
-            claimed_nonce.encode(), nonce.encode()
-        ):
-            raise IdTokenError("ID token nonce mismatch")
+        claims = await _validated_id_token(id_token, nonce, self._jwks)
         sub = text_or_none(claims.get("sub"))
         if sub is None:
             raise IdTokenError("ID token has no subject")
         issuer = text_or_none(claims.get("iss"))
         if issuer != self.issuer:
             raise IdTokenError("ID token issuer mismatch")
+        if self._allowed_issuers and issuer not in self._allowed_issuers:
+            raise IdTokenError("ID token issuer is not allowed")
+        tenant = entra_issuer_tenant(issuer)
+        if tenant is not None and claims.get("tid") != tenant:
+            raise IdTokenError("ID token tenant mismatch")
+        # An operator who pins Entra issuers admits only that tenant's members;
+        # without a pin, sign-in behaves as before #1370 (guests allowed, never
+        # verified by issuer trust, which needs the pin anyway).
+        if self._allowed_issuers and tenant is not None and _guest_account(claims, tenant):
+            raise IdTokenError("Entra guest accounts are not allowed")
+        issuer_vouches = self._trust_email_from_issuer and issuer in self._allowed_issuers
 
         email = text_or_none(claims.get("email"))
         raw_verified = claims.get("email_verified")
@@ -149,7 +157,8 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
         identity = OAuthIdentity(
             account_id=sub,
             email=email,
-            email_verified=raw_verified is True,
+            email_verified=raw_verified is True
+            or (issuer_vouches and raw_verified is not False and email is not None),
             subject=sub,
             issuer=issuer,
             username=username,

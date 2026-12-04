@@ -609,6 +609,14 @@
         "label": "Bestehende Konten per E-Mail verknüpfen",
         "help": "Ordnet eine OIDC-Anmeldung einem bestehenden lokalen Konto zu, wenn der Anbieter eine bestätigte passende E-Mail liefert. Ausschalten, um nur über die gespeicherte (Issuer, Sub)-Identität zu verknüpfen."
       },
+      "oauth_oidc_allowed_issuers": {
+        "label": "Zugelassene Issuer",
+        "help": "Exakte Issuer-URLs, die sich anmelden dürfen, geprüft anhand des validierten ID-Tokens. Leer: keine zusätzliche Issuer-Einschränkung."
+      },
+      "oauth_oidc_trust_email_from_issuer": {
+        "label": "E-Mail zugelassener Issuer vertrauen",
+        "help": "Behandelt eine E-Mail eines zugelassenen Issuers als bestätigt, wenn email_verified fehlt. Erfordert zugelassene Issuer; Entra-Issuer müssen auf die GUID eines einzelnen Arbeits- oder Schulmandanten festgelegt sein. Vertrauen Sie nur Anbietern, deren Administratoren die E-Mail-Adressen der Benutzer kontrollieren."
+      },
       "oauth_microsoft_client_id": {
         "label": "Client-ID",
         "help": "Anwendungs-(Client-)ID Ihrer Microsoft-App-Registrierung."

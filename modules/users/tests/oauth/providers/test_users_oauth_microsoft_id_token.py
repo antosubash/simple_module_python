@@ -104,6 +104,8 @@ async def test_the_signed_tid_must_match_the_issuer():
     "tenant, claims, trusted",
     [
         (TENANT, {}, True),
+        (TENANT, {"acct": 1}, False),
+        (TENANT, {"acct": "1"}, False),
         (TENANT, {"idp": "https://sts.windows.net/other/"}, False),
         (TENANT, {"idp": f"https://sts.windows.net/{TENANT}/"}, True),
         (TENANT, {"idp": f"https://login.microsoftonline.com/{TENANT}/v2.0"}, True),
@@ -114,6 +116,8 @@ async def test_the_signed_tid_must_match_the_issuer():
     ],
     ids=[
         "member",
+        "guest-acct-int",
+        "guest-acct-string",
         "guest-idp",
         "home-idp-v1",
         "home-idp-v2",
