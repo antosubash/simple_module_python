@@ -5,6 +5,9 @@ casts (29 modules, 10 `packages/ui`, 4 `host/client_app`, 1 setup wizard).
 
 ## #504 Typed API client
 
+Follow-up #1365 adds response `headers: Headers` to both `ApiResult` variants
+returned by `apiResult` and `apiFetch`, with empty headers for network failures (`status: 0`).
+
 - Runtime: `openapi-fetch` (dependency of `@simple-module-py/ui`); types from `openapi-typescript`
   (dev dependency). Wrapper `packages/ui/src/lib/api.ts` (<150 lines, tested):
   `createApi<Paths>()` returns an `openapi-fetch` client whose middleware sets

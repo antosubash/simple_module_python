@@ -21,6 +21,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- UI: expose response `headers: Headers` on both success and failure variants of `ApiResult<T>` returned by `apiFetch` and `apiResult`, including typed client calls; network failures (`status: 0`) return empty headers (#1365).
+
 ### Changed
 
 - Hosting: **behaviour change** — `GET /health/ready` answers 503 (same JSON body) when the aggregate status of probe-safe checks is `unhealthy`, allowing readiness probes configured for this endpoint to detect failure from the HTTP status; `healthy` and `degraded` stay 200. `/health/live` and the Docker healthchecks targeting `/health` are unchanged (#1369).

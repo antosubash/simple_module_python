@@ -108,6 +108,8 @@ router = APIRouter(dependencies=[Depends(RequiresCsrf())])
 
 Signed-in sessions receive the token as the `csrfToken` shared prop, and the module's typed client (`api` exported by `pages/api.generated.ts`) echoes it as `X-CSRF-Token` on unsafe same-origin calls — page code adds nothing. The shared token is included even in `only`/`except` partial reloads, and the client reads its current value on every call after login/logout. Anonymous authentication forms must expose their session token explicitly. Call `/api/*` from pages through that client (types from `smpy openapi gen-types`), not raw `fetch()`; `apiFetch` covers routes outside the module's schema.
 
+Both `apiResult(...)` and `apiFetch(...)` return `ApiResult<T>` with response `headers: Headers` on success and failure. Read them with `result.headers.get('Retry-After')` or `.get('Location')`; network failures (`status: 0`) have empty `Headers`.
+
 Safe methods are never checked, and bare test apps without `SessionMiddleware` are exempt.
 
 ### 7. Don't call `session.commit()` in service code

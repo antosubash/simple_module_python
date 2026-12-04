@@ -214,6 +214,38 @@ describe('apiFetch', () => {
   });
 });
 
+describe.each([
+  ['apiFetch', () => apiFetch('/x')],
+  [
+    'apiResult',
+    () => apiResult(createApi<paths>().GET('/api/things/{id}', { params: { path: { id: '1' } } })),
+  ],
+] as const)('%s response headers', (_name, call) => {
+  it.each([
+    [201, true, 'Location', '/api/things/1'],
+    [204, true, 'X-Request-Id', 'empty-body'],
+    [429, false, 'Retry-After', '60'],
+  ] as const)('exposes headers for status %s', async (status, ok, header, value) => {
+    const response = new Response(status === 204 ? null : '{}', {
+      status,
+      headers: { [header]: value, 'Content-Type': 'application/json' },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    const result = await call();
+    expect(result).toMatchObject({ ok, status });
+    expect(result.headers).toBeInstanceOf(Headers);
+    expect(result.headers.get(header.toLowerCase())).toBe(value);
+  });
+
+  it('returns empty Headers on network failure', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+    const result = await call();
+    expect(result).toMatchObject({ ok: false, status: 0, data: null });
+    expect(result.headers).toBeInstanceOf(Headers);
+    expect([...result.headers]).toEqual([]);
+  });
+});
+
 describe('cross-origin URLs', () => {
   it.each([
     ['an absolute cross-origin URL', 'https://evil.example/steal', false],

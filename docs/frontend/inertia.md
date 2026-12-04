@@ -313,12 +313,15 @@ if (!result.ok) toast.error(result.detail ?? t(keys.tenants.errors.generic));
   client: paths, parameters, bodies and responses are checked against the
   module's routes. It sends `credentials: 'same-origin'`, `Accept:
   application/json` and the `csrfToken` prop.
-- `apiResult(call)` normalises any call to `{ ok, status, data, detail,
+- `apiResult(call)` normalises any call to `{ ok, status, headers, data, detail,
   fieldErrors, error }`. `detail` is the server's string `detail` (a message or
   a stable error code), `fieldErrors` maps each 422 error's last `loc` element
   to its `msg`, `error` is the raw error body (for codes that carry more, like
   a limit), and a request that never reached the server is `status: 0` instead
-  of a thrown exception. The wrapper holds no English text.
+  of a thrown exception. `headers` is the response's `Headers` on both success
+  and failure (for example, `result.headers.get('Retry-After')` on a 429 or
+  `result.headers.get('Location')` on a 201); it is an empty `Headers` for
+  network failures (`status: 0`). The wrapper holds no English text.
 - `useApiErrorToast(fallbackKey)` (`@simple-module-py/ui/hooks/use-api-error-toast`)
   returns a function that toasts `detail ?? t(fallbackKey)` for a failed result.
 - `apiFetch<T>(url, { method, json })` is the untyped twin with the same
