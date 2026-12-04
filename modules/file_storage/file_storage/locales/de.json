@@ -151,6 +151,15 @@
         "label": "Signaturversion",
         "help": "Signaturverfahren für alle S3-Anfragen und vorsignierten Links. s3v4 beibehalten, außer ein älterer Speicherdienst braucht die alte Version."
       },
+      "s3_addressing_style": {
+        "label": "Adressierungsart",
+        "help": "Wie Bucket-URLs gebildet werden: auto überlässt es dem Client, path nutzt Host/Bucket (MinIO, NetApp StorageGRID und die meisten lokalen Speicher), virtual nutzt Bucket.Host.",
+        "choices": {
+          "auto": "Automatisch",
+          "path": "Pfad-Stil (Host/Bucket)",
+          "virtual": "Virtual-Hosted (Bucket.Host)"
+        }
+      },
       "s3_presign_ttl_seconds": {
         "label": "Gültigkeit vorsignierter Links (Sekunden)",
         "help": "Wie lange ein vorsignierter Download- oder Upload-Link gültig bleibt."

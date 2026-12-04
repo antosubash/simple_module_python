@@ -25,6 +25,8 @@ All notable changes to this project are documented in this file. The format is b
 
 - UI: expose response `headers: Headers` on both success and failure variants of `ApiResult<T>` returned by `apiFetch` and `apiResult`, including typed client calls; network failures (`status: 0`) return empty headers (#1365).
 
+- File storage: new `s3_addressing_style` setting (`auto` | `path` | `virtual`, default `auto`, env name `SM_FILE_STORAGE_S3_ADDRESSING_STYLE` for `smpy settings import-from-env`) passed to botocore as `Config(s3={"addressing_style": ...})`, so on-prem stores such as MinIO or NetApp StorageGRID can pin path-style buckets; the S3 CSP `connect-src` origins follow the chosen style (#1366).
+
 ### Changed
 
 - Hosting: **behaviour change** — `GET /health/ready` answers 503 (same JSON body) when the aggregate status of probe-safe checks is `unhealthy`, allowing readiness probes configured for this endpoint to detect failure from the HTTP status; `healthy` and `degraded` stay 200. `/health/live` and the Docker healthchecks targeting `/health` are unchanged (#1369).

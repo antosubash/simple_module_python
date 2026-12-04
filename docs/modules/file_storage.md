@@ -10,8 +10,8 @@ The extras combine as `simple_module_file_storage[s3,tasks]`. Without
 `background_tasks`, uploads still work; completed multipart uploads keep
 `checksum_sha256` null. Streamed uploads compute their checksum inline.
 
-Backend selection, filesystem root, and S3 bucket, region, credentials, endpoints
-and signature version require a coordinated restart of web and worker processes
+Backend selection, filesystem root, and S3 bucket, region, credentials, endpoints,
+signature version and addressing style require a coordinated restart of web and worker processes
 (#691). Saving these fields persists configuration; it does not move files or
 rebuild the web backend. Drain or abort multipart uploads and pause storage traffic
 and jobs before changing them, then restart every process before resuming. Workers
@@ -336,7 +336,7 @@ Parts are PUT by the browser straight to the bucket, so:
     "AllowedHeaders": ["*"], "ExposeHeaders": ["ETag"], "MaxAgeSeconds": 3000}]
   ```
 - `s3_public_endpoint_url` is the endpoint browsers reach, when it differs from the one the server uses (`s3_endpoint_url`, e.g. an in-cluster MinIO hostname). Presigned URLs are signed for it, and the redirect for presigned downloads uses it too. Blank falls back to `s3_endpoint_url`.
-- The endpoint's origin is added to the CSP `connect-src` automatically (for AWS defaults, the bucket's `*.s3.<region>.amazonaws.com` hosts).
+- The endpoint's origin is added to the CSP `connect-src` automatically; `virtual` also allows the bucket-prefixed host. With AWS defaults, `path` allows the origin botocore resolves for the configured region plus `https://s3.amazonaws.com`, deduplicated when they match; other styles allow the bucket's virtual-hosted names.
 
 New settings: `direct_upload_threshold_bytes`, `max_direct_upload_bytes`, `multipart_part_size_bytes`, `upload_session_ttl_seconds`, `upload_session_retention_days`, `s3_public_endpoint_url`. A backend opts in with `supports_direct_upload = True` and the `DirectUploadBackend` methods in `file_storage.contracts.service`; without it, `POST /uploads` answers 501 and the page never uses sessions.
 
@@ -540,6 +540,7 @@ DB-backed via `register_module_settings`; pydantic defaults seed at boot. Live e
 | `s3_secret_access_key` | `""` | optional |
 | `s3_endpoint_url` | `""` | optional — set for MinIO / Cloudflare R2 |
 | `s3_signature_version` | `"s3v4"` | presign signature version; pinned so custom endpoints get SigV4 |
+| `s3_addressing_style` | `"auto"` | bucket addressing: `auto` (botocore decides), `path` (`<host>/<bucket>`, needed by MinIO, NetApp StorageGRID and most on-prem stores) or `virtual` (`<bucket>.<host>`); requires a coordinated web/worker restart; env name for `smpy settings import-from-env`: `SM_FILE_STORAGE_S3_ADDRESSING_STYLE` |
 | `s3_presign_ttl_seconds` | `300` | TTL for presigned `GET` URLs |
 | `max_file_size_bytes` | `100 * 1024 * 1024` | upload limit (100 MB) |
 | `quota_bytes` | `None` | Enforced on plain and resumable uploads: stored bytes plus unexpired active session reservations; `None` means unlimited aggregate storage. Usage follows file-listing tenant scope; platform uploads count platform-owned files separately. Postgres advisory locks and SQLite writer locks serialize quota admissions until the recording transaction commits. SQLite lock contention or a stale WAL snapshot returns a retryable `409` with code `file_storage.storage_busy`. Rejected plain uploads delete the uploaded object. |

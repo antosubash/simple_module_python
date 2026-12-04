@@ -12,6 +12,7 @@ can render them under their respective backend sections.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
@@ -76,6 +77,14 @@ class FileStorageSettings(DbBackedSettings):
         default="s3v4",
         json_schema_extra={"group": "S3", "requires_restart": True},
         description="Presign signature version. Keep s3v4; SigV2 is rejected by most providers.",
+    )
+    s3_addressing_style: Literal["auto", "path", "virtual"] = Field(
+        default="auto",
+        json_schema_extra={"group": "S3", "requires_restart": True},
+        description=(
+            "Bucket addressing: auto (botocore decides), path (<host>/<bucket>, what "
+            "MinIO and most on-prem stores need) or virtual (<bucket>.<host>)."
+        ),
     )
     s3_presign_ttl_seconds: int = Field(
         default=constants.DEFAULT_PRESIGN_TTL_SECONDS,

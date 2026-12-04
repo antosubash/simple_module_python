@@ -15,6 +15,7 @@ import pytest
         "s3_endpoint_url",
         "s3_public_endpoint_url",
         "s3_signature_version",
+        "s3_addressing_style",
     ],
 )
 def test_backend_construction_fields_advertise_restart(name):
@@ -23,6 +24,27 @@ def test_backend_construction_fields_advertise_restart(name):
 
     field = _field_view(name, FileStorageSettings(), "SM_FILE_STORAGE_")
     assert field.requires_restart is True
+
+
+@pytest.mark.parametrize("value", ["host", "", "PATH", "path ", None])
+def test_unknown_addressing_style_is_rejected_at_config_time(value) -> None:
+    from file_storage.core.settings import FileStorageSettings
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        FileStorageSettings(s3_addressing_style=value)
+
+
+def test_addressing_style_exposes_choices_and_import_env_name():
+    from file_storage.core.settings import FileStorageSettings
+    from settings.core.env_vars import env_prefix_for
+    from settings.module_settings.discovery import _field_view
+
+    field = _field_view(
+        "s3_addressing_style", FileStorageSettings(), env_prefix_for("file_storage")
+    )
+    assert field.choices == ["auto", "path", "virtual"]
+    assert field.env_var == "SM_FILE_STORAGE_S3_ADDRESSING_STYLE"
 
 
 async def test_health_check_reads_current_backend(tmp_path):

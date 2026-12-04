@@ -230,7 +230,10 @@ def _build(settings: FileStorageSettings) -> S3Backend:
     except ImportError as exc:
         raise ConfigurationError(_MISSING_S3_EXTRA) from exc
     # Without an explicit version, botocore presigns SigV2 for custom endpoints.
-    client_kwargs["config"] = Config(signature_version=settings.s3_signature_version)
+    client_kwargs["config"] = Config(
+        signature_version=settings.s3_signature_version,
+        s3={"addressing_style": settings.s3_addressing_style},
+    )
     return S3Backend(
         bucket=settings.s3_bucket,
         region=settings.s3_region,

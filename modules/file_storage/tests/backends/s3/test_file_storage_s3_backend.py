@@ -215,6 +215,27 @@ async def test_s3_signature_version_is_configurable(s3_settings):
     assert "AWSAccessKeyId=" in url
 
 
+@pytest.mark.parametrize(
+    ("style", "expected_prefix"),
+    [
+        ("auto", "https://s3.example.test/my-bucket/"),
+        ("path", "https://s3.example.test/my-bucket/"),
+        ("virtual", "https://my-bucket.s3.example.test/"),
+    ],
+)
+async def test_s3_addressing_style_is_pinned(s3_settings, style, expected_prefix):
+    settings = s3_settings.model_copy(
+        update={
+            "s3_bucket": "my-bucket",
+            "s3_endpoint_url": "https://s3.example.test",
+            "s3_addressing_style": style,
+        }
+    )
+    backend = build_backend(settings)
+    url = await backend.presigned_get_url("any/key.txt", ttl_seconds=300)
+    assert url.startswith(expected_prefix + "any/key.txt")
+
+
 @pytest.mark.parametrize("value", ["s3v5", "", "v4"])
 def test_unknown_signature_version_is_rejected_at_config_time(value) -> None:
     # A typo saved in the admin UI must fail validation, not every upload.
@@ -223,3 +244,19 @@ def test_unknown_signature_version_is_rejected_at_config_time(value) -> None:
 
     with pytest.raises(ValidationError):
         FileStorageSettings(s3_signature_version=value)
+
+
+@pytest.mark.parametrize(
+    "region",
+    ["cn-north-1", "us-iso-east-1", "not-a-region", "fips-us-east-1", "us-east-1-fips"],
+)
+async def test_path_csp_uses_aws_partition_hostname(s3_settings, region):
+    from urllib.parse import urlsplit
+
+    from file_storage.web.csp import s3_connect_origins
+
+    settings = s3_settings.model_copy(
+        update={"s3_endpoint_url": "", "s3_region": region, "s3_addressing_style": "path"}
+    )
+    url = urlsplit(await build_backend(settings).presign_part("k", "uid", 1, 300))
+    assert f"{url.scheme}://{url.netloc}" in s3_connect_origins(settings)
