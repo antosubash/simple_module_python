@@ -43,7 +43,8 @@ describe('updateI18n', () => {
 
   test('syncs documentElement.lang on first boot and on locale switch', async () => {
     vi.resetModules();
-    const doc = { documentElement: { lang: 'fr' } };
+    const hasAttribute = vi.fn(() => false);
+    const doc = { documentElement: { lang: 'fr', hasAttribute } };
     vi.stubGlobal('document', doc);
 
     const fresh = await import('./index');
@@ -53,6 +54,12 @@ describe('updateI18n', () => {
     fresh.updateI18n({ locale: 'de', messages: { hello: 'Hallo' } });
     expect(fresh.t('hello')).toBe('Hallo');
     expect(doc.documentElement.lang).toBe('de');
+
+    fresh.configureI18n({ locale: 'fr', messages: { hello: 'Bonjour' } });
+    expect(fresh.t('hello')).toBe('Bonjour');
+    expect(doc.documentElement.lang).toBe('fr');
+    expect(hasAttribute).toHaveBeenCalledWith('data-shell-lang');
+    expect(hasAttribute).toHaveBeenCalledTimes(3);
   });
 
   test('keeps a server-declared lang when <html> carries data-shell-lang', async () => {
@@ -62,10 +69,39 @@ describe('updateI18n', () => {
 
     const fresh = await import('./index');
     fresh.configureI18n({ locale: 'de', messages: { hello: 'Hallo' } });
+    expect(fresh.t('hello')).toBe('Hallo');
     expect(html.lang).toBe('en');
 
     fresh.updateI18n({ locale: 'fr', messages: { hello: 'Bonjour' } });
     expect(fresh.t('hello')).toBe('Bonjour');
     expect(html.lang).toBe('en');
+
+    fresh.configureI18n({ locale: 'de', messages: { hello: 'Hallo' } });
+    expect(fresh.t('hello')).toBe('Hallo');
+    expect(html.lang).toBe('en');
+  });
+
+  test('drops the marker once an Inertia visit leaves the server-rendered page', async () => {
+    vi.resetModules();
+    const attrs = new Set(['data-shell-lang']);
+    const html = {
+      lang: 'en',
+      hasAttribute: (name: string) => attrs.has(name),
+      removeAttribute: (name: string) => attrs.delete(name),
+    };
+    vi.stubGlobal('document', { documentElement: html });
+    vi.stubGlobal('location', { pathname: '/forms/contact' });
+
+    const fresh = await import('./index');
+    fresh.configureI18n({ locale: 'de', messages: { hello: 'Hallo' } });
+    fresh.syncDocumentLangAfterVisit('/forms/contact?sent=1');
+    expect(html.lang).toBe('en');
+
+    fresh.syncDocumentLangAfterVisit('/dashboard/');
+    expect(attrs.has('data-shell-lang')).toBe(false);
+    expect(html.lang).toBe('de');
+
+    fresh.updateI18n({ locale: 'fr', messages: { hello: 'Bonjour' } });
+    expect(html.lang).toBe('fr');
   });
 });

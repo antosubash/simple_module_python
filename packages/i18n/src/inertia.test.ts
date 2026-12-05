@@ -1,11 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const { handlers, reload, language, update, router } = vi.hoisted(() => {
+const { handlers, reload, language, update, visitSync, router } = vi.hoisted(() => {
   const handlers = {} as {
     before: (event: { detail: { visit: { headers: Record<string, string> } } }) => void;
     success: (event: {
       detail: {
         page: {
+          url?: string;
           props: {
             i18n: {
               locale: string;
@@ -25,12 +26,20 @@ const { handlers, reload, language, update, router } = vi.hoisted(() => {
     }),
     reload,
   };
-  return { handlers, reload, language: { value: 'en' }, update: vi.fn(), router };
+  return {
+    handlers,
+    reload,
+    language: { value: 'en' },
+    update: vi.fn(),
+    visitSync: vi.fn(),
+    router,
+  };
 });
 vi.mock('./index', () => ({
   configureI18n: vi.fn(),
   activeLocale: () => language.value,
   updateI18n: update,
+  syncDocumentLangAfterVisit: visitSync,
 }));
 
 import { bootI18nFromInitialPage, type I18nRouter, subscribeI18nToNavigation } from './inertia';
@@ -100,4 +109,16 @@ it('forces catalog delivery on recovery when the initial page had no audience', 
   });
   handlers.before({ detail: { visit } });
   expect(visit.headers['X-SM-I18n']).toBe('');
+});
+
+it('re-syncs <html lang> with the URL of every successful visit', () => {
+  handlers.success({
+    detail: {
+      page: {
+        url: '/dashboard/',
+        props: { i18n: { locale: 'en', audience: 'full', messages: null } },
+      },
+    },
+  });
+  expect(visitSync).toHaveBeenCalledWith('/dashboard/');
 });

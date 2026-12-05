@@ -11,7 +11,7 @@
  * `@inertiajs/react` out of this package's dependencies.
  */
 
-import { activeLocale, configureI18n, updateI18n } from './index';
+import { activeLocale, configureI18n, syncDocumentLangAfterVisit, updateI18n } from './index';
 
 /** The `i18n` shared prop the backend sends (`build_i18n_block`). */
 export interface I18nPageBlock {
@@ -28,7 +28,9 @@ export interface I18nRouter {
   ): () => void;
   on(
     event: 'success',
-    callback: (event: { detail: { page: { props: Record<string, unknown> } } }) => void,
+    callback: (event: {
+      detail: { page: { url?: string; props: Record<string, unknown> } };
+    }) => void,
   ): () => void;
   reload(options: { only: string[]; onFinish: () => void }): void;
 }
@@ -53,8 +55,10 @@ export function subscribeI18nToNavigation(router: I18nRouter): () => void {
     }
   });
   const stopSuccess = router.on('success', (event) => {
-    const i18n = event.detail.page.props.i18n as I18nPageBlock | undefined;
+    const { page } = event.detail;
+    const i18n = page.props.i18n as I18nPageBlock | undefined;
     if (!i18n) return;
+    if (page.url !== undefined) syncDocumentLangAfterVisit(page.url);
     if (i18n.messages != null) {
       updateI18n({ locale: i18n.locale, messages: i18n.messages });
       cachedCatalog = catalogKey(i18n);
