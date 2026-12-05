@@ -176,8 +176,12 @@ async def shutdown(app: FastAPI) -> None:
     from background_tasks.logs.sink import uninstall_log_sink
     from background_tasks.outbox.sweep import stop_sweep
     from background_tasks.outbox.worker import reset_worker_state
+    from background_tasks.worker._signal_support import drain_signal_writes
     from background_tasks.worker.signals import unbind_event_bus
 
+    # First: queued eager writes publish TaskFailed, whose subscribers may
+    # still need the durable transport and the sweep.
+    await drain_signal_writes()
     await stop_sweep(app.state.background_tasks)
     bus = getattr(app.state.sm, "event_bus", None)
     if bus is not None:
@@ -185,6 +189,8 @@ async def shutdown(app: FastAPI) -> None:
         if drain is not None:
             # Eager deliveries still running on this loop.
             await drain()
+            # Those deliveries may have run eager tasks that queued more writes.
+            await drain_signal_writes()
         bus.durable_transport = None
     reset_worker_state()
     services = app.state.background_tasks

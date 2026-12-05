@@ -191,7 +191,16 @@ def on_task_failure(
     task_name = task_name_of(sender)
     exception_type = type(exception).__name__ if exception is not None else None
 
-    row = apply_signal(
+    def announce(row: TaskExecution) -> None:
+        publish_from_signal(
+            TaskFailed(
+                task_execution_id=row.id,
+                task_name=task_name,
+                exception_type=exception_type,
+            )
+        )
+
+    apply_signal(
         "on_task_failure",
         celery_task_id=task_id,
         defaults={
@@ -203,16 +212,8 @@ def on_task_failure(
         },
         task=sender,
         tenant_id=message_tenant(task=sender),
+        on_saved=announce,
     )
-
-    if row is not None:
-        publish_from_signal(
-            TaskFailed(
-                task_execution_id=row.id,
-                task_name=task_name,
-                exception_type=exception_type,
-            )
-        )
 
 
 @signals.task_retry.connect

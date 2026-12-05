@@ -35,7 +35,7 @@ from background_tasks.core.constants import (
 from background_tasks.core.sync_db import sync_session
 from background_tasks.core.tracking import TrackingMode, tracking_mode
 from background_tasks.models import TaskExecution
-from background_tasks.worker._signal_support import now_utc
+from background_tasks.worker._signal_support import defer_eager_sqlite_write, now_utc
 
 logger = logging.getLogger(__name__)
 
@@ -92,12 +92,12 @@ def heartbeat(
 
     *progress* is ``(done, total)``; *message* and *phase* are short labels.
     A throttled call keeps the latest of them and the next write carries it;
-    reaching ``done == total`` writes immediately so a finished task never
-    shows 9/10. None of these columns is audited.
+    reaching ``done == total`` bypasses the throttle. Eager SQLite writes on
+    an event loop are queued in call order. None of these columns is audited.
 
-    Returns whether a write was made. Never raises: outside a task it does
-    nothing, and a failed write is logged rather than failing the job it is
-    reporting on.
+    Returns whether a write was made (or queued for eager SQLite on an event
+    loop). Never raises: outside a task it does nothing, and a failed write
+    is logged rather than failing the job it is reporting on.
     """
     task_id = _current_task_id()
     if task_id is None or tracking_mode(task=current_task) != TrackingMode.FULL:
@@ -119,23 +119,30 @@ def heartbeat(
             return False
         _last_beat[task_id] = now
         _pending.pop(task_id, None)
-    try:
-        with sync_session() as session:
-            session.execute(
-                update(TaskExecution)
-                .where(
-                    col(TaskExecution.celery_task_id) == task_id,
-                    # Only a row still ``running``: a heartbeat must not revive
-                    # a row the sweep already declared stuck (it may have been
-                    # retried since) or rewrite a terminal one.
-                    col(TaskExecution.status) == TaskStatus.RUNNING,
+    values = {"heartbeat_at": now_utc(), **pending}
+
+    def write() -> bool:
+        try:
+            with sync_session() as session:
+                session.execute(
+                    update(TaskExecution)
+                    .where(
+                        col(TaskExecution.celery_task_id) == task_id,
+                        # Only a row still ``running``: a heartbeat must not revive
+                        # a row the sweep already declared stuck (it may have been
+                        # retried since) or rewrite a terminal one.
+                        col(TaskExecution.status) == TaskStatus.RUNNING,
+                    )
+                    .values(**values)
                 )
-                .values(heartbeat_at=now_utc(), **pending)
-            )
-    except Exception:
-        logger.exception("heartbeat failed for task_id=%s", task_id)
-        return False
-    return True
+        except Exception:
+            logger.exception("heartbeat failed for task_id=%s", task_id)
+            return False
+        return True
+
+    if defer_eager_sqlite_write(write, request=getattr(current_task, "request", None)):
+        return True
+    return write()
 
 
 def forget_heartbeat(task_id: str | None) -> None:

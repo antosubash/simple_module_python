@@ -152,7 +152,7 @@ def rebuild(report_id: int) -> None:
         heartbeat(progress=(i, len(chunks)), message=f"chunk {i}", phase="rebuild")
 ```
 
-`progress=(done, total)`, `message` (255 characters) and `phase` (64) are stored on the execution row. They share the heartbeat's 30-second throttle: a throttled call keeps only the latest report and the next write carries it, and `done == total` writes at once so a finished task never shows 9/10. None of these columns is audited, so reporting progress adds no `audit_log` rows.
+`progress=(done, total)`, `message` (255 characters) and `phase` (64) are stored on the execution row. They share the heartbeat's 30-second throttle: a throttled call keeps only the latest report and the next write carries it, and `done == total` bypasses the throttle. Eager SQLite writes on an event-loop thread are queued in call order, so progress may appear after the task returns. None of these columns is audited, so reporting progress adds no `audit_log` rows.
 
 The enqueuing user is recorded as `owner_user_id` from the `sm_owner_id` message header (stamped from `current_user_id` at publish, next to the tenant header). A task that enqueues another task passes the owner on, and a retry keeps the original owner rather than adopting the operator. Beat and other platform publishes have no owner.
 
@@ -630,6 +630,19 @@ DB-backed; defaults are in `BackgroundTasksSettings`. Several are marked `requir
 | `log_retention_days` | `7` | how long to keep log lines; range 1-3650 |
 
 For fields with `SM_BG_TASKS_*` equivalents, precedence is env → DB → default on each process start: an explicitly set environment value keeps winning over the DB. `execution_tracking` and `track_publish` are DB-only. Restart workers after changing restart-required settings; see [Running workers](#running-workers) for startup failure and fallback behavior.
+
+With SQLite, eager tasks invoked on a running event-loop thread queue their
+execution-history and heartbeat/progress writes on one background thread, in
+call order. `heartbeat()` returns `True` when its write is queued. The task
+body still runs inline, but history may appear shortly after the task returns;
+`TaskFailed` is published after its history row commits. This lets concurrent
+async requests release SQLite's write lock without freezing the loop. Shutdown
+first drains queued history writes and the events they publish, then stops the
+sweep and waits for pending durable deliveries. It drains history writes and
+signal events again after those deliveries, before tearing down the event
+transports and the database. If the writer rejects a submission during shutdown,
+the caller writes synchronously instead. Eager calls without a running loop and
+Postgres keep synchronous history writes.
 
 ## Permissions
 
