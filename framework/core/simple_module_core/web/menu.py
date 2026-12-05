@@ -278,11 +278,12 @@ class MenuRegistry:
 
         items = apply_overrides(self, [*self.all_items, *extra_items], warn=True)
         granted = set(permissions or [])
+        role_set = set(roles or [])
 
         def visible(item: MenuItem) -> bool:
             return (
                 (not item.requires_auth or is_authenticated)
-                and (not item.roles or bool(set(roles or []).intersection(item.roles)))
+                and (not item.roles or not role_set.isdisjoint(item.roles))
                 and granted.issuperset(item.permissions)
             )
 
