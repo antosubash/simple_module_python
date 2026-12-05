@@ -169,8 +169,11 @@ A dev-boot check over the static registry (like `SM031`, also in the Doctor
 screen; in `make doctor` too if that path has the registry). One code, distinct
 messages:
 
-- URL path under `/admin/` registered outside `adminSidebar`, or an
-  `adminSidebar` item whose URL is not under `/admin/`.
+- URL covered by a module's `AdminSurface` prefix (so the page renders in
+  `AdminLayout`) registered outside `adminSidebar`, or an `adminSidebar` item
+  whose URL is not under `/admin/`. (Plain `/admin/*` URLs that render in the
+  app layout, like news/newsletter/events today, are not flagged: the layout,
+  not the URL, decides which sidebar the user sees.)
 - `group` that resolves to an ad-hoc group (§2 step 3).
 - `parent` naming a missing key, a child as parent, or a duplicate `key`.
 

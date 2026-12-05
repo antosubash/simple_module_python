@@ -135,8 +135,7 @@ component as namespace (`acme.billing` uses `billing`);
 override only for custom directories/namespaces or to opt out.
 
 Declare admin routing once with `ModuleMeta(admin=AdminSurface(prefix="/admin/orders",
-routes="orders.admin.views:router", menu_group="Access",
-menu_group_key="ui.nav_groups.access"))` (import `AdminSurface` from
+routes="orders.admin.views:router", menu_group="access"))` (import `AdminSurface` from
 `simple_module_core`). It defaults this module's menu URLs below the prefix to
 `ADMIN_SIDEBAR` and its pages to `AdminLayout` after `make gen-pages`. Explicit
 menu/layout choices win. It grants no permissions; guard routes and menu items.

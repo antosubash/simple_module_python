@@ -34,12 +34,16 @@ class {{MODULE_NAME}}Module(ModuleBase):
 {{SETTINGS_HOOK}}    def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="{{PACKAGE_NAME}}.list",
                 label=MENU_LABEL,
                 label_key=MENU_LABEL_KEY,
                 url=MENU_URL,
                 icon=MENU_ICON,
                 order=MENU_ORDER,
                 section=MenuSection.SIDEBAR,
+                # A canonical group key (content, engagement, organisation);
+                # order is local to the group. See docs/framework/menus.md.
+                group="content",
                 # Mirrors the view router's guard, so the entry never shows
                 # for an account that would 403 on click.
                 permissions=[Permissions.VIEW],
