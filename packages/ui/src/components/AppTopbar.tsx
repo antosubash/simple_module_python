@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import { isUnder, samePath, trimmed } from '../lib/current-path';
+import { findActiveItem, flattenMenu } from '../lib/menu';
 import { isPostMenuItem, type MenuItem } from '../types';
 import { CommandPalette } from './CommandPalette';
 import { LocaleSwitcher } from './LocaleSwitcher';
@@ -20,26 +21,19 @@ interface AppTopbarProps {
   currentUrl: string;
   /**
    * Pre-resolved active section — the sidebar needs the same answer to
-   * highlight its own entry, so it resolves it once (via `activeSection` /
+   * highlight its own entry, so it resolves it once (via `findActiveItem` /
    * `findSection` below) and passes the result down instead of AppTopbar
    * walking `navItems` a second time for the same render.
    */
   activeMenuItem: MenuItem | null;
 }
 
-/**
- * Which sidebar entry the current url belongs to.
- *
- * Longest match wins: `/users/admin/add` sits under `/users/admin`, and a
- * shorter entry that happens to share a prefix must not claim it.
- */
+/** Public navigation still renders only top-level entries. */
 export function activeSection(items: MenuItem[], url: string): MenuItem | null {
   let best: MenuItem | null = null;
   for (const item of items) {
     if (!isUnder(url, item.url)) continue;
-    // Compare the same normalized (trailing-slash-trimmed) path that isUnder
-    // itself matched on — comparing raw string length here would let a lone
-    // trailing slash outweigh a real path segment and pick the wrong item.
+    // Compare normalized paths so a trailing slash cannot outweigh a path segment.
     if (!best || trimmed(item.url).length > trimmed(best.url).length) best = item;
   }
   return best;
@@ -48,7 +42,8 @@ export function activeSection(items: MenuItem[], url: string): MenuItem | null {
 /** Resolve a declared section url against the menu the viewer can actually see. */
 export function findSection(items: MenuItem[], sectionUrl: string | null): MenuItem | null {
   if (!sectionUrl) return null;
-  return items.find((item) => samePath(item.url, sectionUrl)) ?? null;
+  const item = findActiveItem(items, sectionUrl);
+  return item && samePath(item.url, sectionUrl) ? item : null;
 }
 
 /**
@@ -67,7 +62,7 @@ export function AppTopbar({ navItems, accountItems, currentUrl, activeMenuItem }
   // USER_DROPDOWN entry with `icon="log-out"` and `method="post"` (users,
   // keycloak). Matching the icon first means a second POST account action —
   // which the invariant does not forbid — cannot be mislabelled "Log out".
-  const postItems = accountItems.filter(isPostMenuItem);
+  const postItems = flattenMenu(accountItems).filter(isPostMenuItem);
   const logout = postItems.find((entry) => entry.icon === 'log-out') ?? postItems[0];
   const section = activeMenuItem;
   // Only a genuine sub-page earns a second crumb — on a section's own index the

@@ -137,3 +137,63 @@ describe('CommandPalette focus', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
+
+it('lists child entries under the parent group and navigates to them', async () => {
+  render(
+    <CommandPalette
+      navItems={[
+        {
+          label: 'Campaigns',
+          url: '/newsletter',
+          icon: 'mail',
+          group: 'Engagement',
+          children: [{ label: 'Segments', url: '/newsletter/segments', icon: 'users' }],
+        },
+      ]}
+      accountItems={[]}
+    />,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /trigger/ }));
+  expect(screen.getByRole('group', { name: 'Engagement' })).toHaveTextContent('Segments');
+  await user.click(screen.getByRole('option', { name: 'Segments' }));
+  expect(router.visit).toHaveBeenCalledWith('/newsletter/segments');
+});
+
+it('lets keyboard users select the second child with the same label and group', async () => {
+  render(
+    <CommandPalette
+      navItems={[
+        {
+          label: 'Mail',
+          url: '/mail',
+          icon: 'mail',
+          group: 'Engagement',
+          children: [
+            { key: 'mail.settings', label: 'Settings', url: '/mail/settings', icon: 'settings' },
+          ],
+        },
+        {
+          label: 'Events',
+          url: '/events',
+          icon: 'calendar',
+          group: 'Engagement',
+          children: [
+            {
+              key: 'events.settings',
+              label: 'Settings',
+              url: '/events/settings',
+              icon: 'settings',
+            },
+          ],
+        },
+      ]}
+      accountItems={[]}
+    />,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /trigger/ }));
+  await user.type(screen.getByRole('combobox'), 'Settings');
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(router.visit).toHaveBeenCalledWith('/events/settings');
+});

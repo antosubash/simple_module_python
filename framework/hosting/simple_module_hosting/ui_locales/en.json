@@ -12,7 +12,9 @@
     "admin": "Administration",
     "sidebar": "Section navigation",
     "footer": "Footer links",
-    "breadcrumb": "Breadcrumb"
+    "breadcrumb": "Breadcrumb",
+    "expand_children": "Expand {label}",
+    "collapse_children": "Collapse {label}"
   },
   "switcher": {
     "label": "Change language",

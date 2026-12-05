@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import { Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flattenMenu } from '../lib/menu';
 import { isPostMenuItem, type MenuItem } from '../types';
 import { NavIcon } from './NavIcon';
 import {
@@ -74,10 +75,12 @@ export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) 
 
   const groups = useMemo(() => {
     const bucketed: Record<string, MenuItem[]> = {};
-    for (const item of navItems) {
-      const key = item.group || navigationGroupLabel;
-      if (!bucketed[key]) bucketed[key] = [];
-      bucketed[key].push(item);
+    for (const parent of navItems) {
+      for (const item of flattenMenu([parent])) {
+        const key = item.group || parent.group || navigationGroupLabel;
+        if (!bucketed[key]) bucketed[key] = [];
+        bucketed[key].push(item);
+      }
     }
     // Account actions render through the same loop as every other group —
     // folded in last so they keep sorting after Navigation, matching where
@@ -85,7 +88,10 @@ export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) 
     // than assigned: a nav item whose own `group` happens to translate to
     // the same label as "Account" must not silently vanish from the palette.
     if (accountItems.length > 0) {
-      bucketed[accountGroupLabel] = [...(bucketed[accountGroupLabel] ?? []), ...accountItems];
+      bucketed[accountGroupLabel] = [
+        ...(bucketed[accountGroupLabel] ?? []),
+        ...flattenMenu(accountItems),
+      ];
     }
     return bucketed;
   }, [navItems, accountItems, navigationGroupLabel, accountGroupLabel]);
@@ -120,8 +126,8 @@ export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) 
             <CommandGroup key={group} heading={group}>
               {items.map((item) => (
                 <CommandItem
-                  key={item.url}
-                  value={`${group} ${item.label}`}
+                  key={item.key || item.url}
+                  value={`${group} ${item.label} ${item.key || item.url}`}
                   onSelect={() => go(item)}
                 >
                   <NavIcon name={item.icon} />

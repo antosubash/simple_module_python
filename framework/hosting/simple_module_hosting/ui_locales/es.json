@@ -12,7 +12,9 @@
     "admin": "Administración",
     "sidebar": "Navegación de la sección",
     "footer": "Enlaces del pie de página",
-    "breadcrumb": "Ruta de navegación"
+    "breadcrumb": "Ruta de navegación",
+    "expand_children": "Expandir {label}",
+    "collapse_children": "Contraer {label}"
   },
   "switcher": {
     "label": "Cambiar idioma",
