@@ -4,11 +4,12 @@ from collections import Counter
 from urllib.parse import urlsplit
 
 from simple_module_core.diagnostics import Diagnostic, DiagnosticLevel
+from simple_module_core.web._menu_tree import apply_overrides
 from simple_module_core.web.menu import MenuRegistry, MenuSection
 
 
 def check_menu_structure(registry: MenuRegistry) -> list[Diagnostic]:
-    items = registry._apply_overrides(registry.all_items)
+    items = apply_overrides(registry, registry.all_items)
     keyed = {item.key: item for item in items if item.key}
     found: list[Diagnostic] = []
 

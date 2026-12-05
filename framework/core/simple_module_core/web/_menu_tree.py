@@ -35,13 +35,13 @@ def build_menu_tree(
 
     result = _MenuPayload()
     result.update({section.value: [] for section in MenuSection})
-    parents = {item.key: index for index, item in enumerate(items) if item.key and not item.parent}
+    parents = {item.key: item for item in items if item.key and not item.parent}
     children: dict[int, list[MenuItem]] = {}
     roots: list[MenuItem] = []
     for item in items:
         if item.parent and item.parent in parents:
             if visible(item):
-                children.setdefault(parents[item.parent], []).append(item)
+                children.setdefault(id(parents[item.parent]), []).append(item)
         else:
             roots.append(item)
 
@@ -75,11 +75,8 @@ def build_menu_tree(
             "children": [],
         }
 
-    root_indexes = {id(item): index for index, item in enumerate(items)}
     for item in sorted(roots, key=sort_key):
-        descendants = sorted(
-            children.get(root_indexes[id(item)], []), key=lambda i: (i.order, i.label)
-        )
+        descendants = sorted(children.get(id(item), []), key=lambda i: (i.order, i.label))
         allowed = visible(item)
         if not allowed and not descendants:
             continue

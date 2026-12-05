@@ -154,11 +154,6 @@ class MenuRegistry:
         }
         self._overrides.append((target, hidden, changes))
 
-    def _apply_overrides(self, items: list[MenuItem], *, warn: bool = False) -> list[MenuItem]:
-        from ._menu_tree import apply_overrides
-
-        return apply_overrides(self, items, warn=warn)
-
     def visible_groups(
         self,
         menus: dict[str, list[dict]],
@@ -279,9 +274,9 @@ class MenuRegistry:
         ``translate`` resolves label/group keys against the request's locale;
         omitting it ships the literal labels.
         """
-        from ._menu_tree import build_menu_tree
+        from ._menu_tree import apply_overrides, build_menu_tree
 
-        items = self._apply_overrides([*self.all_items, *extra_items], warn=True)
+        items = apply_overrides(self, [*self.all_items, *extra_items], warn=True)
         granted = set(permissions or [])
 
         def visible(item: MenuItem) -> bool:
