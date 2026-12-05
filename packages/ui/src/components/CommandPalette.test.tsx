@@ -160,6 +160,32 @@ it('lists child entries under the parent group and navigates to them', async () 
   expect(router.visit).toHaveBeenCalledWith('/newsletter/segments');
 });
 
+it('ranks Logs first without fuzzy-matching internal destination keys', async () => {
+  render(
+    <CommandPalette
+      navItems={[
+        {
+          key: 'file_storage.files',
+          label: 'Files',
+          url: '/files',
+          icon: 'file',
+          group: 'Content',
+        },
+        { label: 'Logs', url: '/logs', icon: 'file', group: 'System' },
+      ]}
+      accountItems={[]}
+    />,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /trigger/ }));
+  await user.type(screen.getByRole('combobox'), 'Logs');
+  const first = screen.getAllByRole('option')[0];
+  expect(first).toHaveTextContent('Logs');
+  expect(first).toHaveAttribute('aria-selected', 'true');
+  await user.keyboard('{Enter}');
+  expect(router.visit).toHaveBeenCalledWith('/logs');
+});
+
 it('lets keyboard users select the second child with the same label and group', async () => {
   render(
     <CommandPalette

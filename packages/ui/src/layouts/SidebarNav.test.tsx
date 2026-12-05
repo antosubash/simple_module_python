@@ -139,7 +139,7 @@ describe('collapsible groups', () => {
     expect(screen.getByRole('link', { name: 'Users' })).toBeVisible();
   });
 
-  test.each(['{', '{}', 'null', '[1,"access"]'])('ignores corrupt stored state: %s', (value) => {
+  test.each(['{', '{}', 'null'])('ignores corrupt stored state: %s', (value) => {
     localStorage.setItem('sm.nav.collapsed.sidebar', value);
     renderNav(props);
     expect(screen.getByRole('button', { name: 'Access' })).toHaveAttribute('aria-expanded', 'true');

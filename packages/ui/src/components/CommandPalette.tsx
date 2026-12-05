@@ -1,5 +1,6 @@
 import { router } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
+import { defaultFilter } from 'cmdk';
 import { Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flattenMenu } from '../lib/menu';
@@ -109,6 +110,7 @@ export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) 
       </button>
 
       <CommandDialog
+        filter={(_value, search, keywords) => defaultFilter(keywords?.join(' ') ?? '', search)}
         open={open}
         onOpenChange={changeOpen}
         onCloseAutoFocus={(event) => {
@@ -128,6 +130,7 @@ export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) 
                 <CommandItem
                   key={item.key || item.url}
                   value={`${group} ${item.label} ${item.key || item.url}`}
+                  keywords={[group, item.label]}
                   onSelect={() => go(item)}
                 >
                   <NavIcon name={item.icon} />
