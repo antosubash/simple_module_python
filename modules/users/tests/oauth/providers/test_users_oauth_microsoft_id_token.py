@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import pytest
-from _users_microsoft_support import OID, TENANT, FakeMicrosoft, id_claims, sign
+from _users_microsoft_support import CLIENT_ID, OID, TENANT, FakeMicrosoft, id_claims, sign
 from cryptography.hazmat.primitives.asymmetric import rsa
 from users.core.oauth_settings import MICROSOFT_CONSUMERS_TENANT
 from users.oauth.microsoft import IdTokenError, graph_account_id
+from users.oauth.oidc import GenericOidc
 
 _NONCE = "login-nonce"
 _OTHER_TENANT = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
@@ -219,3 +220,55 @@ async def test_the_username_stays_the_sign_in_name_when_a_domain_email_wins():
         {"id_token": sign(claims)}, _NONCE, trust_email=False, trusted_domains=_DOMAINS
     )
     assert (identity.email, identity.username) == ("jane@corp.com", "jane@tenant.onmicrosoft.com")
+
+
+@pytest.mark.parametrize(
+    "source", ["id_token", "userinfo", "other_verified_userinfo", "other_unverified_userinfo"]
+)
+@pytest.mark.parametrize(
+    "email,upn,verified",
+    [
+        ("STRASSE@corp.com", "strasse@corp.com", True),
+        ("straße@corp.com", "strasse@corp.com", False),
+        ("ﬀ@corp.com", "ff@corp.com", False),
+        (" staff@corp.com", "staff@corp.com", False),
+        ("é@corp.com", "e\u0301@corp.com", False),
+        ("victim@corp.com", "other@corp.com", False),
+    ],
+)
+async def test_generic_entra_proof_uses_the_linked_email_comparison(
+    httpx_mock, source, email, upn, verified
+):
+    issuer = f"https://login.microsoftonline.com/{TENANT}/v2.0"
+    discovery = f"{issuer}/.well-known/openid-configuration"
+    httpx_mock.add_response(
+        url=discovery,
+        json={
+            "issuer": issuer,
+            "authorization_endpoint": f"{issuer}/authorize",
+            "token_endpoint": f"{issuer}/token",
+            "jwks_uri": f"{issuer}/keys",
+            "userinfo_endpoint": f"{issuer}/userinfo",
+        },
+    )
+    client = GenericOidc(
+        CLIENT_ID, "secret", discovery, allowed_issuers=[issuer], trust_email_from_issuer=True
+    )
+    client._jwks = FakeMicrosoft()._cache(TENANT)
+    claims = id_claims(nonce=_NONCE, upn=upn, preferred_username=upn)
+    token = {"id_token": sign({**claims, "email": None if source == "userinfo" else email})}
+    if source != "id_token":
+        token["access_token"] = "access"
+        httpx_mock.add_response(
+            url=f"{issuer}/userinfo",
+            json={
+                "sub": "pairwise-sub",
+                "email": email if source == "userinfo" else "unrelated@corp.com",
+                "email_verified": None
+                if source == "userinfo"
+                else source == "other_verified_userinfo",
+            },
+        )
+    identity = await client.identity(token, _NONCE)
+    assert identity.email == email
+    assert identity.email_verified is verified

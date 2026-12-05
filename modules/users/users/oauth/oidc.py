@@ -170,9 +170,9 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
             # Entra's ``email`` is editable and unverified; vouch only for the
             # sign-in name or a domain-verified (``xms_edov``) email, the rule the
             # built-in microsoft provider applies.
+            # Match linking's lower(), since casefold() merges distinct addresses.
             issuer_vouches = any(
-                email.casefold() == address.casefold()
-                for address in _entra_proven_addresses(claims)
+                email.lower() == address.lower() for address in _entra_proven_addresses(claims)
             )
         identity = OAuthIdentity(
             account_id=sub,
