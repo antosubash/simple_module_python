@@ -2,7 +2,7 @@
 # App image for a workspace-layout SimpleModule host.
 #
 # One builder stage holds both uv and Node: the Vite build imports
-# modules.generated.{ts,css}, which `smpy gen-pages` emits from the
+# modules.generated.{ts,css}, which build generation emits from the
 # *installed Python modules* — so the frontend cannot build in a
 # Node-only stage. The same image also serves the celery worker/beat
 # services (background_tasks): docker-compose swaps the command.

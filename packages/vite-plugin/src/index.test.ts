@@ -12,26 +12,34 @@ afterEach(() => {
 });
 
 it.each([
-  ['build', undefined, '/static/dist/'],
-  ['serve', undefined, '/'],
-  ['build', '/cdn/', '/cdn/'],
-  ['build', '/', '/'],
-  ['build', '', './'],
-  ['build', './', './'],
-  ['serve', '/custom/', '/custom/'],
-] as const)('resolves %s base %s to %s', async (command, base, expected) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'smpy-base-'));
-  dirs.push(root);
-  fs.mkdirSync(path.join(root, 'i18n'));
-  for (const name of ['keys.generated.ts', 'generated-resources.ts']) {
-    fs.writeFileSync(path.join(root, 'i18n', name), 'export default {};');
-  }
-  const config = await resolveConfig(
-    { root, base, configFile: false, envDir: false, plugins: simpleModule({ root }) },
-    command,
-  );
-  expect(config.base).toBe(expected);
-});
+  ['build', undefined, false, '/static/dist/'],
+  ['serve', undefined, false, '/'],
+  ['serve', undefined, true, '/static/dist/'],
+  ['build', '/cdn/', false, '/cdn/'],
+  ['build', '/', false, '/'],
+  ['build', '', false, './'],
+  ['build', './', false, './'],
+  ['serve', '/custom/', false, '/custom/'],
+  ['serve', '/custom/', true, '/custom/'],
+] as const)(
+  'resolves %s base %s (preview: %s) to %s',
+  async (command, base, isPreview, expected) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'smpy-base-'));
+    dirs.push(root);
+    fs.mkdirSync(path.join(root, 'i18n'));
+    for (const name of ['keys.generated.ts', 'generated-resources.ts']) {
+      fs.writeFileSync(path.join(root, 'i18n', name), 'export default {};');
+    }
+    const config = await resolveConfig(
+      { root, base, configFile: false, envDir: false, plugins: simpleModule({ root }) },
+      command,
+      'production',
+      'production',
+      isPreview,
+    );
+    expect(config.base).toBe(expected);
+  },
+);
 
 it('prefixes bundled font and preload URLs while keeping manifest paths relative', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'smpy-build-'));

@@ -22,9 +22,11 @@ export function simpleModule({ root }: { root: string }): Plugin[] {
     moduleBareImportResolver(assets.pagesPrefixes, path.join(fsRoot, 'package.json')),
     {
       name: 'simple-module:assets',
-      config(config, { command }) {
+      config(config, { command, isPreview }) {
         return {
-          ...(command === 'build' && config.base === undefined ? { base: PRODUCTION_BASE } : {}),
+          ...((command === 'build' || isPreview) && config.base === undefined
+            ? { base: PRODUCTION_BASE }
+            : {}),
           resolve: {
             tsconfigPaths: true,
             alias: assets.aliases.filter((entry) => entry.find !== '#host'),

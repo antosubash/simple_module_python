@@ -26,7 +26,7 @@ React/Inertia deduplication and dependency optimization. Its dev-only i18n plugi
 hashes the app-owned generated catalog (or the installed package's compatibility
 files for older apps) and restarts Vite when it changes.
 
-For builds, the plugin defaults Vite's `base` to `/static/dist/`, matching the
+For builds and previews, the plugin defaults Vite's `base` to `/static/dist/`, matching the
 host's static mount. This covers bundled font URLs and lazy-import preloads as
 well as entry assets. An explicit `base` in your Vite config takes precedence;
 development keeps Vite's default. Container builds without the development CLI

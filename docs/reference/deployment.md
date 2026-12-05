@@ -257,7 +257,7 @@ Start `uvicorn` with `--proxy-headers` so it trusts `X-Forwarded-For` for client
 The Vite build outputs to `static/dist/` (the app mounts the `static/` dir at `/static`, so built assets live under `/static/dist/`).
 
 `simpleModule()` from `@simple-module-py/vite-plugin` defaults Vite's `base` to
-`/static/dist/` for builds only. This makes CSS font URLs and lazy-import
+`/static/dist/` for builds and previews. This makes CSS font URLs and lazy-import
 preloads use the same mount as the entry assets; development is unchanged.
 An explicit `base` in your Vite config is preserved. If you override it, serve
 the bundle at that URL too. Vite's manifest file paths remain relative to the
