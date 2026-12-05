@@ -44,10 +44,12 @@ def test_in_app_module_pages_use_the_locale_catalog(tmp_path) -> None:
 
 def test_app_images_generate_i18n_keys_before_the_bundle() -> None:
     """`keys` is a static object: a bundle built without the app's keys crashes
-    the module pages at runtime."""
+    the module pages at runtime. `gen --for-build` writes them (i18n before pages)."""
     for dockerfile in ("host.Dockerfile", "host-flat.Dockerfile"):
         text = (_TEMPLATES / "docker" / dockerfile).read_text(encoding="utf-8")
-        assert text.index("gen-i18n") < text.index("npm run build"), dockerfile
+        assert text.index("simple_module_hosting gen --for-build") < text.index("npm run build"), (
+            dockerfile
+        )
 
 
 def test_make_build_generates_i18n_keys_first() -> None:
