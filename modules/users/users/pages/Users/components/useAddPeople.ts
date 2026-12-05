@@ -1,14 +1,18 @@
 import { router } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
-import { apiResult, NETWORK_FAILURE } from '@simple-module-py/ui/lib/api';
+import { apiResult, type FieldErrors, NETWORK_FAILURE } from '@simple-module-py/ui/lib/api';
 import type React from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../../api.generated';
 import { isPlausibleEmail } from '../invite-emails';
 import type { InviteResult } from './InviteResults';
 
 export type Mode = 'invite' | 'create';
+
+/** Create-mode inputs that can carry a 422 message from `POST /api/users/admin`. */
+const CREATE_FIELDS = ['email', 'full_name', 'password'] as const;
+type CreateField = (typeof CREATE_FIELDS)[number];
 
 const USERS_INDEX = '/admin/users/';
 
@@ -35,6 +39,19 @@ export function useAddPeople() {
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const createValues = { email, full_name: fullName, password };
+  const createValuesRef = useRef(createValues);
+  createValuesRef.current = createValues;
+  const createModeVersion = useRef(0);
+
+  /** Editing a field clears the server's complaint about it (#1383). */
+  const clearFieldError = (field: CreateField) =>
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const { [field]: _cleared, ...rest } = prev;
+      return rest;
+    });
 
   const toggleRole = (roleName: string) =>
     setSelectedRoles((prev) =>
@@ -94,13 +111,29 @@ export function useAddPeople() {
   }
 
   async function submitCreate() {
+    const submittedModeVersion = createModeVersion.current;
     const res = await apiResult(
       api.POST('/api/users/admin', {
         body: { email, password, full_name: fullName || null, role_names: selectedRoles },
       }),
     );
     if (!res.ok) {
-      failWith(res, t(keys.users.add_people.error_create_failed));
+      // Leaving create mode discards validation, even if the admin switches back before it arrives.
+      if (submittedModeVersion !== createModeVersion.current) return;
+      // Keep server messages beside the values that were validated (#1383).
+      const next: FieldErrors = {};
+      for (const field of CREATE_FIELDS) {
+        if (res.fieldErrors[field] && createValuesRef.current[field] === createValues[field]) {
+          next[field] = res.fieldErrors[field];
+        }
+      }
+      setFieldErrors(next);
+      const hasFieldError = CREATE_FIELDS.some((field) => res.fieldErrors[field]);
+      const hasOtherError = Object.keys(res.fieldErrors).some(
+        (field) => !Object.hasOwn(createValues, field),
+      );
+      if (!hasFieldError || hasOtherError)
+        failWith(res, t(keys.users.add_people.error_create_failed));
       return;
     }
     toast.success(t(keys.users.add_people.toast_user_created));
@@ -110,6 +143,7 @@ export function useAddPeople() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setFieldErrors({});
     setLoading(true);
     try {
       await (mode === 'invite' ? submitInvite() : submitCreate());
@@ -130,8 +164,10 @@ export function useAddPeople() {
   return {
     mode,
     changeMode: (next: Mode) => {
+      createModeVersion.current += 1;
       setMode(next);
       setError(null);
+      setFieldErrors({});
     },
     selectedRoles,
     toggleRole,
@@ -145,11 +181,21 @@ export function useAddPeople() {
     message,
     setMessage,
     email,
-    setEmail,
+    setEmail: (value: string) => {
+      setEmail(value);
+      clearFieldError('email');
+    },
     fullName,
-    setFullName,
+    setFullName: (value: string) => {
+      setFullName(value);
+      clearFieldError('full_name');
+    },
     password,
-    setPassword,
+    setPassword: (value: string) => {
+      setPassword(value);
+      clearFieldError('password');
+    },
+    fieldErrors,
     canSubmit,
     submitLabel,
     handleSubmit,

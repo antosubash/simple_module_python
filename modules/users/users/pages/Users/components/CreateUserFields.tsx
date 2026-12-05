@@ -1,7 +1,10 @@
 import { keys, useT } from '@simple-module-py/i18n';
+import { FieldError } from '@simple-module-py/ui/components/ui/field';
 import { Input } from '@simple-module-py/ui/components/ui/input';
 import { Label } from '@simple-module-py/ui/components/ui/label';
+import type { FieldErrors } from '@simple-module-py/ui/lib/api';
 import { Lock, Mail } from 'lucide-react';
+import { useId } from 'react';
 
 interface Props {
   email: string;
@@ -10,6 +13,8 @@ interface Props {
   onEmailChange: (value: string) => void;
   onFullNameChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
+  /** 422 messages from the server, keyed by field. */
+  fieldErrors?: FieldErrors;
 }
 
 export function CreateUserFields({
@@ -19,8 +24,15 @@ export function CreateUserFields({
   onEmailChange,
   onFullNameChange,
   onPasswordChange,
+  fieldErrors,
 }: Props) {
   const { t } = useT();
+  const emailErrorId = useId();
+  const nameErrorId = useId();
+  const passwordErrorId = useId();
+  const emailError = fieldErrors?.email;
+  const nameError = fieldErrors?.full_name;
+  const passwordError = fieldErrors?.password;
   return (
     <>
       <div className="space-y-2">
@@ -38,8 +50,13 @@ export function CreateUserFields({
             required
             autoComplete="off"
             className="pl-9"
+            aria-invalid={!!emailError}
+            aria-describedby={emailError ? emailErrorId : undefined}
           />
         </div>
+        <FieldError id={emailErrorId} className="text-xs">
+          {emailError}
+        </FieldError>
       </div>
 
       <div className="space-y-2">
@@ -53,7 +70,12 @@ export function CreateUserFields({
           onChange={(e) => onFullNameChange(e.target.value)}
           placeholder={t(keys.users.create_fields.name_placeholder)}
           maxLength={200}
+          aria-invalid={!!nameError}
+          aria-describedby={nameError ? nameErrorId : undefined}
         />
+        <FieldError id={nameErrorId} className="text-xs">
+          {nameError}
+        </FieldError>
       </div>
 
       <div className="space-y-2">
@@ -71,8 +93,13 @@ export function CreateUserFields({
             required
             autoComplete="new-password"
             className="pl-9"
+            aria-invalid={!!passwordError}
+            aria-describedby={passwordError ? passwordErrorId : undefined}
           />
         </div>
+        <FieldError id={passwordErrorId} className="text-xs">
+          {passwordError}
+        </FieldError>
         <p className="text-xs text-muted-foreground">{t(keys.users.create_fields.password_hint)}</p>
       </div>
     </>
