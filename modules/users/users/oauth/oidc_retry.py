@@ -12,6 +12,22 @@ if TYPE_CHECKING:
     from users.oauth.oidc import GenericOidc
 
 
+def oidc_client_factory(settings: UsersSettings) -> partial[GenericOidc]:
+    """Capture client settings now, even when discovery is deferred."""
+    from users.oauth.oidc import GenericOidc
+
+    return partial(
+        GenericOidc,
+        settings.oauth_oidc_client_id,
+        settings.oauth_oidc_client_secret,
+        settings.oauth_oidc_discovery_url,
+        name="oidc",
+        allowed_issuers=settings.oauth_oidc_allowed_issuers,
+        trust_email_from_issuer=settings.oauth_oidc_trust_email_from_issuer,
+        entra_require_member_claim=settings.oauth_oidc_entra_require_member_claim,
+    )
+
+
 class OidcDiscoveryUnavailableError(Exception):
     """Configured SSO is temporarily unavailable, rather than disabled."""
 
@@ -22,18 +38,7 @@ class OidcDiscovery:
     uses_pkce = True
 
     def __init__(self, settings: UsersSettings):
-        from users.oauth.oidc import GenericOidc
-
-        self._build = partial(
-            GenericOidc,
-            settings.oauth_oidc_client_id,
-            settings.oauth_oidc_client_secret,
-            settings.oauth_oidc_discovery_url,
-            name="oidc",
-            allowed_issuers=settings.oauth_oidc_allowed_issuers,
-            trust_email_from_issuer=settings.oauth_oidc_trust_email_from_issuer,
-            entra_require_member_claim=settings.oauth_oidc_entra_require_member_claim,
-        )
+        self._build = oidc_client_factory(settings)
         self._clock = monotonic
         self._next_attempt = self._clock() + 30
         self._delay = 60

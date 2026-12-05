@@ -130,16 +130,14 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
         tenant = entra_issuer_tenant(issuer)
         if tenant is not None and claims.get("tid") != tenant:
             raise IdTokenError("ID token tenant mismatch")
-        # An operator who pins Entra issuers admits only that tenant's members;
-        # without a pin, sign-in behaves as before #1370 (guests allowed, never
-        # verified by issuer trust, which needs the pin anyway).
+        # Pinning Entra issuers rejects known guest signals; strict mode also
+        # requires the optional acct member claim (#1382).
         if (
             self._allowed_issuers
             and tenant is not None
             and (
                 _guest_account(claims, tenant)
-                # _guest_account already refuses any other acct value; strict mode
-                # also refuses a missing or non-int/str one (#1382).
+                # Strict mode rejects missing claims and bool/float zero equivalents.
                 or (self._entra_require_member_claim and type(claims.get("acct")) not in (int, str))
             )
         ):

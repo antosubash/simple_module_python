@@ -38,17 +38,17 @@ async def test_oidc_entra_member_claim_policy(
         httpx_mock.add_response(url=idp.discovery_url, status_code=503)
     httpx_mock.add_response(url=idp.discovery_url, json=idp.discovery())
     httpx_mock.add_response(url=idp.jwks_url, json=idp.jwks())
-    provider = build_builtin(
-        "oidc",
-        UsersSettings(
-            oauth_oidc_client_id="client",
-            oauth_oidc_client_secret="secret",
-            oauth_oidc_discovery_url=idp.discovery_url,
-            oauth_oidc_allowed_issuers=[issuer] if pinned else [],
-            oauth_oidc_entra_require_member_claim=require_member,
-        ),
+    settings = UsersSettings(
+        oauth_oidc_client_id="client",
+        oauth_oidc_client_secret="secret",
+        oauth_oidc_discovery_url=idp.discovery_url,
+        oauth_oidc_allowed_issuers=[issuer] if pinned else [],
+        oauth_oidc_entra_require_member_claim=require_member,
     )
+    provider = build_builtin("oidc", settings)
     assert provider is not None
+    # Recovery must use the policy captured at construction, not later settings edits.
+    settings.oauth_oidc_entra_require_member_claim = not require_member
     if retry:
         assert isinstance(provider.client, OidcDiscovery)
         provider.client._next_attempt = 0

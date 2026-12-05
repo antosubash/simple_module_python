@@ -8,13 +8,14 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
 from users.core.oauth_settings import DEFAULT_MICROSOFT_DISPLAY_NAME, is_tenant_guid
-from users.oauth.oidc_retry import OidcDiscovery
+from users.oauth.oidc_retry import OidcDiscovery, oidc_client_factory
 from users.oauth.providers import OAuthProvider
 
 if TYPE_CHECKING:
     from httpx_oauth.oauth2 import BaseOAuth2
 
     from users.core.settings import UsersSettings
+    from users.oauth.oidc import GenericOidc
 
 logger = logging.getLogger(__name__)
 
@@ -64,18 +65,8 @@ def _oidc(settings: UsersSettings) -> OAuthProvider | None:
         return None
     from httpx_oauth.clients.openid import OpenIDConfigurationError
 
-    from users.oauth.oidc import GenericOidc
-
     try:
-        client: GenericOidc | OidcDiscovery = GenericOidc(
-            settings.oauth_oidc_client_id,
-            settings.oauth_oidc_client_secret,
-            settings.oauth_oidc_discovery_url,
-            name="oidc",
-            allowed_issuers=settings.oauth_oidc_allowed_issuers,
-            trust_email_from_issuer=settings.oauth_oidc_trust_email_from_issuer,
-            entra_require_member_claim=settings.oauth_oidc_entra_require_member_claim,
-        )
+        client: GenericOidc | OidcDiscovery = oidc_client_factory(settings)()
     except (OpenIDConfigurationError, ValueError, KeyError, TypeError, IndexError):
         try:
             url = urlsplit(settings.oauth_oidc_discovery_url)
