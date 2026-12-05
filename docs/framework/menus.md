@@ -36,7 +36,7 @@ the group sits. A module never has to pick a number that fits around other
 modules.
 
 ```python
-from simple_module_core.web.menu import MenuItem, MenuSection
+from simple_module_core.web.menu import MenuItem
 
 
 def register_menu_items(self, registry):
