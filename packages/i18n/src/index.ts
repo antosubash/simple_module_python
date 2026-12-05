@@ -39,11 +39,44 @@ interface ConfigureOptions {
 
 let configured = false;
 
-/** Keep `<html lang>` in step with the active locale on boot and Inertia visits. */
-function syncDocumentLang(locale: string): void {
-  if (typeof document !== 'undefined' && document.documentElement && locale) {
-    document.documentElement.lang = locale;
+/** Path of the server-rendered page whose `<html lang>` the server declared. */
+let serverLangPath: string | undefined;
+
+function pathOf(url: string | undefined): string | undefined {
+  if (url !== undefined) return new URL(url, 'http://localhost').pathname;
+  return typeof location === 'undefined' ? undefined : location.pathname;
+}
+
+/**
+ * Keep `<html lang>` in step with the active locale unless the server owns it.
+ *
+ * A page whose content has its own language renders `<html lang="<page
+ * language>" data-shell-lang>`; client code reads `lang` to fetch content in
+ * that language (#1381). The marker belongs to the document the server
+ * rendered: Inertia keeps the `<html>` element across visits, so once a visit
+ * lands on another path the marker is dropped and `lang` follows the locale.
+ */
+function syncDocumentLang(locale: string, url?: string): void {
+  if (typeof document === 'undefined' || !document.documentElement || !locale) return;
+  const html = document.documentElement;
+  if (html.hasAttribute?.('data-shell-lang')) {
+    const path = pathOf(url);
+    serverLangPath ??= path;
+    if (path === serverLangPath) return;
+    html.removeAttribute('data-shell-lang');
+    serverLangPath = undefined;
   }
+  html.lang = locale;
+}
+
+/**
+ * Re-sync `<html lang>` after an Inertia visit to `url`. Called by
+ * `subscribeI18nToNavigation` on every successful visit.
+ *
+ * @internal
+ */
+export function syncDocumentLangAfterVisit(url: string): void {
+  syncDocumentLang(i18next.language, url);
 }
 
 export function configureI18n(opts: ConfigureOptions): void {
