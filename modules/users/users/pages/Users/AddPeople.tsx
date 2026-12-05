@@ -94,6 +94,7 @@ function AddPeople({
                       onEmailChange={s.setEmail}
                       onFullNameChange={s.setFullName}
                       onPasswordChange={s.setPassword}
+                      fieldErrors={s.fieldErrors}
                     />
                     <RolePicker roles={roles} selected={s.selectedRoles} onToggle={s.toggleRole} />
                   </>

@@ -85,4 +85,30 @@ describe('users AddPeople', () => {
     create();
     expect(await screen.findByText(keys.users.common.error_try_again)).toBeInTheDocument();
   });
+
+  it('shows a 422 field message on its input instead of the generic line (#1383)', async () => {
+    const reason = 'The domain name example.test is a special-use or reserved name.';
+    stubFetch(() =>
+      json(422, { detail: [{ loc: ['body', 'email'], msg: reason, type: 'value_error' }] }),
+    );
+    create();
+    const email = document.querySelector('input[type="email"]') as HTMLElement;
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(email).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
+    // Editing the field drops the stale complaint.
+    fireEvent.change(email, { target: { value: 'new@example.org' } });
+    expect(screen.queryByText(reason)).toBeNull();
+    expect(email).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('keeps the generic line for a 422 that names no form field', async () => {
+    stubFetch(() =>
+      json(422, {
+        detail: [{ loc: ['body', 'role_names', 0], msg: 'bad role', type: 'value_error' }],
+      }),
+    );
+    create();
+    expect(await screen.findByText(keys.users.add_people.error_create_failed)).toBeInTheDocument();
+  });
 });

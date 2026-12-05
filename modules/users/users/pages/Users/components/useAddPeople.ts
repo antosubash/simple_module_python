@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
-import { apiResult, NETWORK_FAILURE } from '@simple-module-py/ui/lib/api';
+import { apiResult, type FieldErrors, NETWORK_FAILURE } from '@simple-module-py/ui/lib/api';
 import type React from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -9,6 +9,10 @@ import { isPlausibleEmail } from '../invite-emails';
 import type { InviteResult } from './InviteResults';
 
 export type Mode = 'invite' | 'create';
+
+/** Create-mode inputs that can carry a 422 message from `POST /api/users/admin`. */
+const CREATE_FIELDS = ['email', 'full_name', 'password'] as const;
+type CreateField = (typeof CREATE_FIELDS)[number];
 
 const USERS_INDEX = '/admin/users/';
 
@@ -35,6 +39,15 @@ export function useAddPeople() {
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+
+  /** Editing a field clears the server's complaint about it (#1383). */
+  const clearFieldError = (field: CreateField) =>
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const { [field]: _cleared, ...rest } = prev;
+      return rest;
+    });
 
   const toggleRole = (roleName: string) =>
     setSelectedRoles((prev) =>
@@ -100,7 +113,14 @@ export function useAddPeople() {
       }),
     );
     if (!res.ok) {
-      failWith(res, t(keys.users.add_people.error_create_failed));
+      // A 422 names the field: show it there instead of the generic line (#1383).
+      const next: FieldErrors = {};
+      for (const field of CREATE_FIELDS) {
+        if (res.fieldErrors[field]) next[field] = res.fieldErrors[field];
+      }
+      setFieldErrors(next);
+      if (Object.keys(next).length === 0)
+        failWith(res, t(keys.users.add_people.error_create_failed));
       return;
     }
     toast.success(t(keys.users.add_people.toast_user_created));
@@ -110,6 +130,7 @@ export function useAddPeople() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setFieldErrors({});
     setLoading(true);
     try {
       await (mode === 'invite' ? submitInvite() : submitCreate());
@@ -132,6 +153,7 @@ export function useAddPeople() {
     changeMode: (next: Mode) => {
       setMode(next);
       setError(null);
+      setFieldErrors({});
     },
     selectedRoles,
     toggleRole,
@@ -145,11 +167,21 @@ export function useAddPeople() {
     message,
     setMessage,
     email,
-    setEmail,
+    setEmail: (value: string) => {
+      setEmail(value);
+      clearFieldError('email');
+    },
     fullName,
-    setFullName,
+    setFullName: (value: string) => {
+      setFullName(value);
+      clearFieldError('full_name');
+    },
     password,
-    setPassword,
+    setPassword: (value: string) => {
+      setPassword(value);
+      clearFieldError('password');
+    },
+    fieldErrors,
     canSubmit,
     submitLabel,
     handleSubmit,
