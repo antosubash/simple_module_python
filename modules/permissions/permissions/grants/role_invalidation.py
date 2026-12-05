@@ -4,9 +4,8 @@ from fastapi import FastAPI
 from simple_module_core.eventing.invalidation import InvalidationBus
 from simple_module_core.eventing.invalidation_refresh import InvalidationRefresh
 
+from permissions.contracts.invalidation import ROLE_GRANTS_CHANNEL as CHANNEL
 from permissions.core.service import PermissionService
-
-CHANNEL = "permissions.role_grants"
 
 
 def subscribe(bus: InvalidationBus, app: FastAPI) -> InvalidationRefresh:

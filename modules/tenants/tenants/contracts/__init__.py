@@ -6,6 +6,7 @@ from tenants.contracts.entitlements import (
     UnlimitedEntitlements,
     ensure_within_limit,
 )
+from tenants.contracts.invalidation import HOSTS_CHANNEL, MEMBERSHIP_CHANNEL
 from tenants.contracts.usage import (
     UnlimitedUsageMeter,
     UsageExceededError,
@@ -17,6 +18,8 @@ from tenants.contracts.usage import (
 )
 
 __all__ = [
+    "HOSTS_CHANNEL",
+    "MEMBERSHIP_CHANNEL",
     "EntitlementExceededError",
     "EntitlementProvider",
     "UnlimitedEntitlements",

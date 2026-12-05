@@ -1,0 +1,9 @@
+"""Invalidation channels Users publishes on, for modules that react to them (#1376).
+
+Subscribe with ``bus.subscribe(SESSION_VERSION_CHANNEL, handler)`` instead of a
+string literal to share the producer's channel name.
+"""
+
+from users.accounts.session_revocation import CHANNEL as SESSION_VERSION_CHANNEL
+
+__all__ = ["SESSION_VERSION_CHANNEL"]
