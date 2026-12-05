@@ -133,16 +133,14 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
         # An operator who pins Entra issuers admits only that tenant's members;
         # without a pin, sign-in behaves as before #1370 (guests allowed, never
         # verified by issuer trust, which needs the pin anyway).
-        acct = claims.get("acct")
         if (
             self._allowed_issuers
             and tenant is not None
             and (
                 _guest_account(claims, tenant)
-                or (
-                    self._entra_require_member_claim
-                    and (type(acct) not in (int, str) or acct not in (0, "0"))
-                )
+                # _guest_account already refuses any other acct value; strict mode
+                # also refuses a missing or non-int/str one (#1382).
+                or (self._entra_require_member_claim and type(claims.get("acct")) not in (int, str))
             )
         ):
             raise IdTokenError("Entra guest accounts are not allowed")
