@@ -207,14 +207,16 @@ def test_compose_parses_as_yaml_in_every_shape(tmp_path: Path) -> None:
         assert volume in data["volumes"], name
 
 
-def test_dockerfile_runs_gen_pages_before_frontend_build(tmp_path: Path) -> None:
+@pytest.mark.parametrize("flat", [False, True])
+def test_dockerfile_runs_build_generation_before_frontend_build(tmp_path: Path, flat: bool) -> None:
     # The Vite build imports modules.generated.{ts,css}, which gen-pages
     # emits from the installed Python modules — order is load-bearing.
     target = tmp_path / "demo"
-    _create(target)
+    _create(target, flat=flat)
     dockerfile = (target / "docker" / "host.Dockerfile").read_text()
-    assert "gen-pages" in dockerfile
-    assert dockerfile.index("gen-pages") < dockerfile.index("npm run build")
+    command = "uv run --no-sync python -m simple_module_hosting gen --for-build"
+    assert dockerfile.count(command) == 1
+    assert dockerfile.index(command) < dockerfile.index("npm run build")
     # Plural `heads` — singular errors once a second module ships its own
     # migration branch label.
     assert "alembic upgrade heads" in dockerfile

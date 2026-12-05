@@ -50,6 +50,10 @@ jobs are the `worker` / `beat` services in `docker-compose.yml`
 belong. Drop that flag and set `SM_REDIS_URL` to the Redis service URL to
 put tasks back in the web image.
 
+Build generation passes `--allow-removals` for this image because it intentionally
+excludes that module's i18n namespace. Other builds retain the namespace-removal
+guard unless the same option is explicitly set.
+
 The repo's worker and beat services use shared Redis on `devnet`. They pin
 `SM_REDIS_URL`, `SM_BG_TASKS_BROKER_URL` and `SM_BG_TASKS_RESULT_BACKEND` to
 `redis://redis:6379/4` so legacy localhost values loaded from the host `.env`
@@ -119,13 +123,27 @@ The obvious split — a Python stage and a Node stage — **cannot work here**. 
 So `docker/host.Dockerfile` keeps uv and Node in one builder stage and orders the work:
 
 1. `uv sync --all-packages --no-dev` (deps first, then the real source, for layer caching)
-2. `gen-pages` — writes the page manifest and generated module imports
+2. `cd host && uv run --no-sync python -m simple_module_hosting gen --for-build` — syncs module JS dependencies, generates i18n keys, then writes page manifests and module imports
 3. `npm run build` — the production bundle
 4. `uv sync` once more, so hatch `force-include` picks up freshly built module `static/dist` output
 
 The runtime stage is `python:3.12-slim-bookworm`, runs as a non-root `app` user (uid 10001), and carries a `HEALTHCHECK` against `/health`.
 
-If you build your own image instead, keep that ordering — skipping `gen-pages` before the Vite build is the single most common way to get a container that builds cleanly and then serves a blank page.
+For a flat app, run the generation command from the project root without
+`cd host`. The default frontend directory is `client_app`; pass
+`--host-dir=host/client_app` when running from a workspace root instead.
+The command is provided by runtime hosting and works after `uv sync --no-dev`;
+`--no-sync` keeps `uv run` from reinstalling development dependencies.
+
+API types are deliberately excluded from `--for-build`: they are committed
+source files generated during development by `smpy gen` or
+`smpy openapi gen-types`. A container build consumes them without booting an app
+to regenerate its API schema. Development `smpy gen` uses the same frontend
+step order with incremental caching, then generates API types. i18n precedes
+pages because it can add generated key imports to the page manifest.
+
+If you build your own image instead, keep that ordering — generate the frontend
+inputs before running Vite so installed modules and their catalogs enter the bundle.
 
 ### Sizing the web process
 
@@ -236,7 +254,16 @@ Start `uvicorn` with `--proxy-headers` so it trusts `X-Forwarded-For` for client
 
 ## Static assets
 
-The Vite build outputs to `static/dist/` (the app mounts the `static/` dir at `/static`, so built assets live under `/static/dist/`). Serve these via the reverse proxy directly (not through Uvicorn) for better performance:
+The Vite build outputs to `static/dist/` (the app mounts the `static/` dir at `/static`, so built assets live under `/static/dist/`).
+
+`simpleModule()` from `@simple-module-py/vite-plugin` defaults Vite's `base` to
+`/static/dist/` for builds and previews. This makes CSS font URLs and lazy-import
+preloads use the same mount as the entry assets; development is unchanged.
+An explicit `base` in your Vite config is preserved. If you override it, serve
+the bundle at that URL too. Vite's manifest file paths remain relative to the
+output directory, so hosting adds its `static/dist` prefix exactly once.
+
+Serve static files via the reverse proxy directly for better performance:
 
 ```nginx
 location /static/ {
@@ -253,7 +280,7 @@ Vite emits filenames with content hashes, so long cache TTLs are safe.
 
 Outside `development`/`testing` (i.e. any other `SM_ENVIRONMENT`), the app serves the built frontend instead of the Vite dev server:
 
-- **Manifest-based Inertia rendering.** In dev/testing the page loads `main.tsx` from the Vite dev server; otherwise the app reads the built Vite manifest and emits content-hashed `<script>`/`<link>` tags. At boot it normalises the raw Vite manifest (`static/dist/.vite/manifest.json`) into `static/dist/.vite/inertia-manifest.json`, re-keying the entry chunk to the path fastapi-inertia expects. If the build directory is read-only (e.g. an immutable container layer) it writes that normalised copy to a temp file instead. If **no** built manifest is found it logs a warning and leaves assets unconfigured rather than crashing — so a missing `npm run build` surfaces as broken asset URLs, not a boot failure. Build the frontend before serving production traffic.
+- **Manifest-based Inertia rendering.** In dev/testing the page loads `main.tsx` from the Vite dev server; otherwise the app reads `static/dist/.vite/manifest.json` directly and emits content-hashed `<script>`/`<link>` tags. The adapter looks up Vite's entry key and prefixes its relative JS and CSS paths with `/static/dist/`, without rewriting the manifest. If **no** built manifest is found it logs a warning at boot; production page rendering then fails with a missing-manifest error. Build the frontend before serving production traffic.
 - **Immutable cache headers, even through Uvicorn.** The app mounts `static/` with a `StaticFiles` subclass that sets `Cache-Control: public, max-age=31536000, immutable` on anything under `/static/dist/assets/` (Vite content-hashes those filenames, so the bytes for a URL never change). Non-hashed paths keep the default `ETag`/`Last-Modified`. Fronting `/static/` with nginx (above) is still recommended for throughput, but the immutable headers are correct even when assets are served straight from the app.
 
 ## Maintenance mode

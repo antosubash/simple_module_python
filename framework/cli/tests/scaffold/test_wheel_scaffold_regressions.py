@@ -36,7 +36,7 @@ def test_scaffold_static_base_and_labelled_migration(tmp_path, flat):
     target = tmp_path / "app"
     host, _ = create_app_project(target, name="app", selected=[], flat=flat)
     config = (host / "client_app/vite.config.ts").read_text()
-    assert "base: command === 'build' ? '/static/dist/' : '/'" in config
+    assert "...simpleModule({ root: import.meta.dirname })" in config
     # Execute the recipe with a fake uv; verify argv rather than Makefile text.
     uv = tmp_path / "bin/uv"
     uv.parent.mkdir()

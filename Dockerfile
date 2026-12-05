@@ -15,7 +15,7 @@
 # a named volume; worker/beat (Celery) stay opt-in.
 #
 # One builder stage carries both uv and Node because the Vite build imports
-# `modules.generated.{ts,css}`, which `smpy host gen-pages` emits from the
+# `modules.generated.{ts,css}`, which build generation emits from the
 # *installed Python modules* — a Node-only stage would have nothing to read.
 
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm AS builder
@@ -57,13 +57,14 @@ COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --all-packages --no-dev --no-install-package simple-module-background-tasks
 
-# Page manifest + generated module imports first, then the production bundle
+# Module JS dependencies, i18n keys and page manifests first, then the production bundle
 # into host/static/dist (with its .vite/manifest.json and precompressed
 # .gz/.br siblings, which the host serves from the /static mount).
 # The venv binary directly rather than `uv run`, which re-resolves and re-syncs
 # the environment on every invocation — the layer above already installed
 # exactly what this image should contain.
-RUN /app/.venv/bin/smpy host gen-pages --host-dir=host/client_app
+# Namespace removal is intentional here: background_tasks is excluded above.
+RUN /app/.venv/bin/python -m simple_module_hosting gen --for-build --host-dir=host/client_app --allow-removals
 RUN npm run build
 
 # host/client_app/node_modules is a build-time artifact; the runtime COPY list drops root node_modules too.

@@ -2,7 +2,7 @@
 # App image for a flat-layout SimpleModule host (`smpy new --flat`).
 #
 # One builder stage holds both uv and Node: the Vite build imports
-# modules.generated.{ts,css}, which `smpy gen-pages` emits from the
+# modules.generated.{ts,css}, which build generation emits from the
 # *installed Python modules* — so the frontend cannot build in a
 # Node-only stage. The same image also serves the celery worker/beat
 # services (background_tasks): docker-compose swaps the command.
@@ -33,11 +33,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 RUN cd client_app && if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
 # Page manifest + generated module imports, the app's i18n keys (module pages
-# read `keys.<module>`, which the published @simple-module-py/i18n lacks), then
-# the production bundle.
-RUN uv run --no-sync python -m simple_module_hosting sync-js-deps --host-client-app=client_app
-RUN uv run python -m simple_module_hosting gen-pages --host-dir=client_app
-RUN uv run python -m simple_module_hosting gen-i18n
+# read `keys.<module>`, which the published @simple-module-py/i18n lacks), and
+# module JS dependencies, then the production bundle. No development CLI needed.
+RUN uv run --no-sync python -m simple_module_hosting gen --for-build
 RUN cd client_app && npm run build
 
 # node_modules never ships in the runtime image.
