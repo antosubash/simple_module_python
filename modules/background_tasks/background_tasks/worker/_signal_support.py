@@ -1,32 +1,63 @@
 """Signal-handler helpers shared across :mod:`background_tasks.worker.signals`.
 
 Kept in a separate module so :mod:`.signals` stays under the 300-line cap.
-These helpers are intentionally side-effect-free except for the DB write in
-``upsert_by_celery_id`` — signal handlers compose them.
+SQLite eager bookkeeping is queued when signals run on an event-loop thread.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import traceback as tb_mod
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from celery import current_app
+from celery.signals import worker_process_init
 from kombu.utils.json import dumps
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlmodel import col
 
-from background_tasks.core.sync_db import sync_session
+from background_tasks.core.sync_db import async_database_url, sync_session
 from background_tasks.core.tracking import records_signal, tracking_mode
 from background_tasks.executions.tenant_context import message_owner
 from background_tasks.models import TaskExecution
 from background_tasks.worker.task_resource import message_resource
 
 logger = logging.getLogger(__name__)
+_signal_writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="task-execution")
+
+
+@worker_process_init.connect
+def _reset_signal_writer(**_: Any) -> None:
+    # A prefork child cannot use the parent's executor threads.
+    global _signal_writer
+    _signal_writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="task-execution")
+
+
+async def drain_signal_writes() -> None:
+    """Finish queued writes before shutdown disposes the engine and event bus."""
+    await asyncio.to_thread(_signal_writer.shutdown, wait=True)
+    _reset_signal_writer()
+
+
+def defer_eager_sqlite_write(write: Callable[[], Any], *, request: Any) -> bool:
+    """Queue eager SQLite bookkeeping only when this thread runs an event loop."""
+    if not getattr(request, "is_eager", False) or not async_database_url().startswith("sqlite"):
+        return False
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    # Preserve history and inline tasks; queue lock waits so the loop can release them.
+    _signal_writer.submit(copy_context().run, write)
+    return True
 
 
 def now_utc() -> datetime:
@@ -137,6 +168,7 @@ def apply_signal(
     celery_task_id: str | None,
     defaults: dict[str, Any],
     after: Callable[[TaskExecution], None] | None = None,
+    on_saved: Callable[[TaskExecution], None] | None = None,
     tenant_id: str | None = None,
     owner_user_id: str | None = None,
     task: Any = None,
@@ -145,8 +177,8 @@ def apply_signal(
 ) -> TaskExecution | None:
     """Open a sync session, upsert by celery_task_id, log on failure.
 
-    Returns the upserted row (or ``None`` if the session raised) so callers
-    can read DB-assigned fields like ``id`` without a second round trip.
+    Returns the upserted row, or ``None`` on failure or when deferred.
+    ``on_saved`` runs after commit, including for deferred writes.
 
     ``tenant_id`` and ``owner_user_id`` (the message's) are written only when
     known, so a signal whose message carries neither never blanks a row already
@@ -179,12 +211,27 @@ def apply_signal(
         defaults = {**defaults, "tenant_id": tenant_id}
     if owner_user_id:
         defaults = {**defaults, "owner_user_id": owner_user_id}
+    write = partial(_write_signal, handler, celery_task_id, defaults, after, on_saved)
+    if defer_eager_sqlite_write(write, request=request):
+        return None
+    return write()
+
+
+def _write_signal(
+    handler: str,
+    celery_task_id: str | None,
+    defaults: dict[str, Any],
+    after: Callable[[TaskExecution], None] | None,
+    on_saved: Callable[[TaskExecution], None] | None,
+) -> TaskExecution | None:
     try:
         with sync_session() as session:
             row = upsert_by_celery_id(session, celery_task_id=celery_task_id, defaults=defaults)
             if after is not None:
                 after(row)
-            return row
+        if on_saved is not None:
+            on_saved(row)
+        return row
     except Exception:
         logger.exception("%s failed for task_id=%s", handler, celery_task_id)
         return None

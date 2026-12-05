@@ -176,6 +176,7 @@ async def shutdown(app: FastAPI) -> None:
     from background_tasks.logs.sink import uninstall_log_sink
     from background_tasks.outbox.sweep import stop_sweep
     from background_tasks.outbox.worker import reset_worker_state
+    from background_tasks.worker._signal_support import drain_signal_writes
     from background_tasks.worker.signals import unbind_event_bus
 
     await stop_sweep(app.state.background_tasks)
@@ -194,6 +195,7 @@ async def shutdown(app: FastAPI) -> None:
         services.invalidation_transport = None
     if services.celery is not None:
         services.celery.close()
+    await drain_signal_writes()
     unbind_event_bus()
     # Before the engine goes: the final flush still needs it.
     uninstall_log_sink()

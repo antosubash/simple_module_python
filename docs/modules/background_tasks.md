@@ -631,6 +631,15 @@ DB-backed; defaults are in `BackgroundTasksSettings`. Several are marked `requir
 
 For fields with `SM_BG_TASKS_*` equivalents, precedence is env → DB → default on each process start: an explicitly set environment value keeps winning over the DB. `execution_tracking` and `track_publish` are DB-only. Restart workers after changing restart-required settings; see [Running workers](#running-workers) for startup failure and fallback behavior.
 
+With SQLite, eager tasks invoked on a running event-loop thread queue their
+execution-history and heartbeat/progress writes on one background thread, in
+call order. `heartbeat()` returns `True` when its write is queued. The task
+body still runs inline, but history may appear shortly after the task returns;
+`TaskFailed` is published after its history row commits. This lets concurrent
+async requests release SQLite's write lock without freezing the loop. Shutdown
+drains queued history writes before closing the database. Eager calls without a
+running loop and Postgres keep synchronous history writes.
+
 ## Permissions
 
 | Code | Purpose |
