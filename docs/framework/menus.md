@@ -155,6 +155,11 @@ Overrides apply to static and provider items alike, in the order they were
 registered, before permission filtering. An override whose key never matches
 logs one warning.
 
+A `label` override replaces the original translation as well; pass `label_key`
+alongside it to translate the new label. This also applies to `override_group`.
+Changing `group` clears the item's old `group_key`; registered groups use their
+own catalog key.
+
 ## Payload
 
 `menus[section]` is the list of top-level entries, ordered for display:

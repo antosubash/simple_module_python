@@ -122,6 +122,8 @@ class MenuRegistry:
             for k, v in locals().items()
             if k in {"label", "label_key", "order", "icon"} and v is not None
         }
+        if label is not None and label_key is None:
+            changes["label_key"] = ""
         self._groups[identity] = replace(self._groups[identity], **changes)
 
     def groups(self, section: MenuSection) -> list[MenuGroup]:
@@ -152,6 +154,10 @@ class MenuRegistry:
             for k, v in locals().items()
             if k not in {"self", "target", "hidden"} and v is not None
         }
+        if label is not None and label_key is None:
+            changes["label_key"] = ""
+        if group is not None:
+            changes["group_key"] = ""
         self._overrides.append((target, hidden, changes))
 
     def visible_groups(

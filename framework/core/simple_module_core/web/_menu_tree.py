@@ -45,11 +45,13 @@ def build_menu_tree(
         else:
             roots.append(item)
 
+    roots = [item for item in roots if visible(item) or id(item) in children]
+
     def group_for(item: MenuItem) -> MenuGroup | None:
         group = registry.resolve_group(item)
         if group is not None and group.key.startswith("adhoc:"):
             order = min(
-                i.order for i in items if i.section == item.section and i.group == item.group
+                i.order for i in roots if i.section == item.section and i.group == item.group
             )
             group = replace(group, order=10_000 + order)
         return group
@@ -78,8 +80,6 @@ def build_menu_tree(
     for item in sorted(roots, key=sort_key):
         descendants = sorted(children.get(id(item), []), key=lambda i: (i.order, i.label))
         allowed = visible(item)
-        if not allowed and not descendants:
-            continue
         group = group_for(item)
         row = payload(item, group)
         row["children"] = [payload(child, group) for child in descendants]
