@@ -181,7 +181,7 @@ supplies the drawer's dialog role, accessible label and modal state when open.
 Both signed-in layouts sit under a topbar carrying a breadcrumb, search, the ⌘K command palette and the locale switcher. Pages get all of it with no per-page wiring:
 
 - **The breadcrumb** takes its section from the menu registry and its leaf from the page's own `PageShell title`, reported up through context. No route table to drift.
-- **The ⌘K palette** indexes both the app and admin sidebars, deduped by url. Both are filtered by roles and permissions server-side, so it can never offer a destination that would 403.
+- **The ⌘K palette** indexes both the app and admin sidebars, deduped by url. Both are filtered by roles and permissions server-side, so it can never offer a destination that would 403. It opens on exactly Ctrl/⌘+K: Shift and Alt variants are left to modules (the chat drawer uses Ctrl/⌘+Shift+K).
 - **The sidebar active state** compares paths segment-wise, so `/users` cannot claim `/users-archive`.
 
 Chrome height is published as the `--app-chrome-h` CSS custom property. A full-height pane should size against that rather than hardcoding a pixel value — the topbar and the mobile bar are mutually exclusive and both feed it.

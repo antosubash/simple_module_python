@@ -126,4 +126,14 @@ describe('CommandPalette focus', () => {
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['Control+Shift+k', { ctrlKey: true, shiftKey: true }],
+    ['Meta+Shift+k', { metaKey: true, shiftKey: true }],
+    ['Control+Alt+k', { ctrlKey: true, altKey: true }],
+  ])('leaves %s to other shortcuts (#1385)', (_name, modifiers) => {
+    setup();
+    fireEvent.keyDown(document, { key: 'K', ...modifiers });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });
