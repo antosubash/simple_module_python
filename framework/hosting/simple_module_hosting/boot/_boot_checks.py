@@ -21,10 +21,23 @@ from simple_module_hosting.pipeline._route_access import check_unguarded_api_rou
 from ._menu_checks import check_menu_structure
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastapi import FastAPI
     from simple_module_core.modules.services import DiagnosticsState
 
 logger = logging.getLogger(__name__)
+
+
+def _fold_into_doctor(
+    diagnostics_state: DiagnosticsState,
+    found: list[Diagnostic],
+    rerun: Callable[[], list[Diagnostic]],
+) -> None:
+    runner = diagnostics_state.runner
+    if runner is not None:
+        diagnostics_state.runner = lambda: [*runner(), *rerun()]
+        diagnostics_state.results = [*diagnostics_state.results, *found]
 
 
 def _tenant_checks(app: FastAPI, settings: Any) -> list[Diagnostic]:
@@ -42,20 +55,14 @@ def report_tenant_resolution(
     if found and not settings.is_development:
         for diag in found:
             logger.warning("%s", diag)
-    runner = diagnostics_state.runner
-    if runner is not None:
-        diagnostics_state.runner = lambda: [*runner(), *_tenant_checks(app, settings)]
-        diagnostics_state.results = [*diagnostics_state.results, *found]
+    _fold_into_doctor(diagnostics_state, found, lambda: _tenant_checks(app, settings))
     return found
 
 
 def report_unguarded_routes(app: FastAPI, diagnostics_state: DiagnosticsState) -> list[Diagnostic]:
     """SM031 (dev boot only): retain for serving-process output and Doctor."""
     found = check_unguarded_api_routes(app)
-    runner = diagnostics_state.runner
-    if runner is not None:
-        diagnostics_state.runner = lambda: [*runner(), *check_unguarded_api_routes(app)]
-        diagnostics_state.results = [*diagnostics_state.results, *found]
+    _fold_into_doctor(diagnostics_state, found, lambda: check_unguarded_api_routes(app))
     return found
 
 
@@ -63,10 +70,7 @@ def report_menu_structure(app: FastAPI, diagnostics_state: DiagnosticsState) -> 
     """SM037 (dev boot only): retain menu warnings for serving output and Doctor."""
     registry = app.state.sm.menu_registry
     found = check_menu_structure(registry)
-    runner = diagnostics_state.runner
-    if runner is not None:
-        diagnostics_state.runner = lambda: [*runner(), *check_menu_structure(registry)]
-        diagnostics_state.results = [*diagnostics_state.results, *found]
+    _fold_into_doctor(diagnostics_state, found, lambda: check_menu_structure(registry))
     return found
 
 
