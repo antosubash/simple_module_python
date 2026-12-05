@@ -112,6 +112,9 @@ class OAuthSettings(DbBackedSettings):
     oauth_oidc_trust_email_from_issuer: bool = Field(
         default=False, json_schema_extra={"group": "OIDC"}
     )
+    oauth_oidc_entra_require_member_claim: bool = Field(
+        default=False, json_schema_extra={"group": "OIDC"}
+    )
 
     @field_validator("oauth_oidc_allowed_issuers")
     @classmethod

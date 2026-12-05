@@ -2748,6 +2748,10 @@ export const keys = {
           help: 'users.settings_form.fields.oauth_oidc_display_name.help',
           label: 'users.settings_form.fields.oauth_oidc_display_name.label',
         },
+        oauth_oidc_entra_require_member_claim: {
+          help: 'users.settings_form.fields.oauth_oidc_entra_require_member_claim.help',
+          label: 'users.settings_form.fields.oauth_oidc_entra_require_member_claim.label',
+        },
         oauth_oidc_trust_email_from_issuer: {
           help: 'users.settings_form.fields.oauth_oidc_trust_email_from_issuer.help',
           label: 'users.settings_form.fields.oauth_oidc_trust_email_from_issuer.label',

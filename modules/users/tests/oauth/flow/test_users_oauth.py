@@ -46,6 +46,7 @@ def test_oauth_fields_carry_group_metadata_for_settings_ui():
     assert fields["oauth_google_client_id"].json_schema_extra == {"group": "Google OAuth"}
     assert fields["oauth_github_client_id"].json_schema_extra == {"group": "GitHub OAuth"}
     assert fields["oauth_oidc_discovery_url"].json_schema_extra == {"group": "OIDC"}
+    assert fields["oauth_oidc_entra_require_member_claim"].json_schema_extra == {"group": "OIDC"}
     assert fields["oauth_microsoft_client_secret"].json_schema_extra == {"group": "Microsoft OAuth"}
 
 

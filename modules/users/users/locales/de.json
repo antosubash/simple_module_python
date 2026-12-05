@@ -617,6 +617,10 @@
         "label": "E-Mail zugelassener Issuer vertrauen",
         "help": "Behandelt eine E-Mail eines zugelassenen Issuers als bestätigt, wenn email_verified fehlt. Erfordert zugelassene Issuer; Entra-Issuer müssen auf die GUID eines einzelnen Arbeits- oder Schulmandanten festgelegt sein. Vertrauen Sie nur Anbietern, deren Administratoren die E-Mail-Adressen der Benutzer kontrollieren."
       },
+      "oauth_oidc_entra_require_member_claim": {
+        "label": "Entra-Mitgliedsanspruch verlangen",
+        "help": "Für erlaubte Entra-Aussteller die Anmeldung verweigern, wenn das ID-Token nicht acct=0 (Mitglied) enthält. Fügen Sie acct in der Entra-App-Registrierung unter Tokenkonfiguration > Optionalen Anspruch hinzufügen > ID-Token hinzu. Standardmäßig aus; andere Aussteller und der Microsoft-Anbieter sind nicht betroffen."
+      },
       "oauth_microsoft_client_id": {
         "label": "Client-ID",
         "help": "Anwendungs-(Client-)ID Ihrer Microsoft-App-Registrierung."

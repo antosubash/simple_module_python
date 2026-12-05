@@ -67,12 +67,14 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
         base_scopes: list[str] | None = None,
         allowed_issuers: Collection[str] = (),
         trust_email_from_issuer: bool = False,
+        entra_require_member_claim: bool = False,
     ) -> None:
         doc = _fetch_discovery(openid_configuration_endpoint)
         self.openid_configuration = doc
         self.issuer: str = doc["issuer"]
         self._allowed_issuers = frozenset(allowed_issuers)
         self._trust_email_from_issuer = trust_email_from_issuer
+        self._entra_require_member_claim = entra_require_member_claim
         self.jwks_uri: str = doc["jwks_uri"]
         userinfo = doc.get("userinfo_endpoint")
         self.userinfo_endpoint: str | None = (
@@ -128,10 +130,17 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
         tenant = entra_issuer_tenant(issuer)
         if tenant is not None and claims.get("tid") != tenant:
             raise IdTokenError("ID token tenant mismatch")
-        # An operator who pins Entra issuers admits only that tenant's members;
-        # without a pin, sign-in behaves as before #1370 (guests allowed, never
-        # verified by issuer trust, which needs the pin anyway).
-        if self._allowed_issuers and tenant is not None and _guest_account(claims, tenant):
+        # Pinning Entra issuers rejects known guest signals; strict mode also
+        # requires the optional acct member claim (#1382).
+        if (
+            self._allowed_issuers
+            and tenant is not None
+            and (
+                _guest_account(claims, tenant)
+                # Strict mode rejects missing claims and bool/float zero equivalents.
+                or (self._entra_require_member_claim and type(claims.get("acct")) not in (int, str))
+            )
+        ):
             raise IdTokenError("Entra guest accounts are not allowed")
         issuer_vouches = (
             self._trust_email_from_issuer
