@@ -32,6 +32,7 @@ from background_tasks.worker.task_resource import message_resource
 
 logger = logging.getLogger(__name__)
 _signal_writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="task-execution")
+_writes_submitted = 0
 
 
 @worker_process_init.connect
@@ -43,13 +44,19 @@ def _reset_signal_writer(**_: Any) -> None:
 
 async def drain_signal_writes() -> None:
     """Finish queued writes and the events they publish before shutdown tears down."""
-    await asyncio.to_thread(_signal_writer.shutdown, wait=True)
-    _reset_signal_writer()
-    await drain_signal_publishes()
+    while True:
+        await asyncio.to_thread(_signal_writer.shutdown, wait=True)
+        _reset_signal_writer()
+        submitted = _writes_submitted
+        await drain_signal_publishes()
+        # A failure subscriber may have queued another eager task's writes.
+        if _writes_submitted == submitted:
+            return
 
 
 def defer_eager_sqlite_write(write: Callable[[], Any], *, request: Any) -> bool:
     """Queue eager SQLite bookkeeping only when this thread runs an event loop."""
+    global _writes_submitted
     if not getattr(request, "is_eager", False) or not async_database_url().startswith("sqlite"):
         return False
     try:
@@ -62,6 +69,7 @@ def defer_eager_sqlite_write(write: Callable[[], Any], *, request: Any) -> bool:
     except RuntimeError:
         # The writer is shutting down: write synchronously rather than lose history.
         return False
+    _writes_submitted += 1
     return True
 
 

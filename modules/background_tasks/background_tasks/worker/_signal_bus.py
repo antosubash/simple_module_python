@@ -51,16 +51,15 @@ def publish_from_signal(event: Any) -> None:
         # Loop has stopped (shutdown race). The DB row is already written.
         logger.debug("Event bus loop is not running; skipping %s", type(event).__name__)
         return
-    # Surface subscriber exceptions — run_coroutine_threadsafe otherwise only
-    # logs them when the Future is GC'd, which happens far from the failure.
     _pending.add(future)
     future.add_done_callback(_pending.discard)
+    # Concurrent futures do not log unobserved subscriber exceptions.
     future.add_done_callback(_log_publish_failure)
 
 
 async def drain_signal_publishes() -> None:
     """Wait for events signals published onto this loop (shutdown ordering)."""
-    if _pending:
+    while _pending:
         await asyncio.gather(
             *(asyncio.wrap_future(future) for future in list(_pending)), return_exceptions=True
         )

@@ -189,6 +189,8 @@ async def shutdown(app: FastAPI) -> None:
         if drain is not None:
             # Eager deliveries still running on this loop.
             await drain()
+            # Those deliveries may have run eager tasks that queued more writes.
+            await drain_signal_writes()
         bus.durable_transport = None
     reset_worker_state()
     services = app.state.background_tasks

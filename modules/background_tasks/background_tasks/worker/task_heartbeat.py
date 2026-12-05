@@ -92,13 +92,12 @@ def heartbeat(
 
     *progress* is ``(done, total)``; *message* and *phase* are short labels.
     A throttled call keeps the latest of them and the next write carries it;
-    reaching ``done == total`` writes immediately so a finished task never
-    shows 9/10. None of these columns is audited.
+    reaching ``done == total`` bypasses the throttle. Eager SQLite writes on
+    an event loop are queued in call order. None of these columns is audited.
 
     Returns whether a write was made (or queued for eager SQLite on an event
-    loop). Never raises: outside a task it does
-    nothing, and a failed write is logged rather than failing the job it is
-    reporting on.
+    loop). Never raises: outside a task it does nothing, and a failed write
+    is logged rather than failing the job it is reporting on.
     """
     task_id = _current_task_id()
     if task_id is None or tracking_mode(task=current_task) != TrackingMode.FULL:

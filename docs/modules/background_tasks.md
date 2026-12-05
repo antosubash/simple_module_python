@@ -152,7 +152,7 @@ def rebuild(report_id: int) -> None:
         heartbeat(progress=(i, len(chunks)), message=f"chunk {i}", phase="rebuild")
 ```
 
-`progress=(done, total)`, `message` (255 characters) and `phase` (64) are stored on the execution row. They share the heartbeat's 30-second throttle: a throttled call keeps only the latest report and the next write carries it, and `done == total` writes at once so a finished task never shows 9/10. None of these columns is audited, so reporting progress adds no `audit_log` rows.
+`progress=(done, total)`, `message` (255 characters) and `phase` (64) are stored on the execution row. They share the heartbeat's 30-second throttle: a throttled call keeps only the latest report and the next write carries it, and `done == total` bypasses the throttle. Eager SQLite writes on an event-loop thread are queued in call order, so progress may appear after the task returns. None of these columns is audited, so reporting progress adds no `audit_log` rows.
 
 The enqueuing user is recorded as `owner_user_id` from the `sm_owner_id` message header (stamped from `current_user_id` at publish, next to the tenant header). A task that enqueues another task passes the owner on, and a retry keeps the original owner rather than adopting the operator. Beat and other platform publishes have no owner.
 

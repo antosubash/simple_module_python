@@ -2,6 +2,7 @@
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from time import monotonic
 from types import SimpleNamespace
 
@@ -11,7 +12,7 @@ from background_tasks.contracts.events import TaskFailed
 from background_tasks.core.constants import TaskStatus
 from background_tasks.models import TaskExecution
 from background_tasks.worker import _signal_support
-from background_tasks.worker._signal_bus import publish_from_signal
+from background_tasks.worker._signal_bus import drain_signal_publishes, publish_from_signal
 from background_tasks.worker._signal_support import drain_signal_writes
 from background_tasks.worker.signals import bind_event_bus, unbind_event_bus
 from celery import Celery
@@ -51,6 +52,88 @@ async def test_drain_waits_for_events_published_from_signals():
         await asyncio.wait_for(drain, timeout=2)
         assert seen == [7]
     finally:
+        unbind_event_bus()
+
+
+async def test_drain_waits_for_followup_signal_events():
+    bus = FakeEventBus()
+    followup_started = asyncio.Event()
+    release = asyncio.Event()
+    seen = []
+
+    async def subscriber(event):
+        if event.task_execution_id == 7:
+            publish_from_signal(
+                TaskFailed(task_execution_id=8, task_name="followup", exception_type="ValueError")
+            )
+        else:
+            followup_started.set()
+            await release.wait()
+            seen.append(event.task_execution_id)
+
+    bus.subscribe(TaskFailed, subscriber)
+    bind_event_bus(bus, asyncio.get_running_loop())
+    publish_from_signal(
+        TaskFailed(task_execution_id=7, task_name="demo", exception_type="ValueError")
+    )
+    drain = asyncio.create_task(drain_signal_publishes())
+    try:
+        await asyncio.wait_for(followup_started.wait(), timeout=2)
+        done, _ = await asyncio.wait({drain}, timeout=0.1)
+        assert not done, "shutdown returned while a followup event was still running"
+        release.set()
+        await asyncio.wait_for(drain, timeout=2)
+        assert seen == [8]
+    finally:
+        release.set()
+        await asyncio.wait_for(drain, timeout=2)
+        await asyncio.wait_for(drain_signal_publishes(), timeout=2)
+        unbind_event_bus()
+
+
+async def test_drain_finishes_writes_queued_by_failure_subscribers(sync_sqlite, monkeypatch):
+    bus = FakeEventBus()
+    loop = asyncio.get_running_loop()
+    draining_events = asyncio.Event()
+    write_started = asyncio.Event()
+    release = Event()
+    seen = []
+
+    async def drain_events():
+        # Ensure the subscriber queues its write after the first writer shuts down.
+        draining_events.set()
+        await drain_signal_publishes()
+
+    monkeypatch.setattr(_signal_support, "drain_signal_publishes", drain_events)
+
+    def write():
+        loop.call_soon_threadsafe(write_started.set)
+        assert release.wait(timeout=2)
+        seen.append("saved")
+
+    async def subscriber(event):
+        await draining_events.wait()
+        assert _signal_support.defer_eager_sqlite_write(
+            write, request=SimpleNamespace(is_eager=True)
+        )
+
+    bus.subscribe(TaskFailed, subscriber)
+    bind_event_bus(bus, loop)
+    publish_from_signal(
+        TaskFailed(task_execution_id=7, task_name="demo", exception_type="ValueError")
+    )
+    drain = asyncio.create_task(drain_signal_writes())
+    try:
+        await asyncio.wait_for(write_started.wait(), timeout=2)
+        done, _ = await asyncio.wait({drain}, timeout=0.1)
+        assert not done, "shutdown returned while a subscriber's history write was still running"
+        release.set()
+        await asyncio.wait_for(drain, timeout=2)
+        assert seen == ["saved"]
+    finally:
+        release.set()
+        await asyncio.wait_for(drain, timeout=2)
+        await asyncio.wait_for(drain_signal_writes(), timeout=2)
         unbind_event_bus()
 
 
