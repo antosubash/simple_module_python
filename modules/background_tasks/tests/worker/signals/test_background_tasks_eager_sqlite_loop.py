@@ -41,10 +41,10 @@ async def test_drain_waits_for_events_published_from_signals():
 
     bus.subscribe(TaskFailed, slow_subscriber)
     bind_event_bus(bus, asyncio.get_running_loop())
+    event = TaskFailed(task_execution_id=7, task_name="demo", exception_type="ValueError")
+    await asyncio.to_thread(publish_from_signal, event)
+    drain = asyncio.create_task(drain_signal_writes())
     try:
-        event = TaskFailed(task_execution_id=7, task_name="demo", exception_type="ValueError")
-        await asyncio.to_thread(publish_from_signal, event)
-        drain = asyncio.create_task(drain_signal_writes())
         # The subscriber is still blocked, so shutdown must keep waiting for it.
         done, _ = await asyncio.wait({drain}, timeout=0.5)
         assert not done
@@ -52,6 +52,8 @@ async def test_drain_waits_for_events_published_from_signals():
         await asyncio.wait_for(drain, timeout=2)
         assert seen == [7]
     finally:
+        release.set()
+        await asyncio.wait_for(drain, timeout=2)
         unbind_event_bus()
 
 

@@ -637,10 +637,12 @@ call order. `heartbeat()` returns `True` when its write is queued. The task
 body still runs inline, but history may appear shortly after the task returns;
 `TaskFailed` is published after its history row commits. This lets concurrent
 async requests release SQLite's write lock without freezing the loop. Shutdown
-first drains queued history writes and the events they publish, then tears down
-the event transports and the database; a write queued while the writer is
-already shut down runs synchronously instead. Eager calls without a running
-loop and Postgres keep synchronous history writes.
+first drains queued history writes and the events they publish, then stops the
+sweep and waits for pending durable deliveries. It drains history writes and
+signal events again after those deliveries, before tearing down the event
+transports and the database. If the writer rejects a submission during shutdown,
+the caller writes synchronously instead. Eager calls without a running loop and
+Postgres keep synchronous history writes.
 
 ## Permissions
 
