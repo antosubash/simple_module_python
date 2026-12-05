@@ -1488,6 +1488,8 @@ export default {
     'ui.errors.reload_button': '',
     'ui.nav.admin': '',
     'ui.nav.breadcrumb': '',
+    'ui.nav.collapse_children': '',
+    'ui.nav.expand_children': '',
     'ui.nav.footer': '',
     'ui.nav.sidebar': '',
     'ui.nav_groups.access': '',

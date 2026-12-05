@@ -12,7 +12,9 @@
     "admin": "Administration",
     "sidebar": "Bereichsnavigation",
     "footer": "Fußzeilenlinks",
-    "breadcrumb": "Brotkrümelnavigation"
+    "breadcrumb": "Brotkrümelnavigation",
+    "expand_children": "{label} aufklappen",
+    "collapse_children": "{label} zuklappen"
   },
   "switcher": {
     "label": "Sprache ändern",

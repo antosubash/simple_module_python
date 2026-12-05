@@ -4,6 +4,16 @@ export interface MenuItem {
   icon: string;
   method?: 'get' | 'post';
   group?: string;
+  key?: string;
+  groupKey?: string;
+  children?: MenuItem[];
+}
+
+export interface MenuGroupInfo {
+  key: string;
+  label: string;
+  icon: string;
+  order: number;
 }
 
 /**
@@ -77,6 +87,7 @@ export interface SharedProps {
     navbar: MenuItem[];
     userDropdown: MenuItem[];
   };
+  menuGroups?: Partial<Record<keyof SharedProps['menus'], MenuGroupInfo[]>>;
   // The session's CSRF token, sent to signed-in sessions only (#504). The API
   // client (`createApi`/`apiFetch`) echoes it as `X-CSRF-Token`.
   csrfToken?: string;

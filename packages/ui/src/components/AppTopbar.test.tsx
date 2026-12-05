@@ -62,7 +62,7 @@ vi.mock('@simple-module-py/i18n', () => {
   };
 });
 
-import { AppTopbar, activeSection } from './AppTopbar';
+import { AppTopbar, activeSection, findSection } from './AppTopbar';
 
 const item = (label: string, url: string): MenuItem => ({ label, url, icon: 'grid' });
 
@@ -165,4 +165,16 @@ describe('AppTopbar log out', () => {
     );
     expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull();
   });
+});
+
+it('resolves declared sections to a child even when its container shares the URL', () => {
+  const child = item('Logs', '/tasks/logs');
+  const container = { ...item('Tasks', '/tasks/logs/'), children: [child] };
+  expect(findSection([container], '/tasks/logs')).toBe(child);
+  expect(findSection([container], '/tasks/logs/3')).toBeNull();
+});
+
+it('keeps public navbar matching limited to its top-level entries', () => {
+  const parent = { ...item('Help', '/help'), children: [item('Topics', '/help/topics')] };
+  expect(activeSection([parent], '/help/topics/3')).toBe(parent);
 });

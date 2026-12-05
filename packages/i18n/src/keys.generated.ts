@@ -2133,6 +2133,8 @@ export const keys = {
     nav: {
       admin: 'ui.nav.admin',
       breadcrumb: 'ui.nav.breadcrumb',
+      collapse_children: 'ui.nav.collapse_children',
+      expand_children: 'ui.nav.expand_children',
       footer: 'ui.nav.footer',
       sidebar: 'ui.nav.sidebar',
     },
