@@ -86,8 +86,9 @@ def _provider(httpx_mock, issuer=_ISSUER, *, retry=False, **settings):
     "id_email,id_verified,profile_verified",
     [(None, False, None), ("staff@example.com", None, False)],
 )
+@pytest.mark.parametrize("profile_email", ["staff@example.com", "STAFF@example.com"])
 async def test_userinfo_cannot_erase_or_hide_an_explicit_email_denial(
-    httpx_mock, id_email, id_verified, profile_verified
+    httpx_mock, id_email, id_verified, profile_verified, profile_email
 ):
     provider = _provider(
         httpx_mock, oauth_oidc_allowed_issuers=[_ISSUER], oauth_oidc_trust_email_from_issuer=True
@@ -95,7 +96,7 @@ async def test_userinfo_cannot_erase_or_hide_an_explicit_email_denial(
     provider.client.userinfo_endpoint = f"{_ISSUER}/userinfo"
     httpx_mock.add_response(
         url=f"{_ISSUER}/userinfo",
-        json={"sub": "subject", "email": "staff@example.com", "email_verified": profile_verified},
+        json={"sub": "subject", "email": profile_email, "email_verified": profile_verified},
     )
     token = {**_token(email=id_email, email_verified=id_verified), "access_token": "access"}
     identity = await provider.get_identity(token, _LOGIN)

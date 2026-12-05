@@ -155,7 +155,11 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
                     email = text_or_none(profile.get("email"))
                     if raw_verified is not False:
                         raw_verified = profile.get("email_verified")
-                elif profile.get("email") == email and profile.get("email_verified") is False:
+                elif (
+                    isinstance(profile_email := profile.get("email"), str)
+                    and profile_email.casefold() == email.casefold()
+                    and profile.get("email_verified") is False
+                ):
                     raw_verified = False
                 if username is None:
                     username = text_or_none(profile.get("preferred_username"))
