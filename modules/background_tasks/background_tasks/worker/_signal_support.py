@@ -14,7 +14,6 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from datetime import UTC, datetime
-from functools import partial
 from typing import Any
 
 from celery import current_app
@@ -211,27 +210,19 @@ def apply_signal(
         defaults = {**defaults, "tenant_id": tenant_id}
     if owner_user_id:
         defaults = {**defaults, "owner_user_id": owner_user_id}
-    write = partial(_write_signal, handler, celery_task_id, defaults, after, on_saved)
+    def write() -> TaskExecution | None:
+        try:
+            with sync_session() as session:
+                row = upsert_by_celery_id(session, celery_task_id=celery_task_id, defaults=defaults)
+                if after is not None:
+                    after(row)
+            if on_saved is not None:
+                on_saved(row)
+            return row
+        except Exception:
+            logger.exception("%s failed for task_id=%s", handler, celery_task_id)
+            return None
+
     if defer_eager_sqlite_write(write, request=request):
         return None
     return write()
-
-
-def _write_signal(
-    handler: str,
-    celery_task_id: str | None,
-    defaults: dict[str, Any],
-    after: Callable[[TaskExecution], None] | None,
-    on_saved: Callable[[TaskExecution], None] | None,
-) -> TaskExecution | None:
-    try:
-        with sync_session() as session:
-            row = upsert_by_celery_id(session, celery_task_id=celery_task_id, defaults=defaults)
-            if after is not None:
-                after(row)
-        if on_saved is not None:
-            on_saved(row)
-        return row
-    except Exception:
-        logger.exception("%s failed for task_id=%s", handler, celery_task_id)
-        return None
