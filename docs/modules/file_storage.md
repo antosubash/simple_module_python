@@ -337,6 +337,7 @@ Parts are PUT by the browser straight to the bucket, so:
   ```
 - `s3_public_endpoint_url` is the endpoint browsers reach, when it differs from the one the server uses (`s3_endpoint_url`, e.g. an in-cluster MinIO hostname). Presigned URLs are signed for it, and the redirect for presigned downloads uses it too. Blank falls back to `s3_endpoint_url`.
 - The endpoint's origin is added to the CSP `connect-src` automatically; `virtual` also allows the bucket-prefixed host. With AWS defaults, `path` allows the origin botocore resolves for the configured region plus `https://s3.amazonaws.com`, deduplicated when they match; other styles allow the bucket's virtual-hosted names.
+- CSP follows the running backend's S3 settings until restart, so saving endpoint, bucket, region or addressing-style changes keeps the current presigned upload origins allowed until those changes take effect.
 
 New settings: `direct_upload_threshold_bytes`, `max_direct_upload_bytes`, `multipart_part_size_bytes`, `upload_session_ttl_seconds`, `upload_session_retention_days`, `s3_public_endpoint_url`. A backend opts in with `supports_direct_upload = True` and the `DirectUploadBackend` methods in `file_storage.contracts.service`; without it, `POST /uploads` answers 501 and the page never uses sessions.
 

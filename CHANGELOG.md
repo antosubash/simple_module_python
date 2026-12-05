@@ -35,6 +35,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- File storage: build CSP `connect-src` from the running S3 backend's boot settings, keeping presigned uploads working after saving restart-required endpoint, bucket, region or addressing-style changes and before restarting (#1375).
 - UI: the command palette opens only on Ctrl/⌘+K, no longer on Ctrl/⌘+Shift+K or Ctrl+Alt+K, so it does not open together with the chat drawer (Ctrl/⌘+Shift+K) (#1385).
 - Users: the admin **Add people → Create account** form shows a 422 validation message (for example a reserved email domain) on the field it names, instead of the generic "Failed to create user"; editing the field clears it (#1383).
 - i18n: `configureI18n` / `updateI18n` no longer overwrite `<html lang>` while the server-rendered page marks it with `data-shell-lang`, so public pages that declare their own content language keep it for a visitor whose UI locale differs. The first Inertia visit to another path drops the marker and resyncs `lang` (#1381).

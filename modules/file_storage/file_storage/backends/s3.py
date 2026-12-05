@@ -8,8 +8,9 @@ even when the optional S3 extra isn't installed; the failure mode is a clear
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator, Iterable
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from file_storage.backends import register_backend
 from file_storage.backends.s3_multipart import S3MultipartMixin
@@ -26,6 +27,17 @@ from file_storage.core.settings import FileStorageSettings
 _MISSING_S3_EXTRA = (
     "S3 backend requires the 'aioboto3' package. Install with: uv add --optional s3 aioboto3"
 )
+
+
+@dataclass(frozen=True)
+class S3OriginSettings:
+    """Origin settings captured with the running S3 client configuration."""
+
+    s3_endpoint_url: str
+    s3_public_endpoint_url: str
+    s3_bucket: str
+    s3_region: str
+    s3_addressing_style: Literal["auto", "path", "virtual"]
 
 
 class S3Backend(S3MultipartMixin):
@@ -47,6 +59,7 @@ class S3Backend(S3MultipartMixin):
         region: str,
         client_kwargs: dict[str, Any],
         public_endpoint_url: str = "",
+        addressing_style: Literal["auto", "path", "virtual"] = "auto",
         multipart_threshold_bytes: int = constants.DEFAULT_DIRECT_UPLOAD_THRESHOLD_BYTES,
         multipart_part_size_bytes: int = constants.DEFAULT_PART_SIZE_BYTES,
     ) -> None:
@@ -60,6 +73,13 @@ class S3Backend(S3MultipartMixin):
         self.region = region
         self.client_kwargs = client_kwargs
         self.public_endpoint_url = public_endpoint_url
+        self.origin_settings = S3OriginSettings(
+            s3_endpoint_url=client_kwargs.get("endpoint_url", ""),
+            s3_public_endpoint_url=public_endpoint_url,
+            s3_bucket=bucket,
+            s3_region=region,
+            s3_addressing_style=addressing_style,
+        )
         self.multipart_threshold_bytes = multipart_threshold_bytes
         self.multipart_part_size_bytes = multipart_part_size_bytes
 
@@ -239,6 +259,7 @@ def _build(settings: FileStorageSettings) -> S3Backend:
         region=settings.s3_region,
         client_kwargs=client_kwargs,
         public_endpoint_url=settings.s3_public_endpoint_url,
+        addressing_style=settings.s3_addressing_style,
         multipart_threshold_bytes=settings.direct_upload_threshold_bytes,
         multipart_part_size_bytes=settings.multipart_part_size_bytes,
     )
