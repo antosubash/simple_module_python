@@ -1,11 +1,15 @@
 """Build generation stays available without the development CLI."""
 
+import re
 from pathlib import Path
 
 import pytest
 import typer
 from simple_module_hosting import host_cli
 from typer.testing import CliRunner
+
+# CI forces colour, so Rich splits option names with escape codes.
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
 @pytest.mark.parametrize("host_dir", [None, "host/client_app"])
@@ -57,4 +61,4 @@ def test_build_generation_stops_on_failure(monkeypatch, stage):
 def test_runtime_generation_requires_build_mode():
     result = CliRunner().invoke(host_cli.app, ["gen"])
     assert result.exit_code == 2
-    assert "--for-build" in result.output
+    assert "--for-build" in _ANSI.sub("", result.output)
