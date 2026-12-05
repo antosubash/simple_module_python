@@ -43,12 +43,8 @@ class S3Backend(S3MultipartMixin):
     def __init__(
         self,
         *,
-        bucket: str,
-        region: str,
+        settings: FileStorageSettings,
         client_kwargs: dict[str, Any],
-        public_endpoint_url: str = "",
-        multipart_threshold_bytes: int = constants.DEFAULT_DIRECT_UPLOAD_THRESHOLD_BYTES,
-        multipart_part_size_bytes: int = constants.DEFAULT_PART_SIZE_BYTES,
     ) -> None:
         try:
             import aioboto3
@@ -56,12 +52,14 @@ class S3Backend(S3MultipartMixin):
             raise ConfigurationError(_MISSING_S3_EXTRA) from exc
         self._aioboto3 = aioboto3
         self._session = aioboto3.Session()
-        self.bucket = bucket
-        self.region = region
+        # CSP must keep the running backend's values when saved settings change.
+        self.settings = settings.model_copy()
+        self.bucket = settings.s3_bucket
+        self.region = settings.s3_region
         self.client_kwargs = client_kwargs
-        self.public_endpoint_url = public_endpoint_url
-        self.multipart_threshold_bytes = multipart_threshold_bytes
-        self.multipart_part_size_bytes = multipart_part_size_bytes
+        self.public_endpoint_url = settings.s3_public_endpoint_url
+        self.multipart_threshold_bytes = settings.direct_upload_threshold_bytes
+        self.multipart_part_size_bytes = settings.multipart_part_size_bytes
 
     def _client(self):
         return self._session.client("s3", **self.client_kwargs)
@@ -234,11 +232,4 @@ def _build(settings: FileStorageSettings) -> S3Backend:
         signature_version=settings.s3_signature_version,
         s3={"addressing_style": settings.s3_addressing_style},
     )
-    return S3Backend(
-        bucket=settings.s3_bucket,
-        region=settings.s3_region,
-        client_kwargs=client_kwargs,
-        public_endpoint_url=settings.s3_public_endpoint_url,
-        multipart_threshold_bytes=settings.direct_upload_threshold_bytes,
-        multipart_part_size_bytes=settings.multipart_part_size_bytes,
-    )
+    return S3Backend(settings=settings, client_kwargs=client_kwargs)

@@ -7,6 +7,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from file_storage.backends.s3 import S3Backend
 from file_storage.core import constants
 
 if TYPE_CHECKING:
@@ -80,6 +81,6 @@ def s3_connect_origins(settings: FileStorageSettings) -> list[str]:
 
 def connect_src_provider(app: FastAPI) -> list[tuple[str, str]]:
     services = getattr(app.state, "file_storage", None)
-    if services is None:
+    if services is None or not isinstance(services.backend, S3Backend):
         return []
-    return [("connect-src", origin) for origin in s3_connect_origins(services.settings)]
+    return [("connect-src", origin) for origin in s3_connect_origins(services.backend.settings)]
