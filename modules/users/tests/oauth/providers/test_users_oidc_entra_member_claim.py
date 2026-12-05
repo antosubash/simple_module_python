@@ -9,6 +9,7 @@ from users.oauth.oidc_retry import OidcDiscovery
 
 _TENANT = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 _ENTRA = f"https://login.microsoftonline.com/{_TENANT}/v2.0"
+_LOGIN = {"verifier": "verifier", "nonce": "nonce"}
 
 
 @pytest.mark.parametrize("retry", [False, True])
@@ -68,7 +69,7 @@ async def test_oidc_entra_member_claim_policy(
     }
     if refused:
         with pytest.raises(IdTokenError, match="guest"):
-            await provider.get_identity(token, {"nonce": "nonce"})
+            await provider.get_identity(token, _LOGIN)
     else:
-        identity = await provider.get_identity(token, {"nonce": "nonce"})
+        identity = await provider.get_identity(token, _LOGIN)
         assert (identity.email, identity.email_verified) == ("staff@example.com", True)
