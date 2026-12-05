@@ -56,6 +56,21 @@ describe('users AddPeople', () => {
     fireEvent.submit(document.querySelector('form') as HTMLFormElement);
   }
 
+  async function pendingCreate() {
+    let resolveResponse!: (response: Response) => void;
+    const mock = stubFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveResponse = resolve;
+        }),
+    );
+    create();
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    return async (response: Response) => {
+      await act(async () => resolveResponse(response));
+    };
+  }
+
   it('creates a user with the documented body and returns to the list', async () => {
     const mock = stubFetch(() => json(201, {}));
     create();
@@ -103,24 +118,14 @@ describe('users AddPeople', () => {
   });
 
   it('ignores a delayed 422 after switching away from and back to create mode', async () => {
-    let resolveResponse: ((response: Response) => void) | undefined;
-    const mock = stubFetch(
-      () =>
-        new Promise<Response>((resolve) => {
-          resolveResponse = resolve;
-        }),
-    );
-    create();
-    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    const respond = await pendingCreate();
     fireEvent.click(screen.getByRole('radio', { name: keys.users.add_people.mode_invite }));
     fireEvent.click(screen.getByRole('radio', { name: keys.users.add_people.mode_create }));
-    await act(async () => {
-      resolveResponse?.(
-        json(422, {
-          detail: [{ loc: ['body', 'email'], msg: 'Invalid email', type: 'value_error' }],
-        }),
-      );
-    });
+    await respond(
+      json(422, {
+        detail: [{ loc: ['body', 'email'], msg: 'Invalid email', type: 'value_error' }],
+      }),
+    );
     expect(document.getElementById('email')).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryAllByRole('alert')).toHaveLength(0);
     expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
@@ -176,28 +181,18 @@ describe('users AddPeople', () => {
     ['full_name', 'Fixed Name'],
     ['password', 'An0ther-Passphrase'],
   ])('ignores a delayed 422 for an edited %s, keeping other field errors', async (field, value) => {
-    let resolveResponse: ((response: Response) => void) | undefined;
-    const mock = stubFetch(
-      () =>
-        new Promise<Response>((resolve) => {
-          resolveResponse = resolve;
-        }),
-    );
-    create();
-    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    const respond = await pendingCreate();
     const input = document.getElementById(field) as HTMLElement;
     fireEvent.change(input, { target: { value } });
-    await act(async () => {
-      resolveResponse?.(
-        json(422, {
-          detail: ['email', 'full_name', 'password'].map((name) => ({
-            loc: ['body', name],
-            msg: `Invalid ${name}`,
-            type: 'value_error',
-          })),
-        }),
-      );
-    });
+    await respond(
+      json(422, {
+        detail: ['email', 'full_name', 'password'].map((name) => ({
+          loc: ['body', name],
+          msg: `Invalid ${name}`,
+          type: 'value_error',
+        })),
+      }),
+    );
     expect(input).toHaveAttribute('aria-invalid', 'false');
     expect(input).not.toHaveAttribute('aria-describedby');
     expect(screen.queryByText(`Invalid ${field}`)).toBeNull();
@@ -206,25 +201,15 @@ describe('users AddPeople', () => {
   });
 
   it('does not replace a stale field error with a generic failure', async () => {
-    let resolveResponse: ((response: Response) => void) | undefined;
-    const mock = stubFetch(
-      () =>
-        new Promise<Response>((resolve) => {
-          resolveResponse = resolve;
-        }),
-    );
-    create();
-    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    const respond = await pendingCreate();
     fireEvent.change(document.getElementById('email') as HTMLElement, {
       target: { value: 'fixed@example.org' },
     });
-    await act(async () => {
-      resolveResponse?.(
-        json(422, {
-          detail: [{ loc: ['body', 'email'], msg: 'Invalid email', type: 'value_error' }],
-        }),
-      );
-    });
+    await respond(
+      json(422, {
+        detail: [{ loc: ['body', 'email'], msg: 'Invalid email', type: 'value_error' }],
+      }),
+    );
     expect(screen.queryAllByRole('alert')).toHaveLength(0);
     expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
   });

@@ -130,7 +130,7 @@ export function useAddPeople() {
       setFieldErrors(next);
       const hasFieldError = CREATE_FIELDS.some((field) => res.fieldErrors[field]);
       const hasOtherError = Object.keys(res.fieldErrors).some(
-        (field) => !CREATE_FIELDS.some((name) => name === field),
+        (field) => !Object.hasOwn(createValues, field),
       );
       if (!hasFieldError || hasOtherError)
         failWith(res, t(keys.users.add_people.error_create_failed));
