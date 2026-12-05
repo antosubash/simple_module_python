@@ -179,6 +179,9 @@ async def shutdown(app: FastAPI) -> None:
     from background_tasks.worker._signal_support import drain_signal_writes
     from background_tasks.worker.signals import unbind_event_bus
 
+    # First: queued eager writes publish TaskFailed, whose subscribers may
+    # still need the durable transport and the sweep.
+    await drain_signal_writes()
     await stop_sweep(app.state.background_tasks)
     bus = getattr(app.state.sm, "event_bus", None)
     if bus is not None:
@@ -195,7 +198,6 @@ async def shutdown(app: FastAPI) -> None:
         services.invalidation_transport = None
     if services.celery is not None:
         services.celery.close()
-    await drain_signal_writes()
     unbind_event_bus()
     # Before the engine goes: the final flush still needs it.
     uninstall_log_sink()

@@ -27,6 +27,7 @@ from background_tasks.core.sync_db import async_database_url, sync_session
 from background_tasks.core.tracking import records_signal, tracking_mode
 from background_tasks.executions.tenant_context import message_owner
 from background_tasks.models import TaskExecution
+from background_tasks.worker._signal_bus import drain_signal_publishes
 from background_tasks.worker.task_resource import message_resource
 
 logger = logging.getLogger(__name__)
@@ -41,9 +42,10 @@ def _reset_signal_writer(**_: Any) -> None:
 
 
 async def drain_signal_writes() -> None:
-    """Finish queued writes before shutdown disposes the engine and event bus."""
+    """Finish queued writes and the events they publish before shutdown tears down."""
     await asyncio.to_thread(_signal_writer.shutdown, wait=True)
     _reset_signal_writer()
+    await drain_signal_publishes()
 
 
 def defer_eager_sqlite_write(write: Callable[[], Any], *, request: Any) -> bool:
@@ -55,7 +57,11 @@ def defer_eager_sqlite_write(write: Callable[[], Any], *, request: Any) -> bool:
     except RuntimeError:
         return False
     # Preserve history and inline tasks; queue lock waits so the loop can release them.
-    _signal_writer.submit(copy_context().run, write)
+    try:
+        _signal_writer.submit(copy_context().run, write)
+    except RuntimeError:
+        # The writer is shutting down: write synchronously rather than lose history.
+        return False
     return True
 
 
@@ -210,6 +216,7 @@ def apply_signal(
         defaults = {**defaults, "tenant_id": tenant_id}
     if owner_user_id:
         defaults = {**defaults, "owner_user_id": owner_user_id}
+
     def write() -> TaskExecution | None:
         try:
             with sync_session() as session:

@@ -1,13 +1,17 @@
 """Eager bookkeeping must let the async SQLite lock holder commit (#1378)."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
+from types import SimpleNamespace
 
 import pytest
 from background_tasks import enqueue_after_commit, heartbeat
 from background_tasks.contracts.events import TaskFailed
 from background_tasks.core.constants import TaskStatus
 from background_tasks.models import TaskExecution
+from background_tasks.worker import _signal_support
+from background_tasks.worker._signal_bus import publish_from_signal
 from background_tasks.worker._signal_support import drain_signal_writes
 from background_tasks.worker.signals import bind_event_bus, unbind_event_bus
 from celery import Celery
@@ -16,19 +20,53 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
+async def test_a_closed_writer_falls_back_to_a_synchronous_write(sync_sqlite, monkeypatch):
+    with ThreadPoolExecutor(max_workers=1) as writer:
+        pass
+    monkeypatch.setattr(_signal_support, "_signal_writer", writer)
+    request = SimpleNamespace(is_eager=True)
+    # Rejected by the closed executor: the caller writes inline instead of losing history.
+    assert _signal_support.defer_eager_sqlite_write(lambda: None, request=request) is False
+
+
+async def test_drain_waits_for_events_published_from_signals():
+    bus = FakeEventBus()
+    release = asyncio.Event()
+    seen = []
+
+    async def slow_subscriber(event):
+        await release.wait()
+        seen.append(event.task_execution_id)
+
+    bus.subscribe(TaskFailed, slow_subscriber)
+    bind_event_bus(bus, asyncio.get_running_loop())
+    try:
+        event = TaskFailed(task_execution_id=7, task_name="demo", exception_type="ValueError")
+        await asyncio.to_thread(publish_from_signal, event)
+        drain = asyncio.create_task(drain_signal_writes())
+        # The subscriber is still blocked, so shutdown must keep waiting for it.
+        done, _ = await asyncio.wait({drain}, timeout=0.5)
+        assert not done
+        release.set()
+        await asyncio.wait_for(drain, timeout=2)
+        assert seen == [7]
+    finally:
+        unbind_event_bus()
+
+
 @pytest.mark.parametrize("fails", [False, True])
 async def test_eager_signals_release_loop_for_sqlite_writer(sync_sqlite, caplog, fails):
     engine = create_async_engine(f"sqlite+aiosqlite:///{sync_sqlite}")
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     bus = FakeEventBus()
-    failed = asyncio.Event()
+    failed = asyncio.Queue()
 
     async def record_failure(event):
         # An event must reference a row that readers can already see.
         async with sessions() as session:
             row = await session.get(TaskExecution, event.task_execution_id)
             assert row.status == TaskStatus.FAILED
-        failed.set()
+        failed.put_nowait(event.task_execution_id)
 
     bus.subscribe(TaskFailed, record_failure)
     bind_event_bus(bus, asyncio.get_running_loop())
@@ -92,7 +130,10 @@ async def test_eager_signals_release_loop_for_sqlite_writer(sync_sqlite, caplog,
                     assert row.heartbeat_at >= row.finished_at
                     assert row.result == (None if fails else {"value": row.args[0]})
             if fails:
-                await asyncio.wait_for(failed.wait(), timeout=1)
+                completed = await asyncio.wait_for(
+                    asyncio.gather(*(failed.get() for _ in ids)), timeout=1
+                )
+                assert set(completed) == {row.id for row in rows}
                 assert len(bus.assert_published(TaskFailed)) == 2
             assert "database is locked" not in caplog.text
             assert "on_task_" not in " ".join(

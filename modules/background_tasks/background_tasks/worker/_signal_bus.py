@@ -18,6 +18,8 @@ logger = logging.getLogger("background_tasks.signals")
 
 _bus: EventBus | None = None
 _loop: asyncio.AbstractEventLoop | None = None
+# Publishes still running on the loop; shutdown awaits them before teardown.
+_pending: set[concurrent.futures.Future[Any]] = set()
 
 
 def bind_event_bus(bus: EventBus, loop: asyncio.AbstractEventLoop) -> None:
@@ -51,7 +53,17 @@ def publish_from_signal(event: Any) -> None:
         return
     # Surface subscriber exceptions — run_coroutine_threadsafe otherwise only
     # logs them when the Future is GC'd, which happens far from the failure.
+    _pending.add(future)
+    future.add_done_callback(_pending.discard)
     future.add_done_callback(_log_publish_failure)
+
+
+async def drain_signal_publishes() -> None:
+    """Wait for events signals published onto this loop (shutdown ordering)."""
+    if _pending:
+        await asyncio.gather(
+            *(asyncio.wrap_future(future) for future in list(_pending)), return_exceptions=True
+        )
 
 
 def _log_publish_failure(future: concurrent.futures.Future[Any]) -> None:
