@@ -96,7 +96,6 @@ describe('users AddPeople', () => {
     expect(await screen.findByText(reason)).toBeInTheDocument();
     expect(email).toHaveAttribute('aria-invalid', 'true');
     expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
-    // Editing the field drops the stale complaint.
     fireEvent.change(email, { target: { value: 'new@example.org' } });
     expect(screen.queryByText(reason)).toBeNull();
     expect(email).toHaveAttribute('aria-invalid', 'false');
