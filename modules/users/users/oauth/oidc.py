@@ -133,10 +133,15 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
         # verified by issuer trust, which needs the pin anyway).
         if self._allowed_issuers and tenant is not None and _guest_account(claims, tenant):
             raise IdTokenError("Entra guest accounts are not allowed")
-        issuer_vouches = self._trust_email_from_issuer and issuer in self._allowed_issuers
+        issuer_vouches = (
+            self._trust_email_from_issuer
+            and issuer in self._allowed_issuers
+            and "email_verified" not in claims
+        )
 
         email = text_or_none(claims.get("email"))
-        raw_verified = claims.get("email_verified")
+        missing_verified = object()
+        raw_verified = claims.get("email_verified", missing_verified)
         username = text_or_none(claims.get("preferred_username"))
         display_name = text_or_none(claims.get("name"))
 
@@ -154,13 +159,20 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
                 if email is None:
                     email = text_or_none(profile.get("email"))
                     if raw_verified is not False:
-                        raw_verified = profile.get("email_verified")
+                        raw_verified = profile.get("email_verified", missing_verified)
                 elif (
                     isinstance(profile_email := profile.get("email"), str)
                     and profile_email.casefold() == email.casefold()
-                    and profile.get("email_verified") is False
+                    and (
+                        profile.get("email_verified") is False
+                        or (
+                            issuer_vouches
+                            and "email_verified" in profile
+                            and profile["email_verified"] is not True
+                        )
+                    )
                 ):
-                    raw_verified = False
+                    raw_verified = profile["email_verified"]
                 if username is None:
                     username = text_or_none(profile.get("preferred_username"))
                 if display_name is None:
@@ -178,7 +190,7 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
             account_id=sub,
             email=email,
             email_verified=raw_verified is True
-            or (issuer_vouches and raw_verified is not False and email is not None),
+            or (issuer_vouches and raw_verified is missing_verified and email is not None),
             subject=sub,
             issuer=issuer,
             username=username,

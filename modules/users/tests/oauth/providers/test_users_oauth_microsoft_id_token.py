@@ -223,7 +223,25 @@ async def test_the_username_stays_the_sign_in_name_when_a_domain_email_wins():
 
 
 @pytest.mark.parametrize(
-    "source", ["id_token", "userinfo", "other_verified_userinfo", "other_unverified_userinfo"]
+    "source",
+    [
+        "id_token",
+        "userinfo",
+        "other_verified_userinfo",
+        "other_unverified_userinfo",
+        "same_email_userinfo",
+        "unmarked_userinfo",
+        "casefold_userinfo",
+    ],
+)
+@pytest.mark.parametrize(
+    "verification,allows_trust",
+    [
+        ({}, True),
+        ({"email_verified": None}, False),
+        ({"email_verified": 0}, False),
+        ({"email_verified": "false"}, False),
+    ],
 )
 @pytest.mark.parametrize(
     "email,upn,verified",
@@ -237,7 +255,7 @@ async def test_the_username_stays_the_sign_in_name_when_a_domain_email_wins():
     ],
 )
 async def test_generic_entra_proof_uses_the_linked_email_comparison(
-    httpx_mock, source, email, upn, verified
+    httpx_mock, source, verification, allows_trust, email, upn, verified
 ):
     issuer = f"https://login.microsoftonline.com/{TENANT}/v2.0"
     discovery = f"{issuer}/.well-known/openid-configuration"
@@ -256,19 +274,23 @@ async def test_generic_entra_proof_uses_the_linked_email_comparison(
     )
     client._jwks = FakeMicrosoft()._cache(TENANT)
     claims = id_claims(nonce=_NONCE, upn=upn, preferred_username=upn)
-    token = {"id_token": sign({**claims, "email": None if source == "userinfo" else email})}
+    if source not in {"userinfo", "same_email_userinfo"}:
+        claims.update(verification)
+    fallback = source in {"userinfo", "unmarked_userinfo"}
+    token = {"id_token": sign({**claims, "email": None if fallback else email})}
     if source != "id_token":
         token["access_token"] = "access"
-        httpx_mock.add_response(
-            url=f"{issuer}/userinfo",
-            json={
-                "sub": "pairwise-sub",
-                "email": email if source == "userinfo" else "unrelated@corp.com",
-                "email_verified": None
-                if source == "userinfo"
-                else source == "other_verified_userinfo",
-            },
-        )
+        same_email = fallback or source == "same_email_userinfo"
+        profile = {"sub": "pairwise-sub", "email": email if same_email else "unrelated@corp.com"}
+        if source == "casefold_userinfo":
+            profile["email"] = upn
+        if source != "unmarked_userinfo":
+            profile.update(
+                verification
+                if same_email
+                else {"email_verified": source in {"other_verified_userinfo", "casefold_userinfo"}}
+            )
+        httpx_mock.add_response(url=f"{issuer}/userinfo", json=profile)
     identity = await client.identity(token, _NONCE)
     assert identity.email == email
-    assert identity.email_verified is verified
+    assert identity.email_verified is (verified and allows_trust)

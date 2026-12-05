@@ -1,13 +1,9 @@
 """Issuer restrictions and explicit email trust use validated ID tokens (#1370)."""
 
-import time
-
-import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
-from jwt.algorithms import RSAAlgorithm
 from pydantic import ValidationError
 from simple_module_core.settings.stored_settings import construct_leniently
+from simple_module_test import OidcTestIssuer
 from users.core.settings import UsersSettings
 from users.oauth.builtins import build_builtin
 from users.oauth.microsoft import IdTokenError
@@ -23,49 +19,38 @@ _ENTRA_ISSUERS = [
     f"https://login.chinacloudapi.cn/{_TENANT}/v2.0",
     f"https://login.partner.microsoftonline.cn/{_TENANT}/v2.0",
 ]
-_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-_OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 _LOGIN = {"verifier": "verifier", "nonce": "nonce"}
 
 
-def _token(issuer=_ISSUER, *, key=_KEY, **claims):
-    now = int(time.time())
-    return {
-        "id_token": jwt.encode(
-            {
-                "iss": issuer,
-                "aud": "client",
-                "sub": "subject",
-                "iat": now,
-                "exp": now + 300,
-                "nonce": "nonce",
-                "email": "staff@example.com",
-                "tid": _TENANT,
-                **claims,
-            },
-            key,
-            algorithm="RS256",
-            headers={"kid": "key"},
-        )
-    }
+def _token(issuer=_ISSUER, *, tamper_signature=False, **claims):
+    id_token = OidcTestIssuer(issuer).sign(
+        {
+            "iss": issuer,
+            "aud": "client",
+            "sub": "subject",
+            "nonce": "nonce",
+            "email": "staff@example.com",
+            "tid": _TENANT,
+            **claims,
+        }
+    )
+    if tamper_signature:
+        header, payload, signature = id_token.split(".")
+        signature = ("A" if signature[0] != "A" else "B") + signature[1:]
+        id_token = ".".join((header, payload, signature))
+    return {"id_token": id_token}
 
 
 def _provider(httpx_mock, issuer=_ISSUER, *, retry=False, **settings):
-    discovery_url = f"{issuer}/.well-known/openid-configuration"
+    idp = OidcTestIssuer(issuer)
+    discovery_url = idp.discovery_url
     if retry:
         httpx_mock.add_response(url=discovery_url, status_code=503)
     httpx_mock.add_response(
         url=discovery_url,
-        json={
-            "issuer": issuer,
-            "authorization_endpoint": f"{issuer}/authorize",
-            "token_endpoint": f"{issuer}/token",
-            "jwks_uri": f"{issuer}/keys",
-        },
+        json={**idp.discovery(), "issuer": issuer},
     )
-    jwk = RSAAlgorithm.to_jwk(_KEY.public_key(), as_dict=True)
-    jwk["kid"] = "key"
-    httpx_mock.add_response(url=f"{issuer}/keys", json={"keys": [jwk]})
+    httpx_mock.add_response(url=idp.jwks_url, json=idp.jwks())
     provider = build_builtin(
         "oidc",
         UsersSettings(
@@ -252,7 +237,7 @@ async def test_entra_tid_must_match_issuer(httpx_mock, issuer):
 @pytest.mark.parametrize(
     "claims",
     [
-        {"key": _OTHER_KEY},
+        {"tamper_signature": True},
         {"aud": "another-client"},
         {"iss": "https://another.example"},
         {"exp": 1},
