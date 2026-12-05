@@ -87,13 +87,14 @@ class FeatureFlagsModule(ModuleBase):
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="feature_flags.feature_flags",
                 label=MENU_LABEL,
                 label_key="feature_flags.nav.feature_flags",
                 url=MENU_URL,
                 icon=MENU_ICON,
                 order=MENU_ORDER,
                 section=MenuSection.ADMIN_SIDEBAR,
-                group="System",
+                group="system",
                 group_key="ui.nav_groups.system",
                 # Mirrors the view router's guard. Without it the entry shows
                 # for every signed-in account and 403s on click.

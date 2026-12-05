@@ -2144,7 +2144,10 @@ export const keys = {
       account: 'ui.nav_groups.account',
       appearance: 'ui.nav_groups.appearance',
       content: 'ui.nav_groups.content',
+      data: 'ui.nav_groups.data',
+      engagement: 'ui.nav_groups.engagement',
       navigation: 'ui.nav_groups.navigation',
+      organisation: 'ui.nav_groups.organisation',
       system: 'ui.nav_groups.system',
     },
     offline: {

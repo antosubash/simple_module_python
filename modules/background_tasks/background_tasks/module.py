@@ -104,6 +104,7 @@ class BackgroundTasksModule(ModuleBase):
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="background_tasks.tasks",
                 label=MENU_LABEL,
                 label_key="background_tasks.nav.background_tasks",
                 url=f"{VIEW_PREFIX}/",
@@ -111,12 +112,14 @@ class BackgroundTasksModule(ModuleBase):
                 order=MENU_ORDER,
                 section=MenuSection.ADMIN_SIDEBAR,
                 roles=["admin"],
-                group="System",
+                group="system",
                 group_key="ui.nav_groups.system",
             )
         )
         registry.add(
             MenuItem(
+                key="background_tasks.logs",
+                parent="background_tasks.tasks",
                 label=LOGS_MENU_LABEL,
                 label_key="background_tasks.nav.logs",
                 url=f"{VIEW_PREFIX}/logs",
@@ -124,7 +127,7 @@ class BackgroundTasksModule(ModuleBase):
                 order=MENU_ORDER + 1,
                 section=MenuSection.ADMIN_SIDEBAR,
                 roles=["admin"],
-                group="System",
+                group="system",
                 group_key="ui.nav_groups.system",
             )
         )

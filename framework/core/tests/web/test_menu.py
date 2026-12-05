@@ -113,7 +113,7 @@ class TestMenuRegistryAdvanced:
         reg.add(MenuItem(label="Settings", url="/settings", group="System"))
         result = reg.get_for_user(is_authenticated=True)
         groups = [i["group"] for i in result["sidebar"]]
-        assert groups == ["Administration", "System"]
+        assert groups == ["System", "Administration"]  # Equal orders sort by item label.
 
 
 class TestPermissionFiltering:

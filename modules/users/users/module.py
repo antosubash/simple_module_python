@@ -57,7 +57,7 @@ class UsersModule(ModuleBase):
         admin=AdminSurface(
             prefix="/admin/users",
             routes="users.admin.views:router",
-            menu_group="Access",
+            menu_group="access",
             menu_group_key="ui.nav_groups.access",
         ),
         depends_on=[_MODULE_DEPENDENCY_AUTH],
@@ -206,6 +206,7 @@ class UsersModule(ModuleBase):
         # Admin-only user management
         registry.add(
             MenuItem(
+                key="users.users",
                 label="Users",
                 label_key="users.nav.users",
                 url=_URL_USERS_ADMIN,
@@ -217,6 +218,7 @@ class UsersModule(ModuleBase):
         # Self-service: profile + logout live in the user dropdown.
         registry.add(
             MenuItem(
+                key="users.profile",
                 label="Profile",
                 label_key="users.nav.profile",
                 url=_URL_USERS_ME,
@@ -227,6 +229,7 @@ class UsersModule(ModuleBase):
         )
         registry.add(
             MenuItem(
+                key="users.logout",
                 label="Logout",
                 label_key="users.nav.logout",
                 url=_URL_USERS_LOGOUT,

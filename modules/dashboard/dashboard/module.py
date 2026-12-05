@@ -27,7 +27,7 @@ class DashboardModule(ModuleBase):
         admin=AdminSurface(
             prefix="/admin/doctor",
             routes="dashboard.web.endpoints.views:admin_router",
-            menu_group="System",
+            menu_group="system",
         ),
         i18n_audience="admin",
     )
@@ -35,6 +35,7 @@ class DashboardModule(ModuleBase):
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="dashboard.dashboard",
                 label="Dashboard",
                 label_key="dashboard.nav.dashboard",
                 url=_URL_DASHBOARD,
@@ -45,6 +46,7 @@ class DashboardModule(ModuleBase):
         )
         registry.add(
             MenuItem(
+                key="dashboard.doctor",
                 label="Doctor",
                 label_key="dashboard.nav.doctor",
                 url=_URL_DOCTOR,

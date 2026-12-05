@@ -40,6 +40,9 @@
     "expired": "abgelaufen"
   },
   "nav_groups": {
+    "engagement": "Engagement",
+    "organisation": "Organisation",
+    "data": "Daten",
     "access": "Zugriff",
     "appearance": "Darstellung",
     "content": "Inhalt",

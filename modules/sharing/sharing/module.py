@@ -58,6 +58,7 @@ class SharingModule(ModuleBase):
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="sharing.sharing",
                 label=c.MENU_LABEL,
                 label_key=c.MENU_LABEL_KEY,
                 url=c.ADMIN_URL,

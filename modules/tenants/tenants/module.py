@@ -129,7 +129,7 @@ class TenantsModule(ModuleBase):
         admin=AdminSurface(
             prefix="/admin/tenants",
             routes="tenants.web.endpoints.admin:views",
-            menu_group="Access",
+            menu_group="access",
             menu_group_key="ui.nav_groups.access",
         ),
         # Auth: its middleware must have set request.state.user before the
@@ -204,6 +204,8 @@ class TenantsModule(ModuleBase):
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="tenants.organisations",
+                group="organisation",
                 label="Organisations",
                 label_key="tenants.nav.organisations",
                 url="/tenants/",
@@ -214,6 +216,8 @@ class TenantsModule(ModuleBase):
         )
         registry.add(
             MenuItem(
+                key="tenants.members",
+                group="organisation",
                 label="Members",
                 label_key="tenants.nav.members",
                 url="/tenants/members",
@@ -226,6 +230,8 @@ class TenantsModule(ModuleBase):
         if self._settings_available():
             registry.add(
                 MenuItem(
+                    key="tenants.settings",
+                    group="organisation",
                     label="Organisation settings",
                     label_key="tenants.nav.settings",
                     url="/tenants/settings",
@@ -237,6 +243,7 @@ class TenantsModule(ModuleBase):
             )
         registry.add(
             MenuItem(
+                key="tenants.tenants",
                 label="Tenants",
                 label_key="tenants.nav.tenants",
                 url="/admin/tenants/",
