@@ -150,6 +150,7 @@ class FileStorageModule(ModuleBase):
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="file_storage.files",
                 label=constants.MODULE_DISPLAY_NAME,
                 label_key="file_storage.nav.files",
                 url=f"{constants.ROUTE_PREFIX_VIEW}/",
@@ -157,7 +158,7 @@ class FileStorageModule(ModuleBase):
                 order=constants.MENU_ORDER,
                 section=MenuSection.SIDEBAR,
                 permissions=[constants.Permission.DOWNLOAD],
-                group="Content",
+                group="content",
                 group_key="ui.nav_groups.content",
             )
         )

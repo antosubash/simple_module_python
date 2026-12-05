@@ -19,6 +19,8 @@ interface SharedProps {
     navbar: MenuItem[];
     userDropdown: MenuItem[];
   };
+  // Groups with at least one visible entry, in display order (see /framework/menus).
+  menuGroups?: Partial<Record<keyof SharedProps['menus'], MenuGroupInfo[]>>;
 }
 
 // Every Inertia response also carries an `i18n` block (read via usePage().props.i18n):
@@ -40,7 +42,7 @@ JSON API requests and downloads skip it. The resolved props remain available as
 For each rendered page, it reads:
 
 - `request.state.user` (set by the auth middleware) and the registered `app.state.principal_serializer` to build `auth.user`. The user's roles drive `auth.permissions`.
-- `menu_registry.get_for_user(...)`, filtered by the user's auth state and roles, to build `menus`.
+- `menu_registry.get_for_request(...)`, filtered by the user's auth state, roles and permissions, then ordered, grouped and nested, to build `menus`; `menu_registry.visible_groups(...)` builds `menuGroups`. See [Menus](/framework/menus).
 - `request.state.locale` + `app.state.sm.i18n_registry` to build `i18n`.
 
 Then it stores the result on `request.state.inertia_shared`, which `get_inertia` (`simple_module_hosting.frontend.inertia_deps`) shares into the Inertia payload.

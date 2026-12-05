@@ -82,15 +82,14 @@ class BrandingModule(ModuleBase):
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="branding.branding",
                 label="Branding",
                 label_key="branding.nav.branding",
                 url=MENU_URL,
                 icon="palette",
-                # Between Access (100) and System (110) so the admin sidebar
-                # reads Access → Appearance → System.
                 order=105,
                 section=MenuSection.ADMIN_SIDEBAR,
-                group="Appearance",
+                group="appearance",
                 group_key="ui.nav_groups.appearance",
                 permissions=[constants.Permissions.VIEW],
             )

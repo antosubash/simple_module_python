@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from simple_module_core.access.permissions import PermissionRegistry
-from simple_module_core.web.menu import MenuItem, MenuRegistry
+from simple_module_core.web.menu import MenuItem, MenuRegistry, MenuSection
 from simple_module_hosting.frontend._inertia_shared import resolve_inertia_shared
 from simple_module_hosting.pipeline.middleware import InertiaLayoutDataMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -21,7 +21,12 @@ def _build(menu: MenuRegistry) -> AsyncClient:
 
     @app.get("/shared")
     async def shared(request: Request) -> JSONResponse:
-        return JSONResponse((await resolve_inertia_shared(request))["menus"])
+        shared = await resolve_inertia_shared(request)
+        if request.query_params.get("all"):
+            return JSONResponse(
+                {key: shared[key] for key in ("menus", "menuGroups") if key in shared}
+            )
+        return JSONResponse(shared["menus"])
 
     app.add_middleware(
         InertiaLayoutDataMiddleware, menu_registry=menu, permission_registry=PermissionRegistry()
@@ -110,3 +115,19 @@ async def test_remove_static_items_invalidates_cache() -> None:
     assert [i.label for i in menu.all_items] == ["A", "B"]
     assert menu.remove(lambda i: i.label == "A") == 1
     assert [i.label for i in menu.all_items] == ["B"]
+
+
+async def test_shared_props_include_visible_menu_groups() -> None:
+    menu = MenuRegistry()
+    menu.add(MenuItem("Tasks", "/admin/tasks", group="system", section=MenuSection.ADMIN_SIDEBAR))
+    menu.add_provider(
+        lambda request: [
+            MenuItem("Users", "/admin/users", group="Access", section=MenuSection.ADMIN_SIDEBAR)
+        ]
+    )
+    async with _build(menu) as client:
+        response = await client.get("/shared?all=1", headers={"x-role": "user"})
+        assert response.status_code == 200
+        shared = response.json()
+        assert [g["key"] for g in shared["menuGroups"]["adminSidebar"]] == ["access", "system"]
+        assert shared["menuGroups"]["sidebar"] == []

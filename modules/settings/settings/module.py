@@ -110,13 +110,14 @@ class SettingsModule(ModuleBase):
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="settings.settings",
                 label=MENU_LABEL,
                 label_key="settings.nav.settings",
                 url=MENU_URL,
                 icon=MENU_ICON,
                 order=MENU_ORDER,
                 section=MenuSection.ADMIN_SIDEBAR,
-                group="System",
+                group="system",
                 group_key="ui.nav_groups.system",
                 # Mirrors the view router's guard, so the entry is not offered
                 # to accounts whose click would 403.

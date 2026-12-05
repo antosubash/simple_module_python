@@ -28,7 +28,7 @@ class ApiTokensModule(ModuleBase):
         admin=AdminSurface(
             prefix=c.ADMIN_VIEW_PREFIX,
             routes="api_tokens.web.endpoints.views:admin_router",
-            menu_group="Access",
+            menu_group="access",
             menu_group_key="ui.nav_groups.access",
         ),
         # Auth owns the resolver chain this module appends to. Owners are read
@@ -83,6 +83,7 @@ class ApiTokensModule(ModuleBase):
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="api_tokens.personal",
                 label=c.MENU_LABEL,
                 label_key=c.MENU_LABEL_KEY,
                 url=c.USER_URL,
@@ -94,6 +95,7 @@ class ApiTokensModule(ModuleBase):
         )
         registry.add(
             MenuItem(
+                key="api_tokens.admin",
                 label=c.MENU_LABEL,
                 label_key=c.MENU_LABEL_KEY,
                 url=c.ADMIN_URL,

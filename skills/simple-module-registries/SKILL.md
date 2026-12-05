@@ -80,7 +80,13 @@ class OrdersModule(ModuleBase):
         )
 ```
 
-**Sections:** `SIDEBAR`, `ADMIN_SIDEBAR`, `NAVBAR`, `USER_DROPDOWN`. The `menus` shared prop on every Inertia response contains all four — the React layout chooses which to render where. `order` controls intra-section sorting (lower = first). `method="post"` is for items that need to be a form submission (logout) rather than a link. `group="Administration"` clusters items under a sub-header within a section; ungrouped (`""`) items render flat. `requires_auth=True` (default) hides the item from anonymous users.
+**Sections:** `SIDEBAR`, `ADMIN_SIDEBAR`, `NAVBAR`, `USER_DROPDOWN`. The `menus` shared prop on every Inertia response contains all four — the React layout chooses which to render where. `method="post"` is for items that need to be a form submission (logout) rather than a link. `requires_auth=True` (default) hides the item from anonymous users; `permissions=[...]` hides it from anyone the target route would 403.
+
+**Groups:** set `group` to a canonical key — sidebar `content`, `engagement`, `organisation`; admin sidebar `access`, `appearance`, `data`, `system` — or register your own with `registry.add_group(MenuGroup(...))`. `order` sorts *within* the group; the group's own order places the group. Ungrouped items render first without a header. A legacy label like `group="System"` still maps onto the canonical group; any other string becomes an ad-hoc group and `SM037` warns.
+
+**Nesting:** give entries a stable `key="<module>.<entry>"`; secondary screens (Trash, Import, Settings) set `parent=<that key>` instead of taking their own sidebar row. One level only. Pages can render the same entries as tabs with `<ModuleTabs />` from `@simple-module-py/ui`.
+
+**Host overrides:** an app adjusts other modules' entries with `app.state.sm.menu_registry.override("<key>", hidden=True | group=... | order=... | label=...)` and `override_group(...)`. Full reference: `docs/framework/menus.md`.
 
 `ModuleMeta(admin=AdminSurface(...))` supplies `ADMIN_SIDEBAR` and group defaults
 for the owning module's menu URLs under its prefix, including provider items.

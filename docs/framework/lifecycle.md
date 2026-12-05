@@ -95,25 +95,25 @@ If you override this hook but don't touch `app.state.<module_lower>`, diagnostic
 
 ## `register_menu_items(registry)`
 
-Add entries to the global `MenuRegistry`. Items are grouped by `MenuSection` and filtered per request by `InertiaLayoutDataMiddleware` (by authentication state and `roles`).
+Add entries to the global `MenuRegistry`. The registry filters them per request (authentication, `roles`, `permissions`), then orders, groups and nests them before `InertiaLayoutDataMiddleware` sends them to the client.
 
 ```python
 def register_menu_items(self, registry: MenuRegistry) -> None:
     registry.add(
         MenuItem(
-            section=MenuSection.SIDEBAR,
-            label="orders.menu.orders",  # i18n key, resolved client-side
-            url="/orders",
+            key="orders.orders",
+            label="Orders",
+            label_key="orders.menu.orders",  # translated server-side
+            url="/orders/",
             icon="package",
-            roles=["admin"],  # empty = all authenticated users
-            order=20,
+            group="content",  # a canonical group key
+            order=20,  # order within the group
+            permissions=["orders.view"],  # same permission the route enforces
         )
     )
 ```
 
-`roles` filters the item to users holding at least one of the listed roles (empty list = visible to all authenticated users); `requires_auth` (default `True`) hides it from anonymous visitors. `order` is a stable sort key (lower = earlier).
-
-Sections: `SIDEBAR`, `ADMIN_SIDEBAR`, `NAVBAR`, `USER_DROPDOWN`.
+Sections: `SIDEBAR` (default), `ADMIN_SIDEBAR`, `NAVBAR`, `USER_DROPDOWN`. Groups, nesting with `parent`, collapsing and host overrides are covered in [Menus](/framework/menus).
 
 ## `register_permissions(registry)`
 

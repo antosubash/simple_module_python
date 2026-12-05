@@ -3,6 +3,7 @@ export { ErrorBoundary } from './components/ErrorBoundary';
 export { ErrorScreen } from './components/ErrorScreen';
 export { FilterPills } from './components/FilterPills';
 export { InterpolatedText } from './components/InterpolatedText';
+export { ModuleTabs } from './components/ModuleTabs';
 export { NavIcon } from './components/NavIcon';
 export { OfflineBanner } from './components/OfflineBanner';
 export { PageShell } from './components/PageShell';
@@ -30,6 +31,7 @@ export { AuthSplitAside } from './layouts/AuthSplitAside';
 export { LayoutComponentsProvider } from './layouts/LayoutComponentsProvider';
 export { PublicLayout } from './layouts/PublicLayout';
 export { SidebarLayout } from './layouts/SidebarLayout';
+export { useCollapsedGroups } from './layouts/useCollapsedGroups';
 export {
   DESKTOP_SIDEBAR_QUERY,
   type DrawerA11yOptions,
@@ -50,6 +52,7 @@ export {
 export { reportClientError } from './lib/client-errors';
 export { useHomeUrl } from './lib/home-url';
 export { initials } from './lib/initials';
+export { findActiveItem, flattenMenu } from './lib/menu';
 export {
   ageOf,
   isStale,
@@ -77,4 +80,4 @@ export {
   type ThemePreference,
 } from './lib/theme';
 export { TONE, type Tone } from './lib/tone';
-export type { I18nSharedProps, MenuItem, SharedProps } from './types';
+export type { I18nSharedProps, MenuGroupInfo, MenuItem, SharedProps } from './types';

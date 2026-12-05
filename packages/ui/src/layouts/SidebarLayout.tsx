@@ -2,7 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import type React from 'react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { activeSection, findSection } from '../components/AppTopbar';
+import { findSection } from '../components/AppTopbar';
 import { BrandingBanner } from '../components/BrandingBanner';
 import { BrandingFooter } from '../components/BrandingFooter';
 import { BrandingHead } from '../components/BrandingHead';
@@ -13,6 +13,7 @@ import { Toaster } from '../components/ui/sonner';
 import { TooltipProvider } from '../components/ui/tooltip';
 import { darkSurfaceLogo } from '../lib/brand';
 import { useHomeUrl } from '../lib/home-url';
+import { findActiveItem } from '../lib/menu';
 import type { MenuItem } from '../types';
 import { useLayoutComponents } from './LayoutComponentsProvider';
 import { MobileBar } from './MobileBar';
@@ -52,7 +53,7 @@ function SidebarShell({ children, menuKey, theme, headerSlot, footerNavSlot }: S
   const { UserMenu, Topbar } = useLayoutComponents();
   const { t } = useT();
   const page = usePage();
-  const { auth, menus, branding } = page.props;
+  const { auth, menus, menuGroups, branding } = page.props;
   const homeUrl = useHomeUrl();
   const currentUrl = page.url;
   const appName = branding?.appName || theme.mobileTitleLabel;
@@ -115,7 +116,7 @@ function SidebarShell({ children, menuKey, theme, headerSlot, footerNavSlot }: S
   const hasLocaleChoice = useHasMultipleLocales();
   // Same "which entry does this page belong to" resolution AppTopbar uses for
   // the breadcrumb, so the sidebar highlight and the breadcrumb never disagree.
-  const active = activeSection(menuItems, currentUrl) ?? findSection(menuItems, declaredSection);
+  const active = findActiveItem(menuItems, currentUrl) ?? findSection(menuItems, declaredSection);
 
   return (
     <TooltipProvider>
@@ -184,6 +185,8 @@ function SidebarShell({ children, menuKey, theme, headerSlot, footerNavSlot }: S
 
           <SidebarNav
             menuItems={menuItems}
+            groups={menuGroups?.[menuKey]}
+            section={menuKey}
             adminItems={menus?.adminSidebar ?? NO_ITEMS}
             active={active}
             theme={theme}

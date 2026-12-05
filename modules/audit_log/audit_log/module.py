@@ -41,13 +41,14 @@ class AuditLogModule(ModuleBase):
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="audit_log.audit_log",
                 label=MENU_LABEL,
                 label_key="audit_log.nav.audit_log",
                 url=MENU_URL,
                 icon=MENU_ICON,
                 order=MENU_ORDER,
                 section=MenuSection.ADMIN_SIDEBAR,
-                group="System",
+                group="system",
                 group_key="ui.nav_groups.system",
                 # Mirrors the view route's guard — the same ungated-menu bug
                 # this module already shipped before the filter existed.

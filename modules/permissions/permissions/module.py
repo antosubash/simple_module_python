@@ -67,12 +67,13 @@ class PermissionsModule(ModuleBase):
 
         registry.add(
             MenuItem(
+                key="permissions.permissions",
                 label="Permissions",
                 label_key="permissions.browse.title",
                 url="/admin/permissions/",
                 icon="shield-check",
                 section=MenuSection.ADMIN_SIDEBAR,
-                group="Access",
+                group="access",
                 group_key="ui.nav_groups.access",
                 permissions=[Permissions.MANAGE],
             )

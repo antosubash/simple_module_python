@@ -71,7 +71,7 @@ from simple_module_hosting.pipeline.tenancy import mode_for
 from simple_module_hosting.rate_limit._rate_limit_store import build_store
 from simple_module_hosting.setup_wizard import mount_setup_wizard
 
-from ._boot_checks import report_tenant_resolution, report_unguarded_routes
+from ._boot_checks import report_menu_structure, report_tenant_resolution, report_unguarded_routes
 
 logger = logging.getLogger(__name__)
 
@@ -293,4 +293,5 @@ def create_app(
     install_middleware(app, settings, csp_registry)
     if settings.is_development:
         report_unguarded_routes(app, diagnostics_state)  # SM031
+        report_menu_structure(app, diagnostics_state)  # SM037
     return app

@@ -41,7 +41,7 @@ class AdminSurface:
             raise ValueError("AdminSurface.layout must be a JS module:named-export pair")
 
     def menu_defaults(self, item: MenuItem) -> MenuItem:
-        """Apply defaults only to this surface's URLs; explicit choices win."""
+        """Apply scoped defaults; the registry resolves group keys and legacy labels."""
         from simple_module_core.web.menu import MenuSection
 
         path = urlsplit(item.url).path

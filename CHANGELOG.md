@@ -23,6 +23,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Menus: registered menu groups (`MenuGroup`, `registry.add_group`/`override_group`) with a canonical set — sidebar `content`, `engagement`, `organisation`; admin sidebar `access`, `appearance`, `data`, `system` — one level of nesting through `MenuItem.key` / `MenuItem.parent`, and host overrides (`registry.override(key_or_predicate, hidden=…, group=…, order=…, label=…)`) applied to static and provider items. Payload items carry `key`, `groupKey` and `children`; a new `menuGroups` shared prop lists visible groups in display order. See `docs/framework/menus.md`.
+- UI: collapsible sidebar groups (state kept in `localStorage` under `sm.nav.collapsed.<section>`, the current page's group always open), nested entries under their parent with a disclosure toggle, longest-prefix active-entry matching, `<ModuleTabs />` to render a parent and its children as page tabs, and child entries in the command palette.
+- Diagnostics: `SM037` (dev boot and Doctor screen) warns about an `AdminSurface` URL registered outside the admin sidebar, an admin-sidebar entry outside `/admin/`, a group that matches no registered group, a broken `parent`, or a duplicate menu `key`.
 - Users: add opt-in DB-backed `oauth_oidc_entra_require_member_claim` (default `False`) for generic OIDC, requiring an explicit `acct=0` member claim at the existing allowed-Entra-issuer guest gate; configure the optional ID-token claim in the Entra app registration before enabling (#1382).
 - Users, Permissions, Tenants: export cache-invalidation channel names through module contracts (`users.contracts.SESSION_VERSION_CHANNEL`, `permissions.contracts.USER_GRANTS_CHANNEL` / `ROLE_GRANTS_CHANNEL`, `tenants.contracts.MEMBERSHIP_CHANNEL` / `HOSTS_CHANNEL`), so modules reacting to revocation import them instead of repeating string literals; the wire names are unchanged (#1376).
 - UI: expose response `headers: Headers` on both success and failure variants of `ApiResult<T>` returned by `apiFetch` and `apiResult`, including typed client calls; network failures (`status: 0`) return empty headers (#1365).
@@ -32,6 +35,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Menus: **behaviour change** — `MenuItem.order` now sorts within the item's group, and groups are placed by their registered order instead of their lowest item. Ungrouped items render first. Legacy group labels (`"System"`, `"Access"`, `"Content"`) resolve case-insensitively onto the canonical groups; other strings become ad-hoc groups placed after the registered ones. Framework modules now register keys and canonical group keys.
 - Hosting: **behaviour change** — `GET /health/ready` answers 503 (same JSON body) when the aggregate status of probe-safe checks is `unhealthy`, allowing readiness probes configured for this endpoint to detect failure from the HTTP status; `healthy` and `degraded` stay 200. `/health/live` and the Docker healthchecks targeting `/health` are unchanged (#1369).
 
 ### Fixed

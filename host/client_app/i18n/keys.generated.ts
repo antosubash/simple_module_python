@@ -2136,6 +2136,8 @@ export const keys = {
     nav: {
       admin: 'ui.nav.admin',
       breadcrumb: 'ui.nav.breadcrumb',
+      collapse_children: 'ui.nav.collapse_children',
+      expand_children: 'ui.nav.expand_children',
       footer: 'ui.nav.footer',
       sidebar: 'ui.nav.sidebar',
     },
@@ -2144,7 +2146,10 @@ export const keys = {
       account: 'ui.nav_groups.account',
       appearance: 'ui.nav_groups.appearance',
       content: 'ui.nav_groups.content',
+      data: 'ui.nav_groups.data',
+      engagement: 'ui.nav_groups.engagement',
       navigation: 'ui.nav_groups.navigation',
+      organisation: 'ui.nav_groups.organisation',
       system: 'ui.nav_groups.system',
     },
     offline: {

@@ -87,9 +87,9 @@ def test_registration_scopes_defaults_and_preserves_existing_module_menus():
     )
     admin_items = [i for i in registry.all_items if i.section == MenuSection.ADMIN_SIDEBAR]
     assert [(i.url, i.group, i.group_key, i.permissions, i.roles) for i in admin_items] == [
-        ("/admin/users/", "Access", "ui.nav_groups.access", [], ["admin"]),
-        ("/admin/tenants/", "Access", "ui.nav_groups.access", ["tenants.platform.view"], []),
-        ("/admin/api-tokens/", "Access", "ui.nav_groups.access", ["api_tokens.manage"], []),
-        ("/admin/doctor/", "System", "", [], ["admin"]),
+        ("/admin/users/", "access", "ui.nav_groups.access", [], ["admin"]),
+        ("/admin/tenants/", "access", "ui.nav_groups.access", ["tenants.platform.view"], []),
+        ("/admin/api-tokens/", "access", "ui.nav_groups.access", ["api_tokens.manage"], []),
+        ("/admin/doctor/", "system", "", [], ["admin"]),
     ]
     assert registry._admin_surface is None

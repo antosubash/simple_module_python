@@ -12,7 +12,9 @@
     "admin": "Administration",
     "sidebar": "Bereichsnavigation",
     "footer": "Fußzeilenlinks",
-    "breadcrumb": "Brotkrümelnavigation"
+    "breadcrumb": "Brotkrümelnavigation",
+    "expand_children": "{label} aufklappen",
+    "collapse_children": "{label} zuklappen"
   },
   "switcher": {
     "label": "Sprache ändern",
@@ -40,6 +42,9 @@
     "expired": "abgelaufen"
   },
   "nav_groups": {
+    "engagement": "Engagement",
+    "organisation": "Organisation",
+    "data": "Daten",
     "access": "Zugriff",
     "appearance": "Darstellung",
     "content": "Inhalt",

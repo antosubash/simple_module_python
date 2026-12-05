@@ -131,21 +131,23 @@ class InertiaLayoutDataMiddleware:
             principal_serializer(user) if user is not None and principal_serializer else None
         )
 
+        translate = build_menu_translator(request)
+        menus = await self.menu_registry.get_for_request(
+            request,
+            is_authenticated=is_authenticated,
+            roles=roles,
+            # Expanded permissions drop entries whose routes would 403.
+            permissions=frontend_permissions,
+            translate=translate,
+        )
         shared: dict = {
             "auth": {
                 "user": user_payload,
                 "isAuthenticated": is_authenticated,
                 "permissions": frontend_permissions,
             },
-            "menus": await self.menu_registry.get_for_request(
-                request,
-                is_authenticated=is_authenticated,
-                roles=roles,
-                # Already expanded above (wildcards resolved), which is exactly
-                # what the menu filter needs to drop entries that would 403.
-                permissions=frontend_permissions,
-                translate=build_menu_translator(request),
-            ),
+            "menus": menus,
+            "menuGroups": self.menu_registry.visible_groups(menus, translate),
             "i18n": i18n_block,
             **lazy_csrf_shared_prop(request, is_authenticated=is_authenticated),
             "nativePrefixes": native_prefixes(scope["app"]),

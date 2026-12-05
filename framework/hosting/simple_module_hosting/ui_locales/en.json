@@ -12,7 +12,9 @@
     "admin": "Administration",
     "sidebar": "Section navigation",
     "footer": "Footer links",
-    "breadcrumb": "Breadcrumb"
+    "breadcrumb": "Breadcrumb",
+    "expand_children": "Expand {label}",
+    "collapse_children": "Collapse {label}"
   },
   "switcher": {
     "label": "Change language",
@@ -40,6 +42,9 @@
     "expired": "expired"
   },
   "nav_groups": {
+    "engagement": "Engagement",
+    "organisation": "Organisation",
+    "data": "Data",
     "access": "Access",
     "appearance": "Appearance",
     "content": "Content",

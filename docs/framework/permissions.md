@@ -340,7 +340,7 @@ registry.add(
 )
 ```
 
-Menu visibility is **role**-based (`MenuItem` has no `required_permission` field) — see `simple_module_core.web.menu`. Enforce the actual permission on the endpoint with `RequiresPermission`.
+Prefer `MenuItem.permissions`: list the permission the target route enforces, and the entry is hidden from anyone who would get a 403 (all listed permissions must be held). The menu only hides entries; enforce the permission on the endpoint with `RequiresPermission`. See [Menus](/framework/menus).
 
 ## Client-side checks
 
