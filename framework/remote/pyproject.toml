@@ -1,6 +1,6 @@
 [project]
 name = "simple_module_remote"
-version = "0.0.52"
+version = "0.0.53"
 description = "Client-only engine for a per-project CLI over a simple_module app's REST API"
 readme = "README.md"
 license = "MIT"

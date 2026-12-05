@@ -1,6 +1,6 @@
 [project]
 name = "simple_module_permissions"
-version = "0.0.52"
+version = "0.0.53"
 description = "RBAC primitives — roles, permissions, permission dependencies, admin UI for simple_module"
 readme = "README.md"
 license = "MIT"
@@ -23,10 +23,10 @@ classifiers = [
 dependencies = [
     "cachetools>=5.3,<9",
     "fastapi-users-db-sqlalchemy>=7,<8",
-    "simple_module_auth==0.0.52",
-    "simple_module_core==0.0.52",
-    "simple_module_db==0.0.52",
-    "simple_module_hosting==0.0.52",
+    "simple_module_auth==0.0.53",
+    "simple_module_core==0.0.53",
+    "simple_module_db==0.0.53",
+    "simple_module_hosting==0.0.53",
 ]
 
 [project.entry-points.simple_module]

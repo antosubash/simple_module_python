@@ -21,6 +21,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.0.53] — 2026-12-05
+
 ### Added
 
 - Menus: registered menu groups (`MenuGroup`, `registry.add_group`/`override_group`) with a canonical set — sidebar `content`, `engagement`, `organisation`; admin sidebar `access`, `appearance`, `data`, `system` — one level of nesting through `MenuItem.key` / `MenuItem.parent`, and host overrides (`registry.override(key_or_predicate, hidden=…, group=…, order=…, label=…)`) applied to static and provider items. Payload items carry `key`, `groupKey` and `children`; a new `menuGroups` shared prop lists visible groups in display order. See `docs/framework/menus.md`.
@@ -2389,7 +2391,8 @@ Initial public release. All 12 Python packages publish to PyPI and all 3 JS pack
 - PyPI Trusted Publishing workflow (`.github/workflows/release.yml`) for zero-secret releases.
 - npm Trusted Publishing for all three JS packages.
 
-[Unreleased]: https://github.com/antosubash/simple_module_python/compare/v0.0.52...HEAD
+[Unreleased]: https://github.com/antosubash/simple_module_python/compare/v0.0.53...HEAD
+[0.0.53]: https://github.com/antosubash/simple_module_python/compare/v0.0.52...v0.0.53
 [0.0.52]: https://github.com/antosubash/simple_module_python/compare/v0.0.51...v0.0.52
 [0.0.51]: https://github.com/antosubash/simple_module_python/compare/v0.0.50...v0.0.51
 [0.0.50]: https://github.com/antosubash/simple_module_python/compare/v0.0.49...v0.0.50
