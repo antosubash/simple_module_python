@@ -23,6 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Users, Permissions, Tenants: export cache-invalidation channel names through module contracts (`users.contracts.SESSION_VERSION_CHANNEL`, `permissions.contracts.USER_GRANTS_CHANNEL` / `ROLE_GRANTS_CHANNEL`, `tenants.contracts.MEMBERSHIP_CHANNEL` / `HOSTS_CHANNEL`), so modules reacting to revocation import them instead of repeating string literals; the wire names are unchanged (#1376).
 - UI: expose response `headers: Headers` on both success and failure variants of `ApiResult<T>` returned by `apiFetch` and `apiResult`, including typed client calls; network failures (`status: 0`) return empty headers (#1365).
 - File storage: new `s3_addressing_style` setting (`auto` | `path` | `virtual`, default `auto`, env name `SM_FILE_STORAGE_S3_ADDRESSING_STYLE` for `smpy settings import-from-env`) passed to botocore as `Config(s3={"addressing_style": ...})`, so on-prem stores such as MinIO or NetApp StorageGRID can pin path-style buckets; the S3 CSP `connect-src` origins follow the chosen style (#1366).
 - Hosting / CLI: add `python -m simple_module_hosting gen --for-build` for module JS dependency sync, i18n keys and page manifests without the development CLI. Share the frontend step order with incremental `smpy gen`; keep API types as a development/commit-time step. Container templates and the reference image use the runtime command (#1368).

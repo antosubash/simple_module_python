@@ -26,6 +26,8 @@ from simple_module_core.eventing.invalidation import Invalidation
 from simple_module_core.modules.app_state import get_services
 from simple_module_core.runtime.singleflight import MISS, SingleFlight, fill
 
+from permissions.contracts.invalidation import USER_GRANTS_CHANNEL as CHANNEL
+
 if TYPE_CHECKING:
     from fastapi import FastAPI, Request
     from simple_module_core.eventing.invalidation import InvalidationBus
@@ -42,8 +44,6 @@ __all__ = [
     "subscribe",
 ]
 
-CHANNEL = "permissions.user_grants"
-"""Carries one user id, or ``None`` for "forget every user"."""
 
 GRANTS_TTL_SECONDS = 30
 """How long one user's direct grants are reused without re-reading.

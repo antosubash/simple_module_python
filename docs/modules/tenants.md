@@ -180,9 +180,9 @@ transport is installed:
 
 | Channel | Key | Drops |
 |---|---|---|
-| `tenants.membership` (`INVALIDATION_CHANNEL`) | a user id | that user's memberships |
+| `tenants.membership` (`tenants.contracts.MEMBERSHIP_CHANNEL`) | a user id | that user's memberships |
 | | `None` | every membership **and** every host lookup |
-| `tenants.hosts` (`HOSTS_INVALIDATION_CHANNEL`) | a slug | that slug's host lookups |
+| `tenants.hosts` (`tenants.contracts.HOSTS_CHANNEL`) | a slug | that slug's host lookups |
 | | `None` | every host lookup |
 
 Membership keys are always user ids, whatever their shape (an OIDC subject can

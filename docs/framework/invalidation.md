@@ -51,6 +51,22 @@ class OrdersModule(ModuleBase):
 
 Channel naming is `<module>.<cache>`. `Invalidation.key` is `None` for "forget the whole channel".
 
+To react to another module's channel, import its name from that module's contracts
+instead of writing the string. A rename then fails at import time instead of silently
+stopping the handler (#1376):
+
+| Contract | Channel | Key |
+|---|---|---|
+| `users.contracts.SESSION_VERSION_CHANNEL` | `users.session_version` | a user id: that account's sessions were revoked |
+| `permissions.contracts.USER_GRANTS_CHANNEL` | `permissions.user_grants` | a user id: that user's direct grants changed |
+| `permissions.contracts.ROLE_GRANTS_CHANNEL` | `permissions.role_grants` | role grants changed |
+| `tenants.contracts.MEMBERSHIP_CHANNEL` | `tenants.membership` | a user id: that user's memberships changed |
+| `tenants.contracts.HOSTS_CHANNEL` | `tenants.hosts` | a tenant slug: its host lookups changed |
+| `settings.contracts.invalidation.INVALIDATION_CHANNEL` | `settings.values` | `"<tenant_id>\|<key>"`, see `invalidation_key` |
+
+On every channel, a key of `None` means "forget everything". These wire names are part of
+each module's public API.
+
 There is no `unsubscribe`, and subscribing the same callable twice runs it twice — subscriptions are made once at boot and last the life of the process. A handler may call `subscribe` during dispatch; the new handler takes effect from the *next* publish, because `_dispatch` walks a snapshot (it used to walk the live list, which let a self-re-arming handler wedge the event loop).
 
 **The key is a string on the wire.** If your cache is keyed by anything else — `users` keys by `uuid.UUID` — convert on the way in, or the handler pops a key that is not there and the whole mechanism is a silent no-op that unit tests of the publisher still pass. See `users.accounts.session_revocation._cache_key`.
