@@ -51,7 +51,8 @@ export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
+      // Exactly Ctrl/Cmd+K: modules bind Shift/Alt variants (the chat drawer uses Ctrl/Cmd+Shift+K, #1385).
+      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         changeOpen(!open);
       }
