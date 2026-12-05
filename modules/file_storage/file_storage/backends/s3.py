@@ -8,9 +8,8 @@ even when the optional S3 extra isn't installed; the failure mode is a clear
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator, Iterable
-from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 from file_storage.backends import register_backend
 from file_storage.backends.s3_multipart import S3MultipartMixin
@@ -29,17 +28,6 @@ _MISSING_S3_EXTRA = (
 )
 
 
-@dataclass(frozen=True)
-class S3OriginSettings:
-    """Origin settings captured with the running S3 client configuration."""
-
-    s3_endpoint_url: str
-    s3_public_endpoint_url: str
-    s3_bucket: str
-    s3_region: str
-    s3_addressing_style: Literal["auto", "path", "virtual"]
-
-
 class S3Backend(S3MultipartMixin):
     """S3-compatible object storage.
 
@@ -55,13 +43,8 @@ class S3Backend(S3MultipartMixin):
     def __init__(
         self,
         *,
-        bucket: str,
-        region: str,
+        settings: FileStorageSettings,
         client_kwargs: dict[str, Any],
-        public_endpoint_url: str = "",
-        addressing_style: Literal["auto", "path", "virtual"] = "auto",
-        multipart_threshold_bytes: int = constants.DEFAULT_DIRECT_UPLOAD_THRESHOLD_BYTES,
-        multipart_part_size_bytes: int = constants.DEFAULT_PART_SIZE_BYTES,
     ) -> None:
         try:
             import aioboto3
@@ -69,19 +52,14 @@ class S3Backend(S3MultipartMixin):
             raise ConfigurationError(_MISSING_S3_EXTRA) from exc
         self._aioboto3 = aioboto3
         self._session = aioboto3.Session()
-        self.bucket = bucket
-        self.region = region
+        # CSP must keep the running backend's values when saved settings change.
+        self.settings = settings.model_copy()
+        self.bucket = settings.s3_bucket
+        self.region = settings.s3_region
         self.client_kwargs = client_kwargs
-        self.public_endpoint_url = public_endpoint_url
-        self.origin_settings = S3OriginSettings(
-            s3_endpoint_url=client_kwargs.get("endpoint_url", ""),
-            s3_public_endpoint_url=public_endpoint_url,
-            s3_bucket=bucket,
-            s3_region=region,
-            s3_addressing_style=addressing_style,
-        )
-        self.multipart_threshold_bytes = multipart_threshold_bytes
-        self.multipart_part_size_bytes = multipart_part_size_bytes
+        self.public_endpoint_url = settings.s3_public_endpoint_url
+        self.multipart_threshold_bytes = settings.direct_upload_threshold_bytes
+        self.multipart_part_size_bytes = settings.multipart_part_size_bytes
 
     def _client(self):
         return self._session.client("s3", **self.client_kwargs)
@@ -254,12 +232,4 @@ def _build(settings: FileStorageSettings) -> S3Backend:
         signature_version=settings.s3_signature_version,
         s3={"addressing_style": settings.s3_addressing_style},
     )
-    return S3Backend(
-        bucket=settings.s3_bucket,
-        region=settings.s3_region,
-        client_kwargs=client_kwargs,
-        public_endpoint_url=settings.s3_public_endpoint_url,
-        addressing_style=settings.s3_addressing_style,
-        multipart_threshold_bytes=settings.direct_upload_threshold_bytes,
-        multipart_part_size_bytes=settings.multipart_part_size_bytes,
-    )
+    return S3Backend(settings=settings, client_kwargs=client_kwargs)

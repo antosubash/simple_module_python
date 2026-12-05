@@ -1,4 +1,4 @@
-"""Path-style AWS CSP origins come from an offline botocore presign (#1366)."""
+"""S3 CSP origins stay offline and follow the running backend (#1366, #1375)."""
 
 import pytest
 
@@ -17,6 +17,12 @@ import pytest
             {"s3_endpoint_url": "https://new.example.test"},
             ["https://s3.example.test"],
             ["https://new.example.test"],
+        ),
+        (
+            {},
+            {"backend": "filesystem"},
+            ["https://s3.example.test"],
+            [],
         ),
         (
             {},
@@ -43,7 +49,7 @@ import pytest
             ],
         ),
     ],
-    ids=["public-endpoint", "endpoint", "path-to-virtual", "bucket", "region"],
+    ids=["public-endpoint", "endpoint", "backend", "path-to-virtual", "bucket", "region"],
 )
 def test_csp_follows_running_s3_backend_until_restart(initial, changes, before, after):
     from types import SimpleNamespace
