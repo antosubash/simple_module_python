@@ -134,8 +134,9 @@ on the admin Edit user page.
 **Generic OIDC issuer trust.** `oauth_oidc_allowed_issuers` (default `[]`)
 restricts sign-in to exact issuers from validated ID tokens.
 `oauth_oidc_trust_email_from_issuer` (default `False`) can verify an email
-without `email_verified`, only with a non-empty allowlist; an explicit false
-claim still wins. Entra issuer email trust requires single-tenant GUIDs, and
+only when `email_verified` is absent, with a non-empty allowlist; present null
+or malformed values do not qualify, and an explicit false claim still wins.
+Entra issuer email trust requires single-tenant GUIDs, and
 with an allowlist set Entra guests are refused. Pin discovery to that same tenant and trust only
 administrators who control email assignment; see the Entra-via-OIDC example in
 the users module docs. A trusted domain alone does not establish tenant trust.

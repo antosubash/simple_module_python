@@ -826,9 +826,10 @@ policy. Other providers' default behaviour is unchanged.
 To also catch internal guests (`userType` Guest with home-tenant credentials),
 configure the optional `acct` claim on the ID token.
 
-Issuer email trust is off by default. When enabled, a returned email counts as
-verified only for an allowlisted, validated issuer; explicit `email_verified:
-false` still wins. For an Entra issuer the email must also be one Entra
+Issuer email trust is off by default. When enabled, it applies only for an
+allowlisted, validated issuer when `email_verified` is absent; present null or
+malformed values do not qualify. Explicit `email_verified: false` still wins.
+For an Entra issuer the email must also be one Entra
 vouches for: the `upn`/`preferred_username` sign-in name, or `email` when the
 `xms_edov` optional claim is `true` (the same rule as the built-in Microsoft
 provider); Entra's editable `email` attribute alone stays unverified. This trusts the issuer's administrators and email assignment

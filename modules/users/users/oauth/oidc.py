@@ -140,6 +140,7 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
         )
 
         email = text_or_none(claims.get("email"))
+        # Issuer trust requires absence, so null must remain distinct from a missing claim.
         missing_verified = object()
         raw_verified = claims.get("email_verified", missing_verified)
         username = text_or_none(claims.get("preferred_username"))
