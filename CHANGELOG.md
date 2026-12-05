@@ -23,6 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Users: add opt-in DB-backed `oauth_oidc_entra_require_member_claim` (default `False`) for generic OIDC, requiring an explicit `acct=0` member claim at the existing allowed-Entra-issuer guest gate; configure the optional ID-token claim in the Entra app registration before enabling (#1382).
 - Users, Permissions, Tenants: export cache-invalidation channel names through module contracts (`users.contracts.SESSION_VERSION_CHANNEL`, `permissions.contracts.USER_GRANTS_CHANNEL` / `ROLE_GRANTS_CHANNEL`, `tenants.contracts.MEMBERSHIP_CHANNEL` / `HOSTS_CHANNEL`), so modules reacting to revocation import them instead of repeating string literals; the wire names are unchanged (#1376).
 - UI: expose response `headers: Headers` on both success and failure variants of `ApiResult<T>` returned by `apiFetch` and `apiResult`, including typed client calls; network failures (`status: 0`) return empty headers (#1365).
 - File storage: new `s3_addressing_style` setting (`auto` | `path` | `virtual`, default `auto`, env name `SM_FILE_STORAGE_S3_ADDRESSING_STYLE` for `smpy settings import-from-env`) passed to botocore as `Config(s3={"addressing_style": ...})`, so on-prem stores such as MinIO or NetApp StorageGRID can pin path-style buckets; the S3 CSP `connect-src` origins follow the chosen style (#1366).

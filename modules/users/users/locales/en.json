@@ -617,6 +617,10 @@
         "label": "Trust email from allowed issuers",
         "help": "Treat an email from an allowed issuer as verified when email_verified is missing. Requires allowed issuers; Entra issuers must pin a single work or school tenant GUID. Trust only providers whose administrators control users' email addresses."
       },
+      "oauth_oidc_entra_require_member_claim": {
+        "label": "Require Entra member claim",
+        "help": "For allowed Entra issuers, refuse sign-in unless the ID token contains acct=0 (member). Add acct under the Entra app registration's Token configuration > Add optional claim > ID token. Off by default; other issuers and the Microsoft provider are unaffected."
+      },
       "oauth_microsoft_client_id": {
         "label": "Client ID",
         "help": "Application (client) ID from your Microsoft app registration."

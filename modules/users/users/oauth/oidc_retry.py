@@ -32,6 +32,7 @@ class OidcDiscovery:
             name="oidc",
             allowed_issuers=settings.oauth_oidc_allowed_issuers,
             trust_email_from_issuer=settings.oauth_oidc_trust_email_from_issuer,
+            entra_require_member_claim=settings.oauth_oidc_entra_require_member_claim,
         )
         self._clock = monotonic
         self._next_attempt = self._clock() + 30

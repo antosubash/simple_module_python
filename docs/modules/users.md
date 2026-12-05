@@ -230,6 +230,7 @@ Edit the remaining settings under Users at `/admin/settings/`:
 | `oauth_oidc_client_id` / `oauth_oidc_client_secret` / `oauth_oidc_discovery_url` / `oauth_oidc_display_name` / `oauth_oidc_associate_by_email` | `""` / `""` / `""` / `"OIDC"` / `True` — generic OIDC (uses S256 PKCE, nonce, JWKS-validated ID token, and issuer-scoped `(oauth_name, issuer, account_id)` linking; turn `oauth_oidc_associate_by_email` off to disable email-based linking) |
 | `oauth_oidc_allowed_issuers` | `[]` — exact validated ID-token issuers allowed to sign in; empty adds no issuer restriction |
 | `oauth_oidc_trust_email_from_issuer` | `False` — trust email from an allowed issuer without `email_verified`; requires a non-empty issuer list and single-tenant Entra GUIDs (see [Entra through generic OIDC](#entra-through-generic-oidc)) |
+| `oauth_oidc_entra_require_member_claim` | `False` — require `acct=0` in ID tokens from allowed Entra issuers; missing or non-member claims follow the guest rejection policy (see [Entra through generic OIDC](#entra-through-generic-oidc)) |
 
 Password reset, verification and invitation emails use `users.base_url` first,
 then `host.public_base_url` (including `SM_PUBLIC_BASE_URL`), then the resolved
@@ -824,7 +825,15 @@ UPN/username, or a foreign `idp`); with an empty allowlist
 they still sign in under the existing email-verification and trusted-domain
 policy. Other providers' default behaviour is unchanged.
 To also catch internal guests (`userType` Guest with home-tenant credentials),
-configure the optional `acct` claim on the ID token.
+enable `oauth_oidc_entra_require_member_claim` (default `False`). At the same
+guest gate, this requires an explicit integer `0` or string `"0"` in the ID token's
+`acct` claim; a missing or other value refuses sign-in before email trust or
+account linking. Existing guest signals still refuse sign-in even with `acct=0`.
+In the Entra **App registrations** page, select your application, then go to
+**Token configuration → Add optional claim → ID token**, select **acct**, and
+save before enabling the setting. Otherwise even members whose tokens lack
+`acct` will be refused. The setting applies only when the issuer allowlist is
+non-empty; other issuers and the dedicated Microsoft provider are unaffected.
 
 Issuer email trust is off by default. When enabled, it applies only for an
 allowlisted, validated issuer when `email_verified` is absent; present null or

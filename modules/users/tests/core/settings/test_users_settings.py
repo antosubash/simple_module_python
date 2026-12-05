@@ -16,6 +16,11 @@ def test_local_signup_cannot_grant_admin(role):
 
 
 class TestUsersSettingsDefaults:
+    def test_entra_member_claim_default_false(self):
+        from users.core.settings import UsersSettings
+
+        assert UsersSettings().oauth_oidc_entra_require_member_claim is False
+
     def test_allow_signup_default_false(self):
         from users.core.settings import UsersSettings
 
@@ -63,17 +68,18 @@ class TestUsersSettingsDbOverrides:
     """After the env→DB migration these values come through ``hydrate_settings``."""
 
     @pytest.mark.asyncio
-    async def test_allow_signup_override_from_db(self, db_session):
+    @pytest.mark.parametrize("field", ["allow_signup", "oauth_oidc_entra_require_member_claim"])
+    async def test_boolean_override_from_db(self, db_session, field):
         from settings.core.service import SettingService
         from settings.module_settings.store import SettingsStore
         from simple_module_core.settings.settings_hydrate import hydrate_settings
         from users.core.settings import UsersSettings
 
         store = SettingsStore(SettingService(db_session))
-        await store.set_override("users", "allow_signup", "true", "bool")
+        await store.set_override("users", field, "true", "bool")
 
         cfg = await hydrate_settings(UsersSettings, store, "users")
-        assert cfg.allow_signup is True
+        assert getattr(cfg, field) is True
 
     @pytest.mark.asyncio
     async def test_base_url_override_from_db(self, db_session):

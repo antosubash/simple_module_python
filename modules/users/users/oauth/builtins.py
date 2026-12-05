@@ -74,6 +74,7 @@ def _oidc(settings: UsersSettings) -> OAuthProvider | None:
             name="oidc",
             allowed_issuers=settings.oauth_oidc_allowed_issuers,
             trust_email_from_issuer=settings.oauth_oidc_trust_email_from_issuer,
+            entra_require_member_claim=settings.oauth_oidc_entra_require_member_claim,
         )
     except (OpenIDConfigurationError, ValueError, KeyError, TypeError, IndexError):
         try:
