@@ -19,7 +19,12 @@ from httpx_oauth.oauth2 import BaseOAuth2, OAuth2ClientAuthMethod
 
 from users.core.oauth_settings import entra_issuer_tenant
 from users.oauth.identity import OAuthIdentity, text_or_none
-from users.oauth.microsoft import IdTokenError, _guest_account, _validated_id_token
+from users.oauth.microsoft import (
+    IdTokenError,
+    _entra_proven_addresses,
+    _guest_account,
+    _validated_id_token,
+)
 
 _SCOPES = ["openid", "profile", "email"]
 _REQUIRED_DISCOVERY_KEYS = ("issuer", "authorization_endpoint", "token_endpoint", "jwks_uri")
@@ -148,7 +153,10 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
             if profile is not None and profile.get("sub") == sub:
                 if email is None:
                     email = text_or_none(profile.get("email"))
-                    raw_verified = profile.get("email_verified")
+                    if raw_verified is not False:
+                        raw_verified = profile.get("email_verified")
+                elif profile.get("email") == email and profile.get("email_verified") is False:
+                    raw_verified = False
                 if username is None:
                     username = text_or_none(profile.get("preferred_username"))
                 if display_name is None:
@@ -158,7 +166,10 @@ class GenericOidc(BaseOAuth2[dict[str, Any]]):
             # Entra's ``email`` is editable and unverified; vouch only for the
             # sign-in name or a domain-verified (``xms_edov``) email, the rule the
             # built-in microsoft provider applies.
-            issuer_vouches = email.casefold() in _entra_proven_addresses(claims)
+            issuer_vouches = any(
+                email.casefold() == address.casefold()
+                for address in _entra_proven_addresses(claims)
+            )
         identity = OAuthIdentity(
             account_id=sub,
             email=email,
@@ -215,17 +226,3 @@ def _fetch_discovery(url: str) -> dict[str, Any]:
                 f"OIDC discovery issuer {doc['issuer']!r} does not match discovery URL"
             )
     return doc
-
-
-def _entra_proven_addresses(claims: dict[str, Any]) -> set[str]:
-    """Addresses Entra itself vouches for: the UPN/username, or ``email`` with ``xms_edov``."""
-    names = ["upn", "preferred_username"]
-    if claims.get("xms_edov") is True:
-        names.append("email")
-    return {
-        value.casefold()
-        for name in names
-        if isinstance(value := claims.get(name), str)
-        and "@" in value
-        and "#EXT#" not in value.upper()
-    }

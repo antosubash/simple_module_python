@@ -819,10 +819,12 @@ or a `{tenantid}` template. A multi-tenant discovery document cannot substitute
 for a pinned issuer. The `sts.windows.net/<tenant-guid>/` issuer is also recognised.
 
 For Entra issuers, `tid` must match the issuer's tenant. Once
-`oauth_oidc_allowed_issuers` is set, guests are refused (`acct`, a `#EXT#`
-UPN/username, or an `idp` naming another directory); with an empty allowlist
-they still sign in, unverified, as before. Other providers' default behaviour is
-unchanged.
+`oauth_oidc_allowed_issuers` is set, guests are refused (`acct=1`, a `#EXT#`
+UPN/username, or a foreign `idp`); with an empty allowlist
+they still sign in under the existing email-verification and trusted-domain
+policy. Other providers' default behaviour is unchanged.
+To also catch internal guests (`userType` Guest with home-tenant credentials),
+configure the optional `acct` claim on the ID token.
 
 Issuer email trust is off by default. When enabled, a returned email counts as
 verified only for an allowlisted, validated issuer; explicit `email_verified:
@@ -864,7 +866,7 @@ For a site that admits one Entra directory, set `oauth_microsoft_tenant` to that
 
 With `allow_signup` off, an OAuth sign-in for an identity nobody holds is refused (`OAUTH_SIGNUP_DISABLED`), so opening local signup used to be the only way to let staff get an account on their first SSO sign-in. List the providers that may provision instead:
 
-- `oauth_signup_providers` (for example `["microsoft"]`): a first sign-in through a listed provider creates the account, as an external (SSO-only) user, when the provider proved the email. An unproven email is refused even with `allow_signup` on, so listing a provider never widens what it can do. For Microsoft that means turning on the trusted-tenant policy above; GitHub needs a verified primary email; generic OIDC needs `email_verified: true`.
+- `oauth_signup_providers` (for example `["microsoft"]`): a first sign-in through a listed provider creates the account, as an external (SSO-only) user, when the provider proved the email. An unproven email is refused even with `allow_signup` on, so listing a provider never widens what it can do. For Microsoft that means turning on the trusted-tenant policy above; GitHub needs a verified primary email; generic OIDC accepts `email_verified: true` or the configured trusted-domain or issuer email policy.
 - `oauth_signup_default_role`: the role those accounts get, with `allow_signup` on too: a listed provider's accounts use this setting independently of local self-signup's `signup_default_role`. Blank (the default) means none: the account signs in but holds no permissions until an admin grants a role. Every account the provider creates gets this role, so name one whose permissions you would give to anyone in that directory; `admin` is refused, and a name with no matching role is logged and grants nothing.
 - Local registration (`POST /api/users/auth/register`, `/users/register`, the "Sign up" links) still follows `allow_signup` alone. Its `signup_default_role` defaults to `user`; set it to an existing role such as `labeller` to grant that role on signup. The role is looked up, never created: a missing role logs a warning and grants nothing, as with `oauth_signup_default_role`. Blank also grants none, and `admin` is refused. Configure it in the admin settings editor; it applies to new accounts, leaving existing assignments unchanged. Providers that are not in `oauth_signup_providers` create accounts only with `allow_signup` on, and those accounts also receive `signup_default_role` (none when blank).
 

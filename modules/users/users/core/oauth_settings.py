@@ -74,7 +74,13 @@ def is_tenant_guid(tenant: str) -> bool:
 def entra_issuer_tenant(issuer: str) -> str | None:
     """The tenant segment for an Entra issuer, or None for another provider."""
     parts = urlsplit(issuer)
-    if parts.hostname in {"login.microsoftonline.com", "sts.windows.net"}:
+    if parts.hostname in {
+        "login.microsoftonline.com",
+        "sts.windows.net",
+        "login.microsoftonline.us",
+        "login.chinacloudapi.cn",
+        "login.partner.microsoftonline.cn",
+    }:
         return parts.path.strip("/").split("/")[0]
     return None
 

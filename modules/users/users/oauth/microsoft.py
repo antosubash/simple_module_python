@@ -146,7 +146,13 @@ def _guest_account(claims: dict[str, Any], tid: str) -> bool:
     idp = claims.get("idp")
     return (
         claims.get("acct", 0) not in (0, "0")
-        or (idp is not None and (not isinstance(idp, str) or idp not in _home_issuers(tid)))
+        or (
+            idp is not None
+            and (
+                not isinstance(idp, str)
+                or (idp != claims.get("iss") and idp not in _home_issuers(tid))
+            )
+        )
         or _guest_name(claims)
     )
 
@@ -190,18 +196,24 @@ def _domain_email(claims: dict[str, Any], domains: Collection[str]) -> str | Non
     ``email`` is editable by the user and unverified unless Entra marks its
     domain as verified with the ``xms_edov`` optional claim.
     """
+    for value in _entra_proven_addresses(claims):
+        if email_on_domains(value, domains):
+            return value
+    return None
+
+
+def _entra_proven_addresses(claims: dict[str, Any]) -> list[str]:
+    """Eligible addresses in UPN, username, then domain-verified email order."""
     names = ["upn", "preferred_username"]
     if claims.get("xms_edov") is True:
         names.append("email")
-    for name in names:
-        value = claims.get(name)
-        if (
-            isinstance(value, str)
-            and "#EXT#" not in value.upper()
-            and email_on_domains(value, domains)
-        ):
-            return value
-    return None
+    return [
+        value
+        for name in names
+        if isinstance(value := claims.get(name), str)
+        and "@" in value
+        and "#EXT#" not in value.upper()
+    ]
 
 
 def _home_issuers(tid: str) -> set[str]:

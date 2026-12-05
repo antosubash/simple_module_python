@@ -161,6 +161,12 @@ _DOMAINS = frozenset({"corp.com"})
     "tenant, claims, email, verified",
     [
         (TENANT, {}, "jane@corp.com", True),
+        (
+            TENANT,
+            {"upn": "Jane@corp.com", "email": "other@corp.com", "xms_edov": True},
+            "Jane@corp.com",
+            True,
+        ),
         # ``email`` is user-editable: only a domain Entra verified (xms_edov) counts.
         (TENANT, {"preferred_username": "j@x.org", "email": "jane@corp.com"}, "j@x.org", False),
         (
@@ -185,6 +191,7 @@ _DOMAINS = frozenset({"corp.com"})
     ],
     ids=[
         "upn-on-domain",
+        "upn-order-and-case-preserved",
         "email-unverified",
         "email-xms-edov",
         "subdomain",
