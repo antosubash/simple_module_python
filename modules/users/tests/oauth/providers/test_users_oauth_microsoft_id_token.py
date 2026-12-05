@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import pytest
-from _users_microsoft_support import OID, TENANT, FakeMicrosoft, id_claims, sign
+from _users_microsoft_support import CLIENT_ID, OID, TENANT, FakeMicrosoft, id_claims, sign
 from cryptography.hazmat.primitives.asymmetric import rsa
 from users.core.oauth_settings import MICROSOFT_CONSUMERS_TENANT
 from users.oauth.microsoft import IdTokenError, graph_account_id
+from users.oauth.oidc import GenericOidc
 
 _NONCE = "login-nonce"
 _OTHER_TENANT = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
@@ -104,6 +105,8 @@ async def test_the_signed_tid_must_match_the_issuer():
     "tenant, claims, trusted",
     [
         (TENANT, {}, True),
+        (TENANT, {"acct": 1}, False),
+        (TENANT, {"acct": "1"}, False),
         (TENANT, {"idp": "https://sts.windows.net/other/"}, False),
         (TENANT, {"idp": f"https://sts.windows.net/{TENANT}/"}, True),
         (TENANT, {"idp": f"https://login.microsoftonline.com/{TENANT}/v2.0"}, True),
@@ -114,6 +117,8 @@ async def test_the_signed_tid_must_match_the_issuer():
     ],
     ids=[
         "member",
+        "guest-acct-int",
+        "guest-acct-string",
         "guest-idp",
         "home-idp-v1",
         "home-idp-v2",
@@ -157,6 +162,12 @@ _DOMAINS = frozenset({"corp.com"})
     "tenant, claims, email, verified",
     [
         (TENANT, {}, "jane@corp.com", True),
+        (
+            TENANT,
+            {"upn": "Jane@corp.com", "email": "other@corp.com", "xms_edov": True},
+            "Jane@corp.com",
+            True,
+        ),
         # ``email`` is user-editable: only a domain Entra verified (xms_edov) counts.
         (TENANT, {"preferred_username": "j@x.org", "email": "jane@corp.com"}, "j@x.org", False),
         (
@@ -181,6 +192,7 @@ _DOMAINS = frozenset({"corp.com"})
     ],
     ids=[
         "upn-on-domain",
+        "upn-order-and-case-preserved",
         "email-unverified",
         "email-xms-edov",
         "subdomain",
@@ -208,3 +220,77 @@ async def test_the_username_stays_the_sign_in_name_when_a_domain_email_wins():
         {"id_token": sign(claims)}, _NONCE, trust_email=False, trusted_domains=_DOMAINS
     )
     assert (identity.email, identity.username) == ("jane@corp.com", "jane@tenant.onmicrosoft.com")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "id_token",
+        "userinfo",
+        "other_verified_userinfo",
+        "other_unverified_userinfo",
+        "same_email_userinfo",
+        "unmarked_userinfo",
+        "casefold_userinfo",
+    ],
+)
+@pytest.mark.parametrize(
+    "verification,allows_trust",
+    [
+        ({}, True),
+        ({"email_verified": None}, False),
+        ({"email_verified": 0}, False),
+        ({"email_verified": "false"}, False),
+    ],
+)
+@pytest.mark.parametrize(
+    "email,upn,verified",
+    [
+        ("STRASSE@corp.com", "strasse@corp.com", True),
+        ("straße@corp.com", "strasse@corp.com", False),
+        ("ﬀ@corp.com", "ff@corp.com", False),
+        (" staff@corp.com", "staff@corp.com", False),
+        ("é@corp.com", "e\u0301@corp.com", False),
+        ("victim@corp.com", "other@corp.com", False),
+    ],
+)
+async def test_generic_entra_proof_uses_the_linked_email_comparison(
+    httpx_mock, source, verification, allows_trust, email, upn, verified
+):
+    issuer = f"https://login.microsoftonline.com/{TENANT}/v2.0"
+    discovery = f"{issuer}/.well-known/openid-configuration"
+    httpx_mock.add_response(
+        url=discovery,
+        json={
+            "issuer": issuer,
+            "authorization_endpoint": f"{issuer}/authorize",
+            "token_endpoint": f"{issuer}/token",
+            "jwks_uri": f"{issuer}/keys",
+            "userinfo_endpoint": f"{issuer}/userinfo",
+        },
+    )
+    client = GenericOidc(
+        CLIENT_ID, "secret", discovery, allowed_issuers=[issuer], trust_email_from_issuer=True
+    )
+    client._jwks = FakeMicrosoft()._cache(TENANT)
+    claims = id_claims(nonce=_NONCE, upn=upn, preferred_username=upn)
+    if source not in {"userinfo", "same_email_userinfo"}:
+        claims.update(verification)
+    fallback = source in {"userinfo", "unmarked_userinfo"}
+    token = {"id_token": sign({**claims, "email": None if fallback else email})}
+    if source != "id_token":
+        token["access_token"] = "access"
+        same_email = fallback or source == "same_email_userinfo"
+        profile = {"sub": "pairwise-sub", "email": email if same_email else "unrelated@corp.com"}
+        if source == "casefold_userinfo":
+            profile["email"] = upn
+        if source != "unmarked_userinfo":
+            profile.update(
+                verification
+                if same_email
+                else {"email_verified": source in {"other_verified_userinfo", "casefold_userinfo"}}
+            )
+        httpx_mock.add_response(url=f"{issuer}/userinfo", json=profile)
+    identity = await client.identity(token, _NONCE)
+    assert identity.email == email
+    assert identity.email_verified is (verified and allows_trust)

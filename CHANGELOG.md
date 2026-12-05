@@ -26,6 +26,7 @@ All notable changes to this project are documented in this file. The format is b
 - UI: expose response `headers: Headers` on both success and failure variants of `ApiResult<T>` returned by `apiFetch` and `apiResult`, including typed client calls; network failures (`status: 0`) return empty headers (#1365).
 - File storage: new `s3_addressing_style` setting (`auto` | `path` | `virtual`, default `auto`, env name `SM_FILE_STORAGE_S3_ADDRESSING_STYLE` for `smpy settings import-from-env`) passed to botocore as `Config(s3={"addressing_style": ...})`, so on-prem stores such as MinIO or NetApp StorageGRID can pin path-style buckets; the S3 CSP `connect-src` origins follow the chosen style (#1366).
 - Hosting / CLI: add `python -m simple_module_hosting gen --for-build` for module JS dependency sync, i18n keys and page manifests without the development CLI. Share the frontend step order with incremental `smpy gen`; keep API types as a development/commit-time step. Container templates and the reference image use the runtime command (#1368).
+- Users: add DB-backed `oauth_oidc_allowed_issuers` and opt-in `oauth_oidc_trust_email_from_issuer` for generic OIDC sign-ins, with exact validated issuer matching and settings validation refusing empty or multi-tenant Entra email-trust policies. Defaults preserve the existing issuer and email policy (#1370).
 
 ### Changed
 
@@ -36,6 +37,7 @@ All notable changes to this project are documented in this file. The format is b
 - Hosting / Inertia: JSON validation errors containing non-finite floats (`NaN`, `Infinity`, `-Infinity`, `1e999`) now return the usual 422 instead of a 500; `sanitize_error_payload` replaces non-finite floats in echoed `input`/`ctx` with `"NaN"`/`"Infinity"`/`"-Infinity"`. Inertia form submissions keep their redirect with flashed field errors (#1364).
 - Background tasks: each thread's worker outbox engine now caps its default pool of 1 + 2 overflow connections by `SM_BG_TASKS_DB_POOL_SIZE` / `SM_BG_TASKS_DB_MAX_OVERFLOW`. The deployment guide explains how to budget these pools alongside the sync signals and app pools under a per-role Postgres `CONNECTION LIMIT`. In-process durable delivery reuses the app pool; the web-side signals engine already honoured these settings (#1367).
 - Vite plugin: default production builds and previews to `base: '/static/dist/'` so bundled font URLs and lazy-import preloads resolve under the host's static mount. Respect explicit bases and keep development unchanged; host and scaffold configs inherit the shared default (#1372).
+- Users: generic OIDC refuses an Entra ID token whose `tid` does not match its issuer's tenant and, once `oauth_oidc_allowed_issuers` is set, Entra guests (`acct`, `#EXT#` names, a foreign `idp`); with no allowlist guests sign in as before. It reuses the Microsoft provider's ID-token/nonce validation and guest checks, and Microsoft email trust also recognises the `acct` guest claim. Issuer email trust applies only when `email_verified` is absent, never to a present null or malformed value (#1370).
 
 ## [0.0.52] — 2026-12-02
 

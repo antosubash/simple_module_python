@@ -69,12 +69,8 @@ class MicrosoftOidc(MicrosoftGraphOAuth2):
         email = _account_email(claims)
         # Proof only for a member of the one tenant the operator pinned: Entra
         # names another ``idp`` for guests and other external identities (#873).
-        idp = claims.get("idp")
         member = (
-            is_tenant_guid(self.tenant)
-            and tid == self.tenant
-            and (idp is None or (isinstance(idp, str) and idp in _home_issuers(tid)))
-            and not _guest_name(claims)
+            is_tenant_guid(self.tenant) and tid == self.tenant and not _guest_account(claims, tid)
         )
         trusted = trust_email and member and email is not None and "#EXT#" not in email.upper()
         # A member's address on a domain the operator owns is proof too (#878).
@@ -101,14 +97,9 @@ class MicrosoftOidc(MicrosoftGraphOAuth2):
         tid = _unverified_tid(id_token)
         if tid is None or not self._accepts_tenant(tid):
             raise IdTokenError("ID token from an unexpected tenant")
-        claims = await self._cache(tid).validate_jwt(id_token)
-        if claims is None or claims.get("tid") != tid:
+        claims = await _validated_id_token(id_token, nonce, self._cache(tid))
+        if claims.get("tid") != tid:
             raise IdTokenError("ID token validation failed")
-        claimed_nonce = claims.get("nonce")
-        if not isinstance(claimed_nonce, str) or not secrets.compare_digest(
-            claimed_nonce.encode(), nonce.encode()
-        ):
-            raise IdTokenError("ID token nonce mismatch")
         return claims, tid
 
     def _accepts_tenant(self, tid: str) -> bool:
@@ -133,6 +124,37 @@ class MicrosoftOidc(MicrosoftGraphOAuth2):
         else:
             self._caches.move_to_end(tid)
         return cache
+
+
+async def _validated_id_token(id_token: str, nonce: str | None, cache: JWKSCache) -> dict[str, Any]:
+    """Shared signature, issuer, audience, expiry and login-nonce validation."""
+    if not nonce:
+        raise IdTokenError("ID token nonce missing")
+    claims = await cache.validate_jwt(id_token)
+    if claims is None:
+        raise IdTokenError("ID token validation failed")
+    claimed_nonce = claims.get("nonce")
+    if not isinstance(claimed_nonce, str) or not secrets.compare_digest(
+        claimed_nonce.encode(), nonce.encode()
+    ):
+        raise IdTokenError("ID token nonce mismatch")
+    return claims
+
+
+def _guest_account(claims: dict[str, Any], tid: str) -> bool:
+    """Guests and external identities cannot vouch for a tenant member's email."""
+    idp = claims.get("idp")
+    return (
+        claims.get("acct", 0) not in (0, "0")
+        or (
+            idp is not None
+            and (
+                not isinstance(idp, str)
+                or (idp != claims.get("iss") and idp not in _home_issuers(tid))
+            )
+        )
+        or _guest_name(claims)
+    )
 
 
 def graph_account_id(oid: str) -> str:
@@ -174,18 +196,24 @@ def _domain_email(claims: dict[str, Any], domains: Collection[str]) -> str | Non
     ``email`` is editable by the user and unverified unless Entra marks its
     domain as verified with the ``xms_edov`` optional claim.
     """
+    for value in _entra_proven_addresses(claims):
+        if email_on_domains(value, domains):
+            return value
+    return None
+
+
+def _entra_proven_addresses(claims: dict[str, Any]) -> list[str]:
+    """Eligible addresses in UPN, username, then domain-verified email order."""
     names = ["upn", "preferred_username"]
     if claims.get("xms_edov") is True:
         names.append("email")
-    for name in names:
-        value = claims.get(name)
-        if (
-            isinstance(value, str)
-            and "#EXT#" not in value.upper()
-            and email_on_domains(value, domains)
-        ):
-            return value
-    return None
+    return [
+        value
+        for name in names
+        if isinstance(value := claims.get(name), str)
+        and "@" in value
+        and "#EXT#" not in value.upper()
+    ]
 
 
 def _home_issuers(tid: str) -> set[str]:

@@ -2721,6 +2721,10 @@ export const keys = {
           help: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.help',
           label: 'users.settings_form.fields.oauth_microsoft_trust_tenant_upn.label',
         },
+        oauth_oidc_allowed_issuers: {
+          help: 'users.settings_form.fields.oauth_oidc_allowed_issuers.help',
+          label: 'users.settings_form.fields.oauth_oidc_allowed_issuers.label',
+        },
         oauth_oidc_associate_by_email: {
           help: 'users.settings_form.fields.oauth_oidc_associate_by_email.help',
           label: 'users.settings_form.fields.oauth_oidc_associate_by_email.label',
@@ -2740,6 +2744,10 @@ export const keys = {
         oauth_oidc_display_name: {
           help: 'users.settings_form.fields.oauth_oidc_display_name.help',
           label: 'users.settings_form.fields.oauth_oidc_display_name.label',
+        },
+        oauth_oidc_trust_email_from_issuer: {
+          help: 'users.settings_form.fields.oauth_oidc_trust_email_from_issuer.help',
+          label: 'users.settings_form.fields.oauth_oidc_trust_email_from_issuer.label',
         },
         oauth_signup_default_role: {
           help: 'users.settings_form.fields.oauth_signup_default_role.help',

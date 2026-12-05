@@ -609,6 +609,14 @@
         "label": "Link existing accounts by email",
         "help": "Attach an OIDC sign-in to an existing local account when the provider returns a verified matching email. Turn off to match only by stored (issuer, sub) identity."
       },
+      "oauth_oidc_allowed_issuers": {
+        "label": "Allowed issuers",
+        "help": "Exact issuer URLs allowed to sign in, checked against the validated ID token. Empty: no additional issuer restriction."
+      },
+      "oauth_oidc_trust_email_from_issuer": {
+        "label": "Trust email from allowed issuers",
+        "help": "Treat an email from an allowed issuer as verified when email_verified is missing. Requires allowed issuers; Entra issuers must pin a single work or school tenant GUID. Trust only providers whose administrators control users' email addresses."
+      },
       "oauth_microsoft_client_id": {
         "label": "Client ID",
         "help": "Application (client) ID from your Microsoft app registration."

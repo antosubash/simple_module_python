@@ -228,6 +228,8 @@ Edit the remaining settings under Users at `/admin/settings/`:
 | `oauth_trusted_email_domains` | `{}` — per provider, domains whose addresses count as verified; `microsoft` and `oidc` only (see [Trusted email domains](#trusted-email-domains)) |
 | `oauth_sync_profile` | `False` — update `full_name` from the IdP's display name on every sign-in, not only when the account is created |
 | `oauth_oidc_client_id` / `oauth_oidc_client_secret` / `oauth_oidc_discovery_url` / `oauth_oidc_display_name` / `oauth_oidc_associate_by_email` | `""` / `""` / `""` / `"OIDC"` / `True` — generic OIDC (uses S256 PKCE, nonce, JWKS-validated ID token, and issuer-scoped `(oauth_name, issuer, account_id)` linking; turn `oauth_oidc_associate_by_email` off to disable email-based linking) |
+| `oauth_oidc_allowed_issuers` | `[]` — exact validated ID-token issuers allowed to sign in; empty adds no issuer restriction |
+| `oauth_oidc_trust_email_from_issuer` | `False` — trust email from an allowed issuer without `email_verified`; requires a non-empty issuer list and single-tenant Entra GUIDs (see [Entra through generic OIDC](#entra-through-generic-oidc)) |
 
 Password reset, verification and invitation emails use `users.base_url` first,
 then `host.public_base_url` (including `SM_PUBLIC_BASE_URL`), then the resolved
@@ -785,6 +787,58 @@ Microsoft uses OpenID Connect on the tenant's v2.0 endpoints (`https://login.mic
 - The linked account id is the value Graph `/me` returned before: the `oid` claim for work and school accounts, and for a personal account the 16 hex digits `oid` carries after its zero prefix. Links made before this change keep matching.
 - The email is the optional `upn` claim when the app registration adds it, else `preferred_username`: the UPN for a tenant member, the home address for a guest. With email as an alternate login ID turned on, `preferred_username` is the address the user typed, so add the `upn` optional claim (Token configuration → Add optional claim → ID → `upn`) to keep matching invites by UPN. The optional `email` claim is not used, and a phone-number username counts as no email.
 
+### Entra through generic OIDC
+
+The generic `oidc` provider validates the ID token with the discovery document's
+JWKS, exact issuer, client-id audience, expiry and login nonce, just like the
+Microsoft provider. `oauth_oidc_allowed_issuers` adds an exact, case-sensitive
+allowlist check after validation; a valid token from another issuer is refused,
+including for an already linked account. Trailing slashes must match. An empty
+list preserves the existing issuer and email policy.
+
+For one trusted Entra directory, configure these DB-backed Users settings under
+**OIDC** (replace the sample GUID with your directory ID):
+
+```json
+{
+  "oauth_oidc_client_id": "<application-client-id>",
+  "oauth_oidc_client_secret": "<client-secret>",
+  "oauth_oidc_discovery_url": "https://login.microsoftonline.com/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b/v2.0/.well-known/openid-configuration",
+  "oauth_oidc_allowed_issuers": [
+    "https://login.microsoftonline.com/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b/v2.0"
+  ],
+  "oauth_oidc_trust_email_from_issuer": true
+}
+```
+
+Register `<base-url>/api/users/auth/oidc/callback` as the redirect URI. The
+discovery URL must be pinned to the same tenant GUID. Settings validation refuses
+issuer email trust with an empty list or Entra issuers using `common`,
+`organizations`, `consumers`, the personal-account tenant GUID, a domain name,
+or a `{tenantid}` template. A multi-tenant discovery document cannot substitute
+for a pinned issuer. The `sts.windows.net/<tenant-guid>/` issuer is also recognised.
+
+For Entra issuers, `tid` must match the issuer's tenant. Once
+`oauth_oidc_allowed_issuers` is set, guests are refused (`acct=1`, a `#EXT#`
+UPN/username, or a foreign `idp`); with an empty allowlist
+they still sign in under the existing email-verification and trusted-domain
+policy. Other providers' default behaviour is unchanged.
+To also catch internal guests (`userType` Guest with home-tenant credentials),
+configure the optional `acct` claim on the ID token.
+
+Issuer email trust is off by default. When enabled, it applies only for an
+allowlisted, validated issuer when `email_verified` is absent; present null or
+malformed values do not qualify. Explicit `email_verified: false` still wins.
+For an Entra issuer the email must also be one Entra
+vouches for: the `upn`/`preferred_username` sign-in name, or `email` when the
+`xms_edov` optional claim is `true` (the same rule as the built-in Microsoft
+provider); Entra's editable `email` attribute alone stays unverified. This trusts the issuer's administrators and email assignment
+policy, not proof of mailbox ownership. Enable it
+only when users cannot supply arbitrary email addresses: a matching email can
+link to an invited or verified local account. The built-in Microsoft provider's
+UPN and `xms_edov` domain policy remains available when that narrower policy is
+needed. Signup and `oauth_oidc_associate_by_email` still follow their own settings.
+
 ### Microsoft sign-in without Entra (development)
 
 To click through Microsoft sign-in before an Entra app exists, point the provider at a local IdP that emits Entra-shaped claims. Set `oauth_microsoft_discovery_url` to its discovery document. The setting is honoured only when `SM_ENVIRONMENT` is explicitly set to `development` or `testing` (an unset variable does not count; `make dev` does not set it, so export `SM_ENVIRONMENT=development` or keep it in `.env`, as `.env.example` does); anywhere else it is ignored and the settings load logs `users.oauth.microsoft_discovery_ignored`, so it can never send production sign-ins to another IdP. The document is fetched on the first sign-in, not at boot; its URL and every endpoint in it must be HTTPS or plain HTTP to a loopback address. Every ID-token rule above still applies, with the document's `issuer` in place of Entra's.
@@ -803,7 +857,7 @@ Microsoft email claims are tenant-controlled, so by default a Microsoft sign-in 
 
 For a site that admits one Entra directory, set `oauth_microsoft_tenant` to that tenant's GUID and turn on `oauth_microsoft_trust_tenant_upn`. A **member** account's UPN (the ID token's `upn` claim, else `preferred_username`) is on a domain the tenant verified, so it then counts as a verified email: it links to an invited or verified local account with that address, and an account it creates starts verified. The `mail` attribute and the `email` claim are never used.
 
-- Guest and other external accounts (an `idp` claim naming another issuer, or a UPN containing `#EXT#`, even when another name claim such as `preferred_username` shows a listed-domain address) and an empty username stay unverified.
+- Guest and other external accounts (`acct` indicating a guest, an `idp` claim naming another issuer, or a UPN containing `#EXT#`, even when another name claim such as `preferred_username` shows a listed-domain address) and an empty username stay unverified.
 - With `common`, `organizations`, `consumers` (or its fixed GUID) or a domain-name tenant the setting has no effect, and the settings load logs a `users.oauth.microsoft_trust_ignored` warning.
 - An unverified, un-invited local account with the same address is still refused (`OAUTH_ACCOUNT_NOT_VERIFIED`), and with `allow_signup=False` a Microsoft user who has no account is refused unless `microsoft` is in `oauth_signup_providers` (see below).
 - A user whose UPN differs from the address they were invited with does not match the invite; invite them by their UPN.
@@ -813,7 +867,7 @@ For a site that admits one Entra directory, set `oauth_microsoft_tenant` to that
 
 With `allow_signup` off, an OAuth sign-in for an identity nobody holds is refused (`OAUTH_SIGNUP_DISABLED`), so opening local signup used to be the only way to let staff get an account on their first SSO sign-in. List the providers that may provision instead:
 
-- `oauth_signup_providers` (for example `["microsoft"]`): a first sign-in through a listed provider creates the account, as an external (SSO-only) user, when the provider proved the email. An unproven email is refused even with `allow_signup` on, so listing a provider never widens what it can do. For Microsoft that means turning on the trusted-tenant policy above; GitHub needs a verified primary email; generic OIDC needs `email_verified: true`.
+- `oauth_signup_providers` (for example `["microsoft"]`): a first sign-in through a listed provider creates the account, as an external (SSO-only) user, when the provider proved the email. An unproven email is refused even with `allow_signup` on, so listing a provider never widens what it can do. For Microsoft that means turning on the trusted-tenant policy above; GitHub needs a verified primary email; generic OIDC accepts `email_verified: true` or the configured trusted-domain or issuer email policy.
 - `oauth_signup_default_role`: the role those accounts get, with `allow_signup` on too: a listed provider's accounts use this setting independently of local self-signup's `signup_default_role`. Blank (the default) means none: the account signs in but holds no permissions until an admin grants a role. Every account the provider creates gets this role, so name one whose permissions you would give to anyone in that directory; `admin` is refused, and a name with no matching role is logged and grants nothing.
 - Local registration (`POST /api/users/auth/register`, `/users/register`, the "Sign up" links) still follows `allow_signup` alone. Its `signup_default_role` defaults to `user`; set it to an existing role such as `labeller` to grant that role on signup. The role is looked up, never created: a missing role logs a warning and grants nothing, as with `oauth_signup_default_role`. Blank also grants none, and `admin` is refused. Configure it in the admin settings editor; it applies to new accounts, leaving existing assignments unchanged. Providers that are not in `oauth_signup_providers` create accounts only with `allow_signup` on, and those accounts also receive `signup_default_role` (none when blank).
 
@@ -831,7 +885,7 @@ You can brand `/users/login` without replacing the page:
 
 - Only `microsoft` and `oidc` can be listed. Anyone can add an unverified address on any domain to a Google or GitHub account, so a domain cannot vouch for it there; those keys are refused.
 - `microsoft` needs `oauth_microsoft_tenant` set to the tenant GUID (otherwise the domains are ignored and the settings load logs `users.oauth.trusted_domains_ignored`), and a member of that tenant: matching `tid` and no `idp` naming another issuer. The address is the `upn` claim or `preferred_username` on a listed domain; the user-editable `email` claim counts only when Entra marks its domain verified (the `xms_edov` optional claim).
-- `oidc` trusts the address your IdP returns on a listed domain unless the IdP itself says `email_verified: false`. List a domain only if your IdP does not let users set their own email.
+- `oidc` trusts the address your IdP returns on a listed domain unless the IdP itself says `email_verified: false`. List a domain only if your IdP does not let users set their own email. With Entra, pin discovery to one tenant GUID and use `oauth_oidc_allowed_issuers`; a domain list alone does not establish a trusted directory. See [Entra through generic OIDC](#entra-through-generic-oidc) for issuer-based email trust.
 
 ### Linked identities
 
