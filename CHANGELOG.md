@@ -34,6 +34,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- i18n: `configureI18n` / `updateI18n` no longer overwrite `<html lang>` when the server marks it with `data-shell-lang`, so public pages that declare their own content language keep it for a visitor whose UI locale differs (#1381).
 - Hosting / Inertia: JSON validation errors containing non-finite floats (`NaN`, `Infinity`, `-Infinity`, `1e999`) now return the usual 422 instead of a 500; `sanitize_error_payload` replaces non-finite floats in echoed `input`/`ctx` with `"NaN"`/`"Infinity"`/`"-Infinity"`. Inertia form submissions keep their redirect with flashed field errors (#1364).
 - Background tasks: each thread's worker outbox engine now caps its default pool of 1 + 2 overflow connections by `SM_BG_TASKS_DB_POOL_SIZE` / `SM_BG_TASKS_DB_MAX_OVERFLOW`. The deployment guide explains how to budget these pools alongside the sync signals and app pools under a per-role Postgres `CONNECTION LIMIT`. In-process durable delivery reuses the app pool; the web-side signals engine already honoured these settings (#1367).
 - Vite plugin: default production builds and previews to `base: '/static/dist/'` so bundled font URLs and lazy-import preloads resolve under the host's static mount. Respect explicit bases and keep development unchanged; host and scaffold configs inherit the shared default (#1372).

@@ -54,4 +54,18 @@ describe('updateI18n', () => {
     expect(fresh.t('hello')).toBe('Hallo');
     expect(doc.documentElement.lang).toBe('de');
   });
+
+  test('keeps a server-declared lang when <html> carries data-shell-lang', async () => {
+    vi.resetModules();
+    const html = { lang: 'en', hasAttribute: (name: string) => name === 'data-shell-lang' };
+    vi.stubGlobal('document', { documentElement: html });
+
+    const fresh = await import('./index');
+    fresh.configureI18n({ locale: 'de', messages: { hello: 'Hallo' } });
+    expect(html.lang).toBe('en');
+
+    fresh.updateI18n({ locale: 'fr', messages: { hello: 'Bonjour' } });
+    expect(fresh.t('hello')).toBe('Bonjour');
+    expect(html.lang).toBe('en');
+  });
 });

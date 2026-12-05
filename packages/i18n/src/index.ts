@@ -39,11 +39,19 @@ interface ConfigureOptions {
 
 let configured = false;
 
-/** Keep `<html lang>` in step with the active locale on boot and Inertia visits. */
+/**
+ * Keep `<html lang>` in step with the active locale on boot and Inertia visits.
+ *
+ * A page whose content language differs from the UI locale (a public page in
+ * its own language) declares it server-side: `<html lang>` holds the page
+ * language and `data-shell-lang` the UI language. Then `lang` is left alone,
+ * because client code reads it to fetch content in the page language (#1381).
+ */
 function syncDocumentLang(locale: string): void {
-  if (typeof document !== 'undefined' && document.documentElement && locale) {
-    document.documentElement.lang = locale;
-  }
+  if (typeof document === 'undefined' || !document.documentElement || !locale) return;
+  const html = document.documentElement;
+  if (html.hasAttribute?.('data-shell-lang')) return;
+  html.lang = locale;
 }
 
 export function configureI18n(opts: ConfigureOptions): void {
