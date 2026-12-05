@@ -1,7 +1,8 @@
 """Invalidation channels Permissions publishes on, for modules that react to them (#1376).
 
-Subscribe with these constants instead of string literals, so a rename upstream
-fails at import time. The producers import them from here.
+Subscribers and producers share these channel names instead of repeating literals.
+The producers import them from here: re-exporting role_invalidation would cycle
+through PermissionService back into contracts.schemas.
 """
 
 USER_GRANTS_CHANNEL = "permissions.user_grants"

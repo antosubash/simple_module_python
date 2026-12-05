@@ -1,7 +1,7 @@
 """Invalidation channels Tenants publishes on, for modules that react to them (#1376).
 
-Subscribe with these constants instead of string literals, so a rename upstream
-fails at import time.
+Subscribe with these constants instead of string literals to share the producers'
+channel names.
 """
 
 from tenants.core.constants import HOSTS_INVALIDATION_CHANNEL as HOSTS_CHANNEL

@@ -52,14 +52,14 @@ class OrdersModule(ModuleBase):
 Channel naming is `<module>.<cache>`. `Invalidation.key` is `None` for "forget the whole channel".
 
 To react to another module's channel, import its name from that module's contracts
-instead of writing the string. A rename then fails at import time instead of silently
-stopping the handler (#1376):
+instead of writing the string. Subscribers then share the producer's channel name;
+removing or renaming the exported constant fails at import time (#1376):
 
 | Contract | Channel | Key |
 |---|---|---|
-| `users.contracts.SESSION_VERSION_CHANNEL` | `users.session_version` | a user id: that account's sessions were revoked |
+| `users.contracts.SESSION_VERSION_CHANNEL` | `users.session_version` | a user id: forget that account's cached session version and retired session ids (including on single-session logout) |
 | `permissions.contracts.USER_GRANTS_CHANNEL` | `permissions.user_grants` | a user id: that user's direct grants changed |
-| `permissions.contracts.ROLE_GRANTS_CHANNEL` | `permissions.role_grants` | role grants changed |
+| `permissions.contracts.ROLE_GRANTS_CHANNEL` | `permissions.role_grants` | a role name; the subscriber reloads all role grants regardless of the key |
 | `tenants.contracts.MEMBERSHIP_CHANNEL` | `tenants.membership` | a user id: that user's memberships changed |
 | `tenants.contracts.HOSTS_CHANNEL` | `tenants.hosts` | a tenant slug: its host lookups changed |
 | `settings.contracts.invalidation.INVALIDATION_CHANNEL` | `settings.values` | `"<tenant_id>\|<key>"`, see `invalidation_key` |
