@@ -2,7 +2,7 @@ import { router } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import { apiResult, type FieldErrors, NETWORK_FAILURE } from '@simple-module-py/ui/lib/api';
 import type React from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../../api.generated';
 import { isPlausibleEmail } from '../invite-emails';
@@ -40,6 +40,10 @@ export function useAddPeople() {
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const createValues = { email, full_name: fullName, password };
+  const createValuesRef = useRef(createValues);
+  createValuesRef.current = createValues;
+  const createModeVersion = useRef(0);
 
   /** Editing a field clears the server's complaint about it (#1383). */
   const clearFieldError = (field: CreateField) =>
@@ -107,19 +111,28 @@ export function useAddPeople() {
   }
 
   async function submitCreate() {
+    const submittedModeVersion = createModeVersion.current;
     const res = await apiResult(
       api.POST('/api/users/admin', {
         body: { email, password, full_name: fullName || null, role_names: selectedRoles },
       }),
     );
     if (!res.ok) {
-      // A 422 names the field: show it there instead of the generic line (#1383).
+      // Leaving create mode discards validation, even if the admin switches back before it arrives.
+      if (submittedModeVersion !== createModeVersion.current) return;
+      // Keep server messages beside the values that were validated (#1383).
       const next: FieldErrors = {};
       for (const field of CREATE_FIELDS) {
-        if (res.fieldErrors[field]) next[field] = res.fieldErrors[field];
+        if (res.fieldErrors[field] && createValuesRef.current[field] === createValues[field]) {
+          next[field] = res.fieldErrors[field];
+        }
       }
       setFieldErrors(next);
-      if (Object.keys(next).length === 0)
+      const hasFieldError = CREATE_FIELDS.some((field) => res.fieldErrors[field]);
+      const hasOtherError = Object.keys(res.fieldErrors).some(
+        (field) => !CREATE_FIELDS.some((name) => name === field),
+      );
+      if (!hasFieldError || hasOtherError)
         failWith(res, t(keys.users.add_people.error_create_failed));
       return;
     }
@@ -151,6 +164,7 @@ export function useAddPeople() {
   return {
     mode,
     changeMode: (next: Mode) => {
+      createModeVersion.current += 1;
       setMode(next);
       setError(null);
       setFieldErrors({});

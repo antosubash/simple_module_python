@@ -1,5 +1,5 @@
 import { configureI18n, keys } from '@simple-module-py/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const visit = vi.hoisted(() => vi.fn());
@@ -95,10 +95,70 @@ describe('users AddPeople', () => {
     const email = document.querySelector('input[type="email"]') as HTMLElement;
     expect(await screen.findByText(reason)).toBeInTheDocument();
     expect(email).toHaveAttribute('aria-invalid', 'true');
+    expect(email).toHaveAccessibleDescription(reason);
     expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
     fireEvent.change(email, { target: { value: 'new@example.org' } });
     expect(screen.queryByText(reason)).toBeNull();
     expect(email).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('ignores a delayed 422 after switching away from and back to create mode', async () => {
+    let resolveResponse: ((response: Response) => void) | undefined;
+    const mock = stubFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveResponse = resolve;
+        }),
+    );
+    create();
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('radio', { name: keys.users.add_people.mode_invite }));
+    fireEvent.click(screen.getByRole('radio', { name: keys.users.add_people.mode_create }));
+    await act(async () => {
+      resolveResponse?.(
+        json(422, {
+          detail: [{ loc: ['body', 'email'], msg: 'Invalid email', type: 'value_error' }],
+        }),
+      );
+    });
+    expect(document.getElementById('email')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
+  });
+
+  it('keeps a form error alongside field errors for a mixed 422', async () => {
+    stubFetch(() =>
+      json(422, {
+        detail: [
+          { loc: ['body', 'email'], msg: 'Invalid email', type: 'value_error' },
+          { loc: ['body', 'role_names', 0], msg: 'Invalid role', type: 'value_error' },
+        ],
+      }),
+    );
+    create();
+    expect(await screen.findByText('Invalid email')).toBeInTheDocument();
+    expect(screen.getByText(keys.users.add_people.error_create_failed)).toBeInTheDocument();
+    fireEvent.change(document.getElementById('email') as HTMLElement, {
+      target: { value: 'fixed@example.org' },
+    });
+    expect(screen.queryByText('Invalid email')).toBeNull();
+    expect(screen.getByText(keys.users.add_people.error_create_failed)).toBeInTheDocument();
+  });
+
+  it('clears field errors when a subsequent create succeeds', async () => {
+    const mock = stubFetch(() => json(201, {}));
+    mock.mockResolvedValueOnce(
+      json(422, {
+        detail: [{ loc: ['body', 'email'], msg: 'Invalid email', type: 'value_error' }],
+      }),
+    );
+    create();
+    expect(await screen.findByText('Invalid email')).toBeInTheDocument();
+    fireEvent.submit(document.querySelector('form') as HTMLFormElement);
+    await waitFor(() => expect(visit).toHaveBeenCalledWith('/admin/users/'));
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(document.getElementById('email')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
   });
 
   it('keeps the generic line for a 422 that names no form field', async () => {
@@ -109,5 +169,63 @@ describe('users AddPeople', () => {
     );
     create();
     expect(await screen.findByText(keys.users.add_people.error_create_failed)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['email', 'fixed@example.org'],
+    ['full_name', 'Fixed Name'],
+    ['password', 'An0ther-Passphrase'],
+  ])('ignores a delayed 422 for an edited %s, keeping other field errors', async (field, value) => {
+    let resolveResponse: ((response: Response) => void) | undefined;
+    const mock = stubFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveResponse = resolve;
+        }),
+    );
+    create();
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    const input = document.getElementById(field) as HTMLElement;
+    fireEvent.change(input, { target: { value } });
+    await act(async () => {
+      resolveResponse?.(
+        json(422, {
+          detail: ['email', 'full_name', 'password'].map((name) => ({
+            loc: ['body', name],
+            msg: `Invalid ${name}`,
+            type: 'value_error',
+          })),
+        }),
+      );
+    });
+    expect(input).toHaveAttribute('aria-invalid', 'false');
+    expect(input).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByText(`Invalid ${field}`)).toBeNull();
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
+  });
+
+  it('does not replace a stale field error with a generic failure', async () => {
+    let resolveResponse: ((response: Response) => void) | undefined;
+    const mock = stubFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveResponse = resolve;
+        }),
+    );
+    create();
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    fireEvent.change(document.getElementById('email') as HTMLElement, {
+      target: { value: 'fixed@example.org' },
+    });
+    await act(async () => {
+      resolveResponse?.(
+        json(422, {
+          detail: [{ loc: ['body', 'email'], msg: 'Invalid email', type: 'value_error' }],
+        }),
+      );
+    });
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
   });
 });
