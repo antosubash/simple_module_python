@@ -1,5 +1,10 @@
 """Menu rendering resolves each group once per render and caches sorted groups (#1400)."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
+import pytest
+from simple_module_core.web import _menu_tree
 from simple_module_core.web.menu import MenuGroup, MenuItem, MenuRegistry, MenuSection
 
 
@@ -22,6 +27,33 @@ def test_groups_returns_a_copy():
     registry = MenuRegistry()
     registry.groups(MenuSection.SIDEBAR).clear()
     assert registry.groups(MenuSection.SIDEBAR)
+
+
+@pytest.mark.parametrize("mutation", ["add", "override"])
+def test_group_invalidation_during_sort_does_not_publish_stale_groups(monkeypatch, mutation):
+    registry = MenuRegistry()
+    sorted_old_groups, resume = Event(), Event()
+
+    def paused_sort(*args, **kwargs):
+        groups = sorted(*args, **kwargs)
+        sorted_old_groups.set()
+        assert resume.wait(timeout=5)
+        return groups
+
+    monkeypatch.setattr(_menu_tree, "sorted", paused_sort, raising=False)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(registry.groups, MenuSection.SIDEBAR)
+        try:
+            assert sorted_old_groups.wait(timeout=5)
+            if mutation == "add":
+                registry.add_group(MenuGroup("early", "Updated", order=1))
+            else:
+                registry.override_group("organisation", label="Updated", order=1)
+        finally:
+            resume.set()
+        pending.result(timeout=5)
+
+    assert registry.groups(MenuSection.SIDEBAR)[0].label == "Updated"
 
 
 def test_each_group_is_resolved_once_per_render(monkeypatch):

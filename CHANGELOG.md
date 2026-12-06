@@ -23,7 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
-- Menus: `get_for_user` resolves each menu group once per render and computes ad-hoc group order in one pass, and `MenuRegistry.groups()` caches its sorted list (cleared by `add_group` / `override_group`). Menu rendering on every Inertia request is about 2.7× faster at ~70 items and grows linearly instead of quadratically (7× faster at ~470 items) (#1400).
+- Menus: `get_for_user` resolves each menu group once per render and computes ad-hoc group order in one pass, and `MenuRegistry.groups()` caches its sorted list (cleared by `add_group` / `override_group`). Menu rendering benchmarks are about 2.7× faster at ~70 items and 7× faster at ~470 items (#1400).
 
 ## [0.0.53] — 2026-12-05
 

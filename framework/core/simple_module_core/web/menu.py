@@ -106,7 +106,7 @@ class MenuRegistry:
         if identity in self._groups:
             raise ValueError(f"Duplicate menu group {group.key!r} in {group.section}")
         self._groups[identity] = group
-        self._sorted_groups.clear()
+        self._sorted_groups = {}
 
     def override_group(
         self,
@@ -127,7 +127,7 @@ class MenuRegistry:
         if label is not None and label_key is None:
             changes["label_key"] = ""
         self._groups[identity] = replace(self._groups[identity], **changes)
-        self._sorted_groups.clear()
+        self._sorted_groups = {}
 
     def groups(self, section: MenuSection) -> list[MenuGroup]:
         from ._menu_tree import sorted_groups
