@@ -47,14 +47,24 @@ def build_menu_tree(
 
     roots = [item for item in roots if visible(item) or id(item) in children]
 
+    # An ad-hoc group sorts by its lowest *visible* root order, so it is
+    # request-local; collect those minima in one pass (#1400).
+    adhoc_min: dict[tuple, int] = {}
+    for root in roots:
+        identity = (root.section, root.group)
+        if identity not in adhoc_min or root.order < adhoc_min[identity]:
+            adhoc_min[identity] = root.order
+    resolved: dict[tuple, MenuGroup | None] = {}
+
     def group_for(item: MenuItem) -> MenuGroup | None:
-        group = registry.resolve_group(item)
-        if group is not None and group.key.startswith("adhoc:"):
-            order = min(
-                i.order for i in roots if i.section == item.section and i.group == item.group
-            )
-            group = replace(group, order=10_000 + order)
-        return group
+        # Resolution depends only on these fields; group_key labels ad-hoc groups.
+        identity = (item.section, item.group, item.group_key)
+        if identity not in resolved:
+            group = registry.resolve_group(item)
+            if group is not None and group.key.startswith("adhoc:"):
+                group = replace(group, order=10_000 + adhoc_min[(item.section, item.group)])
+            resolved[identity] = group
+        return resolved[identity]
 
     def sort_key(item: MenuItem) -> tuple:
         group = group_for(item)

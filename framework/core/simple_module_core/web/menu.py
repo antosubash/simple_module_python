@@ -91,6 +91,8 @@ class MenuRegistry:
 
     def __init__(self) -> None:
         self._groups = {(g.section, g.key): g for g in CANONICAL_GROUPS}
+        # Sorted groups per section; cleared whenever a group is added or changed.
+        self._sorted_groups: dict[MenuSection, list[MenuGroup]] = {}
         self._overrides: list[tuple[str | Callable[[MenuItem], bool], bool, dict]] = []
         self._warned_overrides: set[int] = set()
         self._items: list[MenuItem] = []
@@ -105,6 +107,7 @@ class MenuRegistry:
         if identity in self._groups:
             raise ValueError(f"Duplicate menu group {group.key!r} in {group.section}")
         self._groups[identity] = group
+        self._sorted_groups.clear()
 
     def override_group(
         self,
@@ -125,11 +128,16 @@ class MenuRegistry:
         if label is not None and label_key is None:
             changes["label_key"] = ""
         self._groups[identity] = replace(self._groups[identity], **changes)
+        self._sorted_groups.clear()
 
     def groups(self, section: MenuSection) -> list[MenuGroup]:
-        return sorted(
-            (g for g in self._groups.values() if g.section == section), key=lambda g: g.order
-        )
+        cached = self._sorted_groups.get(section)
+        if cached is None:
+            cached = sorted(
+                (g for g in self._groups.values() if g.section == section), key=lambda g: g.order
+            )
+            self._sorted_groups[section] = cached
+        return list(cached)
 
     def resolve_group(self, item: MenuItem) -> MenuGroup | None:
         from ._menu_tree import resolve_group
