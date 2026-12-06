@@ -832,8 +832,10 @@ account linking. Existing guest signals still refuse sign-in even with `acct=0`.
 In the Entra **App registrations** page, select your application, then go to
 **Token configuration → Add optional claim → ID token**, select **acct**, and
 save before enabling the setting. Otherwise even members whose tokens lack
-`acct` will be refused. The setting applies only when the issuer allowlist is
-non-empty; other issuers and the dedicated Microsoft provider are unaffected.
+`acct` will be refused. Saving the setting fails unless `oauth_oidc_allowed_issuers`
+pins at least one Entra tenant GUID issuer; a stored value without one is ignored
+at boot with a warning (#1402). Other issuers and the dedicated Microsoft provider
+are unaffected.
 
 Issuer email trust is off by default. When enabled, it applies only for an
 allowlisted, validated issuer when `email_verified` is absent; present null or

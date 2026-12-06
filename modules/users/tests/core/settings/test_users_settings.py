@@ -76,6 +76,10 @@ class TestUsersSettingsDbOverrides:
         from users.core.settings import UsersSettings
 
         store = SettingsStore(SettingService(db_session))
+        if field == "oauth_oidc_entra_require_member_claim":
+            # Strict mode needs a pinned Entra tenant issuer (#1402).
+            issuer = "https://login.microsoftonline.com/6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b/v2.0"
+            await store.set_override("users", "oauth_oidc_allowed_issuers", f'["{issuer}"]', "json")
         await store.set_override("users", field, "true", "bool")
 
         cfg = await hydrate_settings(UsersSettings, store, "users")

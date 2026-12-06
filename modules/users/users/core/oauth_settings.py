@@ -141,6 +141,25 @@ class OAuthSettings(DbBackedSettings):
                 )
         return self
 
+    @model_validator(mode="after")
+    def _validate_entra_member_claim(self) -> OAuthSettings:
+        # Strict mode only acts on a pinned Entra tenant issuer; without one it
+        # would silently check nothing (#1402).
+        if self.oauth_oidc_entra_require_member_claim and not any(
+            (tenant := entra_issuer_tenant(issuer)) is not None and is_tenant_guid(tenant)
+            for issuer in self.oauth_oidc_allowed_issuers
+        ):
+            raise field_error(
+                type(self),
+                "oauth_oidc_entra_require_member_claim",
+                "oidc_entra_member_claim",
+                "Requiring the Entra member claim needs an allowed issuer that pins an "
+                "Entra tenant GUID",
+                value=True,
+                related=["oauth_oidc_allowed_issuers"],
+            )
+        return self
+
     # Microsoft Entra ID / Microsoft accounts. tenant: "common" (any work/school
     # or personal account), "organizations" (work/school only), or a tenant GUID
     # to restrict sign-in to a single Entra tenant.
