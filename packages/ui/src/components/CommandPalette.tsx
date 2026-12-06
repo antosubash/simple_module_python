@@ -34,10 +34,12 @@ interface CommandPaletteProps {
 export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
   const returnFocus = useRef<HTMLElement | null>(null);
 
   const changeOpen = useCallback((nextOpen: boolean) => {
     if (nextOpen) {
+      setSearch('');
       returnFocus.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
@@ -97,6 +99,28 @@ export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) 
     return bucketed;
   }, [navItems, accountItems, navigationGroupLabel, accountGroupLabel]);
 
+  const filter = (_value: string, search: string, keywords?: string[]) => {
+    const query = search.trim().toLowerCase();
+    const [group = '', label = ''] = keywords?.map((word) => word.toLowerCase()) ?? [];
+    const wordPrefix = (text: string) => text.startsWith(query) || text.includes(` ${query}`);
+    if (!query || label === query) return 1;
+    if (wordPrefix(label)) return 0.9;
+    if (wordPrefix(group)) return 0.8;
+    // A group query must not admit unrelated fuzzy subsequences from other groups.
+    if (
+      Object.keys(groups).some((name) => wordPrefix(name.toLowerCase())) &&
+      !label.includes(query)
+    )
+      return 0;
+    return defaultFilter(label, query) * 0.7;
+  };
+  // cmdk sorts items within groups; order groups by their best label match too.
+  const rankedGroups = Object.entries(groups).sort(
+    ([a, aItems], [b, bItems]) =>
+      Math.max(...bItems.map((item) => filter('', search, [b, item.label]))) -
+      Math.max(...aItems.map((item) => filter('', search, [a, item.label]))),
+  );
+
   return (
     <>
       <button
@@ -110,7 +134,7 @@ export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) 
       </button>
 
       <CommandDialog
-        filter={(_value, search, keywords) => defaultFilter(keywords?.join(' ') ?? '', search)}
+        filter={filter}
         open={open}
         onOpenChange={changeOpen}
         onCloseAutoFocus={(event) => {
@@ -121,10 +145,14 @@ export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) 
         title={t(keys.ui.command_palette.title)}
         description={t(keys.ui.command_palette.description)}
       >
-        <CommandInput placeholder={t(keys.ui.command_palette.placeholder)} />
+        <CommandInput
+          value={search}
+          onValueChange={setSearch}
+          placeholder={t(keys.ui.command_palette.placeholder)}
+        />
         <CommandList>
           <CommandEmpty>{t(keys.ui.command_palette.empty)}</CommandEmpty>
-          {Object.entries(groups).map(([group, items]) => (
+          {rankedGroups.map(([group, items]) => (
             <CommandGroup key={group} heading={group}>
               {items.map((item) => (
                 <CommandItem

@@ -7,7 +7,7 @@ import { CommandPalette } from './CommandPalette';
 vi.mock('@inertiajs/react', () => ({ router: { visit: vi.fn(), post: vi.fn() } }));
 vi.mock('@simple-module-py/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@simple-module-py/i18n')>()),
-  useT: () => ({ t: (key: string) => key }),
+  useT: () => ({ t: (key: string) => (key === 'ui.nav_groups.account' ? 'Account' : key) }),
 }));
 
 beforeAll(() => {
@@ -223,3 +223,36 @@ it('lets keyboard users select the second child with the same label and group', 
   await user.keyboard('{ArrowDown}{Enter}');
   expect(router.visit).toHaveBeenCalledWith('/events/settings');
 });
+
+it.each([
+  ['settings', ['Settings', 'Settings overview', 'Organisation settings', 'Resettings']],
+  ['Access', ['Users', 'Roles']],
+  ['acc', ['Users', 'Roles', 'API tokens']],
+  ['  Branding  ', ['Branding']],
+  ['brnd', ['Branding', 'Background tasks']],
+])(
+  'ranks and selects matches without fuzzy group leakage for "%s" (#1398)',
+  async (query, expected) => {
+    render(
+      <CommandPalette
+        navItems={[
+          { label: 'Organisation settings', url: '/org', icon: 'settings', group: 'Organisation' },
+          { label: 'Settings overview', url: '/overview', icon: 'settings', group: 'System' },
+          { label: 'Resettings', url: '/reset', icon: 'settings', group: 'Other' },
+          { label: 'Settings', url: '/settings', icon: 'settings', group: 'System' },
+          { label: 'Users', url: '/users', icon: 'users', group: 'Access' },
+          { label: 'Roles', url: '/roles', icon: 'users', group: 'Access' },
+          { label: 'Branding', url: '/branding', icon: 'settings', group: 'Appearance' },
+          { label: 'Background tasks', url: '/tasks', icon: 'settings', group: 'System' },
+        ]}
+        accountItems={[{ label: 'API tokens', url: '/tokens', icon: 'key' }]}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(screen.getByRole('combobox'), query);
+    const options = screen.getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual(expected);
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+  },
+);
