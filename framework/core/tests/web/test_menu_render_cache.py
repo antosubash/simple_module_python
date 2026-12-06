@@ -3,10 +3,6 @@
 from simple_module_core.web.menu import MenuGroup, MenuItem, MenuRegistry, MenuSection
 
 
-def _render(registry: MenuRegistry) -> dict[str, list[dict]]:
-    return registry.get_for_user(is_authenticated=True)
-
-
 def test_sorted_groups_refresh_after_add_group():
     registry = MenuRegistry()
     before = [g.key for g in registry.groups(MenuSection.SIDEBAR)]
@@ -41,7 +37,7 @@ def test_each_group_is_resolved_once_per_render(monkeypatch):
         return original(self, item)
 
     monkeypatch.setattr(MenuRegistry, "resolve_group", counting)
-    _render(registry)
+    registry.get_for_user(is_authenticated=True)
     assert sorted(calls) == sorted(["content", "engagement", "Adhoc A", "Adhoc B", ""])
 
 
