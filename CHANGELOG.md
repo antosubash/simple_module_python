@@ -21,6 +21,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- UI: **behaviour change** — command palette searches trim surrounding spaces, rank exact labels before word-prefix matches, and match group names without unrelated fuzzy results while retaining fuzzy label search (#1398).
+- UI: keep the mobile admin drawer trigger beside page back links, leave a tappable backdrop beside the drawer, and compact its header in landscape to give scrolling navigation more space (#1399).
+
 ## [0.0.53] — 2026-12-05
 
 ### Added

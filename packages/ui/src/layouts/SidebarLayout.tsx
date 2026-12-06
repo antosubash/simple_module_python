@@ -143,6 +143,7 @@ function SidebarShell({ children, menuKey, theme, headerSlot, footerNavSlot }: S
           onOpen={() => setSidebarOpen(true)}
           sidebarOpen={sidebarOpen}
           sidebarId={drawerId}
+          keepMenuTrigger={menuKey === 'adminSidebar'}
         />
 
         {/* Mobile overlay */}
@@ -171,7 +172,7 @@ function SidebarShell({ children, menuKey, theme, headerSlot, footerNavSlot }: S
           {...(sidebarOpen
             ? { role: 'dialog', 'aria-modal': true, 'aria-label': t(keys.ui.sidebar.drawer) }
             : {})}
-          className={`fixed inset-y-0 left-0 z-50 w-full sm:w-72 lg:w-64 ${theme.sidebarBg} flex flex-col border-r border-white/[0.06] transition-transform duration-200 ease-in-out lg:translate-x-0 lg:z-30 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
+          className={`fixed inset-y-0 left-0 z-50 w-[85vw] max-w-80 sm:w-72 lg:w-64 ${theme.sidebarBg} flex flex-col border-r border-white/[0.06] transition-transform duration-200 ease-in-out lg:translate-x-0 lg:z-30 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
         >
           <SidebarBrandRow
             theme={theme}
