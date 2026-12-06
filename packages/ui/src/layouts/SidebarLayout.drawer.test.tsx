@@ -53,6 +53,7 @@ vi.mock('./SidebarUserMenu', () => ({ SidebarUserMenu: () => null }));
 
 import { PageShell } from '../components/PageShell';
 import { AdminLayout } from './AdminLayout';
+import { AuthenticatedLayout } from './AuthenticatedLayout';
 
 function setup() {
   render(
@@ -69,22 +70,19 @@ function setup() {
 }
 
 describe('SidebarLayout mobile drawer', () => {
+  it('preserves the app drawer width and landscape brand row', () => {
+    render(<AuthenticatedLayout>page</AuthenticatedLayout>);
+    const drawer = document.querySelector('aside');
+    expect(drawer).toHaveClass('w-full');
+    expect(drawer).not.toHaveClass('w-[85vw]', 'max-w-80');
+    expect(drawer?.firstElementChild).not.toHaveClass('max-lg:landscape:h-11');
+  });
   // jsdom lays nothing out, so every element would read as invisible to the
   // trap's visibility filter.
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([
       {},
     ] as unknown as DOMRectList);
-  });
-
-  it('is a plain sidebar (no dialog role) until opened', () => {
-    render(
-      <AdminLayout>
-        <p>page</p>
-      </AdminLayout>,
-    );
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.querySelector('aside')?.getAttribute('aria-modal')).toBeNull();
   });
 
   it('opens as a labelled modal dialog and moves focus inside', () => {
@@ -138,6 +136,8 @@ describe('SidebarLayout closed drawer accessibility (#638)', () => {
       </AdminLayout>,
     );
     const drawer = document.querySelector('aside');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(drawer?.getAttribute('aria-modal')).toBeNull();
     expect(drawer).toHaveAttribute('inert');
     expect(drawer).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByRole('link', { name: 'One' })).toBeNull();

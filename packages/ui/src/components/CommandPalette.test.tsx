@@ -242,6 +242,7 @@ it.each([
           { label: 'Settings', url: '/settings', icon: 'settings', group: 'System' },
           { label: 'Users', url: '/users', icon: 'users', group: 'Access' },
           { label: 'Roles', url: '/roles', icon: 'users', group: 'Access' },
+          { label: 'Reaccess', url: '/reaccess', icon: 'key', group: 'Other' },
           { label: 'Branding', url: '/branding', icon: 'settings', group: 'Appearance' },
           { label: 'Background tasks', url: '/tasks', icon: 'settings', group: 'System' },
         ]}
@@ -256,3 +257,41 @@ it.each([
     expect(options[0]).toHaveAttribute('aria-selected', 'true');
   },
 );
+
+it('puts the group holding an exact label first and keeps groups together', async () => {
+  render(
+    <CommandPalette
+      navItems={[
+        { label: 'Settings', url: '/a', icon: 'settings', group: 'A' },
+        { label: 'Settings overview', url: '/overview', icon: 'settings', group: 'A' },
+        { label: 'Settings', url: '/b', icon: 'settings', group: 'B' },
+      ]}
+      accountItems={[]}
+    />,
+  );
+  const user = userEvent.setup();
+  await user.keyboard('{Control>}k{/Control}');
+  await user.type(screen.getByRole('combobox'), 'Settings');
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'Settings',
+    'Settings overview',
+    'Settings',
+  ]);
+  expect(screen.getAllByRole('group')).toHaveLength(2);
+  const input = screen.getByRole('combobox');
+  await user.clear(input);
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'Settings',
+    'Settings overview',
+    'Settings',
+  ]);
+  await user.type(input, '   ');
+  expect(screen.getAllByRole('option')).toHaveLength(3);
+  await user.type(input, 'nonexistent');
+  expect(screen.queryAllByRole('option')).toHaveLength(0);
+  expect(screen.queryAllByRole('group')).toHaveLength(0);
+  await user.clear(input);
+  await user.type(input, '  Settings  ');
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(router.visit).toHaveBeenCalledWith('/overview');
+});

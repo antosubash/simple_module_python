@@ -107,11 +107,7 @@ export function CommandPalette({ navItems, accountItems }: CommandPaletteProps) 
     if (wordPrefix(label)) return 0.9;
     if (wordPrefix(group)) return 0.8;
     // A group query must not admit unrelated fuzzy subsequences from other groups.
-    if (
-      Object.keys(groups).some((name) => wordPrefix(name.toLowerCase())) &&
-      !label.includes(query)
-    )
-      return 0;
+    if (Object.keys(groups).some((name) => wordPrefix(name.toLowerCase()))) return 0;
     return defaultFilter(label, query) * 0.7;
   };
   // cmdk sorts items within groups; order groups by their best label match too.
