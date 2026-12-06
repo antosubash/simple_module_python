@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .menu import MenuGroup, MenuItem, MenuRegistry
+    from .menu import MenuGroup, MenuItem, MenuRegistry, MenuSection
 
 
 class _MenuPayload(dict[str, list[dict]]):
@@ -158,6 +158,14 @@ def apply_overrides(
                 updated.append(replace(item, **changes))
         items = updated
     return items
+
+
+def sorted_groups(registry: MenuRegistry, section: MenuSection) -> list[MenuGroup]:
+    """A section's groups by order, cached until a group is added or overridden (#1400)."""
+    if section not in registry._sorted_groups:
+        members = (g for g in registry._groups.values() if g.section == section)
+        registry._sorted_groups[section] = sorted(members, key=lambda g: g.order)
+    return list(registry._sorted_groups[section])
 
 
 def resolve_group(registry: MenuRegistry, item: MenuItem) -> MenuGroup | None:

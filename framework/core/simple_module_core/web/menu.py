@@ -91,7 +91,6 @@ class MenuRegistry:
 
     def __init__(self) -> None:
         self._groups = {(g.section, g.key): g for g in CANONICAL_GROUPS}
-        # Sorted groups per section; cleared whenever a group is added or changed.
         self._sorted_groups: dict[MenuSection, list[MenuGroup]] = {}
         self._overrides: list[tuple[str | Callable[[MenuItem], bool], bool, dict]] = []
         self._warned_overrides: set[int] = set()
@@ -131,13 +130,9 @@ class MenuRegistry:
         self._sorted_groups.clear()
 
     def groups(self, section: MenuSection) -> list[MenuGroup]:
-        cached = self._sorted_groups.get(section)
-        if cached is None:
-            cached = sorted(
-                (g for g in self._groups.values() if g.section == section), key=lambda g: g.order
-            )
-            self._sorted_groups[section] = cached
-        return list(cached)
+        from ._menu_tree import sorted_groups
+
+        return sorted_groups(self, section)
 
     def resolve_group(self, item: MenuItem) -> MenuGroup | None:
         from ._menu_tree import resolve_group
