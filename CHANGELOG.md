@@ -23,7 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
-- Users: `oauth_oidc_entra_require_member_claim` no longer silently does nothing without an issuer allowlist. Saving it now fails unless `oauth_oidc_allowed_issuers` pins an Entra tenant GUID issuer; a previously stored invalid combination is ignored at boot with a warning naming the setting, and the sign-in gate also applies strict mode when only the flag is set (#1402). **Behaviour change** for apps that enabled strict mode without an allowlist: re-save the settings with the tenant issuer.
+- Users: `oauth_oidc_entra_require_member_claim` no longer silently does nothing without an issuer allowlist. Saving it now fails unless `oauth_oidc_allowed_issuers` pins an Entra tenant GUID issuer; a previously stored invalid combination is ignored at boot with an error log naming the setting, and the sign-in gate also applies strict mode when only the flag is set (#1402). **Behaviour change** for apps that enabled strict mode without an allowlist: re-save the settings with the tenant issuer.
 
 ## [0.0.53] — 2026-12-05
 
