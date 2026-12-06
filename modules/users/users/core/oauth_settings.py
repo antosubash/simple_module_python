@@ -126,35 +126,29 @@ class OAuthSettings(DbBackedSettings):
         return value
 
     @model_validator(mode="after")
-    def _validate_oidc_email_trust(self) -> OAuthSettings:
-        if self.oauth_oidc_trust_email_from_issuer:
-            tenants = [entra_issuer_tenant(issuer) for issuer in self.oauth_oidc_allowed_issuers]
-            if not tenants or any(t is not None and not is_tenant_guid(t) for t in tenants):
-                raise field_error(
-                    type(self),
-                    "oauth_oidc_trust_email_from_issuer",
-                    "oidc_issuer_trust",
-                    "OIDC email trust requires allowed issuers; Entra issuers must pin "
-                    "single work/school tenant GUIDs",
-                    value=True,
-                    related=["oauth_oidc_allowed_issuers"],
-                )
-        return self
-
-    @model_validator(mode="after")
-    def _validate_entra_member_claim(self) -> OAuthSettings:
-        # Strict mode only acts on a pinned Entra tenant issuer; without one it
-        # would silently check nothing (#1402).
+    def _validate_oidc_issuer_policy(self) -> OAuthSettings:
+        """Issuer-dependent OIDC options need a suitable allowlist (#1402)."""
+        tenants = [entra_issuer_tenant(issuer) for issuer in self.oauth_oidc_allowed_issuers]
+        if self.oauth_oidc_trust_email_from_issuer and (
+            not tenants or any(t is not None and not is_tenant_guid(t) for t in tenants)
+        ):
+            raise field_error(
+                type(self),
+                "oauth_oidc_trust_email_from_issuer",
+                "oidc_issuer_trust",
+                "OIDC email trust requires allowed issuers; Entra issuers must pin "
+                "single work/school tenant GUIDs",
+                value=True,
+                related=["oauth_oidc_allowed_issuers"],
+            )
         if self.oauth_oidc_entra_require_member_claim and not any(
-            (tenant := entra_issuer_tenant(issuer)) is not None and is_tenant_guid(tenant)
-            for issuer in self.oauth_oidc_allowed_issuers
+            t is not None and is_tenant_guid(t) for t in tenants
         ):
             raise field_error(
                 type(self),
                 "oauth_oidc_entra_require_member_claim",
                 "oidc_entra_member_claim",
-                "Requiring the Entra member claim needs an allowed issuer that pins an "
-                "Entra tenant GUID",
+                "Requiring the Entra member claim needs an allowed issuer pinning a tenant GUID",
                 value=True,
                 related=["oauth_oidc_allowed_issuers"],
             )
