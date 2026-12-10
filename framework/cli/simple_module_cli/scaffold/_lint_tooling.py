@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-# Pin new apps to the ty minor series this repo is tested on so rule changes
-# cannot break a freshly scaffolded app's ``make lint``.
+# Limit new apps to the ty minor series this repo is tested on so minor/major
+# upgrades are checked before reaching freshly scaffolded apps.
 # ``test_scaffold_lint_tooling.py`` fails once ``uv.lock`` moves past it.
 TY_REQUIREMENT = "ty>=1.3.0,<1.4.0"
 
