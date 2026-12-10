@@ -126,19 +126,32 @@ class OAuthSettings(DbBackedSettings):
         return value
 
     @model_validator(mode="after")
-    def _validate_oidc_email_trust(self) -> OAuthSettings:
-        if self.oauth_oidc_trust_email_from_issuer:
-            tenants = [entra_issuer_tenant(issuer) for issuer in self.oauth_oidc_allowed_issuers]
-            if not tenants or any(t is not None and not is_tenant_guid(t) for t in tenants):
-                raise field_error(
-                    type(self),
-                    "oauth_oidc_trust_email_from_issuer",
-                    "oidc_issuer_trust",
-                    "OIDC email trust requires allowed issuers; Entra issuers must pin "
-                    "single work/school tenant GUIDs",
-                    value=True,
-                    related=["oauth_oidc_allowed_issuers"],
-                )
+    def _validate_oidc_issuer_policy(self) -> OAuthSettings:
+        """Issuer-dependent OIDC options need a suitable allowlist (#1402)."""
+        tenants = [entra_issuer_tenant(issuer) for issuer in self.oauth_oidc_allowed_issuers]
+        if self.oauth_oidc_trust_email_from_issuer and (
+            not tenants or any(t is not None and not is_tenant_guid(t) for t in tenants)
+        ):
+            raise field_error(
+                type(self),
+                "oauth_oidc_trust_email_from_issuer",
+                "oidc_issuer_trust",
+                "OIDC email trust requires allowed issuers; Entra issuers must pin "
+                "single work/school tenant GUIDs",
+                value=True,
+                related=["oauth_oidc_allowed_issuers"],
+            )
+        if self.oauth_oidc_entra_require_member_claim and not any(
+            t is not None and is_tenant_guid(t) for t in tenants
+        ):
+            raise field_error(
+                type(self),
+                "oauth_oidc_entra_require_member_claim",
+                "oidc_entra_member_claim",
+                "Requiring the Entra member claim needs an allowed issuer pinning a tenant GUID",
+                value=True,
+                related=["oauth_oidc_allowed_issuers"],
+            )
         return self
 
     # Microsoft Entra ID / Microsoft accounts. tenant: "common" (any work/school
