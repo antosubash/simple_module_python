@@ -20,7 +20,7 @@ const THEME = {
 function AdminBadge() {
   const { t } = useT();
   return (
-    <div className="shrink-0 px-3 pt-4 pb-2">
+    <div className="shrink-0 px-3 pt-4 pb-2 max-lg:landscape:py-0">
       <Link
         href="/admin"
         className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-primary-500/10 border border-primary-500/20 transition-colors hover:bg-primary-500/20 max-lg:min-h-11 pointer-coarse:min-h-11"

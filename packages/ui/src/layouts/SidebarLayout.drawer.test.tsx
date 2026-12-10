@@ -51,12 +51,16 @@ vi.mock('../components/LocaleSwitcher', () => ({
 }));
 vi.mock('./SidebarUserMenu', () => ({ SidebarUserMenu: () => null }));
 
+import { PageShell } from '../components/PageShell';
 import { AdminLayout } from './AdminLayout';
+import { AuthenticatedLayout } from './AuthenticatedLayout';
 
 function setup() {
   render(
     <AdminLayout>
-      <p>page</p>
+      <PageShell title="Settings" back="/admin">
+        page
+      </PageShell>
     </AdminLayout>,
   );
   const trigger = screen.getByRole('button', { name: 'open' });
@@ -66,6 +70,13 @@ function setup() {
 }
 
 describe('SidebarLayout mobile drawer', () => {
+  it('preserves the app drawer width and landscape brand row', () => {
+    render(<AuthenticatedLayout>page</AuthenticatedLayout>);
+    const drawer = document.querySelector('aside');
+    expect(drawer).toHaveClass('w-full');
+    expect(drawer).not.toHaveClass('w-[85vw]', 'max-w-80');
+    expect(drawer?.firstElementChild).not.toHaveClass('max-lg:landscape:h-11');
+  });
   // jsdom lays nothing out, so every element would read as invisible to the
   // trap's visibility filter.
   beforeEach(() => {
@@ -74,22 +85,24 @@ describe('SidebarLayout mobile drawer', () => {
     ] as unknown as DOMRectList);
   });
 
-  it('is a plain sidebar (no dialog role) until opened', () => {
-    render(
-      <AdminLayout>
-        <p>page</p>
-      </AdminLayout>,
-    );
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.querySelector('aside')?.getAttribute('aria-modal')).toBeNull();
-  });
-
   it('opens as a labelled modal dialog and moves focus inside', () => {
     setup();
     const dialog = screen.getByRole('dialog');
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     expect(dialog.getAttribute('aria-label')).toBeTruthy();
     expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  it('leaves room for the backdrop and closes when it is tapped (#1399)', () => {
+    const trigger = setup();
+    const dialog = screen.getByRole('dialog');
+    // jsdom has no layout: check the width constraint as well as dismissal.
+    expect(dialog).toHaveClass('w-[85vw]', 'max-w-80');
+    const [backdrop] = screen.getAllByRole('button', { name: 'close' });
+    expect(dialog).not.toContainElement(backdrop);
+    fireEvent.click(backdrop);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(trigger).toHaveFocus();
   });
 
   it('closes on Escape and returns focus to the trigger', () => {
@@ -123,6 +136,8 @@ describe('SidebarLayout closed drawer accessibility (#638)', () => {
       </AdminLayout>,
     );
     const drawer = document.querySelector('aside');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(drawer?.getAttribute('aria-modal')).toBeNull();
     expect(drawer).toHaveAttribute('inert');
     expect(drawer).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByRole('link', { name: 'One' })).toBeNull();
