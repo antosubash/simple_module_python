@@ -21,6 +21,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- Menus: `get_for_user` resolves each menu group once per render and computes ad-hoc group order in one pass, and `MenuRegistry.groups()` caches its sorted list (cleared by `add_group` / `override_group`). Menu rendering benchmarks are about 2.7× faster at ~70 items and 7× faster at ~470 items (#1400).
+
 ### Fixed
 
 - Users: `oauth_oidc_entra_require_member_claim` no longer silently does nothing without an issuer allowlist. Saving it now fails unless `oauth_oidc_allowed_issuers` pins an Entra tenant GUID issuer; a previously stored invalid combination is ignored at boot with an error log naming the setting, and the sign-in gate also applies strict mode when only the flag is set (#1402). **Behaviour change** for apps that enabled strict mode without an allowlist: re-save the settings with the tenant issuer.
