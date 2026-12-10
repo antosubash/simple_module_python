@@ -17,6 +17,7 @@ interface MobileBarProps {
   onOpen: () => void;
   sidebarOpen: boolean;
   sidebarId: string;
+  keepMenuTrigger?: boolean;
 }
 
 // 44px is the phone hit-target floor; the bar itself is 56px, so the controls
@@ -44,7 +45,7 @@ function ActionSlot({ action }: { action: PageMobileAction }) {
  *
  * Split out of `SidebarLayout` to keep that file within the repo's 300-line
  * cap. It carries what the deck's phone frames carry and nothing else: a way
- * back (the drawer, or the page's own parent), the page's name, and the one
+ * back (the drawer and/or the page's own parent), the page's name, and the one
  * action that page considers primary. The brand lives in the drawer header —
  * repeating it here spent the only line of text on the screen restating what
  * the user already knows they are inside of.
@@ -57,6 +58,7 @@ export function MobileBar({
   onOpen,
   sidebarOpen,
   sidebarId,
+  keepMenuTrigger = false,
 }: MobileBarProps): React.ReactElement {
   const { t } = useT();
   const chrome = usePageChrome(currentUrl);
@@ -66,15 +68,16 @@ export function MobileBar({
     <div
       className={`sticky top-0 z-40 flex h-[var(--app-chrome-h)] items-center gap-3 ${theme.sidebarBg} px-4 lg:hidden`}
     >
-      {chrome?.back ? (
+      {chrome?.back && (
         <Link
           href={chrome.back}
           aria-label={t(keys.ui.sidebar.back)}
-          className={`${TAP} -ml-2 inline-flex items-center justify-center rounded-md text-sidebar-icon transition-colors hover:bg-white/10 hover:text-white ${SIDEBAR_ICON_FOCUS}`}
+          className={`${TAP} shrink-0 -ml-2 inline-flex items-center justify-center rounded-md text-sidebar-icon transition-colors hover:bg-white/10 hover:text-white ${SIDEBAR_ICON_FOCUS}`}
         >
           <ChevronLeft aria-hidden="true" className="h-6 w-6" strokeWidth={1.8} />
         </Link>
-      ) : (
+      )}
+      {(!chrome?.back || keepMenuTrigger) && (
         <Button
           variant="ghost"
           size="icon-sm"
@@ -82,7 +85,7 @@ export function MobileBar({
           aria-expanded={sidebarOpen}
           aria-controls={sidebarId}
           aria-label={t(keys.ui.sidebar.open)}
-          className={`${TAP} -ml-2 text-sidebar-icon hover:bg-white/10 hover:text-white ${SIDEBAR_ICON_FOCUS}`}
+          className={`${TAP} shrink-0 -ml-2 text-sidebar-icon hover:bg-white/10 hover:text-white ${SIDEBAR_ICON_FOCUS}`}
         >
           <Menu aria-hidden="true" className="h-6 w-6" strokeWidth={1.8} />
         </Button>
@@ -98,7 +101,7 @@ export function MobileBar({
         {chrome?.title ?? appName}
       </span>
 
-      <div className="ml-auto flex items-center">
+      <div className="ml-auto flex shrink-0 items-center">
         {action ? (
           <ActionSlot action={action} />
         ) : (

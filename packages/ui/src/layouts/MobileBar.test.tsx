@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-const URL = '/admin/background-tasks/7';
+let URL = '/admin/background-tasks/7';
 
 vi.mock('@inertiajs/react', () => ({
   usePage: () => ({ url: URL, props: {} }),
@@ -53,6 +53,7 @@ function bar(extra: Partial<React.ComponentProps<typeof MobileBar>> = {}) {
       onOpen={() => {}}
       sidebarOpen={false}
       sidebarId="test-sidebar"
+      keepMenuTrigger
       {...extra}
     />
   );
@@ -79,21 +80,40 @@ describe('MobileBar', () => {
     expect(screen.queryByText('Acme Admin')).toBeNull();
   });
 
-  it('swaps the hamburger for a back link when the page declares one', () => {
+  it.each(['/admin/users/', '/admin/background-tasks/7'])(
+    'keeps the drawer trigger beside a declared back link on %s (#1399)',
+    (url) => {
+      URL = url;
+      const onOpen = vi.fn();
+      render(
+        <PageHeadingProvider>
+          <Page
+            heading={{ title: 'generate_thumbnail', back: '/admin/background-tasks', mono: true }}
+          />
+          {bar({ onOpen })}
+        </PageHeadingProvider>,
+      );
+      expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute(
+        'href',
+        '/admin/background-tasks',
+      );
+      const trigger = screen.getByRole('button', { name: 'Open sidebar' });
+      expect(trigger).toHaveClass('min-h-11', 'min-w-11');
+      fireEvent.click(trigger);
+      expect(onOpen).toHaveBeenCalledOnce();
+      expect(screen.getByText('generate_thumbnail')).toHaveClass('font-mono');
+    },
+  );
+
+  it('keeps the existing app-shell back-link behavior', () => {
     render(
       <PageHeadingProvider>
-        <Page
-          heading={{ title: 'generate_thumbnail', back: '/admin/background-tasks', mono: true }}
-        />
-        {bar()}
+        <Page heading={{ title: 'Details', back: '/files' }} />
+        {bar({ keepMenuTrigger: false })}
       </PageHeadingProvider>,
     );
-    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute(
-      'href',
-      '/admin/background-tasks',
-    );
+    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/files');
     expect(screen.queryByRole('button', { name: 'Open sidebar' })).toBeNull();
-    expect(screen.getByText('generate_thumbnail')).toHaveClass('font-mono');
   });
 
   it('renders the page’s mobile action instead of the avatar', () => {
