@@ -17,41 +17,52 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _default_app_lock = threading.Lock()
-_default_app_owners: list[Any] = []
+_default_app_owners: list[tuple[Any, int]] = []
 _base_default_app: Any = None
-_base_current_app: Any = None
+_thread_base_current: dict[int, Any] = {}
 
 
 def _push_default_app(celery_app: Any, *, previous_current: Any) -> None:
     """Install *celery_app* as Celery's process-wide default while tracking live owners."""
-    global _base_default_app, _base_current_app
+    global _base_default_app
     from celery import _state
 
+    tid = threading.get_ident()
     with _default_app_lock:
         if not _default_app_owners:
             _base_default_app = _state.default_app
-            _base_current_app = previous_current
-        _default_app_owners.append(celery_app)
+        if tid not in _thread_base_current:
+            _thread_base_current[tid] = previous_current
+        _default_app_owners.append((celery_app, tid))
         celery_app.set_default()
 
 
 def _pop_default_app(celery_app: Any) -> None:
-    """Remove *celery_app* from live owners and restore default + thread-local current app."""
-    global _base_default_app, _base_current_app
+    """Remove *celery_app* from live owners and restore default + per-thread current app."""
+    global _base_default_app
     from celery import _state
 
+    current_tid = threading.get_ident()
     with _default_app_lock:
-        if celery_app in _default_app_owners:
-            _default_app_owners.remove(celery_app)
+        owner_tid: int | None = None
+        for idx, (app, tid) in enumerate(_default_app_owners):
+            if app is celery_app:
+                owner_tid = tid
+                _default_app_owners.pop(idx)
+                break
         if _state.default_app is celery_app:
-            fallback = _default_app_owners[-1] if _default_app_owners else _base_default_app
+            fallback = _default_app_owners[-1][0] if _default_app_owners else _base_default_app
             _state.set_default_app(fallback)
         if _state._tls.current_app is celery_app:
-            fallback_current = _default_app_owners[-1] if _default_app_owners else _base_current_app
+            same_thread_live = [app for app, tid in _default_app_owners if tid == current_tid]
+            fallback_current = (
+                same_thread_live[-1] if same_thread_live else _thread_base_current.get(current_tid)
+            )
             _state._set_current_app(fallback_current)
+        if owner_tid is not None and not any(tid == owner_tid for _, tid in _default_app_owners):
+            _thread_base_current.pop(owner_tid, None)
         if not _default_app_owners:
             _base_default_app = None
-            _base_current_app = None
 
 
 async def startup(app: FastAPI, module_name: str) -> None:

@@ -187,3 +187,41 @@ async def test_cancelled_startup_and_shutdown_restore_default_app(
         _state.set_default_app(prev_default)
         _state._set_current_app(prev_current)
         prior.close()
+
+
+def test_overlapping_hosts_on_separate_threads_restore_each_threads_current_app() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    prev_current = _state._tls.current_app
+    prev_default = _state.default_app
+    base_default = TenantCelery("base-default", broker="memory://", set_as_current=False)
+    created: list[Celery] = []
+
+    def _start(label: str) -> tuple[Celery, Celery]:
+        prior_tls = TenantCelery(f"{label}-prior", broker="memory://", set_as_current=False)
+        prior_tls.set_current()
+        host = TenantCelery(f"{label}-host", broker="memory://")
+        lifecycle_mod._push_default_app(host, previous_current=prior_tls)
+        created.extend([prior_tls, host])
+        return prior_tls, host
+
+    try:
+        base_default.set_default()
+        with ThreadPoolExecutor(1) as t1, ThreadPoolExecutor(1) as t2:
+            prior_a, host_a = t1.submit(_start, "a").result()
+            prior_b, host_b = t2.submit(_start, "b").result()
+
+            t2.submit(lifecycle_mod._pop_default_app, host_b).result()
+            assert t2.submit(current_app._get_current_object).result() is prior_b
+            assert _other_thread_app() is host_a
+
+            t1.submit(lifecycle_mod._pop_default_app, host_a).result()
+            assert t1.submit(current_app._get_current_object).result() is prior_a
+            assert t2.submit(current_app._get_current_object).result() is prior_b
+            assert _other_thread_app() is base_default
+    finally:
+        _state.set_default_app(prev_default)
+        _state._set_current_app(prev_current)
+        for app in created:
+            app.close()
+        base_default.close()

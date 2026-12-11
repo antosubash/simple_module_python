@@ -62,7 +62,16 @@ def resolve_publish_target(task: Any, *, current_app_ref: Any) -> tuple[Any, Any
             type_app = _unwrap_proxy(getattr(concrete_type, "app", None))
             if type_app is not None:
                 return resolved_task, type_app
-        return resolved_task, _unwrap_proxy(resolved_task.app)
+        celery_app = _unwrap_proxy(resolved_task.app)
+        # Celery caches ``_apply_async`` on a Signature after first dispatch,
+        # pinning it to that prior app's ``send_task`` even when reused under a
+        # different current app. Cloning an unbound signature clears that cache.
+        if (
+            getattr(resolved_task, "_app", None) is None
+            and "_apply_async" in resolved_task.__dict__
+        ):
+            resolved_task = resolved_task.clone()
+        return resolved_task, celery_app
 
     return resolved_task, _unwrap_proxy(getattr(resolved_task, "app", None))
 

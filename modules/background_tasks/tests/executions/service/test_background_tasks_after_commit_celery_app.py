@@ -35,18 +35,6 @@ def _make_app(
 
 
 @contextmanager
-def _restore_celery_state() -> Generator[None]:
-    """Snapshot and restore thread-local and process-wide Celery app slots separately."""
-    prev_current = _state._tls.current_app
-    prev_default = _state.default_app
-    try:
-        yield
-    finally:
-        _state.set_default_app(prev_default)
-        _state._set_current_app(prev_current)
-
-
-@contextmanager
 def _broker_queues(app: Celery, *names: str) -> Generator[tuple[Any, ...]]:
     """Open Kombu SimpleQueues on *app*'s broker, purging and closing them on exit."""
     with app.connection_for_read() as conn, ExitStack() as stack:
@@ -62,26 +50,26 @@ def _broker_queues(app: Celery, *names: str) -> Generator[tuple[Any, ...]]:
 def isolated_celery_apps(monkeypatch: pytest.MonkeyPatch):
     """Install a fallback default_app and a separate configured current_app."""
     monkeypatch.setattr(_state, "_on_app_finalizers", set(_state._on_app_finalizers))
+    prev_current, prev_default = _state._tls.current_app, _state.default_app
     created: list[Celery] = []
 
     def setup(*, fallback_broker: str = "amqp://127.0.0.1:1//") -> tuple[TenantCelery, str]:
         fallback = Celery("fallback-default", broker=fallback_broker, set_as_current=False)
         fallback.conf.update(task_always_eager=False, task_default_queue="celery")
         fallback.set_default()
-        created.append(fallback)
-
         custom_queue = f"custom-{uuid4()}"
         configured = _make_app("configured-app", queue=custom_queue)
         configured.set_current()
-        created.append(configured)
+        created.extend([fallback, configured])
         return configured, custom_queue
 
-    with _restore_celery_state():
-        try:
-            yield setup
-        finally:
-            for app in created:
-                app.close()
+    try:
+        yield setup
+    finally:
+        _state.set_default_app(prev_default)
+        _state._set_current_app(prev_current)
+        for app in created:
+            app.close()
 
 
 async def _commit_and_drain(db_session: RequestSession, *, managed: bool) -> None:
@@ -281,3 +269,30 @@ async def test_immutable_chain_preserves_immutability_and_does_not_mutate_childr
         msg.ack()
         assert child1._app is None
         assert child2._app is None
+
+
+async def test_reused_unbound_signature_uses_new_current_app_routing(
+    db_session: RequestSession, isolated_celery_apps: Any
+) -> None:
+    app_a, queue_a = isolated_celery_apps(fallback_broker="amqp://127.0.0.1:1//")
+    queue_b = f"reused-b-{uuid4()}"
+    app_b = _make_app("reused-b", queue=queue_b)
+    sig = signature("orders.reused", args=(5,))
+    try:
+        # First dispatch under app_a populates Celery's cached _apply_async.
+        with _broker_queues(app_a, queue_a) as (qa,):
+            sig.apply_async()
+            qa.get(block=False).ack()
+        # Reusing the same unbound signature under app_b must route to queue_b.
+        app_b.set_current()
+        with _broker_queues(app_b, queue_b, queue_a) as (qb, qa):
+            task_id = enqueue_after_commit(db_session, sig)
+            await _commit_and_drain(db_session, managed=True)
+            msg = qb.get(block=False)
+            assert msg.headers["id"] == task_id
+            assert msg.payload[0] == [5]
+            msg.ack()
+            with pytest.raises(Empty):
+                qa.get(block=False)
+    finally:
+        app_b.close()
