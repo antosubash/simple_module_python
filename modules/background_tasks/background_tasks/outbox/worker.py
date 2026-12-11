@@ -22,8 +22,10 @@ both.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from simple_module_core.eventing.events import EventBus
@@ -32,14 +34,19 @@ from simple_module_db.models.listeners import attach_session_listeners
 from simple_module_db.queries.principals import bind_principal_registry
 from simple_module_db.scoping.query_filter import bind_engine_policy
 from simple_module_db.scoping.tenant_cleanup import register_tenant_cleanup
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from background_tasks.core import sync_db
 from background_tasks.core.constants import MODULE_NAME
 from background_tasks.core.settings import BackgroundTasksSettings
 from background_tasks.outbox.claim import OutboxPolicy
 from background_tasks.outbox.dispatch import dispatch
-from background_tasks.outbox.loop import run_on_worker_loop, stop_worker_loop, worker_loop_cache
+from background_tasks.outbox.loop import (
+    is_on_worker_loop,
+    run_on_worker_loop,
+    stop_worker_loop,
+    worker_loop_cache,
+)
 from background_tasks.outbox.transport import WorkerOutboxTransport
 from background_tasks.worker.principals import configure_principals, principal_revision
 
@@ -51,6 +58,7 @@ _bus: EventBus | None = None
 _bus_override: EventBus | None = None
 _OUTBOX_POOL_SIZE = 1
 _OUTBOX_MAX_OVERFLOW = 2
+_pending_disposals: set[asyncio.Task[None]] = set()
 
 
 def worker_session_factory() -> async_sessionmaker[Any]:
@@ -96,9 +104,31 @@ def worker_session_factory() -> async_sessionmaker[Any]:
     return state.session_factory
 
 
+def run_with_worker_session[T](
+    make: Callable[[async_sessionmaker[AsyncSession]], Awaitable[T]],
+) -> T:
+    """Acquire the calling thread's session factory and run ``make(factory)`` on its loop."""
+    factory = worker_session_factory()
+    return run_on_worker_loop(lambda: make(factory))
+
+
+def _finish_disposal(task: asyncio.Task[None]) -> None:
+    _pending_disposals.discard(task)
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        logger.warning(
+            "outbox: disposing a reconfigured worker engine failed",
+            exc_info=(type(exc), exc, exc.__traceback__),
+        )
+
+
 def _dispose_soon(engine: AsyncEngine) -> None:
     try:
-        run_on_worker_loop(engine.dispose)
+        if is_on_worker_loop():
+            task = asyncio.get_running_loop().create_task(engine.dispose())
+            _pending_disposals.add(task)
+            task.add_done_callback(_finish_disposal)
+        else:
+            run_on_worker_loop(engine.dispose)
     except Exception:
         logger.warning("outbox: disposing a reconfigured worker engine failed", exc_info=True)
 
@@ -181,9 +211,8 @@ def load_policy() -> OutboxPolicy:
 def run_dispatch(ids: list[str] | None) -> dict[str, int]:
     """Body of the ``dispatch_outbox`` (``ids``) and ``sweep_outbox`` (``None``) tasks."""
     policy = load_policy()
-    factory = worker_session_factory()
     bus = worker_bus()
-    result = run_on_worker_loop(lambda: dispatch(factory, bus, policy, ids=ids))
+    result = run_with_worker_session(lambda factory: dispatch(factory, bus, policy, ids=ids))
     summary = result.as_dict()
     if any(summary.values()):
         logger.info("outbox.dispatch %s", summary)

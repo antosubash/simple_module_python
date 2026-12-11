@@ -12,9 +12,16 @@ import asyncio
 import threading
 import time
 
+import pytest
 from background_tasks.core import sync_db
 from background_tasks.outbox import worker as outbox_worker
 from background_tasks.outbox.loop import run_on_worker_loop, stop_worker_loop
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+
+def _outbox_loop_threads() -> list[threading.Thread]:
+    return [t for t in threading.enumerate() if t.name == "outbox-loop" and t.is_alive()]
 
 
 def _in_threads(n: int, body) -> tuple[float, list]:
@@ -92,3 +99,95 @@ def test_outbox_engine_keeps_its_own_small_pool(sync_sqlite, monkeypatch):
     finally:
         outbox_worker.reset_worker_state()
     assert (seen["pool_size"], seen["max_overflow"]) == (1, 2)
+
+
+def test_worker_session_factory_inside_run_on_worker_loop_reuses_loop_and_engine(sync_sqlite):
+    outbox_worker.reset_worker_state()
+    assert _outbox_loop_threads() == []
+
+    async def get_factory():
+        factory = outbox_worker.worker_session_factory()
+        async with factory() as db:
+            value = (await db.execute(text("SELECT 1"))).scalar_one()
+        return value, factory
+
+    try:
+        value, inside_factory = run_on_worker_loop(get_factory)
+        assert value == 1
+        assert len(_outbox_loop_threads()) == 1
+        outside_factory = outbox_worker.worker_session_factory()
+        assert inside_factory is outside_factory
+        assert len(_outbox_loop_threads()) == 1
+    finally:
+        outbox_worker.reset_worker_state()
+    assert _outbox_loop_threads() == []
+
+
+def test_run_with_worker_session_reuses_loop_and_returns_result(sync_sqlite):
+    outbox_worker.reset_worker_state()
+    assert _outbox_loop_threads() == []
+
+    async def job(factory):
+        async with factory() as db:
+            value = (await db.execute(text("SELECT 1 + 1"))).scalar_one()
+        return value, factory
+
+    try:
+        value, used_factory = outbox_worker.run_with_worker_session(job)
+        assert value == 2
+        assert used_factory is outbox_worker.worker_session_factory()
+        assert len(_outbox_loop_threads()) == 1
+    finally:
+        outbox_worker.reset_worker_state()
+    assert _outbox_loop_threads() == []
+
+
+def test_nested_run_on_worker_loop_raises_without_spawning_second_thread():
+    stop_worker_loop()
+    assert _outbox_loop_threads() == []
+
+    async def nested() -> None:
+        run_on_worker_loop(lambda: asyncio.sleep(0))
+
+    try:
+        with pytest.raises(RuntimeError, match="outbox loop itself"):
+            run_on_worker_loop(nested)
+        assert len(_outbox_loop_threads()) == 1
+    finally:
+        stop_worker_loop()
+    assert _outbox_loop_threads() == []
+
+
+def test_reconfigured_worker_session_factory_inside_loop_disposes_old_engine(
+    sync_sqlite, monkeypatch
+):
+    outbox_worker.reset_worker_state()
+    disposed = threading.Event()
+    options = {"pool_timeout": 30}
+    monkeypatch.setattr(sync_db, "database_options", lambda: dict(options))
+
+    try:
+        first_factory = outbox_worker.worker_session_factory()
+        old_engine = outbox_worker.worker_loop_cache()[outbox_worker._ENGINE_KEY][2]
+        real_dispose = AsyncEngine.dispose
+
+        async def spy_dispose(self, *args, **kwargs):
+            await real_dispose(self, *args, **kwargs)
+            if self is old_engine:
+                disposed.set()
+
+        monkeypatch.setattr(AsyncEngine, "dispose", spy_dispose)
+        options["pool_timeout"] = 45
+
+        async def reacquire():
+            new_factory = outbox_worker.worker_session_factory()
+            await asyncio.sleep(0)
+            return new_factory
+
+        second_factory = run_on_worker_loop(reacquire)
+        assert second_factory is not first_factory
+        assert disposed.wait(timeout=5)
+        assert len(_outbox_loop_threads()) == 1
+    finally:
+        outbox_worker.reset_worker_state()
+    assert _outbox_loop_threads() == []

@@ -50,6 +50,7 @@ class _LoopThread:
         self.thread.start()
 
     def _run(self) -> None:
+        _local.runner = self
         asyncio.set_event_loop(self.loop)
         self.loop.run_forever()
 
@@ -78,8 +79,19 @@ def _current() -> _LoopThread:
     return runner
 
 
+def is_on_worker_loop() -> bool:
+    """Return whether the calling thread is a live outbox worker loop thread."""
+    runner: _LoopThread | None = getattr(_local, "runner", None)
+    return (
+        runner is not None
+        and not runner.stopped
+        and runner.pid == os.getpid()
+        and threading.current_thread() is runner.thread
+    )
+
+
 def worker_loop_cache() -> dict[str, Any]:
-    """State tied to the calling thread's loop (its engine lives here)."""
+    """State tied to the calling thread's loop (or the running outbox loop itself)."""
     return _current().cache
 
 
@@ -127,4 +139,4 @@ def stop_worker_loop(
         runner.stop()
 
 
-__all__ = ["run_on_worker_loop", "stop_worker_loop", "worker_loop_cache"]
+__all__ = ["is_on_worker_loop", "run_on_worker_loop", "stop_worker_loop", "worker_loop_cache"]
