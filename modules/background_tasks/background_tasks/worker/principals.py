@@ -7,6 +7,7 @@ from collections.abc import Collection
 from typing import Any
 
 from simple_module_core.access.principals import PrincipalRegistry, build_principal_registry
+from simple_module_core.access.tenancy import resolve_tenant_member_ids
 from simple_module_core.access.user_directory import UserDirectory
 from simple_module_core.modules.discovery import (
     discover_modules,
@@ -48,36 +49,44 @@ def principal_revision() -> int:
 def worker_principal_registry() -> PrincipalRegistry:
     """Build or return the cached :class:`PrincipalRegistry` without a FastAPI app."""
     global _cached_registry
-    with _lock:
-        if _app_registry is not None:
-            return _app_registry
-        revision = _revision
-        host_settings = _host_settings
-        if (
-            _cached_registry is not None
-            and _cached_registry[0] == revision
-            and _cached_registry[1] is host_settings
-        ):
-            return _cached_registry[2]
-
     from simple_module_hosting import merge_host_settings
 
-    settings = (
-        host_settings
-        if host_settings is not None
-        else merge_host_settings(provision_secret_key=False)
-    )
-    strict = not settings.is_development
-    modules = discover_modules(enabled=settings.modules_enabled, strict=strict)
-    modules = select_auth_provider(modules, settings.auth_provider, strict=strict)
-    modules = topological_sort(modules, strict=strict)
-    registry = build_principal_registry(modules, settings)
-    with _lock:
-        if _app_registry is not None:
-            return _app_registry
-        if _revision == revision and _host_settings is host_settings:
+    while True:
+        with _lock:
+            if _app_registry is not None:
+                return _app_registry
+            revision = _revision
+            host_settings = _host_settings
+            if (
+                _cached_registry is not None
+                and _cached_registry[0] == revision
+                and _cached_registry[1] is host_settings
+            ):
+                return _cached_registry[2]
+
+        settings = (
+            host_settings
+            if host_settings is not None
+            else merge_host_settings(provision_secret_key=False)
+        )
+        strict = not settings.is_development
+        modules = discover_modules(enabled=settings.modules_enabled, strict=strict)
+        modules = select_auth_provider(modules, settings.auth_provider, strict=strict)
+        modules = topological_sort(modules, strict=strict)
+        registry = build_principal_registry(modules, settings)
+        with _lock:
+            if _app_registry is not None:
+                return _app_registry
+            if _revision != revision or _host_settings is not host_settings:
+                continue
+            if (
+                _cached_registry is not None
+                and _cached_registry[0] == revision
+                and _cached_registry[1] is host_settings
+            ):
+                return _cached_registry[2]
             _cached_registry = (revision, host_settings, registry)
-    return registry
+            return registry
 
 
 def worker_user_directory() -> UserDirectory:
@@ -102,9 +111,6 @@ async def worker_tenant_member_ids(
     constructing a FastAPI app (#1396). ``user_ids=None`` requests all members
     of *tenant_id*.
     """
-    check = worker_principal_registry().tenant_members
-    if check is None:
-        return None
-    if user_ids is not None and not user_ids:
-        return set()
-    return set(await check(db, tenant_id, user_ids))
+    return await resolve_tenant_member_ids(
+        worker_principal_registry().tenant_members, db, tenant_id, user_ids
+    )

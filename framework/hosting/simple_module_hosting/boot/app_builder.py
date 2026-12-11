@@ -8,12 +8,9 @@ from collections.abc import Callable, Iterable
 from fastapi import APIRouter, FastAPI
 from simple_module_core import CspSourceRegistry
 from simple_module_core.access.permissions import PermissionRegistry
-from simple_module_core.access.principals import build_principal_registry
 from simple_module_core.access.resources import ResourceTypeRegistry
-from simple_module_core.access.user_directory import get_user_directory
 from simple_module_core.eventing.events import EventBus
 from simple_module_core.eventing.invalidation import InvalidationBus
-from simple_module_core.modules.app_state import get_tenant_members
 from simple_module_core.modules.discovery import (
     discover_modules,
     select_auth_provider,
@@ -30,7 +27,6 @@ from simple_module_core.web.menu import MenuRegistry
 from simple_module_core.web.public_routes import PublicRouteRegistry
 from simple_module_core.web.setup_steps import SetupRegistry
 from simple_module_db.engine.session import DatabaseState
-from simple_module_db.queries.principals import bind_principal_registry
 from simple_module_db.scoping.tenant_cleanup import register_tenant_cleanup
 
 from simple_module_hosting.admin_overview import mount_admin_overview
@@ -46,10 +42,12 @@ from simple_module_hosting.boot._lifespan import build_lifespan
 from simple_module_hosting.boot._module_routes import wire_fallback_routes
 from simple_module_hosting.boot._phase_helpers import (
     attach_public_routes,
+    bind_app_principals,
     install_inner_middleware,
     install_middleware,
     mount_module_static_dirs,
     register_exception_handlers,
+    sync_app_principals,
     wire_module_routes,
 )
 from simple_module_hosting.boot._project_root import resolve_project_root as _resolve_project_root
@@ -229,12 +227,7 @@ def create_app(
     # ── Phase 6: Initialize database ───────────────────────
     db_state = init_database(settings, health_registry, database)
     app.state._lease_backend = get_leases()
-    principals = build_principal_registry(modules, settings, permissions=perm_registry)
-    principals.directory = get_user_directory(app)
-    tenant_members = get_tenant_members(app)
-    if tenant_members is not None:
-        principals.tenant_members = tenant_members
-    bind_principal_registry(db_state.session_factory, principals)
+    principals = bind_app_principals(app, db_state, modules, settings, perm_registry)
 
     # ── Phase 7: Inertia + exception handlers ──────────────
     inertia_config = setup_inertia(app, settings, modules, project_root)
@@ -294,6 +287,7 @@ def create_app(
     )
     if customize is not None:
         customize(app)
+        sync_app_principals(app, principals)
     install_middleware(app, settings, csp_registry)
     if settings.is_development:
         report_unguarded_routes(app, diagnostics_state)  # SM031

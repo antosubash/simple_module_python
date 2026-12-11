@@ -60,15 +60,24 @@ def _tenant_slug(app: FastAPI) -> TenantSlug:
 
 def _tenant_members() -> TenantMembers:
     """The ``app.state.tenant_members`` callable core's ``tenant_member_ids()`` reads."""
+    from simple_module_core.access.user_directory import chunked
     from sqlmodel import col, select
 
     from tenants.models import Membership
 
     async def members(db: Any, tenant_id: str, user_ids: Collection[str] | None) -> set[str]:
-        stmt = select(Membership.user_id).where(Membership.tenant_id == tenant_id)
-        if user_ids is not None:
-            stmt = stmt.where(col(Membership.user_id).in_(list(dict.fromkeys(user_ids))))
-        return set((await db.execute(stmt)).scalars())
+        if user_ids is None:
+            stmt = select(Membership.user_id).where(Membership.tenant_id == tenant_id)
+            return set((await db.execute(stmt)).scalars())
+        unique = list(dict.fromkeys(user_ids))
+        found: set[str] = set()
+        for batch in chunked(unique):
+            stmt = select(Membership.user_id).where(
+                Membership.tenant_id == tenant_id,
+                col(Membership.user_id).in_(batch),
+            )
+            found.update((await db.execute(stmt)).scalars())
+        return found
 
     return members
 

@@ -745,9 +745,15 @@ Tasks and durable handlers that need to resolve `user_id` values to `DirectoryUs
 from background_tasks import worker_tenant_member_ids, worker_user_directory
 
 
-async def resolve_recipients(db, tenant_id: str, user_ids: list[str]):
+async def resolve_recipients(db, tenant_id: str, user_ids: list[str], *, multi_tenant: bool):
     allowed = await worker_tenant_member_ids(db, tenant_id, user_ids)
-    target_ids = user_ids if allowed is None else list(allowed)
+    if allowed is None:
+        # Fail closed on multi-tenant hosts when no membership reader is installed.
+        if multi_tenant:
+            return {}
+        target_ids = user_ids
+    else:
+        target_ids = list(allowed)
     return await worker_user_directory().get_many(db, target_ids)
 ```
 

@@ -18,6 +18,7 @@ import os
 import secrets
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 from simple_module_hosting.config._preapp_config import HOST_PACKAGE
 
@@ -150,3 +151,22 @@ async def persist_pending_secret_key(app) -> None:
         ) from exc
     settings.secret_key = app.state.sm.settings.secret_key = resolved
     settings._secret_key_ephemeral = False
+
+
+def without_blank_secret_key(base: Any) -> Any:
+    """Return a Settings subclass that treats a blank ``SM_SECRET_KEY`` as unset."""
+    from pydantic import model_validator
+
+    class _WorkerSettings(base):
+        @model_validator(mode="before")
+        @classmethod
+        def _drop_blank_secret_key(cls, data: object) -> object:
+            if (
+                isinstance(data, dict)
+                and isinstance(raw := data.get("secret_key"), str)
+                and not raw.strip()
+            ):
+                return {k: v for k, v in data.items() if k != "secret_key"}
+            return data
+
+    return _WorkerSettings

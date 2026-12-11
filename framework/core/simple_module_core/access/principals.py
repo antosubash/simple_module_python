@@ -29,11 +29,11 @@ class PrincipalRegistry:
     directory: UserDirectory = field(default_factory=NullUserDirectory)
     membership_role: MembershipRole | None = None
     tenant_active: TenantActive | None = None
-    tenant_members: TenantMembers | None = None
     role_overlays: RoleOverlays | None = None
     multi_tenant: bool = False
     default_tenant: str | None = None
     resource_context: dict[str, Any] = field(default_factory=dict)
+    tenant_members: TenantMembers | None = None
 
 
 def build_principal_registry(

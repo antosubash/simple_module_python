@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
 
 import pytest
-from background_tasks import worker_tenant_member_ids, worker_user_directory
+from background_tasks import worker_user_directory
 from background_tasks.worker import principals
 from fastapi import FastAPI
 from simple_module_core.access.principals import PrincipalRegistry
-from simple_module_core.access.user_directory import DirectoryUser, NullUserDirectory
+from simple_module_core.access.user_directory import NullUserDirectory
 from simple_module_db import init_db
 from simple_module_hosting.config import _secret_key
 from sqlalchemy import create_engine, text
@@ -196,64 +195,51 @@ def test_worker_user_directory_caches_until_reconfigured(
     assert calls == 2
 
 
-async def test_worker_tenant_member_ids_without_app(
-    settings, tmp_path, _forbid_app_and_secret_key
+def test_worker_principal_registry_concurrent_cold_lookup_returns_single_instance(
+    settings, monkeypatch: pytest.MonkeyPatch, _forbid_app_and_secret_key
 ) -> None:
-    from tenants.models import Membership, Tenant
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
 
-    path = tmp_path / "tenants.db"
-    engine = create_engine(f"sqlite:///{path}")
-    u1, u2, outsider = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
-    try:
-        Tenant.metadata.create_all(engine)
-        with Session(engine) as sync_db:
-            sync_db.add_all(
-                [
-                    Tenant(id="t1", name="Tenant 1", slug="t1"),
-                    Tenant(id="t2", name="Tenant 2", slug="t2"),
-                ]
-            )
-            sync_db.flush()
-            sync_db.add_all(
-                [
-                    Membership(user_id=u1, tenant_id="t1", role="member"),
-                    Membership(user_id=u2, tenant_id="t1", role="admin"),
-                    Membership(user_id=outsider, tenant_id="t2", role="member"),
-                ]
-            )
-            sync_db.commit()
-    finally:
-        engine.dispose()
+    barrier = Barrier(2)
 
-    settings.modules_enabled = ["Auth", "Users", "Tenants"]
+    def slow_build(*_args, **_kwargs):
+        barrier.wait(timeout=5)
+        return PrincipalRegistry()
+
+    monkeypatch.setattr(principals, "discover_modules", lambda **_kw: [])
+    monkeypatch.setattr(principals, "select_auth_provider", lambda *_a, **_kw: [])
+    monkeypatch.setattr(principals, "topological_sort", lambda *_a, **_kw: [])
+    monkeypatch.setattr(principals, "build_principal_registry", slow_build)
     principals.configure_principals(settings)
 
-    state = init_db(f"sqlite+aiosqlite:///{path}")
-    try:
-        async with state.session_factory() as db:
-            assert await worker_tenant_member_ids(db, "t1") == {u1, u2}
-            assert await worker_tenant_member_ids(db, "t1", [u1, outsider]) == {u1}
-            assert await worker_tenant_member_ids(db, "t1", []) == set()
-            assert await worker_tenant_member_ids(db, "t2") == {outsider}
-    finally:
-        await state.engine.dispose()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = list(pool.map(lambda _: principals.worker_principal_registry(), range(2)))
 
-    # Without the tenants module installed, returns None (matching core's tenant_member_ids).
-    principals.configure_principals(
-        settings.model_copy(update={"modules_enabled": ["Auth", "Users"]})
-    )
-    assert await worker_tenant_member_ids(None, "t1", [u1]) is None
+    assert first is second
+    assert first is principals.worker_principal_registry()
 
 
-async def test_eager_registry_shared_by_worker_directory_and_members(
-    _forbid_app_and_secret_key,
+def test_worker_principal_registry_retries_when_reconfigured_mid_build(
+    settings, monkeypatch: pytest.MonkeyPatch, _forbid_app_and_secret_key
 ) -> None:
-    custom_dir = NullUserDirectory()
-    custom_dir.get_many = AsyncMock(return_value={"u1": DirectoryUser("u1", "eager@example.com")})
-    custom_members = AsyncMock(return_value={"u1"})
-    registry = PrincipalRegistry(directory=custom_dir, tenant_members=custom_members)
-    principals.use_principal_registry(registry)
+    calls = 0
+    second_settings = settings.model_copy(update={"auth_provider": "oidc"})
 
-    assert worker_user_directory() is custom_dir
-    assert await worker_tenant_member_ids(object(), "t1", ["u1", "u2"]) == {"u1"}
-    custom_members.assert_awaited_once()
+    def build_and_reconfigure(_modules, current_settings):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            principals.configure_principals(second_settings)
+        return PrincipalRegistry(default_tenant=current_settings.auth_provider)
+
+    monkeypatch.setattr(principals, "discover_modules", lambda **_kw: [])
+    monkeypatch.setattr(principals, "select_auth_provider", lambda *_a, **_kw: [])
+    monkeypatch.setattr(principals, "topological_sort", lambda *_a, **_kw: [])
+    monkeypatch.setattr(principals, "build_principal_registry", build_and_reconfigure)
+    principals.configure_principals(settings)
+
+    reg = principals.worker_principal_registry()
+    assert calls == 2
+    assert reg.default_tenant == "oidc"
+    assert principals.worker_principal_registry() is reg

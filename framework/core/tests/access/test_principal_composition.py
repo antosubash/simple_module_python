@@ -48,3 +48,34 @@ def test_principal_carries_tenant_roles_separately_from_capped_permissions():
     assert who.permissions == frozenset()
     assert who.roles == frozenset({"tenant:member"})
     assert who.tenant_id == "a"
+
+
+def test_principal_registry_preserves_positional_field_order() -> None:
+    from simple_module_core.access.permissions import PermissionRegistry
+    from simple_module_core.access.principals import PrincipalRegistry
+    from simple_module_core.access.user_directory import NullUserDirectory
+
+    async def overlays(_db, _ids):
+        return {}
+
+    async def membership(_db, _uid, _tid):
+        return None
+
+    async def active(_db, _tid):
+        return True
+
+    reg = PrincipalRegistry(
+        PermissionRegistry(),
+        NullUserDirectory(),
+        membership,
+        active,
+        overlays,
+        True,
+        "acme",
+        {"k": "v"},
+    )
+    assert reg.role_overlays is overlays
+    assert reg.multi_tenant is True
+    assert reg.default_tenant == "acme"
+    assert reg.resource_context == {"k": "v"}
+    assert reg.tenant_members is None

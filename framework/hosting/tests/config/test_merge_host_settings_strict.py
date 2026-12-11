@@ -72,3 +72,67 @@ def test_provision_secret_key_false_skips_secret_key_provisioning_in_production(
     merged = merge_host_settings(bootstrap, provision_secret_key=False)
     assert merged.environment == "production"
     assert merged._secret_key_ephemeral is False
+
+
+@pytest.mark.parametrize("environment", ["production", "development"])
+@pytest.mark.parametrize("raw_secret", ["", "   "])
+def test_provision_secret_key_false_handles_blank_env_secret_key(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, environment: str, raw_secret: str
+) -> None:
+    from simple_module_hosting.config import _secret_key
+    from simple_module_hosting.config.bootstrap_settings import PLACEHOLDER_SECRET_KEY
+
+    def fail_ensure(*args, **kwargs):
+        raise AssertionError("ensure_secret_key must not be called")
+
+    monkeypatch.setattr(_secret_key, "ensure_secret_key", fail_ensure)
+    monkeypatch.setenv("SM_SECRET_KEY", raw_secret)
+    bootstrap = BootstrapSettings(
+        _env_file=None,
+        environment=environment,
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'worker.db'}",
+    )
+    merged = merge_host_settings(bootstrap, provision_secret_key=False)
+    assert merged.environment == environment
+    assert merged.secret_key == PLACEHOLDER_SECRET_KEY
+    assert merged._secret_key_ephemeral is False
+
+
+def test_provision_secret_key_false_reuses_persisted_secret_when_env_blank(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from simple_module_hosting.config import _secret_key
+    from sqlalchemy import create_engine, text
+
+    db_path = tmp_path / "persisted.db"
+    engine = create_engine(f"sqlite:///{db_path}")
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "CREATE TABLE settings_setting ("
+                    "key TEXT, value TEXT, value_type TEXT, scope TEXT, scope_id TEXT)"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO settings_setting (key, value, value_type, scope, scope_id) "
+                    "VALUES ('host.secret_key', 'persisted-worker-secret', 'string', 'system', '')"
+                )
+            )
+    finally:
+        engine.dispose()
+
+    def fail_ensure(*args, **kwargs):
+        raise AssertionError("ensure_secret_key must not be called")
+
+    monkeypatch.setattr(_secret_key, "ensure_secret_key", fail_ensure)
+    monkeypatch.setenv("SM_SECRET_KEY", "   ")
+    bootstrap = BootstrapSettings(
+        _env_file=None,
+        environment="production",
+        database_url=f"sqlite+aiosqlite:///{db_path}",
+    )
+    merged = merge_host_settings(bootstrap, provision_secret_key=False)
+    assert merged.secret_key == "persisted-worker-secret"
+    assert merged._secret_key_ephemeral is False

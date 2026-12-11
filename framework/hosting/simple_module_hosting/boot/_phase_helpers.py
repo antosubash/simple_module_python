@@ -14,7 +14,13 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
+from simple_module_core.access.permissions import PermissionRegistry
+from simple_module_core.access.principals import PrincipalRegistry, build_principal_registry
+from simple_module_core.access.user_directory import get_user_directory
+from simple_module_core.modules.app_state import get_tenant_members
 from simple_module_core.runtime.exceptions import NotFoundError
+from simple_module_db.engine.session import DatabaseState
+from simple_module_db.queries.principals import bind_principal_registry
 from simple_module_inertia import (
     InertiaVersionConflictException,
     inertia_version_conflict_exception_handler,
@@ -108,4 +114,24 @@ def mount_module_static_dirs(app: FastAPI, modules: list) -> None:
     mount_spa_mounts(app, modules)
 
 
-__all__ = ["wire_module_routes"]
+def sync_app_principals(app: FastAPI, principals: PrincipalRegistry) -> None:
+    """Mirror app-level directory and membership providers onto *principals*."""
+    principals.directory = get_user_directory(app)
+    principals.tenant_members = get_tenant_members(app)
+
+
+def bind_app_principals(
+    app: FastAPI,
+    db_state: DatabaseState,
+    modules: list,
+    settings: Settings,
+    perm_registry: PermissionRegistry,
+) -> PrincipalRegistry:
+    """Build, mirror app providers onto, and bind the session factory's principal registry."""
+    principals = build_principal_registry(modules, settings, permissions=perm_registry)
+    sync_app_principals(app, principals)
+    bind_principal_registry(db_state.session_factory, principals)
+    return principals
+
+
+__all__ = ["bind_app_principals", "sync_app_principals", "wire_module_routes"]
