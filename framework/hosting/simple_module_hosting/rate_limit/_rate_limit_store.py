@@ -6,7 +6,7 @@ import logging
 import math
 import time
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode
 
 from simple_module_core.web.rate_limit import (
     InProcessWindowStore,
@@ -33,15 +33,16 @@ _POOL_QUERY_PARAMS = frozenset({"timeout", "max_connections"})
 
 def _strip_pool_query_params(url: str) -> str:
     """Drop pool-sizing query params so ``from_url`` kwargs always take precedence."""
-    parts = urlsplit(url)
-    if not parts.query:
+    base, sep, rest = url.partition("?")
+    if not sep:
         return url
+    query, frag_sep, fragment = rest.partition("#")
     kept = [
-        (k, v)
-        for k, v in parse_qsl(parts.query, keep_blank_values=True)
-        if k not in _POOL_QUERY_PARAMS
+        (k, v) for k, v in parse_qsl(query, keep_blank_values=True) if k not in _POOL_QUERY_PARAMS
     ]
-    return urlunsplit(parts._replace(query=urlencode(kept)))
+    new_query = urlencode(kept)
+    rebuilt = f"{base}?{new_query}" if new_query else base
+    return f"{rebuilt}{frag_sep}{fragment}" if frag_sep else rebuilt
 
 
 _LUA = """

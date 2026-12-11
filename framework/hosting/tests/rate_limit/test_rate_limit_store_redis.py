@@ -2,21 +2,13 @@
 
 from __future__ import annotations
 
-import inspect
-
 import pytest
 import redis.asyncio as aioredis
 import redis.exceptions as redis_exc
 from simple_module_core.web.rate_limit import RateSpec
 from simple_module_hosting.rate_limit._rate_limit_store import RedisWindowStore
 
-
-async def _checkout_connection(pool: aioredis.BlockingConnectionPool):
-    """Acquire one connection on both redis-py 5.0 (required arg) and 5.3+ (no-arg)."""
-    first = next(iter(inspect.signature(pool.get_connection).parameters.values()), None)
-    if first is not None and first.default is inspect.Parameter.empty:
-        return await pool.get_connection("EVAL")
-    return await pool.get_connection()
+from ._pool_helpers import checkout_pool_connection
 
 
 async def test_from_url_uses_blocking_pool_and_closes_cleanly() -> None:
@@ -30,15 +22,14 @@ async def test_from_url_uses_blocking_pool_and_closes_cleanly() -> None:
     assert store._client.auto_close_connection_pool is True
 
     closed = False
-    close_attr = "aclose" if hasattr(pool, "aclose") else "disconnect"
-    orig_close = getattr(pool, close_attr)
+    orig_disconnect = pool.disconnect
 
-    async def _track_close() -> None:
+    async def _track_disconnect(*args, **kwargs) -> None:
         nonlocal closed
         closed = True
-        await orig_close()
+        await orig_disconnect(*args, **kwargs)
 
-    setattr(pool, close_attr, _track_close)
+    pool.disconnect = _track_disconnect  # type: ignore[method-assign]
     await store.aclose()
     assert closed is True
 
@@ -61,6 +52,29 @@ async def test_from_url_explicit_pool_args_override_url_query_params(
         pool = store._client.connection_pool
         assert pool.max_connections == expected_max
         assert pool.timeout == expected_timeout
+    finally:
+        await store.aclose()
+
+
+@pytest.mark.parametrize(
+    ("url", "expected_db"),
+    [
+        ("unix:///tmp/redis.sock?db=1", 1),
+        ("unix:///tmp/redis.sock?timeout=60", 0),
+        ("unix:///tmp/redis.sock?db=2&max_connections=0", 2),
+    ],
+)
+async def test_from_url_preserves_unix_socket_url_with_query_params(
+    url: str, expected_db: int
+) -> None:
+    store = RedisWindowStore.from_url(url)
+    try:
+        pool = store._client.connection_pool
+        assert isinstance(pool, aioredis.BlockingConnectionPool)
+        assert pool.max_connections == 100
+        assert pool.timeout == 0.5
+        assert pool.connection_kwargs["path"] == "/tmp/redis.sock"
+        assert pool.connection_kwargs.get("db", 0) == expected_db
     finally:
         await store.aclose()
 
@@ -136,13 +150,15 @@ async def test_real_blocking_pool_timeout_falls_back_without_tripping_circuit(
         return False
 
     monkeypatch.setattr(aioredis.Connection, "connect", _noop_connect)
-    monkeypatch.setattr(aioredis.Connection, "can_read", _noop_can_read)
+    for attr in ("can_read", "can_read_destructive"):
+        if hasattr(aioredis.Connection, attr):
+            monkeypatch.setattr(aioredis.Connection, attr, _noop_can_read)
 
     store = RedisWindowStore.from_url(
         "redis://127.0.0.1:6379/0", max_connections=1, pool_timeout=0.02
     )
     pool = store._client.connection_pool
-    held = await _checkout_connection(pool)
+    held = await checkout_pool_connection(pool)
     spec = RateSpec(1, 60)
     try:
         with caplog.at_level("WARNING", logger="simple_module.request_guard"):
