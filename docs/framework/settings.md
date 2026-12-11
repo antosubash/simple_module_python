@@ -333,15 +333,16 @@ in the database. `tenants.subdomain_base`, `tenants.public_base_url` and
 
 Boot hydration (`build_settings(..., lenient=True)` / `construct_leniently`)
 drops stored rows that fail parsing or validation so an old or corrupted row
-does not prevent the app from booting. When dropping a security-restriction
-field to its default would widen access instead, override
-`DbBackedSettings.on_lenient_drop(self, dropped: Mapping[str, str])` to disable
-the affected feature or provider while letting the rest of the app boot so an
-admin can fix the stored settings (#1404). `lenient_dropped_fields(settings)`
-returns the dropped `{field: error_type}` map, and `settings` hot-reload
-treats changes in the dropped-field map (including error-type transitions) as a
-reloadable change so clearing or fixing the broken row re-enables the feature
-without a restart.
+does not prevent the app from booting. For `DbBackedSettings` subclasses,
+dropped fields are recorded and `on_lenient_drop(self, dropped: Mapping[str, str])`
+is called; override it to disable the affected feature or provider when
+dropping a security-restriction field to its default would widen access, while
+letting the rest of the app boot so an admin can fix the stored settings
+(#1404). `lenient_dropped_fields(settings)` returns the dropped
+`{field: error_type}` map for `DbBackedSettings` instances, and `settings`
+hot-reload treats changes in the dropped-field map (including error-type
+transitions) as a reloadable change so clearing or fixing the broken row
+re-enables the feature without a restart.
 
 ### Why `app.state.<module_lower>`?
 
