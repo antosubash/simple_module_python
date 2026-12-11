@@ -27,10 +27,11 @@ def test_disabled_broadcasting_never_looks_up_identity(monkeypatch, channel):
     monkeypatch.setattr("background_tasks.worker.settings.load_runner_settings", lambda: settings)
     lookup = Mock(side_effect=RuntimeError("identity DB unavailable"))
     monkeypatch.setattr("simple_module_hosting.config.installation.load_installation_id", lookup)
-    celery = SimpleNamespace(conf=SimpleNamespace())
+    celery = SimpleNamespace(conf=SimpleNamespace(), set_default=Mock())
     monkeypatch.setattr("background_tasks.worker.celery_app.build_celery", lambda cfg: celery)
     host.redis_url = None
 
     assert build_runner_celery() is celery
+    celery.set_default.assert_called_once_with()
     lookup.assert_not_called()
     assert settings.invalidation_channel == channel

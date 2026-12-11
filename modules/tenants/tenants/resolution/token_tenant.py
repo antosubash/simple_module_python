@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from auth.contracts.tokens import AUTH_KIND_SERVICE
-from simple_module_db import is_valid_tenant_id
+from simple_module_db import committed_read_session, is_valid_tenant_id
 from simple_module_hosting.auth.principal import forget_principal
 from starlette.requests import Request
 
@@ -39,7 +39,7 @@ async def _service_tenant(request: Request, tenant_id: Any) -> str | None:
         return None
     from tenants.models import Tenant
 
-    async with request.app.state.sm.db.session_factory() as db:
+    async with committed_read_session(request.app) as db:
         tenant = await db.get(Tenant, tenant_id)
     if tenant is None or tenant.status != TenantStatus.ACTIVE:
         request.state.tenant_suspended = tenant is not None

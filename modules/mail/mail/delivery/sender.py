@@ -8,6 +8,7 @@ from email.utils import formatdate, make_msgid
 from typing import Any
 
 from simple_module_core.mailer.mail import (
+    MailAttachment,
     MailMessage,
     MailSender,
     smtp_address_header,
@@ -35,6 +36,19 @@ def _tls_kwargs(port: int, use_tls: bool, mode: str) -> dict[str, bool]:
     """An explicit mode overrides port inference; the TLS switch still wins."""
     implicit = mode == c.SMTP_TLS_IMPLICIT or (mode == c.SMTP_TLS_AUTO and port == c.SMTP_TLS_PORT)
     return {"use_tls": use_tls and implicit, "start_tls": use_tls and not implicit}
+
+
+def _attach(target_fn: Any, attachment: MailAttachment) -> None:
+    maintype, subtype = attachment.content_type.split("/")
+    kwargs: dict[str, Any] = {
+        "maintype": maintype,
+        "subtype": subtype,
+        "filename": attachment.filename,
+    }
+    if attachment.content_id is not None:
+        kwargs["cid"] = f"<{attachment.content_id}>"
+        kwargs["disposition"] = "inline"
+    target_fn(attachment.content, **kwargs)
 
 
 class SmtpMailSender:
@@ -76,17 +90,28 @@ class SmtpMailSender:
         # Revalidate because a frozen dataclass can still contain a mutable dictionary.
         for name, value in validate_mail_headers(message.headers).items():
             email[name] = value
-        email.set_content(message.text)
-        if message.html:
-            email.add_alternative(message.html, subtype="html")
-        for attachment in message.attachments:
-            maintype, subtype = attachment.content_type.split("/")
-            email.add_attachment(
-                attachment.content,
-                maintype=maintype,
-                subtype=subtype,
-                filename=attachment.filename,
-            )
+        has_inline = any(a.content_id is not None for a in message.attachments)
+        if message.html and not message.text and has_inline:
+            email.set_content(message.html, subtype="html")
+        else:
+            email.set_content(message.text)
+            if message.html:
+                email.add_alternative(message.html, subtype="html")
+
+        html_part = email.get_body(("html",)) if has_inline else None
+        if html_part is not None:
+            regular_attachments = []
+            for attachment in message.attachments:
+                if attachment.content_id is not None:
+                    _attach(html_part.add_related, attachment)
+                else:
+                    regular_attachments.append(attachment)
+            html_part.set_param("type", "text/html")
+            for attachment in regular_attachments:
+                _attach(email.add_attachment, attachment)
+        else:
+            for attachment in message.attachments:
+                _attach(email.add_attachment, attachment)
 
         # Never infer the SMTP envelope from custom or trace headers.
         sender = from_header.addresses[0].addr_spec

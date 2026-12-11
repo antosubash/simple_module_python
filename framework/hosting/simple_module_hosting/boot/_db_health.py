@@ -18,6 +18,7 @@ tile on the dashboard's per-module health strip — those are keyed by
 from __future__ import annotations
 
 from simple_module_core.web.health import HealthCheck, HealthCheckResult, HealthStatus
+from simple_module_db.engine.independent import committed_read_session
 from sqlalchemy import text
 
 CHECK_DATABASE = "host.database"
@@ -29,7 +30,7 @@ def build_database_check(db_state):
     """Return an async check issuing the cheapest possible round trip."""
 
     async def check() -> HealthCheckResult:
-        async with db_state.session_factory() as session:
+        async with committed_read_session(db_state) as session:
             await session.execute(text("SELECT 1"))
         return HealthCheckResult(status=HealthStatus.HEALTHY, detail="Database reachable")
 

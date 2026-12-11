@@ -176,11 +176,15 @@ patterns is unchanged, and plain additions still keep the first rule on ties.
   a stalled Redis from hanging requests.
 - **In process** otherwise: counters live in one worker, so with N workers the
   effective limit is up to N times the configured rate.
-- **Degrades, never latches.** If Redis errors (down, timeout), hits are counted
-  in per-worker counters instead (so the limit is weaker, not gone), a warning is
-  logged (at most once a minute), and Redis is probed again after 5 seconds, so
-  recovery is automatic. The script also re-arms a counter that lost its TTL, so
-  no key can block an IP permanently. The limiter never takes requests down.
+- **Degrades, never latches.** If Redis errors (down, socket timeout), hits are
+  counted in per-worker counters instead (so the limit is weaker, not gone), a
+  warning is logged (at most once a minute), and Redis is probed again after
+  5 seconds, so recovery is automatic. Local connection-pool saturation waits up
+  to 0.5 seconds by default on a bounded `BlockingConnectionPool` and then falls
+  back to the per-worker counter for only the affected request without tripping
+  the 5-second outage circuit breaker. The script also re-arms a counter that
+  lost its TTL, so no key can block an IP permanently. The limiter never takes
+  requests down.
 
 ### Sharing the store
 
