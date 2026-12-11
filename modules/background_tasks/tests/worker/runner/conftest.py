@@ -2,31 +2,10 @@
 
 from __future__ import annotations
 
-import sqlite3
-from pathlib import Path
-
 import pytest
 from background_tasks.worker import principals
 from fastapi import FastAPI
 from simple_module_hosting.config import _secret_key
-
-
-def seed_host_settings_db(db_path: Path, rows: list[tuple[str, str, str]]) -> str:
-    """Create ``settings_setting``, insert system-scope rows, and return the async URL."""
-    conn = sqlite3.connect(db_path)
-    conn.execute(
-        "CREATE TABLE settings_setting (id INTEGER PRIMARY KEY, scope TEXT NOT NULL, "
-        "scope_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, "
-        "value_type TEXT NOT NULL, UNIQUE (scope, scope_id, key))"
-    )
-    conn.executemany(
-        "INSERT INTO settings_setting (scope, scope_id, key, value, value_type) "
-        "VALUES ('system', '', ?, ?, ?)",
-        rows,
-    )
-    conn.commit()
-    conn.close()
-    return f"sqlite+aiosqlite:///{db_path}"
 
 
 @pytest.fixture

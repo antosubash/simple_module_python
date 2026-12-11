@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import sqlite3
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from background_tasks import worker_user_directory
@@ -14,9 +16,24 @@ from simple_module_db import init_db
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from .conftest import seed_host_settings_db
-
 pytestmark = pytest.mark.usefixtures("isolate_principals")
+
+
+def _seed_host_settings_db(db_path: Path, rows: list[tuple[str, str, str]]) -> str:
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "CREATE TABLE settings_setting (id INTEGER PRIMARY KEY, scope TEXT NOT NULL, "
+        "scope_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, "
+        "value_type TEXT NOT NULL, UNIQUE (scope, scope_id, key))"
+    )
+    conn.executemany(
+        "INSERT INTO settings_setting (scope, scope_id, key, value, value_type) "
+        "VALUES ('system', '', ?, ?, ?)",
+        rows,
+    )
+    conn.commit()
+    conn.close()
+    return f"sqlite+aiosqlite:///{db_path}"
 
 
 async def test_worker_user_directory_resolves_users_without_app(
@@ -119,7 +136,7 @@ def test_worker_user_directory_selects_configured_provider(
 def test_worker_user_directory_hydrates_from_db_without_secret_key_in_production(
     tmp_path, monkeypatch: pytest.MonkeyPatch, forbid_app_and_secret_key
 ) -> None:
-    db_url = seed_host_settings_db(
+    db_url = _seed_host_settings_db(
         tmp_path / "hydrated.db",
         [("host.auth_provider", "oidc", "string")],
     )
@@ -226,7 +243,7 @@ def test_worker_principal_registry_does_not_cache_unavailable_db_fallback(
     assert type(first).__name__ == "UsersDirectory"
     assert any("skipping cache" in rec.message for rec in caplog.records)
 
-    seed_host_settings_db(path, [("host.auth_provider", "oidc", "string")])
+    _seed_host_settings_db(path, [("host.auth_provider", "oidc", "string")])
     second = worker_user_directory()
     assert type(second).__name__ == "OidcDirectory"
     assert worker_user_directory() is second
