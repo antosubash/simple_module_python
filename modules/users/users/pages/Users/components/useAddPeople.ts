@@ -10,7 +10,7 @@ import type { InviteResult } from './InviteResults';
 
 export type Mode = 'invite' | 'create';
 
-/** Create-mode inputs that can carry a 422 message from `POST /api/users/admin`. */
+/** Create-mode inputs that can carry a server field error from `POST /api/users/admin`. */
 const CREATE_FIELDS = ['email', 'full_name', 'password'] as const;
 type CreateField = (typeof CREATE_FIELDS)[number];
 
@@ -120,16 +120,26 @@ export function useAddPeople() {
     if (!res.ok) {
       // Leaving create mode discards validation, even if the admin switches back before it arrives.
       if (submittedModeVersion !== createModeVersion.current) return;
-      // Keep server messages beside the values that were validated (#1383).
+      const serverFieldErrors: FieldErrors = { ...res.fieldErrors };
+      const errorField = res.status === 400 ? res.headers.get('X-Error-Field') : null;
+      if (
+        errorField &&
+        res.detail &&
+        !serverFieldErrors[errorField] &&
+        Object.hasOwn(createValues, errorField)
+      ) {
+        serverFieldErrors[errorField] = res.detail;
+      }
+      // Keep server messages beside the values that were validated (#1383, #1390).
       const next: FieldErrors = {};
       for (const field of CREATE_FIELDS) {
-        if (res.fieldErrors[field] && createValuesRef.current[field] === createValues[field]) {
-          next[field] = res.fieldErrors[field];
+        if (serverFieldErrors[field] && createValuesRef.current[field] === createValues[field]) {
+          next[field] = serverFieldErrors[field];
         }
       }
       setFieldErrors(next);
-      const hasFieldError = CREATE_FIELDS.some((field) => res.fieldErrors[field]);
-      const hasOtherError = Object.keys(res.fieldErrors).some(
+      const hasFieldError = CREATE_FIELDS.some((field) => serverFieldErrors[field]);
+      const hasOtherError = Object.keys(serverFieldErrors).some(
         (field) => !Object.hasOwn(createValues, field),
       );
       if (!hasFieldError || hasOtherError)

@@ -7,8 +7,11 @@ export function stubFetch(respond: (request: Request) => Response | Promise<Resp
   return mock;
 }
 
-export const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+export const json = (status: number, body: unknown, headers?: Record<string, string>) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
 
 /** Path, method, content type and raw body of the Request sent on call `index`. */
 export async function sent(mock: ReturnType<typeof stubFetch>, index = 0) {
