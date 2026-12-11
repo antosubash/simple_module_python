@@ -122,12 +122,7 @@ export function useAddPeople() {
       if (submittedModeVersion !== createModeVersion.current) return;
       const serverFieldErrors: FieldErrors = { ...res.fieldErrors };
       const errorField = res.status === 400 ? res.headers.get('X-Error-Field') : null;
-      if (
-        errorField &&
-        res.detail &&
-        !serverFieldErrors[errorField] &&
-        Object.hasOwn(createValues, errorField)
-      ) {
+      if (errorField && res.detail && Object.hasOwn(createValues, errorField)) {
         serverFieldErrors[errorField] = res.detail;
       }
       // Keep server messages beside the values that were validated (#1383, #1390).

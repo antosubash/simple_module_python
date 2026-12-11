@@ -232,8 +232,14 @@ describe('users AddPeople', () => {
     expect(password).toHaveAttribute('aria-invalid', 'false');
   });
 
-  it('does not attach non-password 400 or 409 errors to the password field (#1390)', async () => {
-    stubFetch(() => json(409, { detail: 'A user with this email already exists.' }));
+  it('ignores X-Error-Field on non-400 responses such as 409 (#1390)', async () => {
+    stubFetch(() =>
+      json(
+        409,
+        { detail: 'A user with this email already exists.' },
+        { 'X-Error-Field': 'password' },
+      ),
+    );
     create();
     expect(await screen.findByText('A user with this email already exists.')).toBeInTheDocument();
     expect(document.getElementById('password')).toHaveAttribute('aria-invalid', 'false');
