@@ -87,8 +87,8 @@ def build_runner_celery(fallback_env_file: Path | None = None) -> Celery:
     # Re-apply the engine options now the worker's DB-stored overrides are known.
     configure_database(worker_database_options(host, settings))
     celery = build_celery(settings)
-    celery.set_default()
     # Task logs: the worker never runs the web lifespan that installs the sink.
     # Prefork children rebuild it on ``worker_process_init``.
     install_log_sink(settings)
+    celery.set_default()
     return celery

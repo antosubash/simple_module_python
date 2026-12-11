@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from types import SimpleNamespace
 from typing import Any
@@ -70,12 +71,14 @@ async def test_lifecycle_installs_and_restores_default_app_with_ownership_guard(
         prior.set_default()
         _state._set_current_app(None)
 
-        # Single-host lifecycle: startup installs default for other threads, shutdown restores it.
+        # Single-host lifecycle: startup installs default for other threads, shutdown restores both.
         host1 = _fake_host_app(f"host1-q-{uuid4()}")
         await lifecycle_mod.startup(host1, "background_tasks")
         assert _other_thread_app() is host1.state.background_tasks.celery
+        assert current_app._get_current_object() is host1.state.background_tasks.celery
         await lifecycle_mod.shutdown(host1)
         assert _other_thread_app() is prior
+        assert current_app._get_current_object() is prior
 
         # Overlapping hosts: shutting down the older host must not clobber the newer host's default,
         # and shutting down the newer host afterwards must restore *prior* (not the closed host2).
@@ -88,6 +91,7 @@ async def test_lifecycle_installs_and_restores_default_app_with_ownership_guard(
         assert _other_thread_app() is host3.state.background_tasks.celery
         await lifecycle_mod.shutdown(host3)
         assert _other_thread_app() is prior
+        assert current_app._get_current_object() is prior
     finally:
         _state.set_default_app(prev_default)
         _state._set_current_app(prev_current)
@@ -124,11 +128,61 @@ async def test_deferred_startup_failure_restores_default_and_retry_succeeds(
             await lifecycle_mod.startup(host, "background_tasks")
         assert host.state.background_tasks.celery is None
         assert _other_thread_app() is prior
+        assert current_app._get_current_object() is prior
 
         await lifecycle_mod.startup(host, "background_tasks")
         assert _other_thread_app() is host.state.background_tasks.celery
         await lifecycle_mod.shutdown(host)
         assert _other_thread_app() is prior
+        assert current_app._get_current_object() is prior
+    finally:
+        _state.set_default_app(prev_default)
+        _state._set_current_app(prev_current)
+        prior.close()
+
+
+async def test_cancelled_startup_and_shutdown_restore_default_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(celery_app_mod, "_discover_task_packages", list)
+    monkeypatch.setattr(lifecycle_mod, "install_durable_transport", lambda _app: None)
+    monkeypatch.setattr("background_tasks.logs.sink.install_log_sink", lambda _s: None)
+    monkeypatch.setattr("background_tasks.logs.sink.uninstall_log_sink", lambda: None)
+
+    async def _cancel_startup(*_a: Any, **_kw: Any) -> None:
+        raise asyncio.CancelledError
+
+    async def _noop_async(*_a: Any, **_kw: Any) -> None:
+        return None
+
+    prev_current = _state._tls.current_app
+    prev_default = _state.default_app
+    prior = TenantCelery("prior-default", broker="memory://", set_as_current=False)
+    try:
+        prior.set_default()
+        _state._set_current_app(None)
+
+        monkeypatch.setattr(lifecycle_mod, "start_invalidation_transport", _cancel_startup)
+        cancelled_host = _fake_host_app(f"cancel-start-q-{uuid4()}")
+        with pytest.raises(asyncio.CancelledError):
+            await lifecycle_mod.startup(cancelled_host, "background_tasks")
+        assert cancelled_host.state.background_tasks.celery is None
+        assert _other_thread_app() is prior
+        assert current_app._get_current_object() is prior
+
+        # Subsequent host starts cleanly, then shutdown is cancelled mid-drain.
+        monkeypatch.setattr(lifecycle_mod, "start_invalidation_transport", _noop_async)
+        host = _fake_host_app(f"cancel-stop-q-{uuid4()}")
+        await lifecycle_mod.startup(host, "background_tasks")
+        assert _other_thread_app() is host.state.background_tasks.celery
+
+        monkeypatch.setattr(
+            "background_tasks.worker._signal_support.drain_signal_writes", _cancel_startup
+        )
+        with pytest.raises(asyncio.CancelledError):
+            await lifecycle_mod.shutdown(host)
+        assert _other_thread_app() is prior
+        assert current_app._get_current_object() is prior
     finally:
         _state.set_default_app(prev_default)
         _state._set_current_app(prev_current)

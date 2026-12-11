@@ -44,9 +44,9 @@ def resolve_publish_target(task: Any, *, current_app_ref: Any) -> tuple[Any, Any
     Non-eager publishes run on ``_publish_executor``, where Celery's thread-local
     ``current_app`` would otherwise evaluate to the process default app.
     Unwrapping ``@shared_task`` proxies and capturing the effective Celery app
-    here — without reconstructing or mutating caller-owned ``Signature`` or
-    canvas objects — lets the publisher bind that app via :func:`use_current_app`
-    during dispatch.
+    here — without rebuilding ``Signature``/canvas objects or mutating child
+    bindings/options — lets the publisher bind that app via
+    :func:`use_current_app` during dispatch.
     """
     if isinstance(task, str):
         return task, _resolve_current_app(current_app_ref)

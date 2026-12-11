@@ -19,23 +19,25 @@ logger = logging.getLogger(__name__)
 _default_app_lock = threading.Lock()
 _default_app_owners: list[Any] = []
 _base_default_app: Any = None
+_base_current_app: Any = None
 
 
-def _push_default_app(celery_app: Any) -> None:
+def _push_default_app(celery_app: Any, *, previous_current: Any) -> None:
     """Install *celery_app* as Celery's process-wide default while tracking live owners."""
-    global _base_default_app
+    global _base_default_app, _base_current_app
     from celery import _state
 
     with _default_app_lock:
         if not _default_app_owners:
             _base_default_app = _state.default_app
+            _base_current_app = previous_current
         _default_app_owners.append(celery_app)
         celery_app.set_default()
 
 
 def _pop_default_app(celery_app: Any) -> None:
-    """Remove *celery_app* from live owners and restore the newest live default (or prior)."""
-    global _base_default_app
+    """Remove *celery_app* from live owners and restore default + thread-local current app."""
+    global _base_default_app, _base_current_app
     from celery import _state
 
     with _default_app_lock:
@@ -44,8 +46,12 @@ def _pop_default_app(celery_app: Any) -> None:
         if _state.default_app is celery_app:
             fallback = _default_app_owners[-1] if _default_app_owners else _base_default_app
             _state.set_default_app(fallback)
+        if _state._tls.current_app is celery_app:
+            fallback_current = _default_app_owners[-1] if _default_app_owners else _base_current_app
+            _state._set_current_app(fallback_current)
         if not _default_app_owners:
             _base_default_app = None
+            _base_current_app = None
 
 
 async def startup(app: FastAPI, module_name: str) -> None:
@@ -74,12 +80,15 @@ async def startup(app: FastAPI, module_name: str) -> None:
     set_default_tenant(default_tenant)
     # build_celery imports `signals` for side effects and runs
     # `autodiscover_tasks` across every installed module.
+    from celery import _state
+
+    previous_current = _state._tls.current_app
     celery = build_celery(services.settings)
     services.celery = celery
     # Make the host's Celery app the process-wide default while the host is
     # running so worker/executor threads (sync routes, after-commit publishers)
     # don't fall back to Celery's unconfigured amqp:// default app (#1401).
-    _push_default_app(celery)
+    _push_default_app(celery, previous_current=previous_current)
     try:
         # Let signal handlers hop onto the API loop to publish events.
         # In a standalone worker process this bind never runs, so signals
@@ -121,7 +130,7 @@ async def startup(app: FastAPI, module_name: str) -> None:
                 probe=False,
             )
         )
-    except Exception:
+    except BaseException:
         _pop_default_app(celery)
         services.celery = None
         celery.close()
@@ -222,29 +231,31 @@ async def shutdown(app: FastAPI) -> None:
     from background_tasks.worker._signal_support import drain_signal_writes
     from background_tasks.worker.signals import unbind_event_bus
 
-    # First: queued eager writes publish TaskFailed, whose subscribers may
-    # still need the durable transport and the sweep.
-    await drain_signal_writes()
-    await stop_sweep(app.state.background_tasks)
-    bus = getattr(app.state.sm, "event_bus", None)
-    if bus is not None:
-        drain = getattr(bus.durable_transport, "drain", None)
-        if drain is not None:
-            # Eager deliveries still running on this loop.
-            await drain()
-            # Those deliveries may have run eager tasks that queued more writes.
-            await drain_signal_writes()
-        bus.durable_transport = None
-    reset_worker_state()
     services = app.state.background_tasks
-    if services.invalidation_transport is not None:
-        app.state.sm.invalidation.clear_transport()
-        await services.invalidation_transport.stop()
-        services.invalidation_transport = None
-    if services.celery is not None:
-        _pop_default_app(services.celery)
-        services.celery.close()
-    unbind_event_bus()
-    # Before the engine goes: the final flush still needs it.
-    uninstall_log_sink()
-    dispose_sync_engine()
+    try:
+        # First: queued eager writes publish TaskFailed, whose subscribers may
+        # still need the durable transport and the sweep.
+        await drain_signal_writes()
+        await stop_sweep(services)
+        bus = getattr(app.state.sm, "event_bus", None)
+        if bus is not None:
+            drain = getattr(bus.durable_transport, "drain", None)
+            if drain is not None:
+                # Eager deliveries still running on this loop.
+                await drain()
+                # Those deliveries may have run eager tasks that queued more writes.
+                await drain_signal_writes()
+            bus.durable_transport = None
+        reset_worker_state()
+        if services.invalidation_transport is not None:
+            app.state.sm.invalidation.clear_transport()
+            await services.invalidation_transport.stop()
+            services.invalidation_transport = None
+    finally:
+        if services.celery is not None:
+            _pop_default_app(services.celery)
+            services.celery.close()
+        unbind_event_bus()
+        # Before the engine goes: the final flush still needs it.
+        uninstall_log_sink()
+        dispose_sync_engine()
