@@ -85,10 +85,13 @@ class MembershipOpsMixin:
             )
         return int(members or 0) + await pending_invitation_count(self.db, tenant_id)
 
-    async def ensure_seat_available(self, tenant_id: str) -> None:
-        await self.lock(tenant_id)
+    async def _check_seat_limit(self, tenant_id: str) -> None:
         used = await self.seats_used(tenant_id)
         await ensure_within_limit(self.entitlements, tenant_id, ENTITLEMENT_SEATS, used)
+
+    async def ensure_seat_available(self, tenant_id: str) -> None:
+        await self.lock(tenant_id)
+        await self._check_seat_limit(tenant_id)
 
     async def add_member(
         self,
@@ -100,12 +103,17 @@ class MembershipOpsMixin:
         seat_reserved: bool = False,
     ) -> Membership:
         """Add ``user_id``. ``seat_reserved``: the seat was held by an invitation."""
-        await self._require(tenant_id)
+        if not seat_reserved:
+            # Acquire the serialized admission lock before the initial reads so
+            # SQLite BEGIN IMMEDIATE busy timeouts translate to a retryable 409.
+            await self.lock(tenant_id)
+        else:
+            await self._require(tenant_id)
         existing = await self.get_membership(tenant_id, user_id)
         if existing is not None:
             return existing
         if not seat_reserved:
-            await self.ensure_seat_available(tenant_id)
+            await self._check_seat_limit(tenant_id)
         membership = Membership(tenant_id=tenant_id, user_id=user_id, role=role, email=email)
         self.db.add(membership)
         try:

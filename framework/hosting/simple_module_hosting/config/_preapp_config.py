@@ -217,6 +217,7 @@ def merge_host_settings(
     app_name: str | None = None,
     strict: bool | None = None,
     warn_unavailable: Callable[[str], None] | None = None,
+    provision_secret_key: bool = True,
 ) -> Settings:
     """Build the ``Settings`` create_app runs on, with DB overrides applied.
 
@@ -228,9 +229,17 @@ def merge_host_settings(
     One-shot tooling that never serves requests (``smpy openapi export``)
     passes ``strict=False``. It can pass ``warn_unavailable`` to report why
     the DB settings could not be loaded.
+
+    ``provision_secret_key=False`` skips resolving/persisting the session
+    signing key, for worker processes that hydrate host settings without
+    signing cookies or building the FastAPI app.
     """
     from simple_module_hosting.config._app_name import with_api_title_default
-    from simple_module_hosting.config._secret_key import SECRET_KEY_FIELD, ensure_secret_key
+    from simple_module_hosting.config._secret_key import (
+        SECRET_KEY_FIELD,
+        ensure_secret_key,
+        without_blank_secret_key,
+    )
 
     bootstrap = bootstrap or BootstrapSettings()
     if strict is None:
@@ -239,36 +248,41 @@ def merge_host_settings(
         bootstrap.database_url, strict=strict, warn_unavailable=warn_unavailable
     )
     stored = apply_host_overrides(overrides)
-    # Resolved here rather than left to the field default so an install with
-    # no SM_SECRET_KEY gets a generated, persisted key instead of the shipped
-    # placeholder. Passing the explicitly-set value through keeps env winning.
-    # The stored key rode along in the read above (it is a ``host.*`` row), so
-    # an established install opens no second connection for it.
-    stored_key = overrides.get(SECRET_KEY_FIELD, (None, None))[0]
     ephemeral = False
-
-    def mark_ephemeral() -> None:
-        nonlocal ephemeral
-        ephemeral = True
-
-    secret_key = ensure_secret_key(
-        bootstrap.database_url,
-        env_value=bootstrap.secret_key if "secret_key" in bootstrap.model_fields_set else None,
-        stored=stored_key,
-        strict=strict,
-        on_ephemeral=mark_ephemeral,
-    )
     # database_url is passed explicitly: BootstrapSettings.__init__ resolves
     # relative sqlite paths against the discovered project root, and
     # reconstructing Settings from env alone would redo that resolution
     # against whatever the cwd happens to be.
     fixed = bootstrap.model_dump(include=bootstrap.model_fields_set)
-    fixed.update(secret_key=secret_key, database_url=bootstrap.database_url)
+    fixed.update(database_url=bootstrap.database_url)
+    stored_key = overrides.get(SECRET_KEY_FIELD, (None, None))[0]
+    settings_cls: type[Settings] = with_api_title_default(Settings, app_name)
+    if provision_secret_key:
+        # Resolved here rather than left to the field default so an install with
+        # no SM_SECRET_KEY gets a generated, persisted key instead of the shipped
+        # placeholder. Passing the explicitly-set value through keeps env winning.
+        def mark_ephemeral() -> None:
+            nonlocal ephemeral
+            ephemeral = True
+
+        fixed["secret_key"] = ensure_secret_key(
+            bootstrap.database_url,
+            env_value=bootstrap.secret_key if "secret_key" in bootstrap.model_fields_set else None,
+            stored=stored_key,
+            strict=strict,
+            on_ephemeral=mark_ephemeral,
+        )
+    elif not str(fixed.get("secret_key", "")).strip():
+        if isinstance(stored_key, str) and stored_key.strip():
+            fixed["secret_key"] = stored_key
+        else:
+            fixed.pop("secret_key", None)
+            settings_cls = without_blank_secret_key(settings_cls)
     # Lenient, like the lifespan hydration: a stored value that parses but no
     # longer validates (a Literal narrowed in an upgrade) falls back to its
     # default with a WARNING instead of taking down every worker — and with
     # them the admin UI that could fix the row (#497).
-    settings = construct_leniently(with_api_title_default(Settings, app_name), stored, fixed=fixed)
+    settings = construct_leniently(settings_cls, stored, fixed=fixed)
     settings._secret_key_ephemeral = ephemeral
     settings._app_name_default = app_name
     return settings

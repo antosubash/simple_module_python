@@ -6,7 +6,7 @@ from simple_module_db.auditing.audit import AuditRecord
 from simple_module_db.auditing.bulk_audit import UnauditedWriteError, record_bulk_audit
 from simple_module_db.engine.callbacks import OnCommitCallback
 from simple_module_db.engine.deps import get_db
-from simple_module_db.engine.independent import independent_session
+from simple_module_db.engine.independent import committed_read_session, independent_session
 from simple_module_db.engine.provider import DatabaseProvider, detect_provider
 from simple_module_db.engine.session import DatabaseState, RequestSession, init_db
 from simple_module_db.engine.transaction import CommitBeforeResponseMiddleware, finalize_session
@@ -95,6 +95,7 @@ __all__ = [
     "bind_current_tenant",
     "build_module_metadata",
     "clamp_page",
+    "committed_read_session",
     "create_module_base",
     "current_tenant_id",
     "detect_provider",

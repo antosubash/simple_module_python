@@ -13,7 +13,7 @@ def test_disabled_broadcasting_never_looks_up_identity(monkeypatch, channel):
     settings = BackgroundTasksSettings(broadcast_invalidations=False, invalidation_channel=channel)
     host = SimpleNamespace(multi_tenant=False, default_tenant=None, database_url="unavailable")
     monkeypatch.setattr("background_tasks.worker.runner._load_env", lambda *a: None)
-    monkeypatch.setattr("simple_module_hosting.merge_host_settings", lambda: host)
+    monkeypatch.setattr("simple_module_hosting.merge_host_settings", lambda *_a, **_kw: host)
     for target in (
         "background_tasks.worker.principals.configure_principals",
         "background_tasks.core.sync_db.set_database_url",
@@ -27,10 +27,11 @@ def test_disabled_broadcasting_never_looks_up_identity(monkeypatch, channel):
     monkeypatch.setattr("background_tasks.worker.settings.load_runner_settings", lambda: settings)
     lookup = Mock(side_effect=RuntimeError("identity DB unavailable"))
     monkeypatch.setattr("simple_module_hosting.config.installation.load_installation_id", lookup)
-    celery = SimpleNamespace(conf=SimpleNamespace())
+    celery = SimpleNamespace(conf=SimpleNamespace(), set_default=Mock())
     monkeypatch.setattr("background_tasks.worker.celery_app.build_celery", lambda cfg: celery)
     host.redis_url = None
 
     assert build_runner_celery() is celery
+    celery.set_default.assert_called_once_with()
     lookup.assert_not_called()
     assert settings.invalidation_channel == channel

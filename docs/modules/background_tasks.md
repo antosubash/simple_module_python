@@ -737,6 +737,30 @@ def convert(file_id: int) -> None:
 
 It reads SYSTEM-scope overrides through the worker's sync session and caches per process for 30 seconds (`ttl=0` always re-reads; `clear_settings_cache()` drops the cache). The underlying sync helper is `simple_module_db.queries.stored_settings.hydrate_settings_sync`.
 
+## User directory and tenant memberships in a task
+
+Tasks and durable handlers that need to resolve `user_id` values to `DirectoryUser` (email, active, verified) or filter by tenant membership do not need to build a FastAPI app. Use `worker_user_directory()` and `worker_tenant_member_ids()` from `background_tasks` (#1396) with an `AsyncSession` (such as `ctx.db` in a durable handler, not the synchronous task session):
+
+```python
+from background_tasks import worker_tenant_member_ids, worker_user_directory
+from simple_module_db.scoping.tenancy import current_tenant_id
+
+
+async def on_tenant_notify(event, ctx) -> None:
+    """Tenant-scoped handler: require an ambient tenant and membership reader."""
+    tenant_id = current_tenant_id.get()
+    if tenant_id is None:
+        return
+    allowed = await worker_tenant_member_ids(ctx.db, tenant_id, event.user_ids)
+    if allowed is None:
+        # Fail closed when no membership reader is registered on a multi-tenant host.
+        return
+    users = await worker_user_directory(ctx.db).get_many(ctx.db, list(allowed))
+    ...
+```
+
+On single-tenant installs without the `tenants` module, resolve `event.user_ids` directly via `await worker_user_directory(ctx.db).get_many(ctx.db, event.user_ids)`. Both helpers prefer the `PrincipalRegistry` bound to the supplied `AsyncSession` and fall back to the worker's cached registry (built from hydrated host settings with no FastAPI app, lifespan, or secret-key provisioning, and sharing the web app's registry in eager mode). See [User directory](../framework/user-directory.md).
+
 ## Worker database tuning
 
 Sync task sessions and async outbox sessions inherit host pool, connect,
