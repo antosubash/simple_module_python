@@ -67,7 +67,7 @@ def build_runner_celery(fallback_env_file: Path | None = None) -> Celery:
     # The worker never builds the app, so resolve the host settings the same
     # way host/main.py does (env → DB → default): task bodies must hit the same
     # database with the same fail-closed tenant rules as request code.
-    host = merge_host_settings()
+    host = merge_host_settings(provision_secret_key=False)
     configure_principals(host)
     default_tenant = None if host.multi_tenant else host.default_tenant or None
     set_database_url(

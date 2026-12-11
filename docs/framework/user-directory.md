@@ -95,6 +95,28 @@ keep their previous behavior.
 needs the owner's roles, so under Keycloak it is refused while service keys
 keep working.
 
+## In background tasks
+
+Celery workers and durable event handlers have no FastAPI `app`, so
+`get_user_directory(app)` and `tenant_member_ids(app, ...)` are not available
+there. Use `worker_user_directory()` and `worker_tenant_member_ids()` from
+`background_tasks` instead (#1396):
+
+```python
+from background_tasks import worker_tenant_member_ids, worker_user_directory
+
+directory = worker_user_directory()
+users = await directory.get_many(db, user_ids)
+members = await worker_tenant_member_ids(db, tenant_id, user_ids)
+```
+
+Both resolve the active auth provider and `tenants` membership reader through
+the worker's cached `PrincipalRegistry` from hydrated host settings, without
+building a FastAPI app, running a lifespan, or provisioning a session secret
+key. In eager mode (`task_always_eager=True`) inside the web process they share
+the app's own registry. `worker_tenant_member_ids` returns `None` when the
+`tenants` module is not installed, matching `tenant_member_ids`.
+
 ## Role directory
 
 Use `get_role_directory(app)` from `simple_module_core.access.role_directory` to read

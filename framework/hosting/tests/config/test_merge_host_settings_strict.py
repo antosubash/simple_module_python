@@ -53,3 +53,22 @@ def test_lenient_construction_retries_until_valid() -> None:
     # trips the cross-field rule too; the second pass drops it as well.
     built = construct_leniently(_Pair, {"a": "x", "b": 5})
     assert (built.a, built.b) == (1, 1)
+
+
+def test_provision_secret_key_false_skips_secret_key_provisioning_in_production(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from simple_module_hosting.config import _secret_key
+
+    def fail_ensure(*args, **kwargs):
+        raise AssertionError("ensure_secret_key must not be called")
+
+    monkeypatch.setattr(_secret_key, "ensure_secret_key", fail_ensure)
+    bootstrap = BootstrapSettings(
+        _env_file=None,
+        environment="production",
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'worker.db'}",
+    )
+    merged = merge_host_settings(bootstrap, provision_secret_key=False)
+    assert merged.environment == "production"
+    assert merged._secret_key_ephemeral is False

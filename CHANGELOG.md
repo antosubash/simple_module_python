@@ -21,6 +21,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Background tasks / Core / Tenants / Hosting: add `worker_user_directory()` and `worker_tenant_member_ids(db, tenant_id, user_ids=None)` in `background_tasks` (and `background_tasks.worker.principals`), backed by `PrincipalRegistry.tenant_members` (registered by `TenantsModule.register_principal_builder`) and `merge_host_settings(provision_secret_key=False)`, so Celery workers and durable handlers can resolve `DirectoryUser` records and tenant memberships from hydrated host settings without building a FastAPI app, lifespan, or secret key (#1396).
+
 ### Changed
 
 - Menus: `get_for_user` resolves each menu group once per render and computes ad-hoc group order in one pass, and `MenuRegistry.groups()` caches its sorted list (cleared by `add_group` / `override_group`). Menu rendering benchmarks are about 2.7× faster at ~70 items and 7× faster at ~470 items (#1400).

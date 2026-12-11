@@ -114,6 +114,7 @@ class TenantsModule(ModuleBase):
 
         registry.membership_role = membership_role
         registry.tenant_active = tenant_active
+        registry.tenant_members = _tenant_members()
 
     # ModuleBase instances are built per app. register_settings runs before
     # register_routes/register_menu_items, so _app is set when those hooks read it.

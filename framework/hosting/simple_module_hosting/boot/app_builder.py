@@ -13,6 +13,7 @@ from simple_module_core.access.resources import ResourceTypeRegistry
 from simple_module_core.access.user_directory import get_user_directory
 from simple_module_core.eventing.events import EventBus
 from simple_module_core.eventing.invalidation import InvalidationBus
+from simple_module_core.modules.app_state import get_tenant_members
 from simple_module_core.modules.discovery import (
     discover_modules,
     select_auth_provider,
@@ -230,6 +231,9 @@ def create_app(
     app.state._lease_backend = get_leases()
     principals = build_principal_registry(modules, settings, permissions=perm_registry)
     principals.directory = get_user_directory(app)
+    tenant_members = get_tenant_members(app)
+    if tenant_members is not None:
+        principals.tenant_members = tenant_members
     bind_principal_registry(db_state.session_factory, principals)
 
     # ── Phase 7: Inertia + exception handlers ──────────────

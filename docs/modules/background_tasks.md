@@ -737,6 +737,22 @@ def convert(file_id: int) -> None:
 
 It reads SYSTEM-scope overrides through the worker's sync session and caches per process for 30 seconds (`ttl=0` always re-reads; `clear_settings_cache()` drops the cache). The underlying sync helper is `simple_module_db.queries.stored_settings.hydrate_settings_sync`.
 
+## User directory and tenant memberships in a task
+
+Tasks and durable handlers that need to resolve `user_id` values to `DirectoryUser` (email, active, verified) or filter by tenant membership do not need to build a FastAPI app. Use `worker_user_directory()` and `worker_tenant_member_ids()` from `background_tasks` (#1396):
+
+```python
+from background_tasks import worker_tenant_member_ids, worker_user_directory
+
+
+async def resolve_recipients(db, tenant_id: str, user_ids: list[str]):
+    allowed = await worker_tenant_member_ids(db, tenant_id, user_ids)
+    target_ids = user_ids if allowed is None else list(allowed)
+    return await worker_user_directory().get_many(db, target_ids)
+```
+
+Both read from the worker's cached `PrincipalRegistry`, built from hydrated host settings with no FastAPI app, lifespan, or secret-key provisioning (and sharing the web app's registry in eager mode). See [User directory](../framework/user-directory.md).
+
 ## Worker database tuning
 
 Sync task sessions and async outbox sessions inherit host pool, connect,
