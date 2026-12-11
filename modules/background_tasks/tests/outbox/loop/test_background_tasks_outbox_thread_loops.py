@@ -14,13 +14,10 @@ import time
 
 import pytest
 from background_tasks.core import sync_db
+from background_tasks.outbox import loop as outbox_loop
 from background_tasks.outbox import worker as outbox_worker
 from background_tasks.outbox.loop import run_on_worker_loop, stop_worker_loop
 from sqlalchemy import text
-
-
-def _outbox_loop_threads() -> list[threading.Thread]:
-    return [t for t in threading.enumerate() if t.name == "outbox-loop" and t.is_alive()]
 
 
 def _in_threads(n: int, body) -> tuple[float, list]:
@@ -100,9 +97,11 @@ def test_outbox_engine_keeps_its_own_small_pool(sync_sqlite, monkeypatch):
     assert (seen["pool_size"], seen["max_overflow"]) == (1, 2)
 
 
-def test_worker_session_factory_inside_run_on_worker_loop_reuses_loop_and_engine(sync_sqlite):
+def test_worker_session_factory_inside_run_on_worker_loop_reuses_loop_and_engine(
+    sync_sqlite, outbox_loop_threads
+):
     outbox_worker.reset_worker_state()
-    assert _outbox_loop_threads() == []
+    assert outbox_loop_threads() == []
 
     async def get_factory():
         factory = outbox_worker.worker_session_factory()
@@ -113,18 +112,18 @@ def test_worker_session_factory_inside_run_on_worker_loop_reuses_loop_and_engine
     try:
         value, inside_factory = run_on_worker_loop(get_factory)
         assert value == 1
-        assert len(_outbox_loop_threads()) == 1
+        assert len(outbox_loop_threads()) == 1
         outside_factory = outbox_worker.worker_session_factory()
         assert inside_factory is outside_factory
-        assert len(_outbox_loop_threads()) == 1
+        assert len(outbox_loop_threads()) == 1
     finally:
         outbox_worker.reset_worker_state()
-    assert _outbox_loop_threads() == []
+    assert outbox_loop_threads() == []
 
 
-def test_run_with_worker_session_reuses_loop_and_returns_result(sync_sqlite):
+def test_run_with_worker_session_reuses_loop_and_returns_result(sync_sqlite, outbox_loop_threads):
     outbox_worker.reset_worker_state()
-    assert _outbox_loop_threads() == []
+    assert outbox_loop_threads() == []
 
     async def job(factory):
         async with factory() as db:
@@ -135,15 +134,15 @@ def test_run_with_worker_session_reuses_loop_and_returns_result(sync_sqlite):
         value, used_factory = outbox_worker.run_with_worker_session(job)
         assert value == 2
         assert used_factory is outbox_worker.worker_session_factory()
-        assert len(_outbox_loop_threads()) == 1
+        assert len(outbox_loop_threads()) == 1
     finally:
         outbox_worker.reset_worker_state()
-    assert _outbox_loop_threads() == []
+    assert outbox_loop_threads() == []
 
 
-def test_nested_run_on_worker_loop_raises_without_spawning_second_thread():
+def test_nested_run_on_worker_loop_raises_without_spawning_second_thread(outbox_loop_threads):
     stop_worker_loop()
-    assert _outbox_loop_threads() == []
+    assert outbox_loop_threads() == []
 
     async def nested() -> None:
         run_on_worker_loop(lambda: asyncio.sleep(0))
@@ -151,7 +150,51 @@ def test_nested_run_on_worker_loop_raises_without_spawning_second_thread():
     try:
         with pytest.raises(RuntimeError, match="outbox loop itself"):
             run_on_worker_loop(nested)
-        assert len(_outbox_loop_threads()) == 1
+        assert len(outbox_loop_threads()) == 1
     finally:
         stop_worker_loop()
-    assert _outbox_loop_threads() == []
+    assert outbox_loop_threads() == []
+
+
+def test_stop_worker_loop_stops_all_runners_when_finalizer_raises_synchronously(
+    outbox_loop_threads,
+):
+    stop_worker_loop()
+    assert outbox_loop_threads() == []
+
+    def populate_cache() -> None:
+        outbox_loop.worker_loop_cache()["marker"] = True
+
+    def bad_finalizer(_cache):
+        raise RuntimeError("boom before coroutine creation")
+
+    try:
+        _in_threads(2, populate_cache)
+        assert len(outbox_loop_threads()) == 2
+        stop_worker_loop(bad_finalizer)
+        assert outbox_loop_threads() == []
+    finally:
+        stop_worker_loop()
+
+
+def test_stop_worker_loop_drains_cancellation_cleanup_on_timeout(monkeypatch, outbox_loop_threads):
+    stop_worker_loop()
+    assert outbox_loop_threads() == []
+    cleaned = threading.Event()
+    monkeypatch.setattr(outbox_loop, "_FINALIZE_TIMEOUT_SECONDS", 0.05)
+
+    async def hanging_finalize(_cache):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(0)
+            cleaned.set()
+
+    try:
+        outbox_loop.worker_loop_cache()["marker"] = True
+        assert len(outbox_loop_threads()) == 1
+        stop_worker_loop(hanging_finalize)
+        assert cleaned.is_set()
+        assert outbox_loop_threads() == []
+    finally:
+        stop_worker_loop()

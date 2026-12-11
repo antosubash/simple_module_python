@@ -13,12 +13,19 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 
-def _outbox_loop_threads() -> list[threading.Thread]:
-    return [t for t in threading.enumerate() if t.name == "outbox-loop" and t.is_alive()]
+def test_invalid_database_url_does_not_start_loop_thread(monkeypatch, outbox_loop_threads):
+    outbox_worker.reset_worker_state()
+    assert outbox_loop_threads() == []
+    monkeypatch.setattr(
+        sync_db, "async_database_url", lambda: (_ for _ in ()).throw(ValueError("bad url"))
+    )
+    with pytest.raises(ValueError, match="bad url"):
+        outbox_worker.worker_session_factory()
+    assert outbox_loop_threads() == []
 
 
 def test_reconfigured_worker_session_factory_inside_loop_disposes_old_engine(
-    sync_sqlite, monkeypatch
+    sync_sqlite, monkeypatch, outbox_loop_threads
 ):
     outbox_worker.reset_worker_state()
     disposed = threading.Event()
@@ -46,15 +53,15 @@ def test_reconfigured_worker_session_factory_inside_loop_disposes_old_engine(
         second_factory = run_on_worker_loop(reacquire)
         assert second_factory is not first_factory
         assert disposed.wait(timeout=5)
-        assert len(_outbox_loop_threads()) == 1
+        assert len(outbox_loop_threads()) == 1
     finally:
         outbox_worker.reset_worker_state()
-    assert _outbox_loop_threads() == []
+    assert outbox_loop_threads() == []
 
 
 @pytest.mark.parametrize("current_dispose_fails", [False, True])
 def test_reset_worker_state_awaits_pending_in_loop_disposal(
-    sync_sqlite, monkeypatch, current_dispose_fails
+    sync_sqlite, monkeypatch, current_dispose_fails, outbox_loop_threads
 ):
     outbox_worker.reset_worker_state()
     disposal_started = threading.Event()
@@ -106,13 +113,13 @@ def test_reset_worker_state_awaits_pending_in_loop_disposal(
         outbox_worker.reset_worker_state()
 
         assert disposal_finished.is_set()
-        assert _outbox_loop_threads() == []
+        assert outbox_loop_threads() == []
     finally:
         outbox_worker.reset_worker_state()
 
 
 def test_concurrent_reconfigure_between_caller_and_loop_shares_replacement(
-    sync_sqlite, monkeypatch
+    sync_sqlite, monkeypatch, outbox_loop_threads
 ):
     outbox_worker.reset_worker_state()
     disposed_engines: list[AsyncEngine] = []
@@ -138,13 +145,15 @@ def test_concurrent_reconfigure_between_caller_and_loop_shares_replacement(
         assert caller_factory is not first_factory
         assert loop_factories == [caller_factory]
         assert old_engine in disposed_engines
-        assert len(_outbox_loop_threads()) == 1
+        assert len(outbox_loop_threads()) == 1
     finally:
         outbox_worker.reset_worker_state()
-    assert _outbox_loop_threads() == []
+    assert outbox_loop_threads() == []
 
 
-def test_stale_config_build_does_not_overwrite_newer_factory(sync_sqlite, monkeypatch):
+def test_stale_config_build_does_not_overwrite_newer_factory(
+    sync_sqlite, monkeypatch, outbox_loop_threads
+):
     outbox_worker.reset_worker_state()
     options = {"pool_timeout": 30}
     monkeypatch.setattr(sync_db, "database_options", lambda: dict(options))
@@ -185,7 +194,7 @@ def test_stale_config_build_does_not_overwrite_newer_factory(sync_sqlite, monkey
         assert outbox_worker.worker_session_factory() is newer_factory
         # Both the original engine (30) and the stale build (45) were disposed.
         assert len(disposed_engines) == 2
-        assert len(_outbox_loop_threads()) == 1
+        assert len(outbox_loop_threads()) == 1
     finally:
         outbox_worker.reset_worker_state()
-    assert _outbox_loop_threads() == []
+    assert outbox_loop_threads() == []

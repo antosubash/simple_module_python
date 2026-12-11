@@ -36,6 +36,8 @@ logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _local = threading.local()
+_FINALIZE_TIMEOUT_SECONDS = 10.0
+_FINALIZE_DRAIN_GRACE_SECONDS = 2.0
 
 
 class _LoopThread:
@@ -129,14 +131,22 @@ def stop_worker_loop(
         runners = [r for r in _runners if r.pid == pid and not r.stopped]
         _runners.clear()
     for runner in runners:
-        if finalize is not None and runner.cache:
-            future = asyncio.run_coroutine_threadsafe(finalize(runner.cache), runner.loop)
-            try:
-                future.result(timeout=10)
-            except Exception:
-                future.cancel()
-                logger.warning("outbox: finalizing a worker loop failed", exc_info=True)
-        runner.stop()
+        try:
+            if finalize is not None and runner.cache:
+                future = None
+                try:
+                    coro = finalize(runner.cache)
+                    future = asyncio.run_coroutine_threadsafe(
+                        asyncio.wait_for(coro, timeout=_FINALIZE_TIMEOUT_SECONDS),
+                        runner.loop,
+                    )
+                    future.result(timeout=_FINALIZE_TIMEOUT_SECONDS + _FINALIZE_DRAIN_GRACE_SECONDS)
+                except Exception:
+                    if future is not None:
+                        future.cancel()
+                    logger.warning("outbox: finalizing a worker loop failed", exc_info=True)
+        finally:
+            runner.stop()
 
 
 __all__ = ["is_on_worker_loop", "run_on_worker_loop", "stop_worker_loop", "worker_loop_cache"]

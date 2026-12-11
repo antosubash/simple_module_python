@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -54,6 +55,16 @@ logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _cache_lock = threading.Lock()
+
+
+def _reset_locks_after_fork() -> None:
+    global _lock, _cache_lock
+    _lock = threading.Lock()
+    _cache_lock = threading.Lock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_locks_after_fork)
 _ENGINE_KEY = "outbox_worker_engine"
 _DISPOSAL_TASKS_KEY = "outbox_worker_disposal_tasks"
 _bus: EventBus | None = None
@@ -82,9 +93,11 @@ def worker_session_factory() -> async_sessionmaker[Any]:
     Cached on the thread's outbox loop: its pooled connections can only be
     used there, and :func:`run_dispatch` runs on that same loop.
     """
-    cache = worker_loop_cache()
+    cache: dict[str, Any] | None = None
     while True:
         url, policy, options, key = _worker_db_config()
+        if cache is None:
+            cache = worker_loop_cache()
         with _cache_lock:
             cached: tuple[Any, async_sessionmaker[Any], AsyncEngine] | None = cache.get(_ENGINE_KEY)
             if cached is not None and cached[0] == key:
