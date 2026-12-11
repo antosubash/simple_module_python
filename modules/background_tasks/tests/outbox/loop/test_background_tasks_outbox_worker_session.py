@@ -198,3 +198,43 @@ def test_stale_config_build_does_not_overwrite_newer_factory(
     finally:
         outbox_worker.reset_worker_state()
     assert outbox_loop_threads() == []
+
+
+def test_same_key_concurrent_build_disposes_losing_engine(
+    sync_sqlite, monkeypatch, outbox_loop_threads
+):
+    outbox_worker.reset_worker_state()
+    real_init_db = outbox_worker.init_db
+    real_dispose = AsyncEngine.dispose
+    disposed_engines: list[AsyncEngine] = []
+    winner_holder: list[object] = []
+    injected = False
+
+    def spy_init_db(url, **kw):
+        nonlocal injected
+        state = real_init_db(url, **kw)
+        if not injected:
+            injected = True
+
+            async def publish_same_key():
+                return outbox_worker.worker_session_factory()
+
+            winner_holder.append(run_on_worker_loop(publish_same_key))
+        return state
+
+    async def spy_dispose(self, *args, **kwargs):
+        await real_dispose(self, *args, **kwargs)
+        disposed_engines.append(self)
+
+    monkeypatch.setattr(outbox_worker, "init_db", spy_init_db)
+    monkeypatch.setattr(AsyncEngine, "dispose", spy_dispose)
+
+    try:
+        caller_factory = outbox_worker.worker_session_factory()
+        assert len(winner_holder) == 1
+        assert caller_factory is winner_holder[0]
+        assert len(disposed_engines) == 1
+        assert len(outbox_loop_threads()) == 1
+    finally:
+        outbox_worker.reset_worker_state()
+    assert outbox_loop_threads() == []
