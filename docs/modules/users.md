@@ -833,8 +833,11 @@ In the Entra **App registrations** page, select your application, then go to
 **Token configuration → Add optional claim → ID token**, select **acct**, and
 save before enabling the setting. Otherwise even members whose tokens lack
 `acct` will be refused. Saving the setting fails unless `oauth_oidc_allowed_issuers`
-pins at least one Entra tenant GUID issuer; a stored value without one is ignored
-at boot with an error log naming the setting (#1402). Other issuers and the
+pins at least one Entra tenant GUID issuer; if a previously stored invalid
+combination or unparseable OIDC restriction fails lenient hydration at boot,
+generic OIDC sign-in fails closed (provider disabled) with an error log naming
+the setting while the rest of the app boots cleanly so an admin can log in
+locally and fix the OIDC settings (#1402, #1404). Other issuers and the
 dedicated Microsoft provider are unaffected.
 
 Issuer email trust is off by default. When enabled, it applies only for an

@@ -172,6 +172,7 @@ def build_settings[T: BaseSettings](
     """
     from_env = env_supplied_fields(cls)
     parsed: dict[str, Any] = {}
+    parse_dropped: dict[str, str] = {}
     for field_name, (raw, vtype) in raw_overrides.items():
         if field_name not in cls.model_fields or field_name in from_env:
             continue
@@ -180,12 +181,13 @@ def build_settings[T: BaseSettings](
         except ValueError:
             if not lenient:
                 raise
+            parse_dropped[field_name] = f"parse_{vtype}"
             logger.error(
                 "Ignoring stored %s.%s: cannot parse as %s", cls.__name__, field_name, vtype
             )
     if not lenient:
         return cls(**parsed)
-    return construct_leniently(cls, parsed, level=logging.ERROR)
+    return construct_leniently(cls, parsed, level=logging.ERROR, dropped=parse_dropped)
 
 
 async def hydrate_settings[T: BaseSettings](

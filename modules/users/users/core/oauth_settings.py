@@ -11,9 +11,10 @@ import logging
 import os
 import re
 import uuid
+from collections.abc import Mapping
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, PrivateAttr, field_validator, model_validator
 from simple_module_core.settings.environments import NON_PROD_ENVIRONMENTS
 from simple_module_core.settings.settings_base import DbBackedSettings
 from simple_module_core.settings.stored_settings import field_error
@@ -29,6 +30,16 @@ OAUTH_PROVISIONING_GROUP = "OAuth provisioning"
 # Providers whose directory the domain's owner controls: a pinned Entra tenant,
 # or the operator's own OIDC IdP (#878). Not Google or GitHub.
 DOMAIN_TRUST_PROVIDERS = frozenset({"microsoft", "oidc"})
+# Stored OIDC restriction fields whose lenient drop would widen access (#1404).
+# If any fails to parse or validate during lenient boot hydration, generic OIDC
+# fails closed (provider disabled) until an admin fixes the configuration.
+_OIDC_FAIL_CLOSED_FIELDS = frozenset(
+    {
+        "oauth_oidc_allowed_issuers",
+        "oauth_oidc_associate_by_email",
+        "oauth_oidc_entra_require_member_claim",
+    }
+)
 
 # Microsoft's fixed "consumers" tenant (personal accounts): a GUID, but not one directory.
 MICROSOFT_CONSUMERS_TENANT = uuid.UUID("9188040d-6c67-4c5b-b112-36a304b66dad")
@@ -87,6 +98,25 @@ def entra_issuer_tenant(issuer: str) -> str | None:
 
 class OAuthSettings(DbBackedSettings):
     """Provider credentials and SSO policy for the ``users`` module."""
+
+    _oidc_failed_closed_fields: tuple[str, ...] = PrivateAttr(default=())
+
+    @property
+    def oidc_failed_closed(self) -> bool:
+        """Whether generic OIDC is disabled because a stored restriction failed hydration."""
+        return bool(self._oidc_failed_closed_fields)
+
+    def on_lenient_drop(self, dropped: Mapping[str, str]) -> None:
+        super().on_lenient_drop(dropped)
+        failed = tuple(sorted(name for name in dropped if name in _OIDC_FAIL_CLOSED_FIELDS))
+        if failed:
+            self._oidc_failed_closed_fields = failed
+            logger.error(
+                "users.oauth.oidc_disabled_invalid_policy — disabling generic OIDC sign-in "
+                "because stored restriction setting(s) %s failed validation at hydration; "
+                "fix the OIDC settings in the admin UI to re-enable it.",
+                ", ".join(failed),
+            )
 
     # OAuth / OIDC providers — configured via the admin settings UI
     # (/settings/modules → Users). Credentials live in the DB-backed settings
