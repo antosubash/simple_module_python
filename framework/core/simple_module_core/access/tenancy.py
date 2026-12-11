@@ -125,6 +125,20 @@ so the lookup joins the request's unit of work instead of opening a second one.
 ``user_ids=None`` requests all members (for directory-side filtering)."""
 
 
+async def resolve_tenant_member_ids(
+    check: TenantMembers | None,
+    db: Any,
+    tenant_id: str,
+    user_ids: Collection[str] | None,
+) -> set[str] | None:
+    """Apply the shared membership-reader contract for both app and worker callers."""
+    if check is None:
+        return None
+    if user_ids is not None and not user_ids:
+        return set()
+    return set(await check(db, tenant_id, user_ids))
+
+
 async def tenant_member_ids(
     app: Any, db: Any, tenant_id: str, user_ids: Collection[str] | None
 ) -> set[str] | None:
@@ -137,12 +151,7 @@ async def tenant_member_ids(
     no membership store is installed; callers on a multi-tenant app treat it
     as "nobody" (fail closed). ``user_ids=None`` requests all members.
     """
-    check: TenantMembers | None = get_tenant_members(app)
-    if check is None:
-        return None
-    if user_ids is not None and not user_ids:
-        return set()
-    return set(await check(db, tenant_id, user_ids))
+    return await resolve_tenant_member_ids(get_tenant_members(app), db, tenant_id, user_ids)
 
 
 class UserTenant(NamedTuple):
@@ -187,6 +196,7 @@ __all__ = [
     "active_tenants",
     "is_tenant_role",
     "request_tenant_id",
+    "resolve_tenant_member_ids",
     "tenant_exists",
     "tenant_member_ids",
     "tenant_role",

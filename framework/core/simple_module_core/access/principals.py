@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from simple_module_core.access.permissions import PermissionRegistry
+from simple_module_core.access.tenancy import TenantMembers
 from simple_module_core.access.user_directory import NullUserDirectory, UserDirectory
 
 PRINCIPALS_KEY = "sm_principals"
@@ -32,6 +33,7 @@ class PrincipalRegistry:
     multi_tenant: bool = False
     default_tenant: str | None = None
     resource_context: dict[str, Any] = field(default_factory=dict)
+    tenant_members: TenantMembers | None = None
 
 
 def build_principal_registry(

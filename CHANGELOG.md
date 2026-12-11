@@ -23,6 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Background tasks / Core / Tenants / Hosting: add `worker_user_directory()` and `worker_tenant_member_ids(db, tenant_id, user_ids=None)` in `background_tasks` (and `background_tasks.worker.principals`), backed by `PrincipalRegistry.tenant_members` (registered by `TenantsModule.register_principal_builder`) and `merge_host_settings(provision_secret_key=False)`, so Celery workers and durable handlers can resolve `DirectoryUser` records and tenant memberships from hydrated host settings without building a FastAPI app, lifespan, or secret key (#1396).
 - Mail: optional `MailAttachment.content_id` (1–255 ASCII chars, unique per message) for inline (`cid:`) image attachments. `SmtpMailSender` places inline attachments in a `multipart/related; type="text/html"` part alongside the HTML body with `Content-ID: <id>` and `Content-Disposition: inline` (or inline under `multipart/mixed` for text-only messages) while keeping regular attachments in `multipart/mixed`, `ConsoleMailSender` logs the `cid:` metadata without content, and durable outbox payloads round-trip `content_id` with backward-compatible defaults (#1421).
 
 ### Changed
