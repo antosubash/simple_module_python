@@ -256,14 +256,16 @@ Base = create_module_base("orders")
 
 ### SQLite defaults
 
-`init_db` sets three PRAGMAs that the driver otherwise leaves at values which
-break promises the framework makes elsewhere (GH #339):
+`init_db` sets three PRAGMAs and explicit `BEGIN IMMEDIATE` transactions that
+the driver otherwise leaves at defaults which break promises the framework
+makes elsewhere (GH #339, GH #1407):
 
-| PRAGMA | Default here | Why |
+| Setting | Default here | Why |
 |---|---|---|
 | `journal_mode` | `WAL` (file DBs only) | Under the driver's `delete` journal a writer's commit waits for every reader. WAL removes reader-vs-writer blocking. `:memory:` has no journal file and is left alone. |
 | `busy_timeout` | `5000` ms | Explicit rather than inheriting the driver's undocumented 5 s, so contention is a tuned wait instead of an unexplained stall. Tune with `init_db(..., sqlite_busy_timeout_ms=…)`. |
 | `foreign_keys` | `ON` | SQLite ships with FK enforcement **off**, which makes `ondelete="RESTRICT"`/`CASCADE` a silent no-op and lets SQLite and Postgres disagree about a write that should have been refused. |
+| `BEGIN IMMEDIATE` | `ON` (file DBs only) | Disables pysqlite's implicit deferred `BEGIN` (`isolation_level = None`) and emits `BEGIN IMMEDIATE` on each transaction start so read-then-write requests wait on `busy_timeout` instead of failing immediately with `SQLITE_BUSY_SNAPSHOT` ("database is locked"). Tune with `init_db(..., sqlite_begin_immediate=…)`. Skipped on `:memory:` / `StaticPool` engines and `AUTOCOMMIT` connections. |
 
 Two consequences worth knowing when writing a module:
 

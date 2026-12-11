@@ -27,6 +27,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- DB: file-backed SQLite engines now disable pysqlite's implicit deferred transactions (`isolation_level = None`) and emit `BEGIN IMMEDIATE` on transaction start by default (`init_db(..., sqlite_begin_immediate=True)`), so read-then-write transactions wait on `busy_timeout` instead of failing immediately with `SQLITE_BUSY_SNAPSHOT` ("database is locked") when another writer commits between the read and write; read-only `AUTOCOMMIT` sessions skip `BEGIN IMMEDIATE` and `:memory:` / `StaticPool` engines retain deferred transactions (#1407).
 - Users: `oauth_oidc_entra_require_member_claim` no longer silently does nothing without an issuer allowlist. Saving it now fails unless `oauth_oidc_allowed_issuers` pins an Entra tenant GUID issuer; a previously stored invalid combination is ignored at boot with an error log naming the setting, and the sign-in gate also applies strict mode when only the flag is set (#1402). **Behaviour change** for apps that enabled strict mode without an allowlist: re-save the settings with the tenant issuer.
 - UI: **behaviour change** — command palette searches trim surrounding spaces, rank exact labels before word-prefix matches, and match group names without unrelated fuzzy results while retaining fuzzy label search (#1398).
 - UI: keep the mobile admin drawer trigger beside page back links, leave a tappable backdrop beside the drawer, and compact its header in landscape to give scrolling navigation more space (#1399).

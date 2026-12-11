@@ -14,7 +14,9 @@ from sqlalchemy import select
 
 
 async def test_permissions_concurrent_module_startup(tmp_path, monkeypatch):
-    state = init_db(f"sqlite+aiosqlite:///{tmp_path}/startup.db")
+    # Opt out of BEGIN IMMEDIATE so the barrier can overlap two concurrent
+    # reads before either worker writes (simulating Postgres MVCC / deferred tx).
+    state = init_db(f"sqlite+aiosqlite:///{tmp_path}/startup.db", sqlite_begin_immediate=False)
     register_listeners(state)
     try:
         async with state.engine.begin() as conn:

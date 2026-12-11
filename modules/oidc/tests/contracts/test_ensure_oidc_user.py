@@ -140,7 +140,9 @@ async def test_ensure_oidc_user_plain_sqlite_session_rolls_back(tmp_path):
 
 
 async def test_ensure_oidc_user_concurrent_backfill_preserves_committed_profile(tmp_path):
-    state = init_db(f"sqlite+aiosqlite:///{tmp_path / 'race.db'}")
+    # Opt out of BEGIN IMMEDIATE so s1 and s2 can interleave sequentially in
+    # one coroutine (simulating concurrent Postgres MVCC snapshots).
+    state = init_db(f"sqlite+aiosqlite:///{tmp_path / 'race.db'}", sqlite_begin_immediate=False)
     try:
         async with state.engine.begin() as conn:
             await conn.run_sync(OidcUserCache.__table__.create)

@@ -28,14 +28,18 @@ class TwoSeats:
 @pytest.mark.parametrize("snapshot", [False, True])
 async def test_concurrent_seat_admission_stays_within_limit(tmp_path, invitation, snapshot):
     url = f"sqlite+aiosqlite:///{tmp_path}/seats.db"
-    first, second = init_db(url), init_db(url)
+    first = init_db(url)
+    # ``snapshot=True`` deliberately constructs a stale deferred snapshot to
+    # verify ``serialize_sqlite_writes`` still handles SQLITE_BUSY_SNAPSHOT
+    # when ``BEGIN IMMEDIATE`` is opted out.
+    second = init_db(url, sqlite_begin_immediate=not snapshot)
     for state in (first, second):
         register_listeners(state)
     writing = asyncio.Event()
 
     @event.listens_for(second.engine.sync_engine, "before_cursor_execute")
     def attempted_write(conn, cursor, statement, parameters, context, executemany):
-        if statement.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE")):
+        if statement.lstrip().upper().startswith(("BEGIN IMMEDIATE", "INSERT", "UPDATE", "DELETE")):
             writing.set()
 
     async def admit(db, user):

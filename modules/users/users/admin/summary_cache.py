@@ -99,7 +99,10 @@ async def _cached(
         return slot[0]
     generation = cache.generation
     # Never cache uncommitted rows or retain the request's transaction snapshot.
+    # Use AUTOCOMMIT so this read-only side session does not acquire a SQLite
+    # BEGIN IMMEDIATE write lock while the request session already holds one.
     async with app.state.sm.db.session_factory() as committed_db:
+        await committed_db.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
         value = await load(committed_db)
     if generation == cache.generation:
         cache.slots[key] = (value, now + TTL_SECONDS)
