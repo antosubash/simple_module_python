@@ -37,7 +37,11 @@ async def reload_package(app: FastAPI, bus: EventBus, store: SettingsStore, pack
                     for name in cls.model_fields
                     if getattr(services.settings, name) != getattr(hydrated, name)
                 ),
-                *(set(old_dropped) ^ set(new_dropped)),
+                *(
+                    name
+                    for name in set(old_dropped) | set(new_dropped)
+                    if old_dropped.get(name) != new_dropped.get(name)
+                ),
             }
         )
     )

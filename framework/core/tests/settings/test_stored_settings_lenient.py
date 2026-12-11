@@ -104,11 +104,12 @@ def test_construct_leniently_collects_multi_pass_drops() -> None:
     assert cfg.enabled is False
 
 
-def test_construct_leniently_calls_hook_on_plain_base_settings() -> None:
+def test_construct_leniently_ignores_hook_on_plain_base_settings() -> None:
     cfg = construct_leniently(_PlainSettings, {"limit": 0, "restrict": True})
     assert cfg.limit == 10
     assert cfg.restrict is True
-    assert cfg._dropped == {"limit": "value_error"}
+    assert cfg._dropped == {}
+    assert lenient_dropped_fields(cfg) == {}
 
 
 def test_build_settings_forwards_parse_failures_to_hook() -> None:

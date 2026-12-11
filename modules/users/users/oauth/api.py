@@ -226,11 +226,11 @@ def register_oauth_routes(api_router: APIRouter) -> None:
 
         # A lost insert race rolls back the session and expires ORM attributes.
         existing_user_id = existing.id if existing is not None else None
-        # An OAuth sign-in is a signup when nobody holds this identity yet, and
-        # with ``allow_signup`` off it must not be one: an operator enabling
-        # SSO for staff would otherwise open signup to the provider's whole
-        # user base (GH #543). Existing accounts still link and sign in.
         settings = request.app.state.users.settings
+        if provider == "oidc" and getattr(settings, "oidc_failed_closed", False):
+            return refuse_login(
+                request, "OAUTH_PROVIDER_UNAVAILABLE", status.HTTP_503_SERVICE_UNAVAILABLE
+            )
         if existing is None and not _may_create_account(settings, provider, email_verified):
             return refuse_login(request, "OAUTH_SIGNUP_DISABLED", status.HTTP_403_FORBIDDEN)
         if existing is not None and not linked and not provider_obj.associate_by_email:

@@ -112,10 +112,10 @@ def construct_leniently[T: BaseSettings](
     error that names no stored field re-raises.
 
     When one or more stored fields were dropped (including upstream parse
-    failures passed via ``dropped``) and ``cls`` defines ``on_lenient_drop``,
-    that hook is called on the constructed instance with ``{field: error_type}``
-    so security-restriction settings can fail closed instead of silently
-    widening access (#1404).
+    failures passed via ``dropped``) and ``cls`` is a :class:`DbBackedSettings`
+    subclass, the dropped ``{field: error_type}`` map is recorded on the
+    instance and ``on_lenient_drop`` is called so security-restriction settings
+    can fail closed instead of silently widening access (#1404).
     """
     fixed = fixed or {}
     kept = dict(stored)
@@ -140,12 +140,9 @@ def construct_leniently[T: BaseSettings](
             # pass catches a rule that only fails once the first culprit is gone.
             kept = {k: v for k, v in kept.items() if k not in culprits}
         else:
-            if all_dropped:
-                if isinstance(instance, DbBackedSettings):
-                    instance._lenient_dropped_fields = dict(all_dropped)
-                hook = getattr(instance, "on_lenient_drop", None)
-                if callable(hook):
-                    hook(dict(all_dropped))
+            if all_dropped and isinstance(instance, DbBackedSettings):
+                instance._lenient_dropped_fields = dict(all_dropped)
+                instance.on_lenient_drop(dict(all_dropped))
             return instance
 
 
