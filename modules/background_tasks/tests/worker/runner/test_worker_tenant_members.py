@@ -137,13 +137,17 @@ async def test_worker_tenant_member_ids_prefers_session_bound_registry(
 ) -> None:
     from types import SimpleNamespace
 
+    app1_dir = NullUserDirectory()
+    app2_dir = NullUserDirectory()
     app1_members = AsyncMock(return_value={"app1-u1"})
     app2_members = AsyncMock(return_value={"app2-u2"})
-    app1_registry = PrincipalRegistry(tenant_members=app1_members)
-    app2_registry = PrincipalRegistry(tenant_members=app2_members)
+    app1_registry = PrincipalRegistry(directory=app1_dir, tenant_members=app1_members)
+    app2_registry = PrincipalRegistry(directory=app2_dir, tenant_members=app2_members)
     principals.use_principal_registry(app2_registry)
 
     app1_session = SimpleNamespace(info={PRINCIPALS_KEY: app1_registry})
+    assert worker_user_directory(app1_session) is app1_dir
+    assert worker_user_directory() is app2_dir
     assert await worker_tenant_member_ids(app1_session, "t1", ["app1-u1", "app2-u2"]) == {"app1-u1"}
     app1_members.assert_awaited_once()
     app2_members.assert_not_awaited()

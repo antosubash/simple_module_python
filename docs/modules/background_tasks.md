@@ -746,19 +746,20 @@ from background_tasks import worker_tenant_member_ids, worker_user_directory
 from simple_module_db.scoping.tenancy import current_tenant_id
 
 
-async def on_notify(event, ctx) -> None:
+async def on_tenant_notify(event, ctx) -> None:
+    """Tenant-scoped handler: require an ambient tenant and membership reader."""
     tenant_id = current_tenant_id.get()
     if tenant_id is None:
         return
     allowed = await worker_tenant_member_ids(ctx.db, tenant_id, event.user_ids)
     if allowed is None:
-        # Fail closed on multi-tenant hosts when no membership reader is registered.
+        # Fail closed when no membership reader is registered on a multi-tenant host.
         return
-    users = await worker_user_directory().get_many(ctx.db, list(allowed))
+    users = await worker_user_directory(ctx.db).get_many(ctx.db, list(allowed))
     ...
 ```
 
-Both read from the worker's cached `PrincipalRegistry`, built from hydrated host settings with no FastAPI app, lifespan, or secret-key provisioning (and sharing the web app's registry in eager mode). See [User directory](../framework/user-directory.md).
+On single-tenant installs without the `tenants` module, resolve `event.user_ids` directly via `await worker_user_directory(ctx.db).get_many(ctx.db, event.user_ids)`. Both helpers prefer the `PrincipalRegistry` bound to the supplied `AsyncSession` and fall back to the worker's cached registry (built from hydrated host settings with no FastAPI app, lifespan, or secret-key provisioning, and sharing the web app's registry in eager mode). See [User directory](../framework/user-directory.md).
 
 ## Worker database tuning
 

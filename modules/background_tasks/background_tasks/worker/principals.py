@@ -108,14 +108,21 @@ def worker_principal_registry() -> PrincipalRegistry:
                 return registry
 
 
-def worker_user_directory() -> UserDirectory:
+def _registry_for(db: Any = None) -> PrincipalRegistry:
+    info = getattr(db, "info", None)
+    bound = info.get(PRINCIPALS_KEY) if isinstance(info, dict) else None
+    return bound if isinstance(bound, PrincipalRegistry) else worker_principal_registry()
+
+
+def worker_user_directory(db: Any = None) -> UserDirectory:
     """The active auth provider's :class:`UserDirectory` without building the FastAPI app.
 
-    Resolves the configured auth provider from hydrated host settings (or the
-    web app's registry in eager mode) with no FastAPI app, lifespan, or
-    secret-key provisioning (#1396).
+    Resolves the configured auth provider from the session's bound
+    :class:`PrincipalRegistry` (when *db* is supplied) or the worker's cached
+    registry (hydrated host settings, or the web app's registry in eager mode),
+    with no FastAPI app, lifespan, or secret-key provisioning (#1396).
     """
-    return worker_principal_registry().directory
+    return _registry_for(db).directory
 
 
 async def worker_tenant_member_ids(
@@ -126,11 +133,10 @@ async def worker_tenant_member_ids(
     """Return members of *tenant_id* from *user_ids*, or ``None`` if no reader is registered.
 
     Worker counterpart to :func:`simple_module_core.access.tenancy.tenant_member_ids`:
-    reads memberships through the worker's :class:`PrincipalRegistry` without
-    constructing a FastAPI app (#1396). ``user_ids=None`` requests all members
-    of *tenant_id*.
+    reads memberships through the session's bound :class:`PrincipalRegistry` (or
+    the worker's cached registry for unbound sessions) without constructing a
+    FastAPI app (#1396). ``user_ids=None`` requests all members of *tenant_id*.
     """
-    info = getattr(db, "info", None)
-    bound = info.get(PRINCIPALS_KEY) if isinstance(info, dict) else None
-    registry = bound if isinstance(bound, PrincipalRegistry) else worker_principal_registry()
-    return await resolve_tenant_member_ids(registry.tenant_members, db, tenant_id, user_ids)
+    return await resolve_tenant_member_ids(
+        _registry_for(db).tenant_members, db, tenant_id, user_ids
+    )
