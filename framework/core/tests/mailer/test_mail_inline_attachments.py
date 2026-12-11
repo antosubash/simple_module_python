@@ -19,7 +19,7 @@ class InlineConfirmation(Event):
 
 @pytest.mark.parametrize(
     "content_id",
-    [None, "map", "logo@example.com", "chart-1_2026.png", "a" * mail.MAX_CONTENT_ID_LENGTH],
+    [None, "x", "map", "logo@example.com", "chart-1_2026.png", "a" * 255],
 )
 def test_valid_content_ids(content_id) -> None:
     attachment = mail.MailAttachment(
@@ -46,7 +46,7 @@ def test_valid_content_ids(content_id) -> None:
         "m\u00e4p",
         "=?us-ascii?Q?map?=",
         "=?utf-8?b?bWFw?=",
-        "a" * (mail.MAX_CONTENT_ID_LENGTH + 1),
+        "a" * 256,
     ],
 )
 def test_invalid_content_id_is_rejected(content_id) -> None:

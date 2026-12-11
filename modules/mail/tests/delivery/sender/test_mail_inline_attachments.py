@@ -13,18 +13,22 @@ from simple_module_core.mailer.mail import MAX_CONTENT_ID_LENGTH, MailAttachment
 pytestmark = pytest.mark.usefixtures("smtp_delivery")
 
 
-def _smtp() -> SmtpMailSender:
-    return SmtpMailSender("smtp.test", 2525, "user", "pw", "from@test", True)
-
-
-def _parse(wire: bytes):
-    return BytesParser(policy=policy.default).parsebytes(wire)
-
-
-async def test_smtp_inline_attachments_with_text_and_html(monkeypatch) -> None:
+@pytest.fixture
+def smtp_send(monkeypatch):
     send = AsyncMock()
     monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
-    await _smtp().send(
+    sender = SmtpMailSender("smtp.test", 2525, "user", "pw", "from@test", True)
+
+    async def _send(message: MailMessage):
+        await sender.send(message)
+        wire = send.call_args.args[2]
+        return wire, BytesParser(policy=policy.default).parsebytes(wire)
+
+    return _send
+
+
+async def test_smtp_inline_attachments_with_text_and_html(smtp_send) -> None:
+    _, email = await smtp_send(
         MailMessage(
             "to@test",
             "Hi",
@@ -46,7 +50,6 @@ async def test_smtp_inline_attachments_with_text_and_html(monkeypatch) -> None:
             ],
         )
     )
-    email = _parse(send.call_args.args[2])
     assert email.get_content_type() == "multipart/alternative"
     alt_parts = list(email.iter_parts())
     assert [p.get_content_type() for p in alt_parts] == ["text/plain", "multipart/related"]
@@ -65,10 +68,8 @@ async def test_smtp_inline_attachments_with_text_and_html(monkeypatch) -> None:
     ]
 
 
-async def test_smtp_inline_and_regular_attachments_with_text_and_html(monkeypatch) -> None:
-    send = AsyncMock()
-    monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
-    await _smtp().send(
+async def test_smtp_inline_and_regular_attachments_with_text_and_html(smtp_send) -> None:
+    _, email = await smtp_send(
         MailMessage(
             "to@test",
             "Hi",
@@ -89,7 +90,6 @@ async def test_smtp_inline_and_regular_attachments_with_text_and_html(monkeypatc
             ],
         )
     )
-    email = _parse(send.call_args.args[2])
     assert email.get_content_type() == "multipart/mixed"
     mixed_parts = list(email.iter_parts())
     assert [p.get_content_type() for p in mixed_parts] == [
@@ -116,9 +116,7 @@ async def test_smtp_inline_and_regular_attachments_with_text_and_html(monkeypatc
 
 
 @pytest.mark.parametrize("with_regular", [False, True])
-async def test_smtp_html_only_with_inline_attachments(monkeypatch, with_regular) -> None:
-    send = AsyncMock()
-    monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
+async def test_smtp_html_only_with_inline_attachments(smtp_send, with_regular) -> None:
     attachments = [
         MailAttachment(
             filename="map.png",
@@ -135,7 +133,7 @@ async def test_smtp_html_only_with_inline_attachments(monkeypatch, with_regular)
                 content=b"%PDF-1.4",
             )
         )
-    await _smtp().send(
+    _, email = await smtp_send(
         MailMessage(
             "to@test",
             "Hi",
@@ -144,7 +142,6 @@ async def test_smtp_html_only_with_inline_attachments(monkeypatch, with_regular)
             attachments=attachments,
         )
     )
-    email = _parse(send.call_args.args[2])
     if with_regular:
         assert email.get_content_type() == "multipart/mixed"
         mixed_parts = list(email.iter_parts())
@@ -173,10 +170,8 @@ async def test_smtp_html_only_with_inline_attachments(monkeypatch, with_regular)
     assert inline_part.get_payload(decode=True) == b"\x89PNG-map"
 
 
-async def test_smtp_text_only_with_inline_attachments(monkeypatch) -> None:
-    send = AsyncMock()
-    monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
-    await _smtp().send(
+async def test_smtp_text_only_with_inline_attachments(smtp_send) -> None:
+    _, email = await smtp_send(
         MailMessage(
             "to@test",
             "Hi",
@@ -196,7 +191,6 @@ async def test_smtp_text_only_with_inline_attachments(monkeypatch) -> None:
             ],
         )
     )
-    email = _parse(send.call_args.args[2])
     assert email.get_content_type() == "multipart/mixed"
     parts = list(email.iter_parts())
     assert [p.get_content_type() for p in parts] == ["text/plain", "image/png", "application/pdf"]
@@ -211,11 +205,9 @@ async def test_smtp_text_only_with_inline_attachments(monkeypatch) -> None:
     assert parts[2].get_payload(decode=True) == b"%PDF-1.4"
 
 
-async def test_smtp_max_length_content_id_stays_unencoded_on_wire(monkeypatch) -> None:
-    send = AsyncMock()
-    monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
+async def test_smtp_max_length_content_id_stays_unencoded_on_wire(smtp_send) -> None:
     cid = "a" * MAX_CONTENT_ID_LENGTH
-    await _smtp().send(
+    wire, email = await smtp_send(
         MailMessage(
             "to@test",
             "Hi",
@@ -231,17 +223,13 @@ async def test_smtp_max_length_content_id_stays_unencoded_on_wire(monkeypatch) -
             ],
         )
     )
-    wire = send.call_args.args[2]
     assert f"Content-ID: <{cid}>\r\n".encode("ascii") in wire
     assert b"=?" not in wire
-    email = _parse(wire)
     assert list(email.iter_parts())[1]["Content-ID"] == f"<{cid}>"
 
 
-async def test_smtp_empty_text_html_without_inline_keeps_alternative(monkeypatch) -> None:
-    send = AsyncMock()
-    monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
-    await _smtp().send(
+async def test_smtp_empty_text_html_without_inline_keeps_alternative(smtp_send) -> None:
+    _, email = await smtp_send(
         MailMessage(
             "to@test",
             "Hi",
@@ -256,7 +244,6 @@ async def test_smtp_empty_text_html_without_inline_keeps_alternative(monkeypatch
             ],
         )
     )
-    email = _parse(send.call_args.args[2])
     assert email.get_content_type() == "multipart/mixed"
     mixed_parts = list(email.iter_parts())
     assert [p.get_content_type() for p in mixed_parts] == [
