@@ -116,7 +116,7 @@ export function AppTopbar({ navItems, accountItems, currentUrl, activeMenuItem }
 
       <div className="flex items-center gap-3">
         <CommandPalette navItems={navItems} accountItems={accountItems} />
-        {isDesktop !== false && <Slot name={slots.topbarActions} props={{ surface: 'desktop' }} />}
+        {isDesktop === true && <Slot name={slots.topbarActions} props={{ surface: 'desktop' }} />}
         <LocaleSwitcher />
         {logout && (
           <Link

@@ -45,23 +45,39 @@ vi.mock('./SidebarUserMenu', () => ({ SidebarUserMenu: () => null }));
 import { ExtensionRegistry, ExtensionsProvider, slots } from '../extensions';
 import { AuthenticatedLayout } from './AuthenticatedLayout';
 
-function stubViewport(initialDesktop: boolean) {
-  let matches = initialDesktop;
-  const listeners = new Set<(e: MediaQueryListEvent) => void>();
-  const media = {
-    get matches() {
-      return matches;
-    },
-    addEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => listeners.add(cb),
-    removeEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) =>
-      listeners.delete(cb),
+/** Width-aware matchMedia stub that parses `(min-width: Nrem|Npx)`. */
+function stubViewportWidth(initialPx: number) {
+  let width = initialPx;
+  const parseMinPx = (query: string) => {
+    const match = query.match(/min-width:\s*([\d.]+)(rem|px)/);
+    if (!match) return Number.POSITIVE_INFINITY;
+    return match[2] === 'rem' ? Number(match[1]) * 16 : Number(match[1]);
   };
-  vi.stubGlobal('matchMedia', () => media);
+  const subscribers = new Map<string, Set<(e: MediaQueryListEvent) => void>>();
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const minPx = parseMinPx(query);
+    let set = subscribers.get(query);
+    if (!set) {
+      set = new Set();
+      subscribers.set(query, set);
+    }
+    return {
+      media: query,
+      get matches() {
+        return width >= minPx;
+      },
+      addEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => set.add(cb),
+      removeEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => set.delete(cb),
+    };
+  });
   return {
-    setDesktop(next: boolean) {
-      matches = next;
-      const event = { matches: next } as MediaQueryListEvent;
-      for (const cb of listeners) cb(event);
+    setWidth(nextPx: number) {
+      width = nextPx;
+      for (const [query, set] of subscribers) {
+        const matches = width >= parseMinPx(query);
+        const event = { matches, media: query } as MediaQueryListEvent;
+        for (const cb of set) cb(event);
+      }
     },
   };
 }
@@ -71,8 +87,8 @@ describe('SidebarLayout topbar.actions single-surface mounting', () => {
     vi.unstubAllGlobals();
   });
 
-  it('mounts only the active surface and cleans up across desktop/mobile transitions', () => {
-    const viewport = stubViewport(true);
+  it('mounts only the active surface across the 64rem (1024px) breakpoint', () => {
+    const viewport = stubViewportWidth(1024);
     const events: string[] = [];
     const registry = new ExtensionRegistry();
     registry.registerSlot(slots.topbarActions, {
@@ -98,13 +114,13 @@ describe('SidebarLayout topbar.actions single-surface mounting', () => {
     expect(screen.queryByTestId('bell-mobile')).not.toBeInTheDocument();
     expect(events).toEqual(['mount:desktop']);
 
-    act(() => viewport.setDesktop(false));
+    act(() => viewport.setWidth(1023));
 
     expect(screen.queryByTestId('bell-desktop')).not.toBeInTheDocument();
     expect(screen.getByTestId('bell-mobile')).toBeInTheDocument();
     expect(events).toEqual(['mount:desktop', 'unmount:desktop', 'mount:mobile']);
 
-    act(() => viewport.setDesktop(true));
+    act(() => viewport.setWidth(1024));
 
     expect(screen.getByTestId('bell-desktop')).toBeInTheDocument();
     expect(screen.queryByTestId('bell-mobile')).not.toBeInTheDocument();
@@ -115,5 +131,23 @@ describe('SidebarLayout topbar.actions single-surface mounting', () => {
       'unmount:mobile',
       'mount:desktop',
     ]);
+  });
+
+  it('mounts neither surface when matchMedia is unavailable (unknown viewport)', () => {
+    vi.stubGlobal('matchMedia', undefined);
+    const registry = new ExtensionRegistry();
+    registry.registerSlot(slots.topbarActions, {
+      id: 'test.bell',
+      component: ({ surface }) => <button type="button" data-testid={`bell-${surface}`} />,
+    });
+
+    render(
+      <ExtensionsProvider registry={registry}>
+        <AuthenticatedLayout>page</AuthenticatedLayout>
+      </ExtensionsProvider>,
+    );
+
+    expect(screen.queryByTestId('bell-desktop')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bell-mobile')).not.toBeInTheDocument();
   });
 });
