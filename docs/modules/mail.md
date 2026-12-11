@@ -311,14 +311,25 @@ combined raw attachment content at **10 MiB** per message. Invalid metadata or
 an oversized total raises `ValueError` at construction. The attachment DTO is
 frozen and the message copies its attachments into a tuple.
 
-SMTP sends each file as a MIME attachment, alongside plain text and optional
-HTML. Console and fallback senders log each filename and byte count, never
-attachment content, even when body logging is enabled.
+SMTP sends each regular file (`content_id=None`) as a MIME attachment in
+`multipart/mixed`, alongside plain text and optional HTML. Set `content_id`
+(1–255 ASCII characters with no `<`, `>`, whitespace, control characters, or
+RFC 2047 encoded words; unique per message) to embed an inline asset referenced
+from HTML as `<img src="cid:...">`: when the message has an HTML body, SMTP
+places inline attachments in a `multipart/related; type="text/html"` part
+beside the HTML body with `Content-ID: <id>` and `Content-Disposition: inline`,
+keeping regular attachments in `multipart/mixed`; for text-only messages,
+inline attachments are emitted as `inline` parts with `Content-ID: <id>` under
+`multipart/mixed`. Console and fallback senders log each filename, byte count,
+and optional `cid:` identifier, never attachment content, even when body
+logging is enabled.
 
 For durable delivery, put the message in a dataclass domain event and publish
 with `bus.publish_durable(event, db)` in the transaction. The existing outbox
-serializer encodes attachment bytes as base64 in JSON and restores them before
-the handler runs. Payloads without `attachments` default to an empty tuple.
+serializer encodes attachment bytes as base64 in JSON (preserving `content_id`)
+and restores them before the handler runs. Payloads without `attachments`
+default to an empty tuple, and attachment entries without `content_id` default
+to `None`.
 The handler sends through `await resolve_mail_sender(ctx.db)` and must not
 commit `ctx.db`. Tenant invitations already use durable domain events, building
 their message inside the handler; this flow stays unchanged. See
