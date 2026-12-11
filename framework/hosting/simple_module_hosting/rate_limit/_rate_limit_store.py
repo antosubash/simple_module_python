@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from typing import Any
 
@@ -21,8 +22,8 @@ _WARN_EVERY = 60.0
 # After a Redis error, skip Redis entirely for this long. Without it a blackholed
 # Redis costs every anonymous request the full socket timeout.
 _BACKOFF = 5.0
-# Short timeouts: this is on the request path, and redis-py defaults to none for
-# sockets (and 20s for BlockingConnectionPool), so stalls would hang requests.
+# Short timeouts: this is on the request path, and redis-py defaults (5s for
+# sockets, 20s for BlockingConnectionPool) would stall requests under load.
 _SOCKET_TIMEOUT = 0.5
 _POOL_TIMEOUT = 0.5
 _DEFAULT_MAX_CONNECTIONS = 100
@@ -103,6 +104,11 @@ class RedisWindowStore:
         max_connections: int = _DEFAULT_MAX_CONNECTIONS,
         pool_timeout: float = _POOL_TIMEOUT,
     ) -> RedisWindowStore:
+        if max_connections < 1:
+            raise ValueError("max_connections must be at least 1")
+        if not math.isfinite(pool_timeout) or pool_timeout < 0:
+            raise ValueError("pool_timeout must be a finite non-negative number")
+
         import redis.asyncio as aioredis
 
         # Blocking pool with a short bounded wait so concurrency bursts above
@@ -115,7 +121,11 @@ class RedisWindowStore:
             socket_connect_timeout=_SOCKET_TIMEOUT,
             socket_timeout=_SOCKET_TIMEOUT,
         )
-        client = aioredis.Redis.from_pool(pool)
+        # Ensure a URL ?timeout=... query param cannot replace our bounded wait.
+        pool.timeout = pool_timeout
+        # Equivalent to Redis.from_pool(pool), but compatible with redis-py 5.0.0+.
+        client = aioredis.Redis(connection_pool=pool)
+        client.auto_close_connection_pool = True
         return cls(client)
 
     async def _eval(self, script: str, key: str, *args: Any) -> Any:

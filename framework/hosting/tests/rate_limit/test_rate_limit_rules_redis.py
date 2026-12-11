@@ -41,8 +41,33 @@ async def test_concurrent_burst_over_100_enforces_shared_counter_without_trippin
         results = await asyncio.gather(*(store.hit(bucket, spec) for _ in range(total)))
         assert store._down_until == float("-inf")
         assert sum(1 for r in results if r.allowed) == limit
-        assert sum(1 for r in results if not r.allowed) == total - limit
         assert sorted(r.count for r in results) == list(range(1, total + 1))
+    finally:
+        await store.reset(bucket)
+        await store.aclose()
+
+
+async def test_real_pool_timeout_falls_back_and_resumes_redis_immediately(redis_server) -> None:
+    """Exhausting a 1-slot pool falls back without tripping backoff, then resumes Redis."""
+    bucket = f"rule:timeout:{uuid.uuid4().hex}"
+    spec = RateSpec(1, 60)
+    store = RedisWindowStore.from_url(redis_server, max_connections=1, pool_timeout=0.02)
+    pool = store._client.connection_pool
+    held = await pool.get_connection()
+    try:
+        try:
+            first = await store.hit(bucket, spec)
+            second = await store.hit(bucket, spec)
+            assert first.allowed is True
+            assert second.allowed is False
+            assert store._down_until == float("-inf")
+        finally:
+            await pool.release(held)
+
+        # Immediately after release (no 5s backoff), Redis handles the next hit.
+        resumed = await store.hit(bucket, spec)
+        assert resumed.allowed is True
+        assert resumed.count == 1
     finally:
         await store.reset(bucket)
         await store.aclose()
