@@ -212,6 +212,7 @@ def test_db_hydration_and_frozen_publish_settings(monkeypatch):
         app.conf.sm_execution_tracking = "full"
         on_task_publish(sender="demo.unregistered", headers={"id": "publish-disabled"})
     finally:
+        previous.set_default()
         previous.set_current()
         app.close()
 

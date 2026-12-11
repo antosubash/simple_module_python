@@ -28,6 +28,7 @@ def eager(monkeypatch):
     try:
         yield job, seen
     finally:
+        previous.set_default()
         previous.set_current()
         app.close()
 
