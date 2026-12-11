@@ -449,7 +449,15 @@ loop). Each loop has its own async engine on the same database URL as
 `sync_db`, with a small pool (default 1 + 2 overflow: a thread delivers one row
 at a time), capped by `SM_BG_TASKS_DB_POOL_SIZE` and
 `SM_BG_TASKS_DB_MAX_OVERFLOW`, and the host's tenancy policy — so budget up to
-three database connections per worker thread at the defaults. The worker builds
+three database connections per worker thread in steady state (per engine at the
+defaults). Custom synchronous
+Celery tasks that need async database work can use
+`background_tasks.outbox.worker.run_with_worker_session(make)`, which acquires
+the calling thread's `worker_session_factory()` and runs `make(factory)` on that
+thread's worker loop; calling `worker_session_factory()` directly from inside
+`run_on_worker_loop(...)` also resolves the running loop's cache (reusing its
+engine while configuration matches, or replacing it on that same loop if
+configuration changes) rather than starting a second loop thread. The worker builds
 its own `EventBus` once per process by calling every installed module's
 `register_event_handlers(bus, None)`.
 That bus carries a durable transport too, so a durable handler can itself

@@ -36,6 +36,8 @@ logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _local = threading.local()
+_FINALIZE_TIMEOUT_SECONDS = 10.0
+_FINALIZE_DRAIN_GRACE_SECONDS = 2.0
 
 
 class _LoopThread:
@@ -50,6 +52,7 @@ class _LoopThread:
         self.thread.start()
 
     def _run(self) -> None:
+        _local.runner = self
         asyncio.set_event_loop(self.loop)
         self.loop.run_forever()
 
@@ -78,8 +81,19 @@ def _current() -> _LoopThread:
     return runner
 
 
+def is_on_worker_loop() -> bool:
+    """Return whether the calling thread is a live outbox worker loop thread."""
+    runner: _LoopThread | None = getattr(_local, "runner", None)
+    return (
+        runner is not None
+        and not runner.stopped
+        and runner.pid == os.getpid()
+        and threading.current_thread() is runner.thread
+    )
+
+
 def worker_loop_cache() -> dict[str, Any]:
-    """State tied to the calling thread's loop (its engine lives here)."""
+    """State tied to the calling thread's loop (or the running outbox loop itself)."""
     return _current().cache
 
 
@@ -117,14 +131,22 @@ def stop_worker_loop(
         runners = [r for r in _runners if r.pid == pid and not r.stopped]
         _runners.clear()
     for runner in runners:
-        if finalize is not None and runner.cache:
-            try:
-                asyncio.run_coroutine_threadsafe(finalize(runner.cache), runner.loop).result(
-                    timeout=10
-                )
-            except Exception:
-                logger.warning("outbox: finalizing a worker loop failed", exc_info=True)
-        runner.stop()
+        try:
+            if finalize is not None and runner.cache:
+                future = None
+                try:
+                    coro = finalize(runner.cache)
+                    future = asyncio.run_coroutine_threadsafe(
+                        asyncio.wait_for(coro, timeout=_FINALIZE_TIMEOUT_SECONDS),
+                        runner.loop,
+                    )
+                    future.result(timeout=_FINALIZE_TIMEOUT_SECONDS + _FINALIZE_DRAIN_GRACE_SECONDS)
+                except Exception:
+                    if future is not None:
+                        future.cancel()
+                    logger.warning("outbox: finalizing a worker loop failed", exc_info=True)
+        finally:
+            runner.stop()
 
 
-__all__ = ["run_on_worker_loop", "stop_worker_loop", "worker_loop_cache"]
+__all__ = ["is_on_worker_loop", "run_on_worker_loop", "stop_worker_loop", "worker_loop_cache"]
