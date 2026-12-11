@@ -743,19 +743,18 @@ Tasks and durable handlers that need to resolve `user_id` values to `DirectoryUs
 
 ```python
 from background_tasks import worker_tenant_member_ids, worker_user_directory
+from simple_module_db.scoping.tenancy import current_tenant_id
 
 
-async def on_notify(ctx, payload: dict) -> None:
-    user_ids = payload["user_ids"]
-    allowed = await worker_tenant_member_ids(ctx.db, ctx.tenant_id, user_ids)
+async def on_notify(event, ctx) -> None:
+    tenant_id = current_tenant_id.get()
+    if tenant_id is None:
+        return
+    allowed = await worker_tenant_member_ids(ctx.db, tenant_id, event.user_ids)
     if allowed is None:
         # Fail closed on multi-tenant hosts when no membership reader is registered.
-        if payload.get("multi_tenant", True):
-            return
-        target_ids = user_ids
-    else:
-        target_ids = list(allowed)
-    users = await worker_user_directory().get_many(ctx.db, target_ids)
+        return
+    users = await worker_user_directory().get_many(ctx.db, list(allowed))
     ...
 ```
 

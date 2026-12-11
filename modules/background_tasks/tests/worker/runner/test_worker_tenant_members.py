@@ -130,3 +130,20 @@ async def test_create_app_customize_syncs_eager_worker_tenant_members(settings, 
         assert await worker_tenant_member_ids(object(), "t1", ["u1"]) is None
     finally:
         await app2.state.sm.db.engine.dispose()
+
+
+async def test_worker_tenant_member_ids_prefers_session_bound_registry(
+    forbid_app_and_secret_key,
+) -> None:
+    from types import SimpleNamespace
+
+    app1_members = AsyncMock(return_value={"app1-u1"})
+    app2_members = AsyncMock(return_value={"app2-u2"})
+    app1_registry = PrincipalRegistry(tenant_members=app1_members)
+    app2_registry = PrincipalRegistry(tenant_members=app2_members)
+    principals.use_principal_registry(app2_registry)
+
+    app1_session = SimpleNamespace(info={PRINCIPALS_KEY: app1_registry})
+    assert await worker_tenant_member_ids(app1_session, "t1", ["app1-u1", "app2-u2"]) == {"app1-u1"}
+    app1_members.assert_awaited_once()
+    app2_members.assert_not_awaited()

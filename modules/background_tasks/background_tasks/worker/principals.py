@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Collection
 from typing import Any
 
-from simple_module_core.access.principals import PrincipalRegistry, build_principal_registry
+from simple_module_core.access.principals import (
+    PRINCIPALS_KEY,
+    PrincipalRegistry,
+    build_principal_registry,
+)
 from simple_module_core.access.tenancy import resolve_tenant_member_ids
 from simple_module_core.access.user_directory import UserDirectory
 from simple_module_core.modules.discovery import (
@@ -14,6 +19,8 @@ from simple_module_core.modules.discovery import (
     select_auth_provider,
     topological_sort,
 )
+
+logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _build_lock = threading.Lock()
@@ -70,9 +77,13 @@ def worker_principal_registry() -> PrincipalRegistry:
 
             unavailable = False
 
-            def _mark_unavailable(_reason: str) -> None:
+            def _mark_unavailable(reason: str) -> None:
                 nonlocal unavailable
                 unavailable = True
+                logger.warning(
+                    "Host settings unavailable for worker principals; skipping cache: %s",
+                    reason,
+                )
 
             settings = (
                 host_settings
@@ -119,6 +130,7 @@ async def worker_tenant_member_ids(
     constructing a FastAPI app (#1396). ``user_ids=None`` requests all members
     of *tenant_id*.
     """
-    return await resolve_tenant_member_ids(
-        worker_principal_registry().tenant_members, db, tenant_id, user_ids
-    )
+    info = getattr(db, "info", None)
+    bound = info.get(PRINCIPALS_KEY) if isinstance(info, dict) else None
+    registry = bound if isinstance(bound, PrincipalRegistry) else worker_principal_registry()
+    return await resolve_tenant_member_ids(registry.tenant_members, db, tenant_id, user_ids)

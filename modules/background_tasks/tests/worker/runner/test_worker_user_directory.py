@@ -11,7 +11,7 @@ from background_tasks.worker import principals
 from simple_module_core.access.principals import PrincipalRegistry
 from simple_module_core.access.user_directory import NullUserDirectory
 from simple_module_db import init_db
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 pytestmark = pytest.mark.usefixtures("isolate_principals")
@@ -117,28 +117,15 @@ def test_worker_user_directory_selects_configured_provider(
 def test_worker_user_directory_hydrates_from_db_without_secret_key_in_production(
     tmp_path, monkeypatch: pytest.MonkeyPatch, forbid_app_and_secret_key
 ) -> None:
-    path = tmp_path / "hydrated.db"
-    engine = create_engine(f"sqlite:///{path}")
-    try:
-        with engine.begin() as conn:
-            conn.execute(
-                text(
-                    "CREATE TABLE settings_setting ("
-                    "key VARCHAR(255), value TEXT, value_type VARCHAR(32), "
-                    "scope VARCHAR(32), scope_id VARCHAR(64))"
-                )
-            )
-            conn.execute(
-                text(
-                    "INSERT INTO settings_setting (key, value, value_type, scope, scope_id) "
-                    "VALUES ('host.auth_provider', 'oidc', 'string', 'system', '')"
-                )
-            )
-    finally:
-        engine.dispose()
+    from _hosting_settings_db import seed_settings_db
+
+    db_url = seed_settings_db(
+        tmp_path / "hydrated.db",
+        [("host.auth_provider", "oidc", "string")],
+    )
 
     monkeypatch.setenv("SM_ENVIRONMENT", "production")
-    monkeypatch.setenv("SM_DATABASE_URL", f"sqlite+aiosqlite:///{path}")
+    monkeypatch.setenv("SM_DATABASE_URL", db_url)
     monkeypatch.setenv("SM_MODULES_ENABLED", '["Auth", "Users", "Oidc"]')
     monkeypatch.delenv("SM_SECRET_KEY", raising=False)
     monkeypatch.delenv("SM_AUTH_PROVIDER", raising=False)
@@ -213,36 +200,35 @@ def test_worker_principal_registry_concurrent_cold_lookup_returns_single_instanc
 
 
 def test_worker_principal_registry_does_not_cache_unavailable_db_fallback(
-    tmp_path, monkeypatch: pytest.MonkeyPatch, forbid_app_and_secret_key
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    forbid_app_and_secret_key,
 ) -> None:
+    from _hosting_settings_db import seed_settings_db
+
     path = tmp_path / "recovering.db"
     monkeypatch.setenv("SM_ENVIRONMENT", "development")
-    monkeypatch.setenv("SM_DATABASE_URL", f"sqlite+aiosqlite:///{path}")
     monkeypatch.setenv("SM_MODULES_ENABLED", '["Auth", "Users", "Oidc"]')
     monkeypatch.delenv("SM_AUTH_PROVIDER", raising=False)
     principals.configure_principals(None)
 
-    first = worker_user_directory()
+    # Connection/query error logs a warning and skips caching.
+    monkeypatch.setenv("SM_DATABASE_URL", "invalid://bad-url")
+    with caplog.at_level("WARNING", logger="background_tasks.worker.principals"):
+        first_err = worker_user_directory()
+    assert type(first_err).__name__ == "UsersDirectory"
+    assert any("skipping cache" in rec.message for rec in caplog.records)
+
+    # Missing table also logs a warning and skips caching.
+    caplog.clear()
+    monkeypatch.setenv("SM_DATABASE_URL", f"sqlite+aiosqlite:///{path}")
+    with caplog.at_level("WARNING", logger="background_tasks.worker.principals"):
+        first = worker_user_directory()
     assert type(first).__name__ == "UsersDirectory"
+    assert any("skipping cache" in rec.message for rec in caplog.records)
 
-    engine = create_engine(f"sqlite:///{path}")
-    try:
-        with engine.begin() as conn:
-            conn.execute(
-                text(
-                    "CREATE TABLE settings_setting ("
-                    "key TEXT, value TEXT, value_type TEXT, scope TEXT, scope_id TEXT)"
-                )
-            )
-            conn.execute(
-                text(
-                    "INSERT INTO settings_setting (key, value, value_type, scope, scope_id) "
-                    "VALUES ('host.auth_provider', 'oidc', 'string', 'system', '')"
-                )
-            )
-    finally:
-        engine.dispose()
-
+    seed_settings_db(path, [("host.auth_provider", "oidc", "string")])
     second = worker_user_directory()
     assert type(second).__name__ == "OidcDirectory"
     assert worker_user_directory() is second
