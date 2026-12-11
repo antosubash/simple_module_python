@@ -13,7 +13,7 @@ interface Props {
   onEmailChange: (value: string) => void;
   onFullNameChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
-  /** 422 messages from the server, keyed by field. */
+  /** Server validation messages keyed by field (422 or 400 with X-Error-Field). */
   fieldErrors?: FieldErrors;
 }
 

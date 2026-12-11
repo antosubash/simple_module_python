@@ -42,6 +42,7 @@ class TestAdminCreate:
         )
         assert resp.status_code == 409
         assert "already exists" in resp.json()["detail"]
+        assert "X-Error-Field" not in resp.headers
 
     @pytest.mark.anyio
     async def test_create_weak_password_returns_400(self, admin_client):
@@ -51,6 +52,17 @@ class TestAdminCreate:
         )
         assert resp.status_code == 400
         assert "8 characters" in resp.json()["detail"]
+        assert resp.headers.get("X-Error-Field") == "password"
+
+    @pytest.mark.anyio
+    async def test_create_numeric_password_returns_400_with_field_header(self, admin_client):
+        resp = await admin_client.post(
+            "/api/users/admin",
+            json={"email": "numpw@example.com", "password": "12345678"},
+        )
+        assert resp.status_code == 400
+        assert "numbers" in resp.json()["detail"]
+        assert resp.headers.get("X-Error-Field") == "password"
 
     @pytest.mark.anyio
     async def test_create_without_auth_is_rejected(self, anon_client):
@@ -153,6 +165,7 @@ class TestAdminDelete:
             ).scalar_one()
         resp = await admin_client.delete(f"/api/users/admin/{admin.id}")
         assert resp.status_code == 400
+        assert "X-Error-Field" not in resp.headers
 
     @pytest.mark.anyio
     async def test_delete_without_auth_is_rejected(self, anon_client):

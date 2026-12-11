@@ -90,6 +90,8 @@ describe('users AddPeople', () => {
     stubFetch(() => json(400, { detail: 'REGISTER_USER_ALREADY_EXISTS' }));
     create();
     expect(await screen.findByText('REGISTER_USER_ALREADY_EXISTS')).toBeInTheDocument();
+    expect(document.getElementById('password')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
     expect(visit).not.toHaveBeenCalled();
   });
 
@@ -211,6 +213,49 @@ describe('users AddPeople', () => {
       }),
     );
     expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
+  });
+
+  it.each([
+    'Password must be at least 8 characters, not counting spaces',
+    'Das Passwort darf nicht nur aus Zahlen bestehen',
+  ])('shows a 400 password-policy error on the password field (%s) (#1390)', async (reason) => {
+    stubFetch(() => json(400, { detail: reason }, { 'X-Error-Field': 'password' }));
+    create();
+    const password = document.getElementById('password') as HTMLElement;
+    expect(await screen.findByRole('alert')).toHaveTextContent(reason);
+    expect(password).toHaveAttribute('aria-invalid', 'true');
+    expect(password).toHaveAccessibleDescription(reason);
+    expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
+    fireEvent.change(password, { target: { value: 'An0ther-Passphrase' } });
+    expect(screen.queryByText(reason)).toBeNull();
+    expect(password).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('ignores X-Error-Field on non-400 responses such as 409 (#1390)', async () => {
+    stubFetch(() =>
+      json(
+        409,
+        { detail: 'A user with this email already exists.' },
+        { 'X-Error-Field': 'password' },
+      ),
+    );
+    create();
+    expect(await screen.findByText('A user with this email already exists.')).toBeInTheDocument();
+    expect(document.getElementById('password')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+  });
+
+  it('ignores a delayed 400 password error if the password was edited in flight (#1390)', async () => {
+    const respond = await pendingCreate();
+    const password = document.getElementById('password') as HTMLElement;
+    fireEvent.change(password, { target: { value: 'An0ther-Passphrase' } });
+    await respond(
+      json(400, { detail: 'Password cannot be all numbers' }, { 'X-Error-Field': 'password' }),
+    );
+    expect(password).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(screen.queryByText('Password cannot be all numbers')).toBeNull();
     expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
   });
 });

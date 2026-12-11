@@ -150,7 +150,7 @@ async def admin_create_user(
     except fa_exceptions.UserAlreadyExists:
         raise HTTPException(status_code=409, detail=_DUPLICATE_EMAIL) from None
     except fa_exceptions.InvalidPasswordException as exc:
-        raise HTTPException(status_code=400, detail=exc.reason) from None
+        raise HTTPException(400, exc.reason, headers={"X-Error-Field": "password"}) from None
     await publish_admin_event(
         bus, UserCreated(user_id=user.id, email=user.email or data.email, created_by=created_by), db
     )
