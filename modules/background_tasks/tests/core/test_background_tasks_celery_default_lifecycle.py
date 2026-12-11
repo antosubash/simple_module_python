@@ -225,3 +225,48 @@ def test_overlapping_hosts_on_separate_threads_restore_each_threads_current_app(
         for app in created:
             app.close()
         base_default.close()
+
+
+@pytest.mark.parametrize("stop_order", [("b", "a"), ("a", "b")])
+def test_external_default_preserved_across_host_shutdown_orders(
+    stop_order: tuple[str, str],
+) -> None:
+    prev_current, prev_default = _state._tls.current_app, _state.default_app
+    apps = {
+        k: TenantCelery(k, broker="memory://", set_as_current=False)
+        for k in ("base", "a", "ext", "b")
+    }
+    try:
+        apps["base"].set_default()
+        lifecycle_mod._push_default_app(apps["a"], previous_current=None)
+        apps["ext"].set_default()
+        lifecycle_mod._push_default_app(apps["b"], previous_current=None)
+        for key in stop_order:
+            lifecycle_mod._pop_default_app(apps[key])
+        assert _other_thread_app() is apps["ext"]
+    finally:
+        _state.set_default_app(prev_default)
+        _state._set_current_app(prev_current)
+        for app in apps.values():
+            app.close()
+
+
+async def test_factory_failure_restores_startup_thread_current_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        celery_app_mod,
+        "_discover_task_packages",
+        lambda: (_ for _ in ()).throw(RuntimeError("discovery boom")),
+    )
+    prev_current, prev_default = _state._tls.current_app, _state.default_app
+    prior = TenantCelery("prior-cur", broker="memory://", set_as_current=False)
+    try:
+        prior.set_current()
+        with pytest.raises(RuntimeError, match="discovery boom"):
+            await lifecycle_mod.startup(_fake_host_app(f"fail-q-{uuid4()}"), "background_tasks")
+        assert _state._tls.current_app is prior
+    finally:
+        _state.set_default_app(prev_default)
+        _state._set_current_app(prev_current)
+        prior.close()

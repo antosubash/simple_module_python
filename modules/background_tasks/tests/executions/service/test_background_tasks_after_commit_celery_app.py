@@ -271,7 +271,7 @@ async def test_immutable_chain_preserves_immutability_and_does_not_mutate_childr
         assert child2._app is None
 
 
-async def test_reused_unbound_signature_uses_new_current_app_routing(
+async def test_reused_unbound_signature_uses_each_enqueues_current_app(
     db_session: RequestSession, isolated_celery_apps: Any
 ) -> None:
     app_a, queue_a = isolated_celery_apps(fallback_broker="amqp://127.0.0.1:1//")
@@ -279,20 +279,17 @@ async def test_reused_unbound_signature_uses_new_current_app_routing(
     app_b = _make_app("reused-b", queue=queue_b)
     sig = signature("orders.reused", args=(5,))
     try:
-        # First dispatch under app_a populates Celery's cached _apply_async.
-        with _broker_queues(app_a, queue_a) as (qa,):
-            sig.apply_async()
-            qa.get(block=False).ack()
-        # Reusing the same unbound signature under app_b must route to queue_b.
+        # Enqueue the same fresh signature under both apps before committing.
+        tid_a = enqueue_after_commit(db_session, sig)
         app_b.set_current()
-        with _broker_queues(app_b, queue_b, queue_a) as (qb, qa):
-            task_id = enqueue_after_commit(db_session, sig)
+        tid_b = enqueue_after_commit(db_session, sig)
+        with _broker_queues(app_a, queue_a) as (qa,), _broker_queues(app_b, queue_b) as (qb,):
             await _commit_and_drain(db_session, managed=True)
-            msg = qb.get(block=False)
-            assert msg.headers["id"] == task_id
-            assert msg.payload[0] == [5]
-            msg.ack()
-            with pytest.raises(Empty):
-                qa.get(block=False)
+            msg_a = qa.get(block=False)
+            msg_b = qb.get(block=False)
+            assert msg_a.headers["id"] == tid_a
+            assert msg_b.headers["id"] == tid_b
+            msg_a.ack()
+            msg_b.ack()
     finally:
         app_b.close()
