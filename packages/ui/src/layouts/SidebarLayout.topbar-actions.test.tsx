@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { useEffect } from 'react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@inertiajs/react', async (importOriginal) => ({
@@ -53,30 +54,37 @@ function stubViewportWidth(initialPx: number) {
     if (!match) return Number.POSITIVE_INFINITY;
     return match[2] === 'rem' ? Number(match[1]) * 16 : Number(match[1]);
   };
-  const subscribers = new Map<string, Set<(e: MediaQueryListEvent) => void>>();
+  const subscribers = new Map<
+    string,
+    { matches: boolean; listeners: Set<(e: MediaQueryListEvent) => void> }
+  >();
   vi.stubGlobal('matchMedia', (query: string) => {
     const minPx = parseMinPx(query);
-    let set = subscribers.get(query);
-    if (!set) {
-      set = new Set();
-      subscribers.set(query, set);
+    let entry = subscribers.get(query);
+    if (!entry) {
+      entry = { matches: width >= minPx, listeners: new Set() };
+      subscribers.set(query, entry);
     }
     return {
       media: query,
       get matches() {
-        return width >= minPx;
+        return entry.matches;
       },
-      addEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => set.add(cb),
-      removeEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => set.delete(cb),
+      addEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) =>
+        entry.listeners.add(cb),
+      removeEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) =>
+        entry.listeners.delete(cb),
     };
   });
   return {
     setWidth(nextPx: number) {
       width = nextPx;
-      for (const [query, set] of subscribers) {
+      for (const [query, entry] of subscribers) {
         const matches = width >= parseMinPx(query);
+        if (matches === entry.matches) continue;
+        entry.matches = matches;
         const event = { matches, media: query } as MediaQueryListEvent;
-        for (const cb of set) cb(event);
+        for (const cb of [...entry.listeners]) cb(event);
       }
     },
   };
@@ -149,5 +157,22 @@ describe('SidebarLayout topbar.actions single-surface mounting', () => {
 
     expect(screen.queryByTestId('bell-desktop')).not.toBeInTheDocument();
     expect(screen.queryByTestId('bell-mobile')).not.toBeInTheDocument();
+  });
+
+  it('omits both surfaces during server rendering via the server snapshot', () => {
+    const registry = new ExtensionRegistry();
+    registry.registerSlot(slots.topbarActions, {
+      id: 'test.bell',
+      component: ({ surface }) => <button type="button" data-testid={`bell-${surface}`} />,
+    });
+
+    const html = renderToString(
+      <ExtensionsProvider registry={registry}>
+        <AuthenticatedLayout>page</AuthenticatedLayout>
+      </ExtensionsProvider>,
+    );
+
+    expect(html).not.toContain('bell-desktop');
+    expect(html).not.toContain('bell-mobile');
   });
 });
