@@ -267,8 +267,8 @@ async def test_login_bookkeeping_keeps_cache_warm_but_counted_columns_clear_it(u
         assert await svc.count_user_states() != before
 
 
-async def test_static_pool_cold_summary_read_preserves_caller_rollback(users_app):
-    """A cold summary read on StaticPool must not implicitly commit an unrelated flushed write."""
+async def test_static_pool_cold_summary_read_preserves_caller_transaction(users_app):
+    """A cold summary read on StaticPool preserves the caller's open transaction."""
     from sqlalchemy import text
 
     async with users_app.state.sm.db.engine.begin() as conn:
@@ -280,8 +280,15 @@ async def test_static_pool_cold_summary_read_preserves_caller_rollback(users_app
     async with users_app.state.sm.db.session_factory() as db:
         await db.execute(text("INSERT INTO scratch_items (id) VALUES (42)"))
         await service(db, users_app).count_user_states()
+        assert (await db.execute(text("SELECT id FROM scratch_items"))).scalars().all() == [42]
         await rollback_session(db)
 
+    summary_cache._cache(users_app).forget()
+    async with users_app.state.sm.db.session_factory() as db:
+        assert (await db.execute(text("SELECT id FROM scratch_items"))).scalars().all() == []
+        await db.execute(text("INSERT INTO scratch_items (id) VALUES (99)"))
+        await service(db, users_app).count_user_states()
+        await db.commit()
+
     async with users_app.state.sm.db.session_factory() as check:
-        rows = (await check.execute(text("SELECT id FROM scratch_items"))).scalars().all()
-        assert rows == []
+        assert (await check.execute(text("SELECT id FROM scratch_items"))).scalars().all() == [99]

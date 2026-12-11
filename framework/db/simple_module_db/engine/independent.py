@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from simple_module_db.engine.callbacks import discard_on_commit_callbacks, run_on_commit_callbacks
-from simple_module_db.engine.session import SESSION_FACTORY_KEY, DatabaseState, RequestSession
+from simple_module_db.engine.session import SESSION_FACTORY_KEY, RequestSession
 
 
 @asynccontextmanager
@@ -63,10 +63,13 @@ async def committed_read_session(source: Any) -> AsyncGenerator[RequestSession]:
     against an active request session. On ``StaticPool`` (in-memory SQLite),
     leaves ``isolation_level`` untouched because changing pysqlite's
     ``isolation_level`` to ``None`` on a shared physical connection implicitly
-    commits any active transaction held by the caller.
+    commits any active transaction held by the caller. Callers that already hold
+    an active request session should read through that session on ``StaticPool``
+    instead of opening a nested side session on the shared connection.
     """
-    db_state = source if isinstance(source, DatabaseState) else source.state.sm.db
+    db_state = source if hasattr(source, "session_factory") else source.state.sm.db
+    engine = getattr(db_state, "engine", None)
     async with db_state.session_factory() as session:
-        if not isinstance(db_state.engine.pool, StaticPool):
+        if engine is not None and not isinstance(engine.pool, StaticPool):
             await session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
         yield session

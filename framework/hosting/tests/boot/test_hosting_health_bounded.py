@@ -89,3 +89,22 @@ async def test_failed_check_returns_safe_bounded_result(monkeypatch, caplog, con
     else:
         assert "health-test-id" in caplog.text
         assert any(record.exc_info for record in caplog.records)
+
+
+async def test_database_health_check_succeeds_while_writer_holds_sqlite_lock(tmp_path):
+    """Readiness SELECT 1 uses AUTOCOMMIT so an open SQLite writer cannot cause a 503."""
+    from simple_module_db.engine.session import init_db
+    from sqlalchemy import text
+
+    state = init_db(f"sqlite+aiosqlite:///{tmp_path / 'health.db'}", sqlite_busy_timeout_ms=100)
+    try:
+        async with state.engine.begin() as conn:
+            await conn.execute(text("CREATE TABLE probe (id INTEGER PRIMARY KEY)"))
+
+        async with state.session_factory() as writer:
+            await writer.execute(text("INSERT INTO probe (id) VALUES (1)"))
+            result = await build_database_check(state)()
+            assert result.status == HealthStatus.HEALTHY
+            await writer.rollback()
+    finally:
+        await state.engine.dispose()

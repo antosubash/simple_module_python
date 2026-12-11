@@ -89,13 +89,19 @@ async def resolve_principal_permissions(
     ``RequiresPermission`` use, so the door, the menu and the frontend cannot
     disagree about what a principal may do (GH #337).
 
-    A source that raises contributes nothing — failing closed, a denied page
-    rather than an unauthorised one — and is logged rather than turned into a
-    500 on every request. A principal already holding the wildcard skips the
-    sources: nothing they return could widen it, and a source may cost a read.
-    A token principal's set is then capped at its scopes (:func:`apply_scope_cap`),
-    and is empty when its account no longer holds the permission the
-    credential requires (:func:`lacks_required_permission`).
+    By default (``raise_on_source_error=False``), a source that raises
+    contributes nothing — failing closed for access checks (a denied page rather
+    than an unauthorised one) — and is logged rather than turned into a 500 on
+    every request. Callers checking a *target* principal (such as delegated
+    admin guards, where omitting grants would widen what an actor may touch)
+    pass ``raise_on_source_error=True`` so source errors propagate instead. When
+    ``db`` is supplied, sources registered with a ``session_source`` read
+    through that session rather than opening a side session; request-only
+    sources still run via ``source(request, user)``. A principal already holding
+    the wildcard skips the sources: nothing they return could widen it, and a
+    source may cost a read. A token principal's set is then capped at its scopes
+    (:func:`apply_scope_cap`), and is empty when its account no longer holds the
+    permission the credential requires (:func:`lacks_required_permission`).
 
     Global delegation checks exclude synthetic tenant roles with
     ``include_tenant_roles=False``. Credential validity remains tenant-aware;

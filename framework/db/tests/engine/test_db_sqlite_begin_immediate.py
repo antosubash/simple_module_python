@@ -204,6 +204,26 @@ async def test_readonly_uri_skips_begin_immediate_and_serves_selects(tmp_path, q
         await ro_state.engine.dispose()
 
 
+async def test_non_uri_query_flags_keep_wal_and_begin_immediate(tmp_path):
+    """Query flags without ``uri=true`` are ignored by sqlite3 and keep WAL + BEGIN IMMEDIATE."""
+    db_file = tmp_path / "plain_query.db"
+    state = init_db(f"sqlite+aiosqlite:///{db_file}?mode=ro")
+    try:
+        begins: list[str] = []
+
+        @event.listens_for(state.engine.sync_engine, "before_cursor_execute")
+        def _record_begin(conn, cursor, statement, parameters, context, executemany):
+            if statement.strip().upper().startswith("BEGIN"):
+                begins.append(statement.strip().upper())
+
+        async with state.session_factory() as db:
+            mode = (await db.execute(text("PRAGMA journal_mode"))).scalar_one()
+            assert str(mode).lower() == "wal"
+        assert "BEGIN IMMEDIATE" in begins
+    finally:
+        await state.engine.dispose()
+
+
 @pytest.mark.parametrize(
     "uri_kind",
     ["shared_file", "shared_memory"],

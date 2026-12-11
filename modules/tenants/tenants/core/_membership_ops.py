@@ -85,10 +85,13 @@ class MembershipOpsMixin:
             )
         return int(members or 0) + await pending_invitation_count(self.db, tenant_id)
 
-    async def ensure_seat_available(self, tenant_id: str) -> None:
-        await self.lock(tenant_id)
+    async def _check_seat_limit(self, tenant_id: str) -> None:
         used = await self.seats_used(tenant_id)
         await ensure_within_limit(self.entitlements, tenant_id, ENTITLEMENT_SEATS, used)
+
+    async def ensure_seat_available(self, tenant_id: str) -> None:
+        await self.lock(tenant_id)
+        await self._check_seat_limit(tenant_id)
 
     async def add_member(
         self,
@@ -110,8 +113,7 @@ class MembershipOpsMixin:
         if existing is not None:
             return existing
         if not seat_reserved:
-            used = await self.seats_used(tenant_id)
-            await ensure_within_limit(self.entitlements, tenant_id, ENTITLEMENT_SEATS, used)
+            await self._check_seat_limit(tenant_id)
         membership = Membership(tenant_id=tenant_id, user_id=user_id, role=role, email=email)
         self.db.add(membership)
         try:
