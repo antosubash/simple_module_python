@@ -14,6 +14,8 @@ from simple_module_db import init_db
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from .conftest import seed_host_settings_db
+
 pytestmark = pytest.mark.usefixtures("isolate_principals")
 
 
@@ -117,9 +119,7 @@ def test_worker_user_directory_selects_configured_provider(
 def test_worker_user_directory_hydrates_from_db_without_secret_key_in_production(
     tmp_path, monkeypatch: pytest.MonkeyPatch, forbid_app_and_secret_key
 ) -> None:
-    from _hosting_settings_db import seed_settings_db
-
-    db_url = seed_settings_db(
+    db_url = seed_host_settings_db(
         tmp_path / "hydrated.db",
         [("host.auth_provider", "oidc", "string")],
     )
@@ -205,8 +205,6 @@ def test_worker_principal_registry_does_not_cache_unavailable_db_fallback(
     caplog: pytest.LogCaptureFixture,
     forbid_app_and_secret_key,
 ) -> None:
-    from _hosting_settings_db import seed_settings_db
-
     path = tmp_path / "recovering.db"
     monkeypatch.setenv("SM_ENVIRONMENT", "development")
     monkeypatch.setenv("SM_MODULES_ENABLED", '["Auth", "Users", "Oidc"]')
@@ -228,7 +226,7 @@ def test_worker_principal_registry_does_not_cache_unavailable_db_fallback(
     assert type(first).__name__ == "UsersDirectory"
     assert any("skipping cache" in rec.message for rec in caplog.records)
 
-    seed_settings_db(path, [("host.auth_provider", "oidc", "string")])
+    seed_host_settings_db(path, [("host.auth_provider", "oidc", "string")])
     second = worker_user_directory()
     assert type(second).__name__ == "OidcDirectory"
     assert worker_user_directory() is second
