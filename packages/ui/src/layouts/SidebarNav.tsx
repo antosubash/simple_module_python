@@ -1,9 +1,9 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import { ChevronDown } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { NavIcon } from '../components/NavIcon';
-import { flattenMenu } from '../lib/menu';
+import { flattenMenu, formatBadgeCount, resolveMenuBadgeCount } from '../lib/menu';
 import { isPostMenuItem, type MenuGroupInfo, type MenuItem } from '../types';
 import { AdminSectionLink } from './AdminSectionLink';
 import type { SidebarTheme } from './sidebar-theme';
@@ -38,10 +38,11 @@ interface NavItemProps {
   item: MenuItem;
   active: MenuItem | null | undefined;
   theme: SidebarTheme;
+  pageProps: Record<string, unknown>;
   onNavigate: () => void;
 }
 
-function NavItem({ item, active, theme, onNavigate }: NavItemProps) {
+function NavItem({ item, active, theme, pageProps, onNavigate }: NavItemProps) {
   const { t } = useT();
   const [expanded, setExpanded] = useState(false);
   const childrenId = useId();
@@ -49,21 +50,37 @@ function NavItem({ item, active, theme, onNavigate }: NavItemProps) {
   const isActive = item === active;
   const pinnedOpen = isActive || children.some((child) => child === active);
   const open = expanded || pinnedOpen;
-  const link = (entry: MenuItem, nested = false) => (
-    <Link
-      key={entry.key || entry.url}
-      href={entry.url}
-      method={isPostMenuItem(entry) ? 'post' : 'get'}
-      as={isPostMenuItem(entry) ? 'button' : 'a'}
-      onClick={onNavigate}
-      aria-current={entry === active ? 'page' : undefined}
-      className={`${NAV_ROW} flex-1 min-w-0 ${nested ? 'pl-9' : ''} ${entry === active ? theme.activeClass : theme.inactiveClass}`}
-    >
-      {/* The phone drawer is a list of names; icons crowd its narrow rows. */}
-      <NavIcon name={entry.icon} className="hidden lg:block w-5 h-5 shrink-0" />
-      <span className="truncate">{entry.label}</span>
-    </Link>
-  );
+  const link = (entry: MenuItem, nested = false) => {
+    const isEntryActive = entry === active;
+    const badgeCount = resolveMenuBadgeCount(pageProps, entry.badgeProp);
+    return (
+      <Link
+        key={entry.key || entry.url}
+        href={entry.url}
+        method={isPostMenuItem(entry) ? 'post' : 'get'}
+        as={isPostMenuItem(entry) ? 'button' : 'a'}
+        onClick={onNavigate}
+        aria-current={isEntryActive ? 'page' : undefined}
+        className={`${NAV_ROW} flex-1 min-w-0 ${nested ? 'pl-9' : ''} ${isEntryActive ? theme.activeClass : theme.inactiveClass}`}
+      >
+        {/* The phone drawer is a list of names; icons crowd its narrow rows. */}
+        <NavIcon name={entry.icon} className="hidden lg:block w-5 h-5 shrink-0" />
+        <span className="truncate">{entry.label}</span>
+        {badgeCount !== null && (
+          <span
+            data-slot="menu-badge"
+            className={`ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${
+              isEntryActive
+                ? 'bg-primary-foreground/20 text-primary-foreground'
+                : 'bg-primary text-primary-foreground'
+            }`}
+          >
+            {formatBadgeCount(badgeCount)}
+          </span>
+        )}
+      </Link>
+    );
+  };
   return (
     <div>
       <div className="flex items-center gap-0.5">
@@ -123,6 +140,7 @@ export function SidebarNav({
   children,
 }: SidebarNavProps) {
   const { t } = useT();
+  const pageProps = usePage().props;
   const { isCollapsed, toggle } = useCollapsedGroups(section);
   return (
     <nav aria-label={t(keys.ui.nav.sidebar)} className="min-h-0 flex-1 px-3 py-4 overflow-y-auto">
@@ -154,6 +172,7 @@ export function SidebarNav({
                   item={item}
                   active={active}
                   theme={theme}
+                  pageProps={pageProps}
                   onNavigate={onNavigate}
                 />
               ))}

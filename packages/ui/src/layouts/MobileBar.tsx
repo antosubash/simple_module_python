@@ -4,6 +4,7 @@ import { ChevronLeft, Menu } from 'lucide-react';
 import type React from 'react';
 import { type PageMobileAction, usePageChrome } from '../components/page-heading';
 import { Button } from '../components/ui/button';
+import { Slot, slots } from '../extensions';
 import { initials } from '../lib/initials';
 import type { SidebarTheme } from './sidebar-theme';
 import { SIDEBAR_ICON_FOCUS } from './sidebar-theme';
@@ -101,7 +102,8 @@ export function MobileBar({
         {chrome?.title ?? appName}
       </span>
 
-      <div className="ml-auto flex shrink-0 items-center">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        <Slot name={slots.topbarActions} props={{ surface: 'mobile' }} />
         {action ? (
           <ActionSlot action={action} />
         ) : (

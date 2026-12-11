@@ -5,12 +5,14 @@ import type { SidebarUserMenu } from './layouts/SidebarUserMenu';
 export const slots = {
   usersEditPanels: 'users.edit.panels',
   tenantsSettingsSections: 'tenants.settings.sections',
+  topbarActions: 'topbar.actions',
 } as const;
 
 /** Hosts/modules may augment this interface to declare further typed slots. */
 export interface ExtensionSlots {
   'users.edit.panels': { userId: string };
   'tenants.settings.sections': { tenant: { id: string; name: string; slug: string } };
+  'topbar.actions': { surface?: 'desktop' | 'mobile' };
 }
 
 export interface SlotContribution<P> {

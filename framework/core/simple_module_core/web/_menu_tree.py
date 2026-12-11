@@ -76,7 +76,7 @@ def build_menu_tree(
         )
 
     def payload(item: MenuItem, group: MenuGroup | None) -> dict:
-        return {
+        row: dict = {
             "label": _render(item.label_key, item.label, translate),
             "url": item.url,
             "icon": item.icon,
@@ -86,6 +86,9 @@ def build_menu_tree(
             "groupKey": group.key if group else "",
             "children": [],
         }
+        if item.badge_prop:
+            row["badgeProp"] = item.badge_prop
+        return row
 
     for item in sorted(roots, key=sort_key):
         descendants = sorted(children.get(id(item), []), key=lambda i: (i.order, i.label))

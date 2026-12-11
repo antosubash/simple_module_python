@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
+import { Slot, slots } from '../extensions';
 import { isUnder, samePath, trimmed } from '../lib/current-path';
 import { findActiveItem, flattenMenu } from '../lib/menu';
 import { isPostMenuItem, type MenuItem } from '../types';
@@ -113,6 +114,7 @@ export function AppTopbar({ navItems, accountItems, currentUrl, activeMenuItem }
 
       <div className="flex items-center gap-3">
         <CommandPalette navItems={navItems} accountItems={accountItems} />
+        <Slot name={slots.topbarActions} props={{ surface: 'desktop' }} />
         <LocaleSwitcher />
         {logout && (
           <Link

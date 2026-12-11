@@ -21,6 +21,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- UI / Menus: add the ordered `topbar.actions` extension slot (`slots.topbarActions` in `@simple-module-py/ui/extensions`), rendered before `LocaleSwitcher` in `AppTopbar` and in `MobileBar`, and optional `MenuItem.badge_prop` (serialized as `badgeProp`, also supported by `MenuRegistry.override`) so sidebar items can display a compact positive-integer badge (capped at `99+`) from Inertia shared props (#1395).
+
 ### Changed
 
 - Menus: `get_for_user` resolves each menu group once per render and computes ad-hoc group order in one pass, and `MenuRegistry.groups()` caches its sorted list (cleared by `add_group` / `override_group`). Menu rendering benchmarks are about 2.7× faster at ~70 items and 7× faster at ~470 items (#1400).

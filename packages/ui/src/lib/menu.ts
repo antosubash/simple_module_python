@@ -21,3 +21,31 @@ export function findActiveItem(items: MenuItem[], url: string): MenuItem | null 
   }
   return best;
 }
+
+/**
+ * Resolve a positive integer badge count from Inertia page props using a
+ * dotted path (e.g. `"notifications.unreadCount"` or `"unreadCount"`).
+ * Returns `null` for missing paths, non-integers, or values `<= 0`.
+ */
+export function resolveMenuBadgeCount(
+  props: Record<string, unknown>,
+  badgeProp: string | undefined,
+): number | null {
+  if (!badgeProp) return null;
+  let current: unknown = props;
+  for (const segment of badgeProp.split('.')) {
+    if (!segment || typeof current !== 'object' || current === null || Array.isArray(current)) {
+      return null;
+    }
+    if (!Object.hasOwn(current, segment)) return null;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  if (typeof current !== 'number' || !Number.isInteger(current) || current <= 0) {
+    return null;
+  }
+  return current;
+}
+
+export function formatBadgeCount(count: number): string {
+  return count > 99 ? '99+' : String(count);
+}
