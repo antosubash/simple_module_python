@@ -16,11 +16,16 @@ from simple_module_core.web.rate_limit import (
 logger = logging.getLogger("simple_module.request_guard")
 
 _KEY_PREFIX = "sm:rl:"
-# Re-warn about a dead Redis at most this often, not once per request.
+# Re-warn about a dead Redis or saturated pool at most this often, not once per request.
 _WARN_EVERY = 60.0
 # After a Redis error, skip Redis entirely for this long. Without it a blackholed
 # Redis costs every anonymous request the full socket timeout.
 _BACKOFF = 5.0
+# Short timeouts: this is on the request path, and redis-py defaults to none for
+# sockets (and 20s for BlockingConnectionPool), so stalls would hang requests.
+_SOCKET_TIMEOUT = 0.5
+_POOL_TIMEOUT = 0.5
+_DEFAULT_MAX_CONNECTIONS = 100
 
 _LUA = """
 local c = redis.call('INCR', KEYS[1])
@@ -54,29 +59,63 @@ def _parse(reply: Any, empty_retry: int) -> tuple[int, int]:
     return count, retry
 
 
+def _is_pool_exhausted(exc: Exception) -> bool:
+    """True when *exc* is local connection-pool saturation, not a Redis outage."""
+    try:
+        from redis.exceptions import ConnectionError as RedisConnectionError
+        from redis.exceptions import MaxConnectionsError
+    except ImportError:
+        return False
+    if isinstance(exc, MaxConnectionsError):
+        return True
+    # BlockingConnectionPool raises redis.exceptions.ConnectionError("No connection available.")
+    # when its bounded wait times out (rather than MaxConnectionsError).
+    return (
+        isinstance(exc, RedisConnectionError)
+        and bool(exc.args)
+        and exc.args[0] == "No connection available."
+    )
+
+
 class RedisWindowStore:
     """Fixed-window counters in Redis; shared across workers and processes.
 
     Never takes requests down: on a Redis error the hit is counted in a per-process
     fallback store instead (bounded, weaker than the shared budget but not "no
     limit"), and Redis is re-probed after ``_BACKOFF`` seconds, so recovery is
-    automatic and nothing latches.
+    automatic and nothing latches. Local pool saturation falls back for the single
+    affected request without tripping the outage circuit breaker.
     """
 
     def __init__(self, client: Any, *, clock=time.monotonic) -> None:
         self._client = client
         self._clock = clock
         self._last_warn = float("-inf")
+        self._last_pool_warn = float("-inf")
         self._down_until = float("-inf")
         self._fallback = InProcessWindowStore()
 
     @classmethod
-    def from_url(cls, url: str) -> RedisWindowStore:
+    def from_url(
+        cls,
+        url: str,
+        *,
+        max_connections: int = _DEFAULT_MAX_CONNECTIONS,
+        pool_timeout: float = _POOL_TIMEOUT,
+    ) -> RedisWindowStore:
         import redis.asyncio as aioredis
 
-        # Short timeouts: this is on the request path, and redis-py defaults to
-        # none, so a Redis that accepts connections but stalls would hang us.
-        client = aioredis.from_url(url, socket_connect_timeout=0.5, socket_timeout=0.5)
+        # Blocking pool with a short bounded wait so concurrency bursts above
+        # max_connections queue briefly instead of immediately raising
+        # MaxConnectionsError (redis-py 8 lowered the default pool cap to 100).
+        pool = aioredis.BlockingConnectionPool.from_url(
+            url,
+            max_connections=max_connections,
+            timeout=pool_timeout,
+            socket_connect_timeout=_SOCKET_TIMEOUT,
+            socket_timeout=_SOCKET_TIMEOUT,
+        )
+        client = aioredis.Redis.from_pool(pool)
         return cls(client)
 
     async def _eval(self, script: str, key: str, *args: Any) -> Any:
@@ -87,6 +126,15 @@ class RedisWindowStore:
             return await self._client.eval(script, 1, _KEY_PREFIX + key, *args)
         except Exception as exc:
             now = self._clock()
+            if _is_pool_exhausted(exc):
+                if now - self._last_pool_warn >= _WARN_EVERY:
+                    self._last_pool_warn = now
+                    logger.warning(
+                        "Rate limiter Redis pool saturated (%s); "
+                        "using per-worker counter for this request",
+                        exc,
+                    )
+                return None
             self._down_until = now + _BACKOFF
             if now - self._last_warn >= _WARN_EVERY:
                 self._last_warn = now
