@@ -86,7 +86,9 @@ class OrdersModule(ModuleBase):
 
 **Nesting:** give entries a stable `key="<module>.<entry>"`; secondary screens (Trash, Import, Settings) set `parent=<that key>` instead of taking their own sidebar row. One level only. Pages can render the same entries as tabs with `<ModuleTabs />` from `@simple-module-py/ui`.
 
-**Host overrides:** an app adjusts other modules' entries with `app.state.sm.menu_registry.override("<key>", hidden=True | group=... | order=... | label=...)` and `override_group(...)`. Full reference: `docs/framework/menus.md`.
+**Badges:** set `badge_prop="my_module.unreadCount"` to display a positive integer count from Inertia shared props beside the sidebar label (capped at `99+`; `0`, missing, or non-integer values hide the badge; own properties of non-array objects only). Clear it via `registry.override("<key>", badge_prop="")`.
+
+**Host overrides:** an app adjusts other modules' entries with `app.state.sm.menu_registry.override("<key>", hidden=True | group=... | order=... | label=... | badge_prop=...)` and `override_group(...)`. Full reference: `docs/framework/menus.md`.
 
 `ModuleMeta(admin=AdminSurface(...))` supplies `ADMIN_SIDEBAR` and group defaults
 for the owning module's menu URLs under its prefix, including provider items.

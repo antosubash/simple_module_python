@@ -52,7 +52,12 @@ export {
 export { reportClientError } from './lib/client-errors';
 export { useHomeUrl } from './lib/home-url';
 export { initials } from './lib/initials';
-export { findActiveItem, flattenMenu } from './lib/menu';
+export {
+  findActiveItem,
+  flattenMenu,
+  formatBadgeCount,
+  resolveMenuBadgeCount,
+} from './lib/menu';
 export {
   ageOf,
   isStale,

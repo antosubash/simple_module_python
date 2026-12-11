@@ -222,3 +222,56 @@ class TestMenuLabelTranslation:
         reg.add(MenuItem(label="Users", url="/users/admin", label_key="users.nav.users"))
         item = reg.get_for_user(is_authenticated=True)["sidebar"][0]
         assert item["label"] == "Users"
+
+
+class TestMenuBadgeProp:
+    async def test_badge_prop_serialized_when_set(self):
+        reg = MenuRegistry()
+        reg.add(
+            MenuItem(
+                label="Notifications",
+                url="/notifications",
+                badge_prop="notifications.unreadCount",
+            )
+        )
+        item = reg.get_for_user(is_authenticated=True)["sidebar"][0]
+        assert item["badgeProp"] == "notifications.unreadCount"
+
+    async def test_badge_prop_omitted_when_unset(self):
+        reg = MenuRegistry()
+        reg.add(MenuItem(label="Home", url="/"))
+        item = reg.get_for_user(is_authenticated=True)["sidebar"][0]
+        assert "badgeProp" not in item
+
+    async def test_badge_prop_serialized_on_nested_children(self):
+        reg = MenuRegistry()
+        reg.add_many(
+            [
+                MenuItem(label="Inbox", url="/inbox", key="inbox"),
+                MenuItem(
+                    label="Alerts",
+                    url="/inbox/alerts",
+                    parent="inbox",
+                    badge_prop="alerts.pending",
+                ),
+            ]
+        )
+        parent = reg.get_for_user(is_authenticated=True)["sidebar"][0]
+        assert "badgeProp" not in parent
+        assert parent["children"][0]["badgeProp"] == "alerts.pending"
+
+    async def test_override_sets_preserves_and_clears_badge_prop(self):
+        reg = MenuRegistry()
+        reg.add(MenuItem(label="Inbox", url="/inbox", key="inbox", badge_prop="inbox.unread"))
+        reg.add(MenuItem(label="Tasks", url="/tasks", key="tasks"))
+
+        reg.override("inbox", label="Messages")
+        reg.override("tasks", badge_prop="tasks.openCount")
+        items = {i["key"]: i for i in reg.get_for_user(is_authenticated=True)["sidebar"]}
+        assert items["inbox"]["label"] == "Messages"
+        assert items["inbox"]["badgeProp"] == "inbox.unread"
+        assert items["tasks"]["badgeProp"] == "tasks.openCount"
+
+        reg.override("inbox", badge_prop="")
+        items = {i["key"]: i for i in reg.get_for_user(is_authenticated=True)["sidebar"]}
+        assert "badgeProp" not in items["inbox"]

@@ -6,6 +6,7 @@ export interface MenuItem {
   group?: string;
   key?: string;
   groupKey?: string;
+  badgeProp?: string;
   children?: MenuItem[];
 }
 

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { MenuItem } from '../types';
 
 vi.mock('@inertiajs/react', () => ({
+  usePage: () => ({ props: {} }),
   Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>
       {children}

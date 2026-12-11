@@ -1,4 +1,4 @@
-import { type RefObject, useEffect } from 'react';
+import { type RefObject, useCallback, useEffect, useSyncExternalStore } from 'react';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -8,6 +8,34 @@ const FOCUSABLE =
  * (`lg:translate-x-0`) and the drawer stops being a modal.
  */
 export const DESKTOP_SIDEBAR_QUERY = '(min-width: 64rem)';
+
+const getServerDesktopSnapshot = (): boolean | null => null;
+
+/**
+ * Whether the viewport matches Tailwind's `lg` breakpoint (`DESKTOP_SIDEBAR_QUERY`).
+ * Returns `null` when `window.matchMedia` is unavailable (SSR or unmocked jsdom).
+ */
+export function useIsDesktop(desktopQuery = DESKTOP_SIDEBAR_QUERY): boolean | null {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+        return () => {};
+      }
+      const media = window.matchMedia(desktopQuery);
+      media.addEventListener('change', onStoreChange);
+      return () => media.removeEventListener('change', onStoreChange);
+    },
+    [desktopQuery],
+  );
+  const getSnapshot = useCallback(
+    () =>
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia(desktopQuery).matches
+        : null,
+    [desktopQuery],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, getServerDesktopSnapshot);
+}
 
 export interface DrawerA11yOptions {
   /** Media query where the drawer becomes non-modal; match the layout's CSS breakpoint. */

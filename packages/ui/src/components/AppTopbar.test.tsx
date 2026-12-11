@@ -2,10 +2,15 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { MenuItem } from '../types';
 
+let PAGE_PERMISSIONS: string[] = [];
+
 vi.mock('@inertiajs/react', () => ({
   usePage: () => ({
     url: '/dashboard/',
-    props: { i18n: { locale: 'en', supportedLocales: ['en'], messages: {} } },
+    props: {
+      auth: { permissions: PAGE_PERMISSIONS },
+      i18n: { locale: 'en', supportedLocales: ['en'], messages: {} },
+    },
   }),
   router: { visit: vi.fn(), post: vi.fn() },
   Link: ({
@@ -62,6 +67,7 @@ vi.mock('@simple-module-py/i18n', () => {
   };
 });
 
+import { ExtensionRegistry, ExtensionsProvider, slots } from '../extensions';
 import { AppTopbar, activeSection, findSection } from './AppTopbar';
 
 const item = (label: string, url: string): MenuItem => ({ label, url, icon: 'grid' });
@@ -177,4 +183,57 @@ it('resolves declared sections to a child even when its container shares the URL
 it('keeps public navbar matching limited to its top-level entries', () => {
   const parent = { ...item('Help', '/help'), children: [item('Topics', '/help/topics')] };
   expect(activeSection([parent], '/help/topics/3')).toBe(parent);
+});
+
+describe('AppTopbar topbar.actions slot', () => {
+  it('renders multiple module contributions in order before LocaleSwitcher', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 64rem)',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      PAGE_PERMISSIONS = ['notifications.read'];
+      const registry = new ExtensionRegistry();
+      registry.registerSlot(slots.topbarActions, {
+        id: 'mod_b.second',
+        order: 20,
+        component: ({ surface }) => <button type="button">{`second:${surface}`}</button>,
+      });
+      registry.registerSlot(slots.topbarActions, {
+        id: 'mod_a.first',
+        order: 10,
+        permission: 'notifications.read',
+        component: ({ surface }) => <button type="button">{`first:${surface}`}</button>,
+      });
+      registry.registerSlot(slots.topbarActions, {
+        id: 'mod_c.hidden',
+        order: 5,
+        permission: 'secret.read',
+        component: () => <button type="button">hidden</button>,
+      });
+
+      render(
+        <ExtensionsProvider registry={registry}>
+          <AppTopbar
+            navItems={NAV}
+            accountItems={[PROFILE, LOGOUT]}
+            currentUrl="/dashboard/"
+            activeMenuItem={null}
+          />
+        </ExtensionsProvider>,
+      );
+
+      const first = screen.getByRole('button', { name: 'first:desktop' });
+      const second = screen.getByRole('button', { name: 'second:desktop' });
+      const locale = screen.getByTitle('Only EN is enabled');
+      expect(screen.queryByRole('button', { name: 'hidden' })).toBeNull();
+      expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(
+        second.compareDocumentPosition(locale) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

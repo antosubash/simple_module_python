@@ -4,9 +4,11 @@ import { ChevronLeft, Menu } from 'lucide-react';
 import type React from 'react';
 import { type PageMobileAction, usePageChrome } from '../components/page-heading';
 import { Button } from '../components/ui/button';
+import { Slot, slots } from '../extensions';
 import { initials } from '../lib/initials';
 import type { SidebarTheme } from './sidebar-theme';
 import { SIDEBAR_ICON_FOCUS } from './sidebar-theme';
+import { useIsDesktop } from './useDrawerA11y';
 
 interface MobileBarProps {
   theme: SidebarTheme;
@@ -44,11 +46,12 @@ function ActionSlot({ action }: { action: PageMobileAction }) {
  * The bar above every app screen on a phone.
  *
  * Split out of `SidebarLayout` to keep that file within the repo's 300-line
- * cap. It carries what the deck's phone frames carry and nothing else: a way
- * back (the drawer and/or the page's own parent), the page's name, and the one
- * action that page considers primary. The brand lives in the drawer header —
- * repeating it here spent the only line of text on the screen restating what
- * the user already knows they are inside of.
+ * cap. It carries what the deck's phone frames carry: a way back (the drawer
+ * and/or the page's own parent), the page's name, compact `topbar.actions`
+ * extension controls (when the mobile surface is active), and the one action
+ * that page considers primary. The brand lives in the drawer header — repeating
+ * it here spent the only line of text on the screen restating what the user
+ * already knows they are inside of.
  */
 export function MobileBar({
   theme,
@@ -61,6 +64,7 @@ export function MobileBar({
   keepMenuTrigger = false,
 }: MobileBarProps): React.ReactElement {
   const { t } = useT();
+  const isDesktop = useIsDesktop();
   const chrome = usePageChrome(currentUrl);
   const action = chrome?.mobileAction;
 
@@ -101,7 +105,8 @@ export function MobileBar({
         {chrome?.title ?? appName}
       </span>
 
-      <div className="ml-auto flex shrink-0 items-center">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {isDesktop === false && <Slot name={slots.topbarActions} props={{ surface: 'mobile' }} />}
         {action ? (
           <ActionSlot action={action} />
         ) : (

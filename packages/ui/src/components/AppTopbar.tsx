@@ -1,5 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
+import { Slot, slots } from '../extensions';
+import { useIsDesktop } from '../layouts/useDrawerA11y';
 import { isUnder, samePath, trimmed } from '../lib/current-path';
 import { findActiveItem, flattenMenu } from '../lib/menu';
 import { isPostMenuItem, type MenuItem } from '../types';
@@ -56,6 +58,7 @@ export function findSection(items: MenuItem[], sectionUrl: string | null): MenuI
  */
 export function AppTopbar({ navItems, accountItems, currentUrl, activeMenuItem }: AppTopbarProps) {
   const { t } = useT();
+  const isDesktop = useIsDesktop();
   const heading = usePageHeading(currentUrl);
   // Signing out was reachable only from the avatar dropdown and ⌘K. The item
   // itself stays registry-owned: every auth provider registers exactly one
@@ -113,6 +116,7 @@ export function AppTopbar({ navItems, accountItems, currentUrl, activeMenuItem }
 
       <div className="flex items-center gap-3">
         <CommandPalette navItems={navItems} accountItems={accountItems} />
+        {isDesktop === true && <Slot name={slots.topbarActions} props={{ surface: 'desktop' }} />}
         <LocaleSwitcher />
         {logout && (
           <Link

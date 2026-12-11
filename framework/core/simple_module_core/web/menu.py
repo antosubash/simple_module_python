@@ -28,14 +28,8 @@ class MenuItem:
     label: str
     url: str
     label_key: str = ""
-    """Catalog key for ``label``. Empty = ship ``label`` verbatim.
-
-    Menu labels are rendered on every page, so they are translated on the
-    server — the payload carries finished text and every render site (sidebar,
-    topbar, command palette) keeps working untouched. A key that resolves to
-    nothing falls back to ``label``, so a missing translation degrades to
-    English rather than to a raw dotted key on screen.
-    """
+    """Catalog key for ``label``. Empty = ship ``label`` verbatim; missing keys
+    fall back to ``label``."""
     icon: str = ""
     order: int = 0
     section: MenuSection | None = None
@@ -43,15 +37,7 @@ class MenuItem:
     roles: list[str] = field(default_factory=list)
     """Empty list = visible to all authenticated users."""
     permissions: list[str] = field(default_factory=list)
-    """Permission keys required to see this entry. Empty = no permission check.
-
-    Declare the same permission the target route enforces. Roles alone cannot
-    express this: a custom role holding ``settings.view`` should see Settings,
-    and hard-coding ``roles=["admin"]`` would hide it from them while still
-    showing it to any admin-adjacent role that cannot actually open it. An
-    entry that 403s on click is worse than no entry at all. All listed
-    permissions must be held, matching how route guards compose.
-    """
+    """Permission keys required to see this entry (all must be held)."""
     method: MenuItemMethod = "get"
     """HTTP method used when the item is activated. ``"post"`` renders as an
     Inertia form submission so the target endpoint can be POST-only (e.g. logout)."""
@@ -73,6 +59,9 @@ class MenuItem:
     parent: str = ""
     """``key`` of the item this one nests under (one level). The child takes the
     parent's section and group. A missing parent renders the child top-level."""
+    badge_prop: str | None = None
+    """Optional dotted path into Inertia shared props (e.g.
+    ``"notifications.unreadCount"``) holding a positive integer badge count."""
 
     _default_section: bool = field(init=False, repr=False, compare=False)
 
@@ -151,6 +140,7 @@ class MenuRegistry:
         parent: str | None = None,
         section: MenuSection | None = None,
         icon: str | None = None,
+        badge_prop: str | None = None,
     ) -> None:
         changes = {
             k: v
