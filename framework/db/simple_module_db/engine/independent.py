@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from simple_module_db.engine.callbacks import discard_on_commit_callbacks, run_on_commit_callbacks
 from simple_module_db.engine.session import SESSION_FACTORY_KEY, RequestSession
@@ -50,3 +51,26 @@ async def independent_session(source: Any) -> AsyncGenerator[RequestSession]:
                 await session.rollback()
             raise
         await run_on_commit_callbacks(session)
+
+
+@asynccontextmanager
+async def committed_read_session(source: Any) -> AsyncGenerator[RequestSession]:
+    """Open a side session for reads without acquiring SQLite's writer lock up front.
+
+    Callers must issue reads only: on pooled engines (file SQLite, Postgres),
+    this sets ``isolation_level="AUTOCOMMIT"`` so SQLite's ``BEGIN IMMEDIATE``
+    hook is bypassed at transaction start, which also means any flushed write
+    would become durable immediately. Accepts a FastAPI app or
+    :class:`DatabaseState`. On ``StaticPool`` (in-memory SQLite), leaves
+    ``isolation_level`` untouched because changing pysqlite's
+    ``isolation_level`` to ``None`` on a shared physical connection implicitly
+    commits any active transaction held by the caller. Callers that already hold
+    an active request session should read through that session on ``StaticPool``
+    instead of opening a nested side session on the shared connection.
+    """
+    db_state = source if hasattr(source, "session_factory") else source.state.sm.db
+    engine = getattr(db_state, "engine", None)
+    async with db_state.session_factory() as session:
+        if engine is not None and not isinstance(engine.pool, StaticPool):
+            await session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
+        yield session

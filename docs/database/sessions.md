@@ -174,7 +174,7 @@ and closes its own short-lived session, commits on clean exit, and rolls back
 and re-raises on error. It never commits or transfers the source session's
 pending work. Do not call `commit()` inside the block.
 
-On SQLite, an independent session cannot write while the request session holds uncommitted writes (there is only one writer), so call it before the request writes, as users lockout and bulk invite do.
+On SQLite, file-backed engines use `BEGIN IMMEDIATE` by default, so even the first `SELECT` on a normal session acquires the single writer lock. Open `independent_session` before the request session starts its transaction (as users lockout and bulk invite do), or it will wait on `busy_timeout`.
 
 `on_commit` callbacks run in registration order after the checkpoint commits;
 rollback or commit failure discards them. Callback failures are logged without
@@ -183,9 +183,18 @@ undoing the durable checkpoint, as for request sessions.
 A checkpoint cannot see uncommitted request rows. Pass identifiers and reload
 objects in the independent session rather than sharing attached ORM objects.
 Keep checkpoints short and open them before the request holds a write
-transaction: SQLite permits only one writer, and overlapping writes can block.
-Use `session_factory()` directly for read-only work or transactions needing
-several explicit commit boundaries.
+transaction: SQLite permits only one writer, and overlapping transactions can
+block.
+
+For read-only side lookups of committed data (such as caches, health probes, or
+auth checks running alongside an active request session), use
+`committed_read_session(app)` from `simple_module_db`: on pooled engines it sets
+`AUTOCOMMIT` so SQLite skips `BEGIN IMMEDIATE` (callers must issue reads only,
+since any flushed write in `AUTOCOMMIT` becomes durable immediately). On
+`StaticPool` (in-memory SQLite), callers that already hold an active request
+session should read through that session instead of opening a nested side
+session on the shared connection. Use `session_factory()` directly only for
+top-level transactions needing several explicit commit boundaries.
 
 ## Sessions and `MultiTenantMixin`
 

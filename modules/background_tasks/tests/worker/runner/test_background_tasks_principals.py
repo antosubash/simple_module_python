@@ -63,12 +63,12 @@ async def test_worker_principal_without_app(settings, tmp_path, monkeypatch):
                 "tenants.members.view",
             }
             assert await principal_for(db, str(user_id), "other") is None
-            with Session(engine) as sync:
-                grant = sync.get(UserPermission, (user_id, "test.direct"))
-                sync.delete(grant)
-                role = sync.get(RolePermission, ("reader", "test.role"))
-                sync.delete(role)
-                sync.commit()
+        with Session(engine) as sync:
+            grant = sync.get(UserPermission, (user_id, "test.direct"))
+            sync.delete(grant)
+            role = sync.get(RolePermission, ("reader", "test.role"))
+            sync.delete(role)
+            sync.commit()
         async with factory() as db:
             who = await principal_for(db, str(user_id), "own")
             assert "test.role" not in who.permissions

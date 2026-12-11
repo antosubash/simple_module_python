@@ -22,7 +22,11 @@ from sqlalchemy import event, func, select, text
 @pytest.mark.parametrize("snapshot", [False, True])
 async def test_concurrent_storage_admission_stays_within_quota(tmp_path, reservation, snapshot):
     url = f"sqlite+aiosqlite:///{tmp_path}/quota.db"
-    first, second = init_db(url), init_db(url)
+    first = init_db(url)
+    # ``snapshot=True`` deliberately constructs a stale deferred snapshot to
+    # verify ``serialize_sqlite_writes`` still handles SQLITE_BUSY_SNAPSHOT
+    # when ``BEGIN IMMEDIATE`` is opted out.
+    second = init_db(url, sqlite_begin_immediate=not snapshot)
     for state in (first, second):
         state.tenant_strict = True
         register_listeners(state)
@@ -32,7 +36,7 @@ async def test_concurrent_storage_admission_stays_within_quota(tmp_path, reserva
 
     @event.listens_for(second.engine.sync_engine, "before_cursor_execute")
     def attempted_write(conn, cursor, statement, parameters, context, executemany):
-        if statement.lstrip().upper().startswith(("INSERT", "UPDATE")):
+        if statement.lstrip().upper().startswith(("BEGIN IMMEDIATE", "INSERT", "UPDATE")):
             writing.set()
 
     async def admit(db):

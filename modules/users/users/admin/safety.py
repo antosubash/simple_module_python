@@ -100,7 +100,15 @@ class _UserAdminSafety(_UserServiceBase):
         if self._request is not None:
             sm = get_services(self._request.app)
             registry = getattr(sm, "permissions", None)
-            return await resolve_principal_permissions(self._request, principal, registry)
+            # Reuse the request session (avoiding a SQLite BEGIN IMMEDIATE
+            # side-session deadlock) and fail closed if a grant lookup raises.
+            return await resolve_principal_permissions(
+                self._request,
+                principal,
+                registry,
+                db=self._db,
+                raise_on_source_error=True,
+            )
         return resolve_permissions(principal.roles, self._role_map())
 
     async def _check_roles(self, role_names: list[str]) -> None:

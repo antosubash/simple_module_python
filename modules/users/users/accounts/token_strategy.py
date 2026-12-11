@@ -129,14 +129,14 @@ async def resolve_bearer(scope, token: str) -> UserContext | None:
     the query and the other cannot.
     """
     try:
+        from simple_module_db.engine.independent import committed_read_session
         from sqlalchemy import select
         from sqlalchemy.orm import noload, selectinload
 
         from users.accounts.backend import _TOKEN_LIFETIME_SECONDS
         from users.models import User
 
-        session_factory = scope["app"].state.sm.db.session_factory
-        async with session_factory() as db_session:
+        async with committed_read_session(scope["app"]) as db_session:
             # Neither clause is optional: this path bypasses fastapi-users'
             # DatabaseStrategy, which is where a lifetime is normally applied,
             # so without them a row authenticated forever. The ceiling is the

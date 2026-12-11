@@ -125,35 +125,45 @@ async def test_users_password_failure_rolls_back_hash_and_credentials(
         assert refreshed.access_token
 
 
-async def test_users_concurrent_case_variant_signup_has_one_winner(auth_database):
-    state, config, _ = auth_database
-    barrier = asyncio.Barrier(2)
-
-    class GatedAdapter(UserDatabaseWithRoles):
-        async def get_by_email(self, email):
-            found = await super().get_by_email(email)
-            if not getattr(self, "checked", False):
-                self.checked = True
-                await asyncio.wait_for(barrier.wait(), timeout=10)
-            return found
-
-    async def signup(email):
-        async with state.session_factory() as db:
-            return await _manager(db, config, GatedAdapter).create(
-                UserCreate(email=email, password="ValidPassword1!", is_verified=True)
-            )
-
-    results = await asyncio.gather(
-        signup("Alice@example.com"), signup("alice@example.com"), return_exceptions=True
+async def test_users_concurrent_case_variant_signup_has_one_winner(tmp_path):
+    # Opt out of BEGIN IMMEDIATE so the barrier can overlap both pre-insert
+    # email lookups and exercise the unique-constraint race.
+    state = init_db(
+        f"sqlite+aiosqlite:///{tmp_path / 'signup_race.db'}", sqlite_begin_immediate=False
     )
-    assert sum(isinstance(result, User) for result in results) == 1, results
-    assert sum(isinstance(result, UserAlreadyExists) for result in results) == 1, results
-    async with state.session_factory() as fresh:
-        assert await fresh.scalar(select(func.count()).select_from(User)) == 1
-        user = await UserDatabaseWithRoles(fresh, User, OAuthAccount).get_by_email(
-            "ALICE@example.com"
+    config = UsersSettings(allow_signup=True)
+    try:
+        async with state.engine.begin() as connection:
+            await connection.run_sync(User.metadata.create_all)
+        barrier = asyncio.Barrier(2)
+
+        class GatedAdapter(UserDatabaseWithRoles):
+            async def get_by_email(self, email):
+                found = await super().get_by_email(email)
+                if not getattr(self, "checked", False):
+                    self.checked = True
+                    await asyncio.wait_for(barrier.wait(), timeout=10)
+                return found
+
+        async def signup(email):
+            async with state.session_factory() as db:
+                return await _manager(db, config, GatedAdapter).create(
+                    UserCreate(email=email, password="ValidPassword1!", is_verified=True)
+                )
+
+        results = await asyncio.gather(
+            signup("Alice@example.com"), signup("alice@example.com"), return_exceptions=True
         )
-        assert user.email == "alice@example.com"
+        assert sum(isinstance(result, User) for result in results) == 1, results
+        assert sum(isinstance(result, UserAlreadyExists) for result in results) == 1, results
+        async with state.session_factory() as fresh:
+            assert await fresh.scalar(select(func.count()).select_from(User)) == 1
+            user = await UserDatabaseWithRoles(fresh, User, OAuthAccount).get_by_email(
+                "ALICE@example.com"
+            )
+            assert user.email == "alice@example.com"
+    finally:
+        await state.engine.dispose()
 
 
 @pytest.mark.parametrize("path", ["manager", "token"])

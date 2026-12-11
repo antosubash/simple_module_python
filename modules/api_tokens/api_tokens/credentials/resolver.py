@@ -22,7 +22,7 @@ from auth.contracts.schemas import UserContext
 from auth.contracts.tokens import AUTH_KIND_PAT, AUTH_KIND_SERVICE, is_api_token, parse_bearer
 from simple_module_core.access.tenancy import is_tenant_role
 from simple_module_core.access.user_directory import UserDirectory, get_user_directory
-from simple_module_db import ALL_TENANTS_OPTION, independent_session
+from simple_module_db import ALL_TENANTS_OPTION, committed_read_session, independent_session
 from sqlalchemy import or_, select, update
 from sqlmodel import col
 from starlette.requests import Request
@@ -136,7 +136,7 @@ async def resolve_api_token(request: Request) -> UserContext | None:
     now = datetime.now(UTC)
     app = request.app
     try:
-        async with app.state.sm.db.session_factory() as db:
+        async with committed_read_session(app) as db:
             stmt = (
                 select(ApiToken)
                 .where(col(ApiToken.token_hash) == hash_token(credential))

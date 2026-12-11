@@ -196,14 +196,13 @@ class UsersAuthProvider:
         hit, cached = read_session_version(user_id, session_id)
         if hit:
             return cached is not None and int(cached) == _stamped_version(session)
+        from simple_module_db.engine.independent import committed_read_session
         from sqlalchemy import and_, select
 
         from users.models import RevokedSession, User
 
-        session_factory = scope["app"].state.sm.db.session_factory
-
         async def read() -> tuple[int | None, frozenset[str]]:
-            async with session_factory() as db_session:
+            async with committed_read_session(scope["app"]) as db_session:
                 rows = (
                     await db_session.execute(
                         select(User.session_version, RevokedSession.session_id)
@@ -258,13 +257,13 @@ class UsersAuthProvider:
 
     async def _load_user(self, scope, user_id: uuid_mod.UUID, session=None) -> UserContext | None:
         try:
+            from simple_module_db.engine.independent import committed_read_session
             from sqlalchemy import select
             from sqlalchemy.orm import noload, selectinload
 
             from users.models import User
 
-            session_factory = scope["app"].state.sm.db.session_factory
-            async with session_factory() as db_session:
+            async with committed_read_session(scope["app"]) as db_session:
                 # noload oauth_accounts: lazy="selectin" on the model would
                 # otherwise fire an extra query the UserContext never reads.
                 stmt = (
