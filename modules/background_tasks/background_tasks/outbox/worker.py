@@ -62,12 +62,7 @@ _OUTBOX_POOL_SIZE = 1
 _OUTBOX_MAX_OVERFLOW = 2
 
 
-def worker_session_factory() -> async_sessionmaker[Any]:
-    """The calling thread's async session factory on the worker's database.
-
-    Cached on the thread's outbox loop: its pooled connections can only be
-    used there, and :func:`run_dispatch` runs on that same loop.
-    """
+def _worker_db_config() -> tuple[str, Any, dict[str, Any], tuple[Any, ...]]:
     url = sync_db.async_database_url()
     policy = sync_db.engine_tenancy()
     options = sync_db.database_options()
@@ -78,42 +73,65 @@ def worker_session_factory() -> async_sessionmaker[Any]:
         tuple(sorted(options.items())),
         principal_revision(),
     )
-    cache = worker_loop_cache()
-    with _cache_lock:
-        cached: tuple[Any, async_sessionmaker[Any], AsyncEngine] | None = cache.get(_ENGINE_KEY)
-        if cached is not None and cached[0] == key:
-            return cached[1]
-    # One thread delivers one row at a time; keep its small pool capped by the
-    # configured worker pool settings, sharing their timeouts and recycle.
-    state = init_db(
-        url,
-        pool_size=min(_OUTBOX_POOL_SIZE, options.get("pool_size", _OUTBOX_POOL_SIZE)),
-        max_overflow=min(_OUTBOX_MAX_OVERFLOW, options.get("max_overflow", _OUTBOX_MAX_OVERFLOW)),
-        pool_recycle=options.get("pool_recycle", 1800),
-        pool_timeout=options.get("pool_timeout", 30),
-        connect_timeout=options.get("connect_timeout", 10),
-        statement_timeout_ms=options.get("statement_timeout_ms", 0),
-        idle_in_tx_timeout_ms=options.get("idle_in_tx_timeout_ms", 0),
-    )
-    attach_session_listeners(state.sync_session_class)
-    bind_engine_policy(state.engine.sync_engine, policy)
-    from background_tasks.worker.principals import worker_principal_registry
+    return url, policy, options, key
 
-    bind_principal_registry(state.session_factory, worker_principal_registry())
-    engine_to_dispose: AsyncEngine | None = None
-    with _cache_lock:
-        current: tuple[Any, async_sessionmaker[Any], AsyncEngine] | None = cache.get(_ENGINE_KEY)
-        if current is not None and current[0] == key:
-            engine_to_dispose = state.engine
-            factory = current[1]
-        else:
-            if current is not None:
-                engine_to_dispose = current[2]
-            cache[_ENGINE_KEY] = (key, state.session_factory, state.engine)
-            factory = state.session_factory
-    if engine_to_dispose is not None:
-        _dispose_soon(engine_to_dispose, cache)
-    return factory
+
+def worker_session_factory() -> async_sessionmaker[Any]:
+    """The calling thread's async session factory on the worker's database.
+
+    Cached on the thread's outbox loop: its pooled connections can only be
+    used there, and :func:`run_dispatch` runs on that same loop.
+    """
+    cache = worker_loop_cache()
+    while True:
+        url, policy, options, key = _worker_db_config()
+        with _cache_lock:
+            cached: tuple[Any, async_sessionmaker[Any], AsyncEngine] | None = cache.get(_ENGINE_KEY)
+            if cached is not None and cached[0] == key:
+                return cached[1]
+        # One thread delivers one row at a time; keep its small pool capped by the
+        # configured worker pool settings, sharing their timeouts and recycle.
+        state = init_db(
+            url,
+            pool_size=min(_OUTBOX_POOL_SIZE, options.get("pool_size", _OUTBOX_POOL_SIZE)),
+            max_overflow=min(
+                _OUTBOX_MAX_OVERFLOW, options.get("max_overflow", _OUTBOX_MAX_OVERFLOW)
+            ),
+            pool_recycle=options.get("pool_recycle", 1800),
+            pool_timeout=options.get("pool_timeout", 30),
+            connect_timeout=options.get("connect_timeout", 10),
+            statement_timeout_ms=options.get("statement_timeout_ms", 0),
+            idle_in_tx_timeout_ms=options.get("idle_in_tx_timeout_ms", 0),
+        )
+        attach_session_listeners(state.sync_session_class)
+        bind_engine_policy(state.engine.sync_engine, policy)
+        from background_tasks.worker.principals import worker_principal_registry
+
+        bind_principal_registry(state.session_factory, worker_principal_registry())
+        engine_to_dispose: AsyncEngine | None = None
+        retry = False
+        factory: async_sessionmaker[Any] | None = None
+        with _cache_lock:
+            _, _, _, latest_key = _worker_db_config()
+            current: tuple[Any, async_sessionmaker[Any], AsyncEngine] | None = cache.get(
+                _ENGINE_KEY
+            )
+            if latest_key != key:
+                engine_to_dispose = state.engine
+                retry = True
+            elif current is not None and current[0] == key:
+                engine_to_dispose = state.engine
+                factory = current[1]
+            else:
+                if current is not None:
+                    engine_to_dispose = current[2]
+                cache[_ENGINE_KEY] = (key, state.session_factory, state.engine)
+                factory = state.session_factory
+        if engine_to_dispose is not None:
+            _dispose_soon(engine_to_dispose, cache)
+        if not retry:
+            assert factory is not None
+            return factory
 
 
 def run_with_worker_session[T](
@@ -153,10 +171,12 @@ async def _dispose_cached(cache: dict[str, Any]) -> None:
         cached = cache.pop(_ENGINE_KEY, None)
         pending_set: set[asyncio.Task[None]] | None = cache.pop(_DISPOSAL_TASKS_KEY, None)
         pending = list(pending_set) if pending_set else []
-    if cached is not None:
-        await cached[2].dispose()
-    if pending:
-        await asyncio.gather(*pending, return_exceptions=True)
+    try:
+        if cached is not None:
+            await cached[2].dispose()
+    finally:
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
 
 def use_bus(bus: EventBus | None) -> None:

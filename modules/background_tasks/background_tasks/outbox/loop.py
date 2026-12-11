@@ -130,11 +130,11 @@ def stop_worker_loop(
         _runners.clear()
     for runner in runners:
         if finalize is not None and runner.cache:
+            future = asyncio.run_coroutine_threadsafe(finalize(runner.cache), runner.loop)
             try:
-                asyncio.run_coroutine_threadsafe(finalize(runner.cache), runner.loop).result(
-                    timeout=10
-                )
+                future.result(timeout=10)
             except Exception:
+                future.cancel()
                 logger.warning("outbox: finalizing a worker loop failed", exc_info=True)
         runner.stop()
 

@@ -449,7 +449,8 @@ loop). Each loop has its own async engine on the same database URL as
 `sync_db`, with a small pool (default 1 + 2 overflow: a thread delivers one row
 at a time), capped by `SM_BG_TASKS_DB_POOL_SIZE` and
 `SM_BG_TASKS_DB_MAX_OVERFLOW`, and the host's tenancy policy — so budget up to
-three database connections per worker thread at the defaults. Custom synchronous
+three database connections per worker thread in steady state (per engine at the
+defaults). Custom synchronous
 Celery tasks that need async database work can use
 `background_tasks.outbox.worker.run_with_worker_session(make)`, which acquires
 the calling thread's `worker_session_factory()` and runs `make(factory)` on that
