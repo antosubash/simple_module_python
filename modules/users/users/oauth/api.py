@@ -1,19 +1,9 @@
 """OAuth/OIDC login routes — a single provider-agnostic dispatcher.
 
 One pair of routes (``/auth/{provider}/login`` + ``/auth/{provider}/callback``)
-serves every provider. The client is resolved per request from
-``app.state.users.oauth_clients`` — the cache built in ``UsersModule.on_startup``
-from hydrated DB settings and rebuilt on ``SettingsReloaded``. Routes mount
-unconditionally at construction (before settings hydrate), so providers
-configured through the settings UI work and take effect without a restart.
-
-Why a custom handler rather than ``fastapi_users.get_oauth_router``: the stock
-``/callback`` returns 204; Inertia needs the browser to land on a real page, so
-``/callback`` returns a 303 redirect to the stashed deep link (or
-``login_redirect_url``) with the auth
-cookie attached. Find-or-create + email-association go through
-``UserManager.oauth_callback``. State CSRF uses Starlette's signed session
-cookie.
+serves every provider from ``app.state.users.oauth_clients`` (built at startup
+and rebuilt on ``SettingsReloaded``). Returns a 303 redirect with the auth
+cookie attached; state CSRF uses Starlette's signed session cookie.
 """
 
 from __future__ import annotations
@@ -96,6 +86,12 @@ def _unproven_account(user: User) -> bool:
     address, so nobody could have pre-created it.
     """
     return not user.is_verified and user.invited_at is None
+
+
+def _oidc_closed(request: Request, provider: str) -> bool:
+    return provider == "oidc" and getattr(
+        request.app.state.users.settings, "oidc_failed_closed", False
+    )
 
 
 def _may_create_account(settings: UsersSettings, provider: str, email_verified: bool) -> bool:
@@ -226,11 +222,11 @@ def register_oauth_routes(api_router: APIRouter) -> None:
 
         # A lost insert race rolls back the session and expires ORM attributes.
         existing_user_id = existing.id if existing is not None else None
-        # An OAuth sign-in is a signup when nobody holds this identity yet, and
-        # with ``allow_signup`` off it must not be one: an operator enabling
-        # SSO for staff would otherwise open signup to the provider's whole
-        # user base (GH #543). Existing accounts still link and sign in.
         settings = request.app.state.users.settings
+        if _oidc_closed(request, provider):
+            return refuse_login(
+                request, "OAUTH_PROVIDER_UNAVAILABLE", status.HTTP_503_SERVICE_UNAVAILABLE
+            )
         if existing is None and not _may_create_account(settings, provider, email_verified):
             return refuse_login(request, "OAUTH_SIGNUP_DISABLED", status.HTTP_403_FORBIDDEN)
         if existing is not None and not linked and not provider_obj.associate_by_email:
@@ -238,9 +234,7 @@ def register_oauth_routes(api_router: APIRouter) -> None:
         if existing is not None and not linked and _unproven_account(existing):
             return refuse_login(request, "OAUTH_ACCOUNT_NOT_VERIFIED", status.HTTP_403_FORBIDDEN)
 
-        # Mark this request with the provider so the manager's on_after_register
-        # provisions a *new* OAuth user as external (null password) and picks its
-        # role. Ignored when the login links to an existing account.
+        # Tell on_after_register which provider created a new external user.
         setattr(request.state, OAUTH_REGISTRATION_REQUEST_FLAG, provider)
         try:
             user = await complete_oauth_link(
@@ -279,14 +273,17 @@ def register_oauth_routes(api_router: APIRouter) -> None:
             sync_name=settings.oauth_sync_profile,
         )
 
+        if _oidc_closed(request, provider):
+            if isinstance(session, (AsyncSession, RequestSession)):
+                await session.rollback()
+            return refuse_login(
+                request, "OAUTH_PROVIDER_UNAVAILABLE", status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+
         login_response = await auth_backend.login(strategy, user)
         await user_manager.on_after_login(user, request, login_response)
 
-        # Honour the deep link AuthMiddleware stashed before bouncing this
-        # visitor to login, exactly as the password and Keycloak paths do.
-        # Popped, not read: leaving it would send some later, unrelated visit
-        # to /users/login off to a stale destination. Re-sanitised on the way
-        # out because the value lands in a Location header.
+        # Pop and re-sanitise any deep link stashed by AuthMiddleware.
         redirect_url = safe_next_or_none(
             request.session.pop(SESSION_NEXT_KEY, None)
         ) or login_redirect_url(request.app, "Users")

@@ -29,6 +29,7 @@ import os
 from collections.abc import Mapping
 from typing import ClassVar
 
+from pydantic import PrivateAttr
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,7 @@ class DbBackedSettings(BaseSettings):
     # (e.g. import-time defaults or sibling bootstrap helpers) so
     # ``warn_ignored_env_vars`` does not falsely flag them as dead.
     consumed_env_vars: ClassVar[frozenset[str]] = frozenset()
+    _lenient_dropped_fields: dict[str, str] = PrivateAttr(default_factory=dict)
 
     @classmethod
     def settings_customise_sources(
@@ -57,6 +59,16 @@ class DbBackedSettings(BaseSettings):
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         """Init args only — no env, no ``.env``, no Docker secrets files."""
         return (init_settings,)
+
+    def on_lenient_drop(self, dropped: Mapping[str, str]) -> None:
+        """React when lenient hydration drops stored fields that failed to parse or validate.
+
+        ``dropped`` maps each ignored field name to its error type (for example a
+        validation error type or ``"parse_json"``). Override this to fail closed
+        when dropping a security-restriction field would otherwise widen access,
+        while still letting the app boot so an admin can fix the stored settings.
+        """
+        del dropped
 
 
 def _ignored_env_prefixes(cls: type[BaseSettings], package: str | None) -> tuple[str, ...]:

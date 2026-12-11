@@ -57,6 +57,8 @@ def _microsoft(settings: UsersSettings) -> OAuthProvider | None:
 
 
 def _oidc(settings: UsersSettings) -> OAuthProvider | None:
+    if settings.oidc_failed_closed:
+        return None
     if not (
         settings.oauth_oidc_client_id
         and settings.oauth_oidc_client_secret

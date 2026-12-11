@@ -9,16 +9,29 @@ from __future__ import annotations
 
 import logging
 import os
-import re
-import uuid
-from urllib.parse import urlsplit
+from collections.abc import Mapping
 
 from pydantic import Field, field_validator, model_validator
 from simple_module_core.settings.environments import NON_PROD_ENVIRONMENTS
 from simple_module_core.settings.settings_base import DbBackedSettings
-from simple_module_core.settings.stored_settings import field_error
+from simple_module_core.settings.stored_settings import field_error, lenient_dropped_fields
 from simple_module_core.settings.url_validation import validate_http_base_url
 
+from users.core._oauth_helpers import (
+    DEFAULT_MICROSOFT_DISPLAY_NAME as DEFAULT_MICROSOFT_DISPLAY_NAME,
+)
+from users.core._oauth_helpers import (
+    MICROSOFT_CONSUMERS_TENANT as MICROSOFT_CONSUMERS_TENANT,
+)
+from users.core._oauth_helpers import (
+    entra_issuer_tenant as entra_issuer_tenant,
+)
+from users.core._oauth_helpers import (
+    is_tenant_guid as is_tenant_guid,
+)
+from users.core._oauth_helpers import (
+    normalize_domain as normalize_domain,
+)
 from users.core._signup_role import _validate_signup_role
 
 logger = logging.getLogger("users.settings")
@@ -29,64 +42,36 @@ OAUTH_PROVISIONING_GROUP = "OAuth provisioning"
 # Providers whose directory the domain's owner controls: a pinned Entra tenant,
 # or the operator's own OIDC IdP (#878). Not Google or GitHub.
 DOMAIN_TRUST_PROVIDERS = frozenset({"microsoft", "oidc"})
-
-# Microsoft's fixed "consumers" tenant (personal accounts): a GUID, but not one directory.
-MICROSOFT_CONSUMERS_TENANT = uuid.UUID("9188040d-6c67-4c5b-b112-36a304b66dad")
-DEFAULT_MICROSOFT_DISPLAY_NAME = "Microsoft"
-
-_DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
-_MAX_DOMAIN_LEN = 253
-
-
-def normalize_domain(domain: str) -> str:
-    """Lowercase, IDNA-encoded bare hostname used for exact domain comparison."""
-    value = domain.strip().lower()
-    if not value:
-        raise ValueError(f"not a domain: {domain!r}")
-    try:
-        ascii_domain = value.encode("idna").decode("ascii")
-    except UnicodeError as exc:
-        raise ValueError(f"not a domain: {domain!r}") from exc
-    # Allow a single trailing FQDN root dot (including IDNA dot equivalents such
-    # as U+3002/U+FF0E/U+FF61, which IDNA maps to ".") but never doubled dots.
-    if ascii_domain.endswith("."):
-        ascii_domain = ascii_domain[:-1]
-    if not ascii_domain or len(ascii_domain) > _MAX_DOMAIN_LEN:
-        raise ValueError(f"not a domain: {domain!r}")
-    if not all(_DOMAIN_LABEL_RE.fullmatch(label) for label in ascii_domain.split(".")):
-        raise ValueError(f"not a domain: {domain!r}")
-    return ascii_domain
-
-
-def is_tenant_guid(tenant: str) -> bool:
-    """Whether a Microsoft ``tenant`` pins one work/school directory (a canonical GUID).
-
-    ``common`` & co, non-canonical spellings and the personal-account ``consumers``
-    tenant GUID do not qualify.
-    """
-    try:
-        parsed = uuid.UUID(tenant)
-    except ValueError:
-        return False
-    return str(parsed) == tenant.lower() and parsed != MICROSOFT_CONSUMERS_TENANT
-
-
-def entra_issuer_tenant(issuer: str) -> str | None:
-    """The tenant segment for an Entra issuer, or None for another provider."""
-    parts = urlsplit(issuer)
-    if parts.hostname in {
-        "login.microsoftonline.com",
-        "sts.windows.net",
-        "login.microsoftonline.us",
-        "login.chinacloudapi.cn",
-        "login.partner.microsoftonline.cn",
-    }:
-        return parts.path.strip("/").split("/")[0]
-    return None
+# Stored OIDC restriction fields whose lenient drop would widen access (#1404).
+# If any fails to parse or validate during lenient boot hydration, generic OIDC
+# fails closed (provider disabled) until an admin fixes the configuration.
+_OIDC_FAIL_CLOSED_FIELDS = frozenset(
+    {
+        "oauth_oidc_allowed_issuers",
+        "oauth_oidc_associate_by_email",
+        "oauth_oidc_entra_require_member_claim",
+    }
+)
 
 
 class OAuthSettings(DbBackedSettings):
     """Provider credentials and SSO policy for the ``users`` module."""
+
+    @property
+    def oidc_failed_closed(self) -> bool:
+        """Whether generic OIDC is disabled because a stored restriction failed hydration."""
+        return any(name in _OIDC_FAIL_CLOSED_FIELDS for name in lenient_dropped_fields(self))
+
+    def on_lenient_drop(self, dropped: Mapping[str, str]) -> None:
+        super().on_lenient_drop(dropped)
+        failed = tuple(sorted(name for name in dropped if name in _OIDC_FAIL_CLOSED_FIELDS))
+        if failed:
+            logger.error(
+                "users.oauth.oidc_disabled_invalid_policy — disabling generic OIDC sign-in "
+                "because stored restriction setting(s) %s failed validation at hydration; "
+                "fix the OIDC settings in the admin UI to re-enable it.",
+                ", ".join(failed),
+            )
 
     # OAuth / OIDC providers — configured via the admin settings UI
     # (/settings/modules → Users). Credentials live in the DB-backed settings

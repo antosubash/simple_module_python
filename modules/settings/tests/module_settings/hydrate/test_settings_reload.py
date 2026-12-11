@@ -137,3 +137,54 @@ async def test_settings_write_locks_package_before_reading(
     else:
         await clear_override_and_reload(app, bus, store, package="users", field="smtp_port")
     assert locked == ["users"]
+
+
+@pytest.mark.asyncio
+async def test_reload_fires_when_dropped_field_changes_error_type(db_session):
+    from pydantic import field_validator
+    from settings.core.invalidation import reload_package
+    from simple_module_core.settings.settings_base import DbBackedSettings
+    from simple_module_core.settings.settings_hydrate import hydrate_settings
+
+    class _RestrictedCfg(DbBackedSettings):
+        limit: int = 10
+
+        @field_validator("limit")
+        @classmethod
+        def _positive(cls, value: int) -> int:
+            if value < 1:
+                raise ValueError("must be positive")
+            return value
+
+    @dataclass
+    class _Services:
+        settings: _RestrictedCfg
+
+    bus = EventBus()
+    received: list[SettingsReloaded] = []
+
+    async def handler(evt: SettingsReloaded) -> None:
+        received.append(evt)
+
+    bus.subscribe(SettingsReloaded, handler)
+
+    store = SettingsStore(SettingService(db_session))
+    await store.set_override("restricted", "limit", "0", "int")
+    await finalize_session(db_session)
+
+    app = FastAPI()
+    app.state.settings = SettingsServices(settings=SettingsSettings())
+    register_module_settings(app, "restricted", _RestrictedCfg, lambda s: _Services(settings=s))
+    app.state.restricted.settings = await hydrate_settings(
+        _RestrictedCfg, store, "restricted", lenient=True
+    )
+
+    # Switch from validation error ("value_error") to parse error ("parse_int")
+    # with the same public fallback value (10); subscribers must still be notified.
+    from settings.models import Setting
+    from sqlalchemy import update
+
+    await db_session.execute(update(Setting).values(value="not-an-int"))
+    await finalize_session(db_session)
+    await reload_package(app, bus, store, "restricted")
+    assert received == [SettingsReloaded(package="restricted", changed=("limit",))]

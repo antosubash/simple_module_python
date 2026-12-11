@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import ValidationError
@@ -18,10 +19,13 @@ from pydantic_core import ErrorDetails, InitErrorDetails, PydanticCustomError
 from pydantic_core import ValidationError as CoreValidationError
 from pydantic_settings import BaseSettings
 
+from simple_module_core.settings.settings_base import DbBackedSettings
+
 __all__ = [
     "RELATED_FIELDS_CTX",
     "construct_leniently",
     "field_error",
+    "lenient_dropped_fields",
     "parse_stored_value",
 ]
 
@@ -96,6 +100,7 @@ def construct_leniently[T: BaseSettings](
     *,
     fixed: dict[str, Any] | None = None,
     level: int = logging.WARNING,
+    dropped: Mapping[str, str] | None = None,
 ) -> T:
     """``cls(**fixed, **stored)``, dropping each stored field that fails validation.
 
@@ -105,12 +110,19 @@ def construct_leniently[T: BaseSettings](
     never the message, which may echo the value (a secret) — and falls back to
     env/default. ``fixed`` values (not from the store) are never dropped; an
     error that names no stored field re-raises.
+
+    When one or more stored fields were dropped (including upstream parse
+    failures passed via ``dropped``) and ``cls`` is a :class:`DbBackedSettings`
+    subclass, the dropped ``{field: error_type}`` map is recorded on the
+    instance and ``on_lenient_drop`` is called so security-restriction settings
+    can fail closed instead of silently widening access (#1404).
     """
     fixed = fixed or {}
     kept = dict(stored)
+    all_dropped: dict[str, str] = dict(dropped) if dropped else {}
     while True:
         try:
-            return cls(**fixed, **kept)
+            instance = cls(**fixed, **kept)
         except ValidationError as exc:
             culprits = {name: err["type"] for err in exc.errors() for name in _culprits(err, kept)}
             if not culprits:
@@ -123,9 +135,21 @@ def construct_leniently[T: BaseSettings](
                     name,
                     culprits[name],
                 )
+            all_dropped.update(culprits)
             # Each pass removes at least one stored field, so this ends; a second
             # pass catches a rule that only fails once the first culprit is gone.
             kept = {k: v for k, v in kept.items() if k not in culprits}
+        else:
+            if all_dropped and isinstance(instance, DbBackedSettings):
+                instance._lenient_dropped_fields = dict(all_dropped)
+                instance.on_lenient_drop(dict(all_dropped))
+            return instance
+
+
+def lenient_dropped_fields(settings: BaseSettings) -> dict[str, str]:
+    """Return ``{field: error_type}`` dropped during lenient construction, if any."""
+    raw = getattr(settings, "_lenient_dropped_fields", None)
+    return dict(raw) if isinstance(raw, Mapping) else {}
 
 
 def _culprits(error: ErrorDetails, stored: dict[str, Any]) -> list[str]:

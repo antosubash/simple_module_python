@@ -109,14 +109,3 @@ def test_strict_member_claim_accepts_a_pinned_entra_tenant_among_others():
         oauth_oidc_entra_require_member_claim=True,
     )
     assert settings.oauth_oidc_entra_require_member_claim is True
-
-
-def test_invalid_stored_strict_mode_is_dropped_with_a_warning(caplog):
-    from simple_module_core.settings.stored_settings import construct_leniently
-
-    settings = construct_leniently(
-        UsersSettings,
-        {"oauth_oidc_entra_require_member_claim": True, "oauth_oidc_allowed_issuers": []},
-    )
-    assert settings.oauth_oidc_entra_require_member_claim is False
-    assert "oauth_oidc_entra_require_member_claim" in caplog.text

@@ -18,6 +18,7 @@ from simple_module_core.settings.settings_hydrate import (
     parse_stored_value,
     value_type_for_field,
 )
+from simple_module_core.settings.stored_settings import lenient_dropped_fields
 
 from settings.core.invalidation import reload_on_commit
 from settings.module_settings._field_meta import choices_for
@@ -118,7 +119,12 @@ async def apply_changes_and_reload(
     # A row that already holds the default (stored before saving a default
     # cleared the row) is not a change, so the diff never reaches it; without
     # this the field stays "overridden in DB" however often it is saved.
-    unchanged = set(changes) - set(diff) - env_supplied_fields(cls)
+    # Never clean up rows that failed lenient hydration: a client echoing a
+    # settings snapshot submits the hydrated fallback default, which must not
+    # silently delete an invalid security restriction (#1404).
+    unchanged = (
+        set(changes) - set(diff) - env_supplied_fields(cls) - set(lenient_dropped_fields(current))
+    )
     if unchanged:
         stored = await store.get_overrides(package)
         for name in sorted(unchanged & set(stored)):

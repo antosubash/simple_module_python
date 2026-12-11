@@ -9,6 +9,7 @@ from simple_module_core.eventing.invalidation_refresh import InvalidationRefresh
 from simple_module_core.modules.app_state import get_services
 from simple_module_core.settings.module_settings import module_settings_registry
 from simple_module_core.settings.settings_hydrate import hydrate_settings
+from simple_module_core.settings.stored_settings import lenient_dropped_fields
 from simple_module_db.queries.stored_settings import settings_table_exists
 
 from settings.contracts.events import SettingsReloaded
@@ -26,11 +27,22 @@ async def reload_package(app: FastAPI, bus: EventBus, store: SettingsStore, pack
     if services is None:
         return
     hydrated = await hydrate_settings(cls, store, package, lenient=True)
+    old_dropped = lenient_dropped_fields(services.settings)
+    new_dropped = lenient_dropped_fields(hydrated)
     changed = tuple(
         sorted(
-            name
-            for name in cls.model_fields
-            if getattr(services.settings, name) != getattr(hydrated, name)
+            {
+                *(
+                    name
+                    for name in cls.model_fields
+                    if getattr(services.settings, name) != getattr(hydrated, name)
+                ),
+                *(
+                    name
+                    for name in set(old_dropped) | set(new_dropped)
+                    if old_dropped.get(name) != new_dropped.get(name)
+                ),
+            }
         )
     )
     services.settings = hydrated
