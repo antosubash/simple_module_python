@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
 import redis.asyncio as aioredis
 import redis.exceptions as redis_exc
@@ -9,17 +11,12 @@ from simple_module_core.web.rate_limit import RateSpec
 from simple_module_hosting.rate_limit._rate_limit_store import RedisWindowStore
 
 
-class _FakeRedis:
-    """Minimal Redis stub that counts eval calls and returns incrementing window replies."""
-
-    def __init__(self) -> None:
-        self.counts: dict[str, int] = {}
-        self.calls = 0
-
-    async def eval(self, _script: str, _numkeys: int, key: str, ttl_ms: int, *_rest) -> list[int]:
-        self.calls += 1
-        self.counts[key] = self.counts.get(key, 0) + 1
-        return [self.counts[key], ttl_ms]
+async def _checkout_connection(pool: aioredis.BlockingConnectionPool):
+    """Acquire one connection on both redis-py 5.0 (required arg) and 5.3+ (no-arg)."""
+    first = next(iter(inspect.signature(pool.get_connection).parameters.values()), None)
+    if first is not None and first.default is inspect.Parameter.empty:
+        return await pool.get_connection("EVAL")
+    return await pool.get_connection()
 
 
 async def test_from_url_uses_blocking_pool_and_closes_cleanly() -> None:
@@ -46,11 +43,24 @@ async def test_from_url_uses_blocking_pool_and_closes_cleanly() -> None:
     assert closed is True
 
 
-@pytest.mark.parametrize("url_timeout", ["60", "inf"])
-async def test_from_url_pool_timeout_overrides_url_query_param(url_timeout: str) -> None:
-    store = RedisWindowStore.from_url(f"redis://127.0.0.1:6379/0?timeout={url_timeout}")
+@pytest.mark.parametrize(
+    ("query", "kwargs", "expected_max", "expected_timeout"),
+    [
+        ("timeout=60", {}, 100, 0.5),
+        ("timeout=inf", {}, 100, 0.5),
+        ("max_connections=0", {}, 100, 0.5),
+        ("max_connections=2", {"max_connections": 1}, 1, 0.5),
+        ("max_connections=2&timeout=60", {"max_connections": 4, "pool_timeout": 0.25}, 4, 0.25),
+    ],
+)
+async def test_from_url_explicit_pool_args_override_url_query_params(
+    query: str, kwargs: dict, expected_max: int, expected_timeout: float
+) -> None:
+    store = RedisWindowStore.from_url(f"redis://127.0.0.1:6379/0?{query}", **kwargs)
     try:
-        assert store._client.connection_pool.timeout == 0.5
+        pool = store._client.connection_pool
+        assert pool.max_connections == expected_max
+        assert pool.timeout == expected_timeout
     finally:
         await store.aclose()
 
@@ -81,16 +91,17 @@ def test_from_url_rejects_invalid_pool_arguments(kwargs: dict) -> None:
 async def test_pool_saturation_falls_back_single_call_without_tripping_circuit(
     exc: Exception, caplog
 ) -> None:
-    class _SaturatedTwice(_FakeRedis):
+    class _SaturatedTwice:
         def __init__(self) -> None:
-            super().__init__()
             self.failures_left = 2
+            self.calls = 0
 
-        async def eval(self, *a, **k):
+        async def eval(self, _script: str, _numkeys: int, _key: str, ttl_ms: int, *_rest):
             if self.failures_left > 0:
                 self.failures_left -= 1
                 raise exc
-            return await super().eval(*a, **k)
+            self.calls += 1
+            return [1, ttl_ms]
 
     now = [100.0]
     redis = _SaturatedTwice()
@@ -113,13 +124,25 @@ async def test_pool_saturation_falls_back_single_call_without_tripping_circuit(
     assert len(pool_warnings) == 1  # throttled, not one per request
 
 
-async def test_real_blocking_pool_timeout_falls_back_without_tripping_circuit(caplog) -> None:
+async def test_real_blocking_pool_timeout_falls_back_without_tripping_circuit(
+    monkeypatch, caplog
+) -> None:
     """Holding the sole slot of a real BlockingConnectionPool triggers fallback, not backoff."""
+
+    async def _noop_connect(self) -> None:
+        return None
+
+    async def _noop_can_read(self, timeout: float = 0) -> bool:
+        return False
+
+    monkeypatch.setattr(aioredis.Connection, "connect", _noop_connect)
+    monkeypatch.setattr(aioredis.Connection, "can_read", _noop_can_read)
+
     store = RedisWindowStore.from_url(
         "redis://127.0.0.1:6379/0", max_connections=1, pool_timeout=0.02
     )
     pool = store._client.connection_pool
-    held = pool.get_available_connection()
+    held = await _checkout_connection(pool)
     spec = RateSpec(1, 60)
     try:
         with caplog.at_level("WARNING", logger="simple_module.request_guard"):

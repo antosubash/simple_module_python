@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import uuid
 
 from simple_module_core.web.rate_limit import RateSpec
@@ -53,7 +54,11 @@ async def test_real_pool_timeout_falls_back_and_resumes_redis_immediately(redis_
     spec = RateSpec(1, 60)
     store = RedisWindowStore.from_url(redis_server, max_connections=1, pool_timeout=0.02)
     pool = store._client.connection_pool
-    held = await pool.get_connection()
+    first = next(iter(inspect.signature(pool.get_connection).parameters.values()), None)
+    if first is not None and first.default is inspect.Parameter.empty:
+        held = await pool.get_connection("EVAL")
+    else:
+        held = await pool.get_connection()
     try:
         try:
             first = await store.hit(bucket, spec)

@@ -6,6 +6,7 @@ import logging
 import math
 import time
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from simple_module_core.web.rate_limit import (
     InProcessWindowStore,
@@ -27,6 +28,21 @@ _BACKOFF = 5.0
 _SOCKET_TIMEOUT = 0.5
 _POOL_TIMEOUT = 0.5
 _DEFAULT_MAX_CONNECTIONS = 100
+_POOL_QUERY_PARAMS = frozenset({"timeout", "max_connections"})
+
+
+def _strip_pool_query_params(url: str) -> str:
+    """Drop pool-sizing query params so ``from_url`` kwargs always take precedence."""
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    kept = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if k not in _POOL_QUERY_PARAMS
+    ]
+    return urlunsplit(parts._replace(query=urlencode(kept)))
+
 
 _LUA = """
 local c = redis.call('INCR', KEYS[1])
@@ -115,14 +131,12 @@ class RedisWindowStore:
         # max_connections queue briefly instead of immediately raising
         # MaxConnectionsError (redis-py 8 lowered the default pool cap to 100).
         pool = aioredis.BlockingConnectionPool.from_url(
-            url,
+            _strip_pool_query_params(url),
             max_connections=max_connections,
             timeout=pool_timeout,
             socket_connect_timeout=_SOCKET_TIMEOUT,
             socket_timeout=_SOCKET_TIMEOUT,
         )
-        # Ensure a URL ?timeout=... query param cannot replace our bounded wait.
-        pool.timeout = pool_timeout
         # Equivalent to Redis.from_pool(pool), but compatible with redis-py 5.0.0+.
         client = aioredis.Redis(connection_pool=pool)
         client.auto_close_connection_pool = True
