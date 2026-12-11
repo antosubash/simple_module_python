@@ -53,12 +53,13 @@ from background_tasks.worker.principals import configure_principals, principal_r
 logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
+_cache_lock = threading.Lock()
 _ENGINE_KEY = "outbox_worker_engine"
+_DISPOSAL_TASKS_KEY = "outbox_worker_disposal_tasks"
 _bus: EventBus | None = None
 _bus_override: EventBus | None = None
 _OUTBOX_POOL_SIZE = 1
 _OUTBOX_MAX_OVERFLOW = 2
-_pending_disposals: set[asyncio.Task[None]] = set()
 
 
 def worker_session_factory() -> async_sessionmaker[Any]:
@@ -78,11 +79,10 @@ def worker_session_factory() -> async_sessionmaker[Any]:
         principal_revision(),
     )
     cache = worker_loop_cache()
-    cached: tuple[Any, async_sessionmaker[Any], AsyncEngine] | None = cache.get(_ENGINE_KEY)
-    if cached is not None and cached[0] == key:
-        return cached[1]
-    if cached is not None:
-        _dispose_soon(cached[2])
+    with _cache_lock:
+        cached: tuple[Any, async_sessionmaker[Any], AsyncEngine] | None = cache.get(_ENGINE_KEY)
+        if cached is not None and cached[0] == key:
+            return cached[1]
     # One thread delivers one row at a time; keep its small pool capped by the
     # configured worker pool settings, sharing their timeouts and recycle.
     state = init_db(
@@ -100,8 +100,20 @@ def worker_session_factory() -> async_sessionmaker[Any]:
     from background_tasks.worker.principals import worker_principal_registry
 
     bind_principal_registry(state.session_factory, worker_principal_registry())
-    cache[_ENGINE_KEY] = (key, state.session_factory, state.engine)
-    return state.session_factory
+    engine_to_dispose: AsyncEngine | None = None
+    with _cache_lock:
+        current: tuple[Any, async_sessionmaker[Any], AsyncEngine] | None = cache.get(_ENGINE_KEY)
+        if current is not None and current[0] == key:
+            engine_to_dispose = state.engine
+            factory = current[1]
+        else:
+            if current is not None:
+                engine_to_dispose = current[2]
+            cache[_ENGINE_KEY] = (key, state.session_factory, state.engine)
+            factory = state.session_factory
+    if engine_to_dispose is not None:
+        _dispose_soon(engine_to_dispose, cache)
+    return factory
 
 
 def run_with_worker_session[T](
@@ -112,8 +124,9 @@ def run_with_worker_session[T](
     return run_on_worker_loop(lambda: make(factory))
 
 
-def _finish_disposal(task: asyncio.Task[None]) -> None:
-    _pending_disposals.discard(task)
+def _finish_disposal(task: asyncio.Task[None], pending: set[asyncio.Task[None]]) -> None:
+    with _cache_lock:
+        pending.discard(task)
     if not task.cancelled() and (exc := task.exception()) is not None:
         logger.warning(
             "outbox: disposing a reconfigured worker engine failed",
@@ -121,12 +134,14 @@ def _finish_disposal(task: asyncio.Task[None]) -> None:
         )
 
 
-def _dispose_soon(engine: AsyncEngine) -> None:
+def _dispose_soon(engine: AsyncEngine, cache: dict[str, Any]) -> None:
     try:
         if is_on_worker_loop():
             task = asyncio.get_running_loop().create_task(engine.dispose())
-            _pending_disposals.add(task)
-            task.add_done_callback(_finish_disposal)
+            with _cache_lock:
+                pending: set[asyncio.Task[None]] = cache.setdefault(_DISPOSAL_TASKS_KEY, set())
+                pending.add(task)
+            task.add_done_callback(lambda done: _finish_disposal(done, pending))
         else:
             run_on_worker_loop(engine.dispose)
     except Exception:
@@ -134,9 +149,14 @@ def _dispose_soon(engine: AsyncEngine) -> None:
 
 
 async def _dispose_cached(cache: dict[str, Any]) -> None:
-    cached = cache.pop(_ENGINE_KEY, None)
+    with _cache_lock:
+        cached = cache.pop(_ENGINE_KEY, None)
+        pending_set: set[asyncio.Task[None]] | None = cache.pop(_DISPOSAL_TASKS_KEY, None)
+        pending = list(pending_set) if pending_set else []
     if cached is not None:
         await cached[2].dispose()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 def use_bus(bus: EventBus | None) -> None:

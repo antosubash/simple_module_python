@@ -191,3 +191,95 @@ def test_reconfigured_worker_session_factory_inside_loop_disposes_old_engine(
     finally:
         outbox_worker.reset_worker_state()
     assert _outbox_loop_threads() == []
+
+
+def test_reset_worker_state_awaits_pending_in_loop_disposal(sync_sqlite, monkeypatch):
+    outbox_worker.reset_worker_state()
+    disposal_started = threading.Event()
+    disposal_finished = threading.Event()
+    release_holder: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Event]] = {}
+    options = {"pool_timeout": 30}
+    monkeypatch.setattr(sync_db, "database_options", lambda: dict(options))
+
+    try:
+        first_factory = outbox_worker.worker_session_factory()
+        old_engine = outbox_worker.worker_loop_cache()[outbox_worker._ENGINE_KEY][2]
+        real_dispose = AsyncEngine.dispose
+
+        async def use_connection():
+            async with first_factory() as db:
+                assert (await db.execute(text("SELECT 1"))).scalar_one() == 1
+
+        run_on_worker_loop(use_connection)
+
+        async def paused_dispose(self, *args, **kwargs):
+            if self is old_engine:
+                gate = asyncio.Event()
+                release_holder["gate"] = (asyncio.get_running_loop(), gate)
+                disposal_started.set()
+                await gate.wait()
+            await real_dispose(self, *args, **kwargs)
+            if self is old_engine:
+                disposal_finished.set()
+
+        monkeypatch.setattr(AsyncEngine, "dispose", paused_dispose)
+        options["pool_timeout"] = 45
+
+        async def reacquire_and_start_disposal():
+            outbox_worker.worker_session_factory()
+            await asyncio.sleep(0)
+
+        run_on_worker_loop(reacquire_and_start_disposal)
+        assert disposal_started.wait(timeout=5)
+        assert not disposal_finished.is_set()
+
+        def release_after_reset_begins():
+            loop, gate = release_holder["gate"]
+            loop.call_soon_threadsafe(gate.set)
+
+        releaser = threading.Timer(0.1, release_after_reset_begins)
+        releaser.start()
+        try:
+            outbox_worker.reset_worker_state()
+        finally:
+            releaser.cancel()
+            releaser.join(timeout=5)
+
+        assert disposal_finished.is_set()
+        assert _outbox_loop_threads() == []
+    finally:
+        outbox_worker.reset_worker_state()
+
+
+def test_concurrent_reconfigure_between_caller_and_loop_shares_replacement(
+    sync_sqlite, monkeypatch
+):
+    outbox_worker.reset_worker_state()
+    disposed_engines: list[AsyncEngine] = []
+    loop_factories: list[object] = []
+    options = {"pool_timeout": 30}
+    monkeypatch.setattr(sync_db, "database_options", lambda: dict(options))
+
+    try:
+        first_factory = outbox_worker.worker_session_factory()
+        old_engine = outbox_worker.worker_loop_cache()[outbox_worker._ENGINE_KEY][2]
+        real_dispose = AsyncEngine.dispose
+
+        async def spy_dispose(self, *args, **kwargs):
+            if self is old_engine:
+                # Simulate an in-flight coroutine on the loop reacquiring during caller disposal.
+                loop_factories.append(outbox_worker.worker_session_factory())
+            await real_dispose(self, *args, **kwargs)
+            disposed_engines.append(self)
+
+        monkeypatch.setattr(AsyncEngine, "dispose", spy_dispose)
+        options["pool_timeout"] = 60
+
+        caller_factory = outbox_worker.worker_session_factory()
+        assert caller_factory is not first_factory
+        assert loop_factories == [caller_factory]
+        assert old_engine in disposed_engines
+        assert len(_outbox_loop_threads()) == 1
+    finally:
+        outbox_worker.reset_worker_state()
+    assert _outbox_loop_threads() == []

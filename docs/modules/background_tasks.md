@@ -454,8 +454,9 @@ Celery tasks that need async database work can use
 `background_tasks.outbox.worker.run_with_worker_session(make)`, which acquires
 the calling thread's `worker_session_factory()` and runs `make(factory)` on that
 thread's worker loop; calling `worker_session_factory()` directly from inside
-`run_on_worker_loop(...)` also resolves the running loop's cache and reuses its
-engine rather than starting a second loop thread. The worker builds
+`run_on_worker_loop(...)` also resolves the running loop's cache (reusing its
+engine while configuration matches, or replacing it on that same loop if
+configuration changes) rather than starting a second loop thread. The worker builds
 its own `EventBus` once per process by calling every installed module's
 `register_event_handlers(bus, None)`.
 That bus carries a durable transport too, so a durable handler can itself
