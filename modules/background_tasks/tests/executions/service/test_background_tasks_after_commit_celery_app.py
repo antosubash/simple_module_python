@@ -279,17 +279,22 @@ async def test_reused_unbound_signature_uses_each_enqueues_current_app(
     app_b = _make_app("reused-b", queue=queue_b)
     sig = signature("orders.reused", args=(5,))
     try:
-        # Enqueue the same fresh signature under both apps before committing.
+        # Enqueue the same fresh signature under both apps before committing,
+        # plus an explicitly app_a-bound @shared_task signature while app_b is current.
+        @shared_task(name=f"demo.bound.{uuid4()}")
+        def bound_job(val: int) -> int:
+            return val
+
         tid_a = enqueue_after_commit(db_session, sig)
         app_b.set_current()
         tid_b = enqueue_after_commit(db_session, sig)
+        tid_bound = enqueue_after_commit(db_session, signature(bound_job, args=(8,), app=app_a))
         with _broker_queues(app_a, queue_a) as (qa,), _broker_queues(app_b, queue_b) as (qb,):
             await _commit_and_drain(db_session, managed=True)
-            msg_a = qa.get(block=False)
-            msg_b = qb.get(block=False)
-            assert msg_a.headers["id"] == tid_a
-            assert msg_b.headers["id"] == tid_b
-            msg_a.ack()
-            msg_b.ack()
+            assert {qa.get(block=False).headers["id"], qa.get(block=False).headers["id"]} == {
+                tid_a,
+                tid_bound,
+            }
+            assert qb.get(block=False).headers["id"] == tid_b
     finally:
         app_b.close()

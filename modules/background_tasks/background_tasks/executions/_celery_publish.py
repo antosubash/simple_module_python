@@ -58,20 +58,28 @@ def resolve_publish_target(task: Any, *, current_app_ref: Any) -> tuple[Any, Any
     from celery.local import Proxy
 
     if isinstance(resolved_task, Signature):
+        bound_app = getattr(resolved_task, "_app", None)
         task_type = getattr(resolved_task, "_type", None)
+        if bound_app is not None:
+            celery_app = _unwrap_proxy(bound_app)
+            if isinstance(task_type, Proxy):
+                cloned = resolved_task.clone()
+                with use_current_app(celery_app):
+                    cloned._type = _unwrap_proxy(task_type)
+                return cloned, celery_app
+            return resolved_task, celery_app
         if task_type is not None:
             concrete_type = _unwrap_proxy(task_type)
             type_app = _unwrap_proxy(getattr(concrete_type, "app", None))
-            celery_app = type_app if type_app is not None else _unwrap_proxy(resolved_task.app)
-            if isinstance(task_type, Proxy) and getattr(resolved_task, "_app", None) is None:
+            if isinstance(task_type, Proxy):
                 resolved_task = resolved_task.clone()
+            celery_app = type_app if type_app is not None else _unwrap_proxy(resolved_task.app)
             return resolved_task, celery_app
-        celery_app = _unwrap_proxy(resolved_task.app)
-        # Clone unbound plain Signatures so Celery's cached ``_apply_async``
-        # and ``.type`` stay isolated per enqueue across different apps.
-        if type(resolved_task) is Signature and getattr(resolved_task, "_app", None) is None:
+        # Clone unbound plain Signatures BEFORE reading ``.app`` so caller-owned
+        # signatures keep no cached ``app`` / ``_apply_async`` / ``.type`` state.
+        if type(resolved_task) is Signature:
             resolved_task = resolved_task.clone()
-        return resolved_task, celery_app
+        return resolved_task, _unwrap_proxy(resolved_task.app)
 
     return resolved_task, _unwrap_proxy(getattr(resolved_task, "app", None))
 

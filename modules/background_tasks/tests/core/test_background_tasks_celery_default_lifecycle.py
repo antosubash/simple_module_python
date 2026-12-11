@@ -238,12 +238,17 @@ def test_external_default_preserved_across_host_shutdown_orders(
     }
     try:
         apps["base"].set_default()
+        _state._set_current_app(None)
+        apps["a"].set_current()
         lifecycle_mod._push_default_app(apps["a"], previous_current=None)
         apps["ext"].set_default()
-        lifecycle_mod._push_default_app(apps["b"], previous_current=None)
+        apps["ext"].set_current()
+        apps["b"].set_current()
+        lifecycle_mod._push_default_app(apps["b"], previous_current=apps["ext"])
         for key in stop_order:
             lifecycle_mod._pop_default_app(apps[key])
         assert _other_thread_app() is apps["ext"]
+        assert _state._tls.current_app is apps["ext"]
     finally:
         _state.set_default_app(prev_default)
         _state._set_current_app(prev_current)
