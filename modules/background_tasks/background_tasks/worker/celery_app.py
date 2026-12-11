@@ -229,9 +229,4 @@ def build_celery(settings: BackgroundTasksSettings) -> Celery:
 
     install_log_filter()
 
-    # Make this the process-wide default app so worker/executor threads
-    # (sync routes, after-commit publishers) don't fall back to Celery's
-    # unconfigured amqp:// default app (#1401).
-    celery.set_default()
-
     return celery

@@ -1,0 +1,92 @@
+"""Host lifecycle installs and restores Celery's process-wide default app (#1401)."""
+
+from __future__ import annotations
+
+import threading
+from types import SimpleNamespace
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from background_tasks.core import _lifecycle as lifecycle_mod
+from background_tasks.core.services import BackgroundTasksServices
+from background_tasks.core.settings import BackgroundTasksSettings
+from background_tasks.worker import celery_app as celery_app_mod
+from background_tasks.worker.tenant_celery import TenantCelery
+from celery import Celery, _state, current_app
+
+
+def _other_thread_app() -> Celery:
+    seen: list[Celery] = []
+    t = threading.Thread(target=lambda: seen.append(current_app._get_current_object()))
+    t.start()
+    t.join(timeout=5.0)
+    return seen[0]
+
+
+def _fake_host_app(queue: str) -> Any:
+    services = BackgroundTasksServices(
+        settings=BackgroundTasksSettings(
+            broker_url="memory://",
+            result_backend="cache+memory://",
+            task_default_queue=queue,
+            broadcast_invalidations=False,
+        )
+    )
+    sm = SimpleNamespace(
+        settings=SimpleNamespace(
+            database_url="sqlite+aiosqlite:///:memory:",
+            multi_tenant=False,
+            default_tenant="",
+            db_pool_timeout=30,
+            db_connect_timeout=10,
+            db_statement_timeout_ms=0,
+            db_idle_in_tx_timeout_ms=0,
+        ),
+        event_bus=SimpleNamespace(durable_transport=None),
+        invalidation=SimpleNamespace(clear_transport=lambda: None),
+        health_registry=SimpleNamespace(add=lambda _c: None),
+    )
+    return SimpleNamespace(state=SimpleNamespace(background_tasks=services, sm=sm))
+
+
+async def test_lifecycle_installs_and_restores_default_app_with_ownership_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(celery_app_mod, "_discover_task_packages", list)
+    monkeypatch.setattr(lifecycle_mod, "install_durable_transport", lambda _app: None)
+    monkeypatch.setattr("background_tasks.logs.sink.install_log_sink", lambda _s: None)
+    monkeypatch.setattr("background_tasks.logs.sink.uninstall_log_sink", lambda: None)
+
+    async def _noop_async(*_a: Any, **_kw: Any) -> None:
+        return None
+
+    monkeypatch.setattr(lifecycle_mod, "start_invalidation_transport", _noop_async)
+
+    prev_current = _state._tls.current_app
+    prev_default = _state.default_app
+    prior = TenantCelery("prior-default", broker="memory://", set_as_current=False)
+    try:
+        prior.set_default()
+        _state._set_current_app(None)
+
+        # Single-host lifecycle: startup installs default for other threads, shutdown restores it.
+        host1 = _fake_host_app(f"host1-q-{uuid4()}")
+        await lifecycle_mod.startup(host1, "background_tasks")
+        assert _other_thread_app() is host1.state.background_tasks.celery
+        await lifecycle_mod.shutdown(host1)
+        assert _other_thread_app() is prior
+
+        # Overlapping hosts: shutting down the older host must not clobber the newer host's default.
+        host2 = _fake_host_app(f"host2-q-{uuid4()}")
+        host3 = _fake_host_app(f"host3-q-{uuid4()}")
+        await lifecycle_mod.startup(host2, "background_tasks")
+        await lifecycle_mod.startup(host3, "background_tasks")
+        assert _other_thread_app() is host3.state.background_tasks.celery
+        await lifecycle_mod.shutdown(host2)
+        assert _other_thread_app() is host3.state.background_tasks.celery
+        await lifecycle_mod.shutdown(host3)
+    finally:
+        _state.set_default_app(prev_default)
+        _state._set_current_app(prev_current)
+        prior.close()

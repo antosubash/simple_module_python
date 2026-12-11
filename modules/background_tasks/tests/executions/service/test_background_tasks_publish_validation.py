@@ -36,7 +36,6 @@ def publisher(monkeypatch):
                 queue.clear()
                 queue.close()
     finally:
-        previous.set_default()
         previous.set_current()
         app.close()
 

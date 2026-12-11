@@ -42,7 +42,15 @@ async def startup(app: FastAPI, module_name: str) -> None:
     set_default_tenant(default_tenant)
     # build_celery imports `signals` for side effects and runs
     # `autodiscover_tasks` across every installed module.
+    from celery import _state
+
+    previous_default = _state.default_app
     services.celery = build_celery(services.settings)
+    # Make the host's Celery app the process-wide default while the host is
+    # running so worker/executor threads (sync routes, after-commit publishers)
+    # don't fall back to Celery's unconfigured amqp:// default app (#1401).
+    services.previous_default_celery = previous_default
+    services.celery.set_default()
     # Let signal handlers hop onto the API loop to publish events.
     # In a standalone worker process this bind never runs, so signals
     # stay a silent no-op — that's the documented cross-process limit.
@@ -199,6 +207,11 @@ async def shutdown(app: FastAPI) -> None:
         await services.invalidation_transport.stop()
         services.invalidation_transport = None
     if services.celery is not None:
+        from celery import _state
+
+        if _state.default_app is services.celery:
+            _state.set_default_app(services.previous_default_celery)
+        services.previous_default_celery = None
         services.celery.close()
     unbind_event_bus()
     # Before the engine goes: the final flush still needs it.

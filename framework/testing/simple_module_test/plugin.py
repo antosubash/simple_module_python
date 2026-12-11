@@ -106,7 +106,9 @@ def _bootstrap_eager_celery() -> None:
         from background_tasks.core.settings import BackgroundTasksSettings
         from background_tasks.worker.celery_app import build_celery
 
-        build_celery(BackgroundTasksSettings(task_always_eager=True, task_eager_propagates=True))
+        build_celery(
+            BackgroundTasksSettings(task_always_eager=True, task_eager_propagates=True)
+        ).set_default()
 
 
 _bootstrap_eager_celery()
