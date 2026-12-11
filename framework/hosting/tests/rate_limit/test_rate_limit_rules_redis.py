@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import uuid
 
+import pytest
 from simple_module_core.web.rate_limit import RateSpec
 from simple_module_hosting.rate_limit._rate_limit_store import RedisWindowStore
-
-from ._pool_helpers import checkout_pool_connection
 
 
 async def test_two_stores_share_one_user_budget(redis_server) -> None:
@@ -49,13 +49,20 @@ async def test_concurrent_burst_over_100_enforces_shared_counter_without_trippin
         await store.aclose()
 
 
-async def test_real_pool_timeout_falls_back_and_resumes_redis_immediately(redis_server) -> None:
+@pytest.mark.parametrize("pool_timeout", [0.0, 0.02], ids=["zero-wait", "bounded-wait"])
+async def test_real_pool_timeout_falls_back_and_resumes_redis_immediately(
+    redis_server, pool_timeout: float
+) -> None:
     """Exhausting a 1-slot pool falls back without tripping backoff, then resumes Redis."""
     bucket = f"rule:timeout:{uuid.uuid4().hex}"
     spec = RateSpec(1, 60)
-    store = RedisWindowStore.from_url(redis_server, max_connections=1, pool_timeout=0.02)
+    store = RedisWindowStore.from_url(redis_server, max_connections=1, pool_timeout=pool_timeout)
     pool = store._client.connection_pool
-    held = await checkout_pool_connection(pool)
+    first_param = next(iter(inspect.signature(pool.get_connection).parameters.values()), None)
+    if first_param is not None and first_param.default is inspect.Parameter.empty:
+        held = await pool.get_connection("EVAL")
+    else:
+        held = await pool.get_connection()
     try:
         try:
             first = await store.hit(bucket, spec)

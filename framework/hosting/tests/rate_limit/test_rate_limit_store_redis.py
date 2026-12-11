@@ -8,8 +8,6 @@ import redis.exceptions as redis_exc
 from simple_module_core.web.rate_limit import RateSpec
 from simple_module_hosting.rate_limit._rate_limit_store import RedisWindowStore
 
-from ._pool_helpers import checkout_pool_connection
-
 
 async def test_from_url_uses_blocking_pool_and_closes_cleanly() -> None:
     store = RedisWindowStore.from_url("redis://127.0.0.1:6379/0", max_connections=128)
@@ -136,41 +134,6 @@ async def test_pool_saturation_falls_back_single_call_without_tripping_circuit(
     assert redis.calls == 1
     pool_warnings = [r for r in caplog.records if "pool saturated" in r.getMessage()]
     assert len(pool_warnings) == 1  # throttled, not one per request
-
-
-async def test_real_blocking_pool_timeout_falls_back_without_tripping_circuit(
-    monkeypatch, caplog
-) -> None:
-    """Holding the sole slot of a real BlockingConnectionPool triggers fallback, not backoff."""
-
-    async def _noop_connect(self) -> None:
-        return None
-
-    async def _noop_can_read(self, timeout: float = 0) -> bool:
-        return False
-
-    monkeypatch.setattr(aioredis.Connection, "connect", _noop_connect)
-    for attr in ("can_read", "can_read_destructive"):
-        if hasattr(aioredis.Connection, attr):
-            monkeypatch.setattr(aioredis.Connection, attr, _noop_can_read)
-
-    store = RedisWindowStore.from_url(
-        "redis://127.0.0.1:6379/0", max_connections=1, pool_timeout=0.02
-    )
-    pool = store._client.connection_pool
-    held = await checkout_pool_connection(pool)
-    spec = RateSpec(1, 60)
-    try:
-        with caplog.at_level("WARNING", logger="simple_module.request_guard"):
-            first = await store.hit("k", spec)
-            second = await store.hit("k", spec)
-        assert first.allowed is True
-        assert second.allowed is False
-        assert store._down_until == float("-inf")
-        assert any("pool saturated" in r.getMessage() for r in caplog.records)
-    finally:
-        await pool.release(held)
-        await store.aclose()
 
 
 @pytest.mark.parametrize(
