@@ -9,12 +9,12 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from simple_module_hosting.boot.app_builder import create_app
 from simple_module_hosting.config.host_settings import HostSettings
 from simple_module_hosting.config.settings import Settings
 from simple_module_hosting.frontend.inertia_deps import InertiaDep
 from simple_module_test import inertia_headers, inertia_page
-from simple_module_test.app.fixtures import _create_all_tables
 from starlette.requests import Request
 
 
@@ -25,24 +25,21 @@ def test_host_setting_defaults_true_and_reads_env(monkeypatch: pytest.MonkeyPatc
 
 
 @asynccontextmanager
-async def _app_with_test_routes(
-    settings: Settings, *, authenticated: bool = True
-) -> AsyncGenerator[Any, None]:
+async def _app_with_test_routes(settings: Settings) -> AsyncGenerator[Any, None]:
     # Isolate from plugin modules (notably ``users``): otherwise ``SetupMiddleware``
-    # redirects ``/_test/*`` to ``/setup`` whenever the backing DB has a migrated,
-    # empty ``users_user`` table (e.g. Postgres xdist workers, #1429).
+    # redirects ``/_test/*`` to ``/setup`` whenever the backing DB has an empty
+    # ``users_user`` table (e.g. Postgres xdist workers, #1429).
     app = create_app(
         settings.model_copy(
             update={
                 "modules_enabled": [],
                 "multi_tenant": False,
-                "auth_public_paths": ["/_test"],
             }
         )
     )
 
     def _set_user(request: Request) -> None:
-        request.state.user = SimpleNamespace(id="u1", roles=[]) if authenticated else None
+        request.state.user = SimpleNamespace(id="u1", roles=[])
 
     @app.get("/_test/default", response_model=None)
     async def _default_page(request: Request, inertia: InertiaDep) -> Any:
@@ -159,11 +156,14 @@ async def test_explicit_opt_in_omitted_on_insecure_non_loopback_http(settings: S
 
 
 async def test_routes_not_gated_when_users_table_exists_and_is_empty(settings: Settings) -> None:
-    """Regression (#1429): a migrated DB with zero users must not redirect /_test/* to /setup."""
+    """Regression (#1429): an empty ``users_user`` table must not redirect /_test/* to /setup."""
     async with _app_with_test_routes(
         settings.model_copy(update={"inertia_encrypt_history": True})
     ) as app:
-        await _create_all_tables(app.state.sm.db.engine)
+        async with app.state.sm.db.engine.begin() as conn:
+            await conn.execute(
+                sa.text("CREATE TABLE IF NOT EXISTS users_user (id TEXT PRIMARY KEY)")
+            )
         headers = inertia_headers(app)
 
         async with httpx.AsyncClient(
