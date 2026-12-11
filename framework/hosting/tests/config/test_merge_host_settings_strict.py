@@ -101,27 +101,13 @@ def test_provision_secret_key_false_handles_blank_env_secret_key(
 def test_provision_secret_key_false_reuses_persisted_secret_when_env_blank(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from _hosting_settings_db import seed_settings_db
     from simple_module_hosting.config import _secret_key
-    from sqlalchemy import create_engine, text
 
-    db_path = tmp_path / "persisted.db"
-    engine = create_engine(f"sqlite:///{db_path}")
-    try:
-        with engine.begin() as conn:
-            conn.execute(
-                text(
-                    "CREATE TABLE settings_setting ("
-                    "key TEXT, value TEXT, value_type TEXT, scope TEXT, scope_id TEXT)"
-                )
-            )
-            conn.execute(
-                text(
-                    "INSERT INTO settings_setting (key, value, value_type, scope, scope_id) "
-                    "VALUES ('host.secret_key', 'persisted-worker-secret', 'string', 'system', '')"
-                )
-            )
-    finally:
-        engine.dispose()
+    db_url = seed_settings_db(
+        tmp_path / "persisted.db",
+        [("host.secret_key", "persisted-worker-secret", "string")],
+    )
 
     def fail_ensure(*args, **kwargs):
         raise AssertionError("ensure_secret_key must not be called")
@@ -131,7 +117,7 @@ def test_provision_secret_key_false_reuses_persisted_secret_when_env_blank(
     bootstrap = BootstrapSettings(
         _env_file=None,
         environment="production",
-        database_url=f"sqlite+aiosqlite:///{db_path}",
+        database_url=db_url,
     )
     merged = merge_host_settings(bootstrap, provision_secret_key=False)
     assert merged.secret_key == "persisted-worker-secret"

@@ -8,35 +8,17 @@ from datetime import UTC, datetime
 import pytest
 from background_tasks import worker_user_directory
 from background_tasks.worker import principals
-from fastapi import FastAPI
 from simple_module_core.access.principals import PrincipalRegistry
 from simple_module_core.access.user_directory import NullUserDirectory
 from simple_module_db import init_db
-from simple_module_hosting.config import _secret_key
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-
-@pytest.fixture(autouse=True)
-def _isolate_principals(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("_host_settings", "_app_registry", "_cached_registry", "_revision"):
-        monkeypatch.setattr(principals, name, getattr(principals, name))
-
-
-@pytest.fixture
-def _forbid_app_and_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    def no_app(*args, **kwargs):
-        raise AssertionError("Workers must not construct a FastAPI app")
-
-    def no_secret(*args, **kwargs):
-        raise AssertionError("Workers must not provision a secret key")
-
-    monkeypatch.setattr(FastAPI, "__init__", no_app)
-    monkeypatch.setattr(_secret_key, "ensure_secret_key", no_secret)
+pytestmark = pytest.mark.usefixtures("isolate_principals")
 
 
 async def test_worker_user_directory_resolves_users_without_app(
-    settings, tmp_path, _forbid_app_and_secret_key
+    settings, tmp_path, forbid_app_and_secret_key
 ) -> None:
     from users.models import User
 
@@ -117,7 +99,7 @@ async def test_worker_user_directory_resolves_users_without_app(
 )
 def test_worker_user_directory_selects_configured_provider(
     settings,
-    _forbid_app_and_secret_key,
+    forbid_app_and_secret_key,
     auth_provider: str,
     modules_enabled: list[str],
     expected_cls_name: str,
@@ -133,7 +115,7 @@ def test_worker_user_directory_selects_configured_provider(
 
 
 def test_worker_user_directory_hydrates_from_db_without_secret_key_in_production(
-    tmp_path, monkeypatch: pytest.MonkeyPatch, _forbid_app_and_secret_key
+    tmp_path, monkeypatch: pytest.MonkeyPatch, forbid_app_and_secret_key
 ) -> None:
     path = tmp_path / "hydrated.db"
     engine = create_engine(f"sqlite:///{path}")
@@ -167,7 +149,7 @@ def test_worker_user_directory_hydrates_from_db_without_secret_key_in_production
 
 
 def test_worker_user_directory_caches_until_reconfigured(
-    settings, monkeypatch: pytest.MonkeyPatch, _forbid_app_and_secret_key
+    settings, monkeypatch: pytest.MonkeyPatch, forbid_app_and_secret_key
 ) -> None:
     calls = 0
     real_discover = principals.discover_modules
@@ -196,15 +178,20 @@ def test_worker_user_directory_caches_until_reconfigured(
 
 
 def test_worker_principal_registry_concurrent_cold_lookup_returns_single_instance(
-    settings, monkeypatch: pytest.MonkeyPatch, _forbid_app_and_secret_key
+    settings, monkeypatch: pytest.MonkeyPatch, forbid_app_and_secret_key
 ) -> None:
     from concurrent.futures import ThreadPoolExecutor
-    from threading import Barrier
+    from threading import Event
 
-    barrier = Barrier(2)
+    entered = Event()
+    release = Event()
+    builds = 0
 
     def slow_build(*_args, **_kwargs):
-        barrier.wait(timeout=5)
+        nonlocal builds
+        builds += 1
+        entered.set()
+        release.wait(timeout=5)
         return PrincipalRegistry()
 
     monkeypatch.setattr(principals, "discover_modules", lambda **_kw: [])
@@ -214,14 +201,55 @@ def test_worker_principal_registry_concurrent_cold_lookup_returns_single_instanc
     principals.configure_principals(settings)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        first, second = list(pool.map(lambda _: principals.worker_principal_registry(), range(2)))
+        f1 = pool.submit(principals.worker_principal_registry)
+        assert entered.wait(timeout=5)
+        f2 = pool.submit(principals.worker_principal_registry)
+        release.set()
+        first, second = f1.result(), f2.result()
 
+    assert builds == 1
     assert first is second
     assert first is principals.worker_principal_registry()
 
 
+def test_worker_principal_registry_does_not_cache_unavailable_db_fallback(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, forbid_app_and_secret_key
+) -> None:
+    path = tmp_path / "recovering.db"
+    monkeypatch.setenv("SM_ENVIRONMENT", "development")
+    monkeypatch.setenv("SM_DATABASE_URL", f"sqlite+aiosqlite:///{path}")
+    monkeypatch.setenv("SM_MODULES_ENABLED", '["Auth", "Users", "Oidc"]')
+    monkeypatch.delenv("SM_AUTH_PROVIDER", raising=False)
+    principals.configure_principals(None)
+
+    first = worker_user_directory()
+    assert type(first).__name__ == "UsersDirectory"
+
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "CREATE TABLE settings_setting ("
+                    "key TEXT, value TEXT, value_type TEXT, scope TEXT, scope_id TEXT)"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO settings_setting (key, value, value_type, scope, scope_id) "
+                    "VALUES ('host.auth_provider', 'oidc', 'string', 'system', '')"
+                )
+            )
+    finally:
+        engine.dispose()
+
+    second = worker_user_directory()
+    assert type(second).__name__ == "OidcDirectory"
+    assert worker_user_directory() is second
+
+
 def test_worker_principal_registry_retries_when_reconfigured_mid_build(
-    settings, monkeypatch: pytest.MonkeyPatch, _forbid_app_and_secret_key
+    settings, monkeypatch: pytest.MonkeyPatch, forbid_app_and_secret_key
 ) -> None:
     calls = 0
     second_settings = settings.model_copy(update={"auth_provider": "oidc"})

@@ -739,22 +739,24 @@ It reads SYSTEM-scope overrides through the worker's sync session and caches per
 
 ## User directory and tenant memberships in a task
 
-Tasks and durable handlers that need to resolve `user_id` values to `DirectoryUser` (email, active, verified) or filter by tenant membership do not need to build a FastAPI app. Use `worker_user_directory()` and `worker_tenant_member_ids()` from `background_tasks` (#1396):
+Tasks and durable handlers that need to resolve `user_id` values to `DirectoryUser` (email, active, verified) or filter by tenant membership do not need to build a FastAPI app. Use `worker_user_directory()` and `worker_tenant_member_ids()` from `background_tasks` (#1396) with an `AsyncSession` (such as `ctx.db` in a durable handler, not the synchronous task session):
 
 ```python
 from background_tasks import worker_tenant_member_ids, worker_user_directory
 
 
-async def resolve_recipients(db, tenant_id: str, user_ids: list[str], *, multi_tenant: bool):
-    allowed = await worker_tenant_member_ids(db, tenant_id, user_ids)
+async def on_notify(ctx, payload: dict) -> None:
+    user_ids = payload["user_ids"]
+    allowed = await worker_tenant_member_ids(ctx.db, ctx.tenant_id, user_ids)
     if allowed is None:
-        # Fail closed on multi-tenant hosts when no membership reader is installed.
-        if multi_tenant:
-            return {}
+        # Fail closed on multi-tenant hosts when no membership reader is registered.
+        if payload.get("multi_tenant", True):
+            return
         target_ids = user_ids
     else:
         target_ids = list(allowed)
-    return await worker_user_directory().get_many(db, target_ids)
+    users = await worker_user_directory().get_many(ctx.db, target_ids)
+    ...
 ```
 
 Both read from the worker's cached `PrincipalRegistry`, built from hydrated host settings with no FastAPI app, lifespan, or secret-key provisioning (and sharing the web app's registry in eager mode). See [User directory](../framework/user-directory.md).

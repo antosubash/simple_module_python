@@ -16,31 +16,15 @@ from simple_module_core.access.user_directory import (
     NullUserDirectory,
 )
 from simple_module_db import init_db
-from simple_module_hosting.config import _secret_key
+from simple_module_db.engine.query_stats import install_query_stats, track_queries
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-
-@pytest.fixture(autouse=True)
-def _isolate_principals(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("_host_settings", "_app_registry", "_cached_registry", "_revision"):
-        monkeypatch.setattr(principals, name, getattr(principals, name))
-
-
-@pytest.fixture
-def _forbid_app_and_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail_app(*_args, **_kwargs):
-        raise AssertionError("FastAPI must not be instantiated by worker membership helpers")
-
-    def fail_secret(*_args, **_kwargs):
-        raise AssertionError("ensure_secret_key must not be called by worker membership helpers")
-
-    monkeypatch.setattr(FastAPI, "__init__", fail_app)
-    monkeypatch.setattr(_secret_key, "ensure_secret_key", fail_secret)
+pytestmark = pytest.mark.usefixtures("isolate_principals")
 
 
 async def test_worker_tenant_member_ids_without_app(
-    settings, tmp_path, _forbid_app_and_secret_key
+    settings, tmp_path, forbid_app_and_secret_key
 ) -> None:
     from tenants.models import Membership, Tenant
 
@@ -72,16 +56,23 @@ async def test_worker_tenant_member_ids_without_app(
     principals.configure_principals(settings)
 
     state = init_db(f"sqlite+aiosqlite:///{path}")
+    install_query_stats(state.engine)
     try:
         async with state.session_factory() as db:
             assert await worker_tenant_member_ids(db, "t1") == {u1, u2}
             assert await worker_tenant_member_ids(db, "t1", [u1, outsider]) == {u1}
-            assert await worker_tenant_member_ids(db, "t1", []) == set()
+            with track_queries() as empty_stats:
+                assert await worker_tenant_member_ids(db, "t1", []) == set()
+            assert empty_stats.count == 0
             assert await worker_tenant_member_ids(db, "t2") == {outsider}
             # Boundary check for chunked IN queries: GET_MANY_CHUNK and GET_MANY_CHUNK + 1.
             filler = [f"non-member-{i}" for i in range(GET_MANY_CHUNK)]
-            assert await worker_tenant_member_ids(db, "t1", [*filler[:-1], u1]) == {u1}
-            assert await worker_tenant_member_ids(db, "t1", [*filler, u2]) == {u2}
+            with track_queries() as one_chunk:
+                assert await worker_tenant_member_ids(db, "t1", [*filler[:-1], u1]) == {u1}
+            assert one_chunk.count == 1
+            with track_queries() as two_chunks:
+                assert await worker_tenant_member_ids(db, "t1", [*filler, u2]) == {u2}
+            assert two_chunks.count == 2
     finally:
         await state.engine.dispose()
 
@@ -93,7 +84,7 @@ async def test_worker_tenant_member_ids_without_app(
 
 
 async def test_eager_registry_shared_by_worker_directory_and_members(
-    _forbid_app_and_secret_key,
+    forbid_app_and_secret_key,
 ) -> None:
     custom_dir = NullUserDirectory()
     custom_dir.get_many = AsyncMock(return_value={"u1": DirectoryUser("u1", "eager@example.com")})

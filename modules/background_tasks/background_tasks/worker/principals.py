@@ -16,9 +16,10 @@ from simple_module_core.modules.discovery import (
 )
 
 _lock = threading.Lock()
+_build_lock = threading.Lock()
 _host_settings: Any = None
 _app_registry: PrincipalRegistry | None = None
-_cached_registry: tuple[int, Any, PrincipalRegistry] | None = None
+_cached_registry: tuple[int, PrincipalRegistry] | None = None
 _revision = 0
 
 
@@ -49,44 +50,51 @@ def principal_revision() -> int:
 def worker_principal_registry() -> PrincipalRegistry:
     """Build or return the cached :class:`PrincipalRegistry` without a FastAPI app."""
     global _cached_registry
+    with _lock:
+        if _app_registry is not None:
+            return _app_registry
+        if _cached_registry is not None and _cached_registry[0] == _revision:
+            return _cached_registry[1]
+
     from simple_module_hosting import merge_host_settings
 
-    while True:
-        with _lock:
-            if _app_registry is not None:
-                return _app_registry
-            revision = _revision
-            host_settings = _host_settings
-            if (
-                _cached_registry is not None
-                and _cached_registry[0] == revision
-                and _cached_registry[1] is host_settings
-            ):
-                return _cached_registry[2]
+    with _build_lock:
+        while True:
+            with _lock:
+                if _app_registry is not None:
+                    return _app_registry
+                revision = _revision
+                host_settings = _host_settings
+                if _cached_registry is not None and _cached_registry[0] == revision:
+                    return _cached_registry[1]
 
-        settings = (
-            host_settings
-            if host_settings is not None
-            else merge_host_settings(provision_secret_key=False)
-        )
-        strict = not settings.is_development
-        modules = discover_modules(enabled=settings.modules_enabled, strict=strict)
-        modules = select_auth_provider(modules, settings.auth_provider, strict=strict)
-        modules = topological_sort(modules, strict=strict)
-        registry = build_principal_registry(modules, settings)
-        with _lock:
-            if _app_registry is not None:
-                return _app_registry
-            if _revision != revision or _host_settings is not host_settings:
-                continue
-            if (
-                _cached_registry is not None
-                and _cached_registry[0] == revision
-                and _cached_registry[1] is host_settings
-            ):
-                return _cached_registry[2]
-            _cached_registry = (revision, host_settings, registry)
-            return registry
+            unavailable = False
+
+            def _mark_unavailable(_reason: str) -> None:
+                nonlocal unavailable
+                unavailable = True
+
+            settings = (
+                host_settings
+                if host_settings is not None
+                else merge_host_settings(
+                    provision_secret_key=False,
+                    warn_unavailable=_mark_unavailable,
+                )
+            )
+            strict = not settings.is_development
+            modules = discover_modules(enabled=settings.modules_enabled, strict=strict)
+            modules = select_auth_provider(modules, settings.auth_provider, strict=strict)
+            modules = topological_sort(modules, strict=strict)
+            registry = build_principal_registry(modules, settings)
+            with _lock:
+                if _app_registry is not None:
+                    return _app_registry
+                if _revision != revision:
+                    continue
+                if not unavailable:
+                    _cached_registry = (revision, registry)
+                return registry
 
 
 def worker_user_directory() -> UserDirectory:
@@ -104,7 +112,7 @@ async def worker_tenant_member_ids(
     tenant_id: str,
     user_ids: Collection[str] | None = None,
 ) -> set[str] | None:
-    """Which of *user_ids* belong to *tenant_id*, or ``None`` when no tenants module is installed.
+    """Return members of *tenant_id* from *user_ids*, or ``None`` if no reader is registered.
 
     Worker counterpart to :func:`simple_module_core.access.tenancy.tenant_member_ids`:
     reads memberships through the worker's :class:`PrincipalRegistry` without

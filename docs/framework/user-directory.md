@@ -105,6 +105,8 @@ there. Use `worker_user_directory()` and `worker_tenant_member_ids()` from
 ```python
 from background_tasks import worker_tenant_member_ids, worker_user_directory
 
+# ``db`` is an AsyncSession (for example ``ctx.db`` in a durable event handler),
+# not the synchronous Celery task session.
 directory = worker_user_directory()
 users = await directory.get_many(db, user_ids)
 members = await worker_tenant_member_ids(db, tenant_id, user_ids)
@@ -113,9 +115,12 @@ members = await worker_tenant_member_ids(db, tenant_id, user_ids)
 Both resolve the active auth provider and `tenants` membership reader through
 the worker's cached `PrincipalRegistry` from hydrated host settings, without
 building a FastAPI app, running a lifespan, or provisioning a session secret
-key. In eager mode (`task_always_eager=True`) inside the web process they share
-the app's own registry. `worker_tenant_member_ids` returns `None` when the
-`tenants` module is not installed, matching `tenant_member_ids`.
+key. Custom directory providers that should also work in standalone workers
+must assign their app-free directory to `registry.directory` in
+`register_principal_builder`. In eager mode (`task_always_eager=True`) inside
+the web process they share the app's own registry. `worker_tenant_member_ids`
+returns `None` when no membership reader is registered, matching
+`tenant_member_ids`.
 
 ## Role directory
 
