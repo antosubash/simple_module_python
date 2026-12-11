@@ -88,3 +88,54 @@ async def test_outbox_delivers_attachments_and_legacy_payload(
         assert message.attachments == ()
     else:
         assert message.attachments[0].content == b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"
+
+
+async def test_outbox_preserves_inline_attachment_content_id(
+    db_session, db_state, captured_mail, monkeypatch
+) -> None:
+    bus = EventBus()
+
+    async def deliver(event: RegistrationConfirmed, ctx: DurableContext) -> None:
+        await (await resolve_mail_sender(ctx.db)).send(event.message)
+
+    bus.subscribe_durable(RegistrationConfirmed, deliver, name="mail-inline-cid-test")
+    transport = WorkerOutboxTransport()
+    monkeypatch.setattr(transport, "schedule", lambda db, ids: None)
+    bus.durable_transport = transport
+    await bus.publish_durable(
+        RegistrationConfirmed(
+            MailMessage(
+                "a@test",
+                "Map",
+                "Plain",
+                html='<img src="cid:map">',
+                attachments=[
+                    MailAttachment(
+                        filename="map.png",
+                        content_type="image/png",
+                        content=b"\x89PNG",
+                        content_id="map",
+                    ),
+                    MailAttachment(
+                        filename="invite.ics",
+                        content_type="text/calendar",
+                        content=b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+                    ),
+                ],
+            )
+        ),
+        db_session,
+    )
+    row = (await db_session.execute(select(OutboxMessage))).scalar_one()
+    assert row.payload["message"]["attachments"][0]["content_id"] == "map"
+    assert row.payload["message"]["attachments"][1]["content_id"] is None
+    await db_session.commit()
+
+    result = await dispatch(
+        db_state.session_factory, bus, OutboxPolicy(max_attempts=8, lease_seconds=300)
+    )
+    assert result.delivered == 1
+    message = captured_mail.to("a@test")[0]
+    assert message.attachments[0].content_id == "map"
+    assert message.attachments[0].content == b"\x89PNG"
+    assert message.attachments[1].content_id is None

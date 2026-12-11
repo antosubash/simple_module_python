@@ -21,6 +21,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Mail: optional `MailAttachment.content_id` for inline (`cid:`) image attachments. `SmtpMailSender` places inline attachments in a `multipart/related` part alongside the HTML body with `Content-ID: <id>` and `Content-Disposition: inline` while keeping regular attachments in `multipart/mixed`, `ConsoleMailSender` logs the `cid:` metadata without content, and durable outbox payloads round-trip `content_id` with backward-compatible defaults (#1421).
+
 ### Changed
 
 - Menus: `get_for_user` resolves each menu group once per render and computes ad-hoc group order in one pass, and `MenuRegistry.groups()` caches its sorted list (cleared by `add_group` / `override_group`). Menu rendering benchmarks are about 2.7× faster at ~70 items and 7× faster at ~470 items (#1400).

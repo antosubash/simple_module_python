@@ -76,10 +76,39 @@ class SmtpMailSender:
         # Revalidate because a frozen dataclass can still contain a mutable dictionary.
         for name, value in validate_mail_headers(message.headers).items():
             email[name] = value
-        email.set_content(message.text)
-        if message.html:
-            email.add_alternative(message.html, subtype="html")
-        for attachment in message.attachments:
+        if message.html and not message.text:
+            email.set_content(message.html, subtype="html")
+        else:
+            email.set_content(message.text)
+            if message.html:
+                email.add_alternative(message.html, subtype="html")
+
+        inline_attachments = [a for a in message.attachments if a.content_id is not None]
+        regular_attachments = [a for a in message.attachments if a.content_id is None]
+        if inline_attachments:
+            html_part = email.get_body(("html",))
+            for attachment in inline_attachments:
+                maintype, subtype = attachment.content_type.split("/")
+                cid = f"<{attachment.content_id}>"
+                if html_part is not None:
+                    html_part.add_related(
+                        attachment.content,
+                        maintype=maintype,
+                        subtype=subtype,
+                        cid=cid,
+                        disposition="inline",
+                        filename=attachment.filename,
+                    )
+                else:
+                    email.add_attachment(
+                        attachment.content,
+                        maintype=maintype,
+                        subtype=subtype,
+                        cid=cid,
+                        disposition="inline",
+                        filename=attachment.filename,
+                    )
+        for attachment in regular_attachments:
             maintype, subtype = attachment.content_type.split("/")
             email.add_attachment(
                 attachment.content,

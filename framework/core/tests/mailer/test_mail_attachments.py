@@ -191,3 +191,96 @@ def _payload(contents):
 def test_structured_mime_types_are_rejected(content_type) -> None:
     with pytest.raises(ValueError, match=r"structured MIME types.*not supported"):
         mail.MailAttachment(filename="a.bin", content_type=content_type, content=b"body")
+
+
+@pytest.mark.parametrize("content_id", [None, "map", "logo@example.com", "chart-1_2026.png"])
+def test_valid_content_ids(content_id) -> None:
+    attachment = mail.MailAttachment(
+        filename="map.png", content_type="image/png", content=b"png", content_id=content_id
+    )
+    assert attachment.content_id == content_id
+
+
+@pytest.mark.parametrize(
+    "content_id",
+    [
+        "",
+        "   ",
+        "<map>",
+        "<map",
+        "map>",
+        "map id",
+        "map\tid",
+        "map\r\nX-Injected: 1",
+        "map\n",
+        "map\r",
+        "map\x00id",
+        "map\x7fid",
+        "m\u00e4p",
+    ],
+)
+def test_invalid_content_id_is_rejected(content_id) -> None:
+    with pytest.raises(ValueError, match="content_id"):
+        mail.MailAttachment(
+            filename="map.png", content_type="image/png", content=b"png", content_id=content_id
+        )
+
+
+def test_durable_round_trip_preserves_content_id_and_legacy_attachment() -> None:
+    event = Confirmation(
+        mail.MailMessage(
+            "a@test",
+            "Hi",
+            "Body",
+            html='<img src="cid:map">',
+            attachments=[
+                mail.MailAttachment(
+                    filename="map.png",
+                    content_type="image/png",
+                    content=b"\x89PNG",
+                    content_id="map",
+                ),
+                mail.MailAttachment(
+                    filename="invite.ics",
+                    content_type="text/calendar",
+                    content=b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+                ),
+            ],
+        )
+    )
+    payload = json.loads(json.dumps(serialize_event(event)))
+    assert payload["message"]["attachments"][0]["content_id"] == "map"
+    assert payload["message"]["attachments"][1]["content_id"] is None
+    restored = deserialize_event(Confirmation, payload)
+    assert restored == event
+
+    # Legacy serialized attachment dicts without a content_id key still deserialize.
+    legacy_payload = json.loads(json.dumps(payload))
+    del legacy_payload["message"]["attachments"][1]["content_id"]
+    restored_legacy = deserialize_event(Confirmation, legacy_payload)
+    assert restored_legacy.message.attachments[0].content_id == "map"
+    assert restored_legacy.message.attachments[1].content_id is None
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+async def test_console_logs_inline_attachment_with_content_id_without_content(
+    caplog, fallback
+) -> None:
+    attachment = mail.MailAttachment(
+        filename="map.png",
+        content_type="image/png",
+        content=b"SECRET-IMAGE",
+        content_id="map",
+    )
+    sender = mail.current_mail_sender() if fallback else mail.ConsoleMailSender()
+    with caplog.at_level("INFO", logger="simple_module.mail"):
+        await sender.send(
+            mail.MailMessage(
+                "a@test", "Hi", "Body", html='<img src="cid:map">', attachments=[attachment]
+            )
+        )
+    assert "map.png" in caplog.text
+    assert "12 bytes" in caplog.text
+    assert "cid:map" in caplog.text
+    assert "SECRET-IMAGE" not in caplog.text
+    assert "SECRET-IMAGE" not in repr([vars(r) for r in caplog.records])

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from email import policy
+from email import message_from_bytes, policy
 from email.parser import BytesParser
 from unittest.mock import AsyncMock
 
@@ -200,3 +200,190 @@ def test_unknown_tls_mode_is_rejected():
 
     with pytest.raises(ValidationError):
         MailSettings(smtp_tls_mode="typo")
+
+
+async def test_smtp_inline_attachments_with_text_and_html(monkeypatch) -> None:
+    send = AsyncMock()
+    monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
+    await _smtp().send(
+        MailMessage(
+            "to@test",
+            "Hi",
+            "Plain body",
+            html='<img src="cid:map"><img src="cid:logo">',
+            attachments=[
+                MailAttachment(
+                    filename="map.png",
+                    content_type="image/png",
+                    content=b"\x89PNG-map",
+                    content_id="map",
+                ),
+                MailAttachment(
+                    filename="logo.png",
+                    content_type="image/png",
+                    content=b"\x89PNG-logo",
+                    content_id="logo",
+                ),
+            ],
+        )
+    )
+    email = message_from_bytes(send.call_args.args[2], policy=policy.default)
+    assert email.get_content_type() == "multipart/alternative"
+    alt_parts = list(email.iter_parts())
+    assert [p.get_content_type() for p in alt_parts] == ["text/plain", "multipart/related"]
+    assert alt_parts[0].get_content().strip() == "Plain body"
+
+    related_parts = list(alt_parts[1].iter_parts())
+    assert [p.get_content_type() for p in related_parts] == ["text/html", "image/png", "image/png"]
+    assert related_parts[0].get_content().strip() == '<img src="cid:map"><img src="cid:logo">'
+    assert [
+        (p["Content-ID"], p.get_content_disposition(), p.get_filename(), p.get_payload(decode=True))
+        for p in related_parts[1:]
+    ] == [
+        ("<map>", "inline", "map.png", b"\x89PNG-map"),
+        ("<logo>", "inline", "logo.png", b"\x89PNG-logo"),
+    ]
+
+
+async def test_smtp_inline_and_regular_attachments_with_text_and_html(monkeypatch) -> None:
+    send = AsyncMock()
+    monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
+    await _smtp().send(
+        MailMessage(
+            "to@test",
+            "Hi",
+            "Plain body",
+            html='<img src="cid:map">',
+            attachments=[
+                MailAttachment(
+                    filename="invite.ics",
+                    content_type="text/calendar",
+                    content=b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+                ),
+                MailAttachment(
+                    filename="map.png",
+                    content_type="image/png",
+                    content=b"\x89PNG-map",
+                    content_id="map",
+                ),
+            ],
+        )
+    )
+    email = message_from_bytes(send.call_args.args[2], policy=policy.default)
+    assert email.get_content_type() == "multipart/mixed"
+    mixed_parts = list(email.iter_parts())
+    assert [p.get_content_type() for p in mixed_parts] == [
+        "multipart/alternative",
+        "text/calendar",
+    ]
+
+    alt_parts = list(mixed_parts[0].iter_parts())
+    assert [p.get_content_type() for p in alt_parts] == ["text/plain", "multipart/related"]
+    related_parts = list(alt_parts[1].iter_parts())
+    assert [p.get_content_type() for p in related_parts] == ["text/html", "image/png"]
+    inline_part = related_parts[1]
+    assert inline_part["Content-ID"] == "<map>"
+    assert inline_part.get_content_disposition() == "inline"
+    assert inline_part.get_filename() == "map.png"
+    assert inline_part.get_payload(decode=True) == b"\x89PNG-map"
+
+    regular_part = mixed_parts[1]
+    assert regular_part["Content-ID"] is None
+    assert regular_part.get_content_disposition() == "attachment"
+    assert regular_part.get_filename() == "invite.ics"
+    assert regular_part.get_payload(decode=True) == b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"
+
+
+@pytest.mark.parametrize("with_regular", [False, True])
+async def test_smtp_html_only_with_inline_attachments(monkeypatch, with_regular) -> None:
+    send = AsyncMock()
+    monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
+    attachments = [
+        MailAttachment(
+            filename="map.png",
+            content_type="image/png",
+            content=b"\x89PNG-map",
+            content_id="map",
+        )
+    ]
+    if with_regular:
+        attachments.append(
+            MailAttachment(
+                filename="doc.pdf",
+                content_type="application/pdf",
+                content=b"%PDF-1.4",
+            )
+        )
+    await _smtp().send(
+        MailMessage(
+            "to@test",
+            "Hi",
+            "",
+            html='<img src="cid:map">',
+            attachments=attachments,
+        )
+    )
+    email = message_from_bytes(send.call_args.args[2], policy=policy.default)
+    if with_regular:
+        assert email.get_content_type() == "multipart/mixed"
+        mixed_parts = list(email.iter_parts())
+        assert [p.get_content_type() for p in mixed_parts] == [
+            "multipart/related",
+            "application/pdf",
+        ]
+        related = mixed_parts[0]
+        regular = mixed_parts[1]
+        assert regular["Content-ID"] is None
+        assert regular.get_content_disposition() == "attachment"
+        assert regular.get_filename() == "doc.pdf"
+        assert regular.get_payload(decode=True) == b"%PDF-1.4"
+    else:
+        assert email.get_content_type() == "multipart/related"
+        related = email
+
+    related_parts = list(related.iter_parts())
+    assert [p.get_content_type() for p in related_parts] == ["text/html", "image/png"]
+    assert related_parts[0].get_content().strip() == '<img src="cid:map">'
+    inline_part = related_parts[1]
+    assert inline_part["Content-ID"] == "<map>"
+    assert inline_part.get_content_disposition() == "inline"
+    assert inline_part.get_filename() == "map.png"
+    assert inline_part.get_payload(decode=True) == b"\x89PNG-map"
+
+
+async def test_smtp_text_only_with_inline_attachments(monkeypatch) -> None:
+    send = AsyncMock()
+    monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
+    await _smtp().send(
+        MailMessage(
+            "to@test",
+            "Hi",
+            "Plain body",
+            attachments=[
+                MailAttachment(
+                    filename="map.png",
+                    content_type="image/png",
+                    content=b"\x89PNG-map",
+                    content_id="map",
+                ),
+                MailAttachment(
+                    filename="doc.pdf",
+                    content_type="application/pdf",
+                    content=b"%PDF-1.4",
+                ),
+            ],
+        )
+    )
+    email = message_from_bytes(send.call_args.args[2], policy=policy.default)
+    assert email.get_content_type() == "multipart/mixed"
+    parts = list(email.iter_parts())
+    assert [p.get_content_type() for p in parts] == ["text/plain", "image/png", "application/pdf"]
+    assert parts[0].get_content().strip() == "Plain body"
+    assert parts[1]["Content-ID"] == "<map>"
+    assert parts[1].get_content_disposition() == "inline"
+    assert parts[1].get_filename() == "map.png"
+    assert parts[1].get_payload(decode=True) == b"\x89PNG-map"
+    assert parts[2]["Content-ID"] is None
+    assert parts[2].get_content_disposition() == "attachment"
+    assert parts[2].get_filename() == "doc.pdf"
+    assert parts[2].get_payload(decode=True) == b"%PDF-1.4"

@@ -45,6 +45,7 @@ class MailAttachment(SQLModel):
     filename: str
     content_type: str
     content: bytes
+    content_id: str | None = None
 
     @field_validator("filename")
     @classmethod
@@ -70,6 +71,23 @@ class MailAttachment(SQLModel):
         if value.split("/", 1)[0].lower() in {"message", "multipart"}:
             raise ValueError(
                 "attachment structured MIME types (message/*, multipart/*) are not supported"
+            )
+        return value
+
+    @field_validator("content_id")
+    @classmethod
+    def validate_content_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if (
+            not value
+            or not value.isascii()
+            or any(c in value for c in "<>")
+            or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value)
+        ):
+            raise ValueError(
+                "attachment content_id must be nonempty ASCII with no angle brackets, "
+                "whitespace, or control characters"
             )
         return value
 
@@ -200,11 +218,13 @@ class ConsoleMailSender:
         }
         reply_to = f" (Reply-To: {message.reply_to})" if message.reply_to else ""
         for attachment in message.attachments:
+            cid = f", cid:{attachment.content_id}" if attachment.content_id else ""
             logger.log(
                 logging.INFO if self.include_body else logging.WARNING,
-                "Mail attachment (not sent): %s (%d bytes)",
+                "Mail attachment (not sent): %s (%d bytes%s)",
                 attachment.filename,
                 len(attachment.content),
+                cid,
                 extra=extra,
             )
         if self.include_body:
