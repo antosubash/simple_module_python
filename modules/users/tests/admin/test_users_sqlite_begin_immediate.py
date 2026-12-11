@@ -140,7 +140,7 @@ async def test_revoked_session_cookie_rejected_while_writer_holds_sqlite_lock(
             await finalize_session(db)
         clear_session_version_cache()
 
-        # Hold a BEGIN IMMEDIATE writer lock while the provider checks the stale cookie.
+        # Hold a BEGIN IMMEDIATE writer lock while auth and membership reads run.
         async with app.state.sm.db.session_factory() as writer:
             await writer.execute(select(User.id).where(User.id == user.id))
             provider = UsersAuthProvider()
@@ -149,6 +149,20 @@ async def test_revoked_session_cookie_rejected_while_writer_holds_sqlite_lock(
                 {"app": app}, user.id, stale_session
             )
             assert still_valid is False
+
+            # Valid uncached cookie lookup (_load_user) also succeeds under writer contention.
+            loaded = await provider._load_user(
+                {"app": app}, user.id, {SESSION_VERSION_KEY: 1, SESSION_ID_KEY: "sid-2"}
+            )
+            assert loaded is not None
+            assert loaded.email == "revoked@example.com"
+            assert "user" in loaded.roles
+
+            # Tenant membership side read also succeeds under writer contention.
+            from tenants.resolution.resolver import _read_memberships
+
+            memberships = await _read_memberships(app, str(user.id))
+            assert isinstance(memberships, list)
             await writer.rollback()
     finally:
         clear_session_version_cache()

@@ -185,7 +185,7 @@ async def test_autocommit_read_session_does_not_block_on_begin_immediate(tmp_pat
         await state.engine.dispose()
 
 
-@pytest.mark.parametrize("query", ["mode=ro&uri=true", "immutable=1&uri=true"])
+@pytest.mark.parametrize("query", ["mode=ro&uri=true", "mode=ro&uri=t", "immutable=1&uri=true"])
 async def test_readonly_uri_skips_begin_immediate_and_serves_selects(tmp_path, query):
     """Read-only / immutable SQLite URIs skip BEGIN IMMEDIATE and PRAGMA journal_mode=WAL."""
     db_file = tmp_path / "readonly.db"
@@ -204,10 +204,11 @@ async def test_readonly_uri_skips_begin_immediate_and_serves_selects(tmp_path, q
         await ro_state.engine.dispose()
 
 
-async def test_non_uri_query_flags_keep_wal_and_begin_immediate(tmp_path):
-    """Query flags without ``uri=true`` are ignored by sqlite3 and keep WAL + BEGIN IMMEDIATE."""
-    db_file = tmp_path / "plain_query.db"
-    state = init_db(f"sqlite+aiosqlite:///{db_file}?mode=ro")
+@pytest.mark.parametrize("query", ["mode=ro", "URI=true&mode=ro", "mode=memory"])
+async def test_non_uri_query_flags_keep_wal_and_begin_immediate(tmp_path, query):
+    """Query flags without literal ``uri=true`` keep WAL and BEGIN IMMEDIATE."""
+    db_file = tmp_path / f"plain_{query.replace('=', '_').replace('&', '_')}.db"
+    state = init_db(f"sqlite+aiosqlite:///{db_file}?{query}")
     try:
         begins: list[str] = []
 

@@ -55,13 +55,14 @@ async def independent_session(source: Any) -> AsyncGenerator[RequestSession]:
 
 @asynccontextmanager
 async def committed_read_session(source: Any) -> AsyncGenerator[RequestSession]:
-    """Open a read-only side session without acquiring a SQLite write lock.
+    """Open a side session for reads without acquiring SQLite's writer lock up front.
 
-    Accepts a FastAPI app or :class:`DatabaseState`. On pooled engines (file
-    SQLite, Postgres), sets ``isolation_level="AUTOCOMMIT"`` so SQLite's
-    ``BEGIN IMMEDIATE`` hook is bypassed and the side session never deadlocks
-    against an active request session. On ``StaticPool`` (in-memory SQLite),
-    leaves ``isolation_level`` untouched because changing pysqlite's
+    Callers must issue reads only: on pooled engines (file SQLite, Postgres),
+    this sets ``isolation_level="AUTOCOMMIT"`` so SQLite's ``BEGIN IMMEDIATE``
+    hook is bypassed at transaction start, which also means any flushed write
+    would become durable immediately. Accepts a FastAPI app or
+    :class:`DatabaseState`. On ``StaticPool`` (in-memory SQLite), leaves
+    ``isolation_level`` untouched because changing pysqlite's
     ``isolation_level`` to ``None`` on a shared physical connection implicitly
     commits any active transaction held by the caller. Callers that already hold
     an active request session should read through that session on ``StaticPool``

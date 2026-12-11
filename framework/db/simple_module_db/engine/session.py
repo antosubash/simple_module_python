@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import AsyncAdaptedQueuePool, StaticPool
+from sqlalchemy.util import asbool
 
 from simple_module_db.engine.callbacks import OnCommitCallback, register_on_commit
 from simple_module_db.engine.engine_options import connect_args as timeout_connect_args
@@ -123,6 +124,13 @@ def init_db(
         engine_kwargs["poolclass"] = poolclass
     if provider == DatabaseProvider.SQLITE:
         connect_args["check_same_thread"] = False
+        # SQLAlchemy infers StaticPool from ``mode=memory`` even when ``uri=true``
+        # is absent and sqlite3 opens a real disk file. Keep a file pool unless
+        # the caller explicitly supplied ``poolclass``.
+        if poolclass is None and _sqlite_url_flags(database_url)[0]:
+            parsed_url = make_url(database_url)
+            if parsed_url.query.get("mode") == "memory":
+                engine_kwargs["poolclass"] = AsyncAdaptedQueuePool
     elif poolclass is None:
         engine_kwargs.update(
             pool_timeout=pool_timeout,
@@ -164,36 +172,25 @@ _SQLITE_TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
 def _sqlite_url_flags(database_url: str) -> tuple[bool, bool, bool]:
-    """Return ``(is_file, is_read_only, is_shared_cache)`` for a SQLite URL.
-
-    SQLite URI query parameters (``mode=memory``, ``mode=ro``, ``immutable=1``,
-    ``cache=shared``) only take effect when SQLAlchemy opens the database in
-    URI mode (``uri=true``); without ``uri=true`` they are ignored by sqlite3
-    and must not disable WAL or ``BEGIN IMMEDIATE`` on ordinary file URLs.
-    """
+    """Return ``(is_file, is_read_only, is_shared_cache)`` using pysqlite URI rules."""
     parsed = make_url(database_url)
     db_path = parsed.database or ""
+    if not db_path or db_path == ":memory:":
+        return False, False, False
+    raw_uri = parsed.query.get("uri", False)
+    uri_mode = bool(asbool(raw_uri[-1] if isinstance(raw_uri, tuple) else raw_uri))
+    if not (uri_mode and db_path.startswith("file:")):
+        return True, False, False
     query = {
         k.lower(): {v.lower() for v in (vs if isinstance(vs, tuple) else (vs,))}
         for k, vs in parsed.query.items()
     }
-    uri_mode = bool(query.get("uri", set()) & _SQLITE_TRUTHY)
-    if not db_path or db_path == ":memory:":
+    if db_path == "file::memory:" or "memory" in query.get("mode", set()):
         return False, False, False
-    if uri_mode and (db_path == "file::memory:" or "memory" in query.get("mode", set())):
-        return False, False, False
-    if not uri_mode:
-        return True, False, False
     is_read_only = "ro" in query.get("mode", set()) or bool(
         query.get("immutable", set()) & _SQLITE_TRUTHY
     )
-    is_shared_cache = "shared" in query.get("cache", set())
-    return True, is_read_only, is_shared_cache
-
-
-def _is_file_database(database_url: str) -> bool:
-    """Whether this SQLite URL points at a file rather than an in-memory DB."""
-    return _sqlite_url_flags(database_url)[0]
+    return True, is_read_only, "shared" in query.get("cache", set())
 
 
 def _ensure_wal(cursor, timeout_ms: int = 5000) -> None:
