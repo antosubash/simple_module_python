@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from simple_module_core.modules.app_state import get_services
+from simple_module_db.engine.independent import committed_read_session
 from sqlalchemy import select
 
 from users.models import Role
@@ -51,7 +52,7 @@ class RoleSummary:
 
 async def refresh_roles_cache(app: FastAPI) -> list[RoleSummary]:
     """Reload the roles list from the DB into ``app.state.users.roles_cache``."""
-    async with app.state.sm.db.session_factory() as db:
+    async with committed_read_session(app) as db:
         result = await db.execute(select(Role.id, Role.name).order_by(Role.name))
         cached = [RoleSummary(id=str(r.id), name=r.name) for r in result.all()]
     app.state.users.roles_cache = cached

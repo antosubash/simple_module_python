@@ -80,6 +80,8 @@ async def resolve_principal_permissions(
     registry: PermissionRegistry | None,
     *,
     include_tenant_roles: bool = True,
+    db: Any = None,
+    raise_on_source_error: bool = False,
 ) -> set[str]:
     """Everything *user* holds: its roles' permissions plus every grant source.
 
@@ -100,7 +102,12 @@ async def resolve_principal_permissions(
     scope caps still apply, and the request's cached set is left untouched.
     """
     held = await _held_permissions(
-        request, user, registry, include_tenant_roles=include_tenant_roles
+        request,
+        user,
+        registry,
+        include_tenant_roles=include_tenant_roles,
+        db=db,
+        raise_on_source_error=raise_on_source_error,
     )
     credential_held = held
     # Credential validity stays tenant-aware; only resolve the rest when needed.
@@ -119,18 +126,32 @@ async def _held_permissions(
     *,
     include_tenant_roles: bool = True,
     db: Any = None,
+    raise_on_source_error: bool = False,
 ) -> set[str]:
     """What *user*'s account holds right now, before any scope cap."""
     role_map = registry.role_map if registry is not None else None
     permissions = _role_and_claimed(user, role_map, include_tenant_roles=include_tenant_roles)
     if registry is None or WILDCARD in permissions:
         return permissions
-    permissions.update(await _grant_permissions(request, user, registry, db=db))
+    permissions.update(
+        await _grant_permissions(
+            request,
+            user,
+            registry,
+            db=db,
+            raise_on_source_error=raise_on_source_error,
+        )
+    )
     return permissions
 
 
 async def _grant_permissions(
-    request: Any, user: Any, registry: PermissionRegistry, *, db: Any = None
+    request: Any,
+    user: Any,
+    registry: PermissionRegistry,
+    *,
+    db: Any = None,
+    raise_on_source_error: bool = False,
 ) -> set[str]:
     permissions: set[str] = set()
     for source in registry.grant_sources:
@@ -144,6 +165,8 @@ async def _grant_permissions(
             # roles, never from a source, so a stray "*" row can't escalate.
             permissions.update(k for k in keys if k != WILDCARD)
         except Exception:
+            if raise_on_source_error:
+                raise
             logger.exception("Grant source %r raised; contributing nothing", source)
     return permissions
 

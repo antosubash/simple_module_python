@@ -9,6 +9,7 @@ import pytest
 from simple_module_db.engine.session import init_db
 from sqlalchemy import event, text
 from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.pool import NullPool
 
 
 async def _create_items_table(state) -> None:
@@ -147,9 +148,10 @@ async def test_savepoints_work_under_begin_immediate_and_opt_out(tmp_path, begin
         await state.engine.dispose()
 
 
-async def test_autocommit_read_session_does_not_block_on_begin_immediate(tmp_path):
-    """An AUTOCOMMIT read session does not emit BEGIN IMMEDIATE or block on an active writer."""
-    url = f"sqlite+aiosqlite:///{tmp_path / 'autocommit.db'}"
+@pytest.mark.parametrize("level", ["AUTOCOMMIT", "autocommit"])
+async def test_autocommit_read_session_does_not_block_on_begin_immediate(tmp_path, level):
+    """AUTOCOMMIT skips BEGIN IMMEDIATE in any case; pooled reuse still begins immediately."""
+    url = f"sqlite+aiosqlite:///{tmp_path / f'autocommit_{level}.db'}"
     state = init_db(url, sqlite_busy_timeout_ms=200)
     try:
         await _create_items_table(state)
@@ -157,12 +159,76 @@ async def test_autocommit_read_session_does_not_block_on_begin_immediate(tmp_pat
         async with state.session_factory() as writer:
             assert (await writer.execute(text("SELECT val FROM items WHERE id = 1"))).scalar_one()
             async with state.session_factory() as reader:
-                await reader.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
+                await reader.connection(execution_options={"isolation_level": level})
                 val = (
                     await reader.execute(text("SELECT val FROM items WHERE id = 1"))
                 ).scalar_one()
                 assert val == "initial"
             await writer.rollback()
+
+        begins: list[str] = []
+
+        @event.listens_for(state.engine.sync_engine, "before_cursor_execute")
+        def _record_begin(conn, cursor, statement, parameters, context, executemany):
+            if statement.strip().upper().startswith("BEGIN"):
+                begins.append(statement.strip().upper())
+
+        async with state.session_factory() as reused:
+            await reused.execute(text("INSERT INTO items VALUES (99, 'rolled-back')"))
+            await reused.rollback()
+
+        assert "BEGIN IMMEDIATE" in begins
+        async with state.session_factory() as check:
+            rows = (await check.execute(text("SELECT id FROM items ORDER BY id"))).scalars().all()
+            assert rows == [1]
+    finally:
+        await state.engine.dispose()
+
+
+@pytest.mark.parametrize("query", ["mode=ro&uri=true", "immutable=1&uri=true"])
+async def test_readonly_uri_skips_begin_immediate_and_serves_selects(tmp_path, query):
+    """Read-only / immutable SQLite URIs skip BEGIN IMMEDIATE and PRAGMA journal_mode=WAL."""
+    db_file = tmp_path / "readonly.db"
+    writer_state = init_db(f"sqlite+aiosqlite:///{db_file}")
+    try:
+        await _create_items_table(writer_state)
+    finally:
+        await writer_state.engine.dispose()
+
+    ro_state = init_db(f"sqlite+aiosqlite:///file:{db_file}?{query}")
+    try:
+        async with ro_state.session_factory() as db:
+            val = (await db.execute(text("SELECT val FROM items WHERE id = 1"))).scalar_one()
+            assert val == "initial"
+    finally:
+        await ro_state.engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "uri_kind",
+    ["shared_file", "shared_memory"],
+)
+async def test_shared_cache_and_memory_uris_skip_begin_immediate(tmp_path, uri_kind):
+    """Shared-cache file and named shared-memory URIs allow overlapping reads even with NullPool."""
+    if uri_kind == "shared_file":
+        url = f"sqlite+aiosqlite:///file:{tmp_path / 'shared.db'}?cache=shared&uri=true"
+    else:
+        url = f"sqlite+aiosqlite:///file:mem_{tmp_path.name}?mode=memory&cache=shared&uri=true"
+
+    state = init_db(url, poolclass=NullPool, sqlite_busy_timeout_ms=200)
+    try:
+        # Hold an anchor connection so shared-memory DBs persist across NullPool checkouts.
+        async with state.engine.connect() as anchor:
+            await anchor.execute(
+                text("CREATE TABLE items (id INTEGER PRIMARY KEY, val TEXT NOT NULL)")
+            )
+            await anchor.execute(text("INSERT INTO items VALUES (1, 'initial')"))
+            await anchor.commit()
+
+            async with state.session_factory() as first, state.session_factory() as second:
+                v1 = (await first.execute(text("SELECT val FROM items WHERE id = 1"))).scalar_one()
+                v2 = (await second.execute(text("SELECT val FROM items WHERE id = 1"))).scalar_one()
+                assert v1 == v2 == "initial"
     finally:
         await state.engine.dispose()
 

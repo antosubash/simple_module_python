@@ -6,6 +6,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from urllib.parse import parse_qs
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
@@ -159,11 +160,21 @@ def init_db(
     )
 
 
+def _sqlite_query_params(database_url: str) -> dict[str, set[str]]:
+    """Lowercased query parameters from a SQLite URL, if any."""
+    _, _, query = database_url.partition("?")
+    if not query:
+        return {}
+    return {k.lower(): {v.lower() for v in vs} for k, vs in parse_qs(query).items()}
+
+
 def _is_file_database(database_url: str) -> bool:
     """Whether this SQLite URL points at a file rather than an in-memory DB."""
     path = database_url.partition("://")[2].lstrip("/")
     path = path.partition("?")[0]
-    return bool(path) and path != ":memory:"
+    if not path or path in (":memory:", "file::memory:"):
+        return False
+    return "memory" not in _sqlite_query_params(database_url).get("mode", set())
 
 
 def _ensure_wal(cursor, timeout_ms: int = 5000) -> None:
@@ -220,10 +231,18 @@ def _configure_sqlite(
     (GH #350). When disabled, falls back to the ``savepoint`` listener so
     outermost SAVEPOINTs still do not auto-commit on RELEASE.
     """
-    apply_wal = wal and _is_file_database(database_url)
+    params = _sqlite_query_params(database_url)
+    is_file = _is_file_database(database_url)
+    is_read_only = "ro" in params.get("mode", set()) or bool(
+        params.get("immutable", set()) & {"1", "true", "yes", "on"}
+    )
+    is_shared_cache = "shared" in params.get("cache", set())
+    apply_wal = wal and is_file and not is_read_only
     apply_begin_immediate = (
         begin_immediate
-        and _is_file_database(database_url)
+        and is_file
+        and not is_read_only
+        and not is_shared_cache
         and not isinstance(engine.pool, StaticPool)
     )
 
@@ -246,7 +265,8 @@ def _configure_sqlite(
 
         @event.listens_for(engine.sync_engine, "begin")
         def _begin_immediate(conn) -> None:
-            if conn.get_execution_options().get("isolation_level") == "AUTOCOMMIT":
+            level = conn.get_execution_options().get("isolation_level")
+            if isinstance(level, str) and level.strip().upper() == "AUTOCOMMIT":
                 return
             conn.exec_driver_sql("BEGIN IMMEDIATE")
 

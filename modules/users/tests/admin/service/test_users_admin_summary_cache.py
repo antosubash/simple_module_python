@@ -265,3 +265,23 @@ async def test_login_bookkeeping_keeps_cache_warm_but_counted_columns_clear_it(u
         user.is_active = False
         await finalize_session(db)
         assert await svc.count_user_states() != before
+
+
+async def test_static_pool_cold_summary_read_preserves_caller_rollback(users_app):
+    """A cold summary read on StaticPool must not implicitly commit an unrelated flushed write."""
+    from sqlalchemy import text
+
+    async with users_app.state.sm.db.engine.begin() as conn:
+        await conn.execute(
+            text("CREATE TABLE IF NOT EXISTS scratch_items (id INTEGER PRIMARY KEY)")
+        )
+
+    summary_cache._cache(users_app).forget()
+    async with users_app.state.sm.db.session_factory() as db:
+        await db.execute(text("INSERT INTO scratch_items (id) VALUES (42)"))
+        await service(db, users_app).count_user_states()
+        await rollback_session(db)
+
+    async with users_app.state.sm.db.session_factory() as check:
+        rows = (await check.execute(text("SELECT id FROM scratch_items"))).scalars().all()
+        assert rows == []

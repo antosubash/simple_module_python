@@ -19,10 +19,12 @@ from typing import Any
 from fastapi import FastAPI
 from simple_module_core.eventing.invalidation import InvalidationBus
 from simple_module_db.engine.callbacks import register_on_commit
+from simple_module_db.engine.independent import committed_read_session
 from sqlalchemy import event, func, select
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
+from sqlalchemy.pool import StaticPool
 from sqlmodel import col
 
 from users.admin.user_state import STATUS_CONDITIONS
@@ -98,12 +100,16 @@ async def _cached(
     if slot is not None and now < slot[1]:
         return slot[0]
     generation = cache.generation
-    # Never cache uncommitted rows or retain the request's transaction snapshot.
-    # Use AUTOCOMMIT so this read-only side session does not acquire a SQLite
-    # BEGIN IMMEDIATE write lock while the request session already holds one.
-    async with app.state.sm.db.session_factory() as committed_db:
-        await committed_db.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
-        value = await load(committed_db)
+    # On StaticPool (in-memory SQLite), a side session shares the caller's
+    # physical connection, so setting AUTOCOMMIT on it would implicitly commit
+    # any active transaction on ``db``. Read through ``db`` directly instead
+    # (line 93 already skips caching when ``db`` has uncommitted user/role writes).
+    if isinstance(app.state.sm.db.engine.pool, StaticPool):
+        value = await load(db)
+    else:
+        # Never cache uncommitted rows or retain the request's transaction snapshot.
+        async with committed_read_session(app) as committed_db:
+            value = await load(committed_db)
     if generation == cache.generation:
         cache.slots[key] = (value, now + TTL_SECONDS)
     return value
