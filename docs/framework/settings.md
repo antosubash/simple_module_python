@@ -339,8 +339,9 @@ field to its default would widen access instead, override
 the affected feature or provider while letting the rest of the app boot so an
 admin can fix the stored settings (#1404). `lenient_dropped_fields(settings)`
 returns the dropped `{field: error_type}` map, and `settings` hot-reload
-treats changes in the dropped-field set as a reloadable change so clearing or
-fixing the broken row re-enables the feature without a restart.
+treats changes in the dropped-field map (including error-type transitions) as a
+reloadable change so clearing or fixing the broken row re-enables the feature
+without a restart.
 
 ### Why `app.state.<module_lower>`?
 

@@ -142,38 +142,25 @@ async def test_snapshot_save_keeps_failed_closed_oidc_until_fixed(monkeypatch, h
         assert app.state.users.settings.oauth_oidc_entra_require_member_claim is True
         provider = app.state.users.oauth_clients["oidc"]
 
-        guest_token = {
-            "id_token": idp.sign(
-                {
-                    "iss": _ENTRA,
-                    "aud": "client",
-                    "sub": "guest",
-                    "nonce": "nonce",
-                    "tid": _TENANT,
-                    "email": "guest@example.com",
-                    "email_verified": True,
-                    "acct": 1,
-                }
-            )
-        }
-        with pytest.raises(IdTokenError, match="guest"):
-            await provider.get_identity(guest_token, _LOGIN)
+        def _signed(sub: str, email: str, acct: int) -> dict[str, str]:
+            return {
+                "id_token": idp.sign(
+                    {
+                        "iss": _ENTRA,
+                        "aud": "client",
+                        "sub": sub,
+                        "nonce": "nonce",
+                        "tid": _TENANT,
+                        "email": email,
+                        "email_verified": True,
+                        "acct": acct,
+                    }
+                )
+            }
 
-        member_token = {
-            "id_token": idp.sign(
-                {
-                    "iss": _ENTRA,
-                    "aud": "client",
-                    "sub": "member",
-                    "nonce": "nonce",
-                    "tid": _TENANT,
-                    "email": "staff@example.com",
-                    "email_verified": True,
-                    "acct": 0,
-                }
-            )
-        }
-        identity = await provider.get_identity(member_token, _LOGIN)
+        with pytest.raises(IdTokenError, match="guest"):
+            await provider.get_identity(_signed("guest", "guest@example.com", 1), _LOGIN)
+        identity = await provider.get_identity(_signed("member", "staff@example.com", 0), _LOGIN)
         assert identity.email == "staff@example.com"
     finally:
         await ctx.__aexit__(None, None, None)
@@ -208,19 +195,29 @@ async def test_explicit_reset_clears_failed_closed_oidc_and_rebuilds_cache(monke
 
 
 @pytest.mark.asyncio
-async def test_inflight_oidc_callback_refuses_after_reload_disables_oidc(monkeypatch):
-    app, ctx = await _build_users_app(monkeypatch, allow_signup=True)
+@pytest.mark.parametrize("pause_at", ["exchange", "profile"])
+async def test_inflight_oidc_callback_refuses_after_reload_disables_oidc(
+    monkeypatch, tmp_path, pause_at
+):
+    import users.oauth.api as oauth_api
+
+    app, ctx = await _build_users_app(
+        monkeypatch,
+        allow_signup=True,
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'oidc_race.db'}",
+    )
     try:
-        entered_exchange = asyncio.Event()
-        resume_exchange = asyncio.Event()
+        entered_pause = asyncio.Event()
+        resume_pause = asyncio.Event()
 
         class _SlowOidcClient:
             async def get_authorization_url(self, redirect_uri: str, state: str, **_kw) -> str:
                 return f"https://idp.example/authorize?state={state}"
 
             async def get_access_token(self, code: str, redirect_uri: str, **_kw) -> dict:
-                entered_exchange.set()
-                await resume_exchange.wait()
+                if pause_at == "exchange":
+                    entered_pause.set()
+                    await resume_pause.wait()
                 return {"access_token": "tok"}
 
             async def get_profile(self, token: str) -> dict:
@@ -228,6 +225,16 @@ async def test_inflight_oidc_callback_refuses_after_reload_disables_oidc(monkeyp
 
             async def get_id_email(self, token: str) -> tuple[str, str]:
                 return "sub-1", "alice@example.com"
+
+        if pause_at == "profile":
+            real_record_profile = oauth_api.record_profile
+
+            async def _paused_record_profile(*args, **kwargs):
+                await real_record_profile(*args, **kwargs)
+                entered_pause.set()
+                await resume_pause.wait()
+
+            monkeypatch.setattr(oauth_api, "record_profile", _paused_record_profile)
 
         app.state.users.oauth_clients["oidc"] = OAuthProvider(
             name="oidc",
@@ -248,27 +255,37 @@ async def test_inflight_oidc_callback_refuses_after_reload_disables_oidc(monkeyp
                     follow_redirects=False,
                 )
             )
-            await entered_exchange.wait()
+            try:
+                await asyncio.wait_for(entered_pause.wait(), timeout=5.0)
+                broken = _broken_oidc_overrides(f"{_ENTRA}/.well-known/openid-configuration")
+                if pause_at == "exchange":
+                    async with app.state.sm.db.session_factory() as db:
+                        store = SettingsStore(SettingService(db))
+                        for key, (val, vtype) in broken.items():
+                            await store.set_override("users", key, val, vtype)
+                        await finalize_session(db)
+                        await reload_package(app, app.state.sm.event_bus, store, "users")
+                else:
+                    # cb_task holds SQLite's single write lock during record_profile, so
+                    # apply the failed-closed hydrated snapshot directly as reload would.
+                    app.state.users.settings = build_settings(UsersSettings, broken, lenient=True)
+                    app.state.users.oauth_clients.pop("oidc", None)
 
-            # While code exchange is in flight, reload settings with a broken OIDC restriction.
-            async with app.state.sm.db.session_factory() as db:
-                store = SettingsStore(SettingService(db))
-                for key, (val, vtype) in _broken_oidc_overrides(
-                    f"{_ENTRA}/.well-known/openid-configuration"
-                ).items():
-                    await store.set_override("users", key, val, vtype)
-                await finalize_session(db)
-                await reload_package(app, app.state.sm.event_bus, store, "users")
-
-            assert app.state.users.settings.oidc_failed_closed is True
-            resume_exchange.set()
-            response = await cb_task
+                assert app.state.users.settings.oidc_failed_closed is True
+                resume_pause.set()
+                response = await asyncio.wait_for(cb_task, timeout=5.0)
+            finally:
+                resume_pause.set()
+                if not cb_task.done():
+                    cb_task.cancel()
+                    await asyncio.gather(cb_task, return_exceptions=True)
 
         assert response.status_code == 503
         assert response.json()["detail"] == "OAUTH_PROVIDER_UNAVAILABLE"
         assert not any(
             cookie.startswith("sm_auth=") for cookie in response.headers.get_list("set-cookie")
         )
-        assert await user_row(app, "alice@example.com") is None
+        if pause_at == "exchange":
+            assert await user_row(app, "alice@example.com") is None
     finally:
         await ctx.__aexit__(None, None, None)
