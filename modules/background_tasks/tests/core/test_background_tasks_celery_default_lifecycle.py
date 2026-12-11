@@ -77,7 +77,8 @@ async def test_lifecycle_installs_and_restores_default_app_with_ownership_guard(
         await lifecycle_mod.shutdown(host1)
         assert _other_thread_app() is prior
 
-        # Overlapping hosts: shutting down the older host must not clobber the newer host's default.
+        # Overlapping hosts: shutting down the older host must not clobber the newer host's default,
+        # and shutting down the newer host afterwards must restore *prior* (not the closed host2).
         host2 = _fake_host_app(f"host2-q-{uuid4()}")
         host3 = _fake_host_app(f"host3-q-{uuid4()}")
         await lifecycle_mod.startup(host2, "background_tasks")
@@ -86,6 +87,48 @@ async def test_lifecycle_installs_and_restores_default_app_with_ownership_guard(
         await lifecycle_mod.shutdown(host2)
         assert _other_thread_app() is host3.state.background_tasks.celery
         await lifecycle_mod.shutdown(host3)
+        assert _other_thread_app() is prior
+    finally:
+        _state.set_default_app(prev_default)
+        _state._set_current_app(prev_current)
+        prior.close()
+
+
+async def test_deferred_startup_failure_restores_default_and_retry_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(celery_app_mod, "_discover_task_packages", list)
+    monkeypatch.setattr(lifecycle_mod, "install_durable_transport", lambda _app: None)
+    monkeypatch.setattr("background_tasks.logs.sink.install_log_sink", lambda _s: None)
+    monkeypatch.setattr("background_tasks.logs.sink.uninstall_log_sink", lambda: None)
+
+    attempts = 0
+
+    async def _fail_once(*_a: Any, **_kw: Any) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("Invalidation broadcasting awaits settings table migrations")
+
+    monkeypatch.setattr(lifecycle_mod, "start_invalidation_transport", _fail_once)
+
+    prev_current = _state._tls.current_app
+    prev_default = _state.default_app
+    prior = TenantCelery("prior-default", broker="memory://", set_as_current=False)
+    try:
+        prior.set_default()
+        _state._set_current_app(None)
+        host = _fake_host_app(f"deferred-q-{uuid4()}")
+
+        with pytest.raises(RuntimeError, match="awaits settings table migrations"):
+            await lifecycle_mod.startup(host, "background_tasks")
+        assert host.state.background_tasks.celery is None
+        assert _other_thread_app() is prior
+
+        await lifecycle_mod.startup(host, "background_tasks")
+        assert _other_thread_app() is host.state.background_tasks.celery
+        await lifecycle_mod.shutdown(host)
+        assert _other_thread_app() is prior
     finally:
         _state.set_default_app(prev_default)
         _state._set_current_app(prev_current)

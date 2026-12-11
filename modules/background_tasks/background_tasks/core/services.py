@@ -32,9 +32,6 @@ class BackgroundTasksServices:
 
     settings: BackgroundTasksSettings
     celery: Celery | None = None
-    # Process-wide Celery default installed prior to ``startup``, restored on
-    # ``shutdown`` if ``celery`` still owns the default slot (#1401).
-    previous_default_celery: Celery | None = None
     # The most recent fleet poll, kept so a screen that only wants to *mention*
     # the workers (Doctor's dev-server panel) can read one without paying the
     # ~1s inspect timeout itself. Written by whoever last polled; ``None``

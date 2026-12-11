@@ -8,12 +8,44 @@ contributes and this file owns the order things are installed and torn down.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+import threading
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
 logger = logging.getLogger(__name__)
+
+_default_app_lock = threading.Lock()
+_default_app_owners: list[Any] = []
+_base_default_app: Any = None
+
+
+def _push_default_app(celery_app: Any) -> None:
+    """Install *celery_app* as Celery's process-wide default while tracking live owners."""
+    global _base_default_app
+    from celery import _state
+
+    with _default_app_lock:
+        if not _default_app_owners:
+            _base_default_app = _state.default_app
+        _default_app_owners.append(celery_app)
+        celery_app.set_default()
+
+
+def _pop_default_app(celery_app: Any) -> None:
+    """Remove *celery_app* from live owners and restore the newest live default (or prior)."""
+    global _base_default_app
+    from celery import _state
+
+    with _default_app_lock:
+        if celery_app in _default_app_owners:
+            _default_app_owners.remove(celery_app)
+        if _state.default_app is celery_app:
+            fallback = _default_app_owners[-1] if _default_app_owners else _base_default_app
+            _state.set_default_app(fallback)
+        if not _default_app_owners:
+            _base_default_app = None
 
 
 async def startup(app: FastAPI, module_name: str) -> None:
@@ -42,55 +74,58 @@ async def startup(app: FastAPI, module_name: str) -> None:
     set_default_tenant(default_tenant)
     # build_celery imports `signals` for side effects and runs
     # `autodiscover_tasks` across every installed module.
-    from celery import _state
-
-    previous_default = _state.default_app
-    services.celery = build_celery(services.settings)
+    celery = build_celery(services.settings)
+    services.celery = celery
     # Make the host's Celery app the process-wide default while the host is
     # running so worker/executor threads (sync routes, after-commit publishers)
     # don't fall back to Celery's unconfigured amqp:// default app (#1401).
-    services.previous_default_celery = previous_default
-    services.celery.set_default()
-    # Let signal handlers hop onto the API loop to publish events.
-    # In a standalone worker process this bind never runs, so signals
-    # stay a silent no-op — that's the documented cross-process limit.
-    bind_event_bus(app.state.sm.event_bus, asyncio.get_running_loop())
-    install_durable_transport(app)
-    install_log_sink(services.settings)
-    logger.info(
-        "BackgroundTasks: Celery app ready (broker=%s, queue=%s)",
-        redact(services.settings.broker_url),
-        services.settings.task_default_queue,
-    )
-
-    await start_invalidation_transport(app)
-
-    # Registered here, not in register_health_checks: the Celery app does
-    # not exist until this hook builds it, and the check must follow later
-    # settings changes rather than pinning the boot-time instance.
-    from simple_module_core.web.health import HealthCheck
-
-    from background_tasks.core.health import CHECK_REDIS, build_redis_check
-
-    app.state.sm.health_registry.add(
-        HealthCheck(
-            name=CHECK_REDIS,
-            check=build_redis_check(app),
-            module=module_name,
-            # On demand only, like the mailer and storage checks. An
-            # earlier version had this on the readiness probe, reasoning
-            # that Redis is infrastructure this app owns rather than a
-            # third party. That conflates two different questions: whether
-            # this process can serve requests, and whether the system is
-            # fully functional. Failing readiness pulls the web tier out of
-            # the load balancer, turning "background jobs are backed up"
-            # into "the site is down" — and it made /health/ready report
-            # unhealthy on every deployment without Redis, which CI caught.
-            # The wizard's connection step and the settings screen's "Test
-            # connection" both run it explicitly, which is what it is for.
-            probe=False,
+    _push_default_app(celery)
+    try:
+        # Let signal handlers hop onto the API loop to publish events.
+        # In a standalone worker process this bind never runs, so signals
+        # stay a silent no-op — that's the documented cross-process limit.
+        bind_event_bus(app.state.sm.event_bus, asyncio.get_running_loop())
+        install_durable_transport(app)
+        install_log_sink(services.settings)
+        logger.info(
+            "BackgroundTasks: Celery app ready (broker=%s, queue=%s)",
+            redact(services.settings.broker_url),
+            services.settings.task_default_queue,
         )
-    )
+
+        await start_invalidation_transport(app)
+
+        # Registered here, not in register_health_checks: the Celery app does
+        # not exist until this hook builds it, and the check must follow later
+        # settings changes rather than pinning the boot-time instance.
+        from simple_module_core.web.health import HealthCheck
+
+        from background_tasks.core.health import CHECK_REDIS, build_redis_check
+
+        app.state.sm.health_registry.add(
+            HealthCheck(
+                name=CHECK_REDIS,
+                check=build_redis_check(app),
+                module=module_name,
+                # On demand only, like the mailer and storage checks. An
+                # earlier version had this on the readiness probe, reasoning
+                # that Redis is infrastructure this app owns rather than a
+                # third party. That conflates two different questions: whether
+                # this process can serve requests, and whether the system is
+                # fully functional. Failing readiness pulls the web tier out of
+                # the load balancer, turning "background jobs are backed up"
+                # into "the site is down" — and it made /health/ready report
+                # unhealthy on every deployment without Redis, which CI caught.
+                # The wizard's connection step and the settings screen's "Test
+                # connection" both run it explicitly, which is what it is for.
+                probe=False,
+            )
+        )
+    except Exception:
+        _pop_default_app(celery)
+        services.celery = None
+        celery.close()
+        raise
 
 
 def install_durable_transport(app: FastAPI) -> None:
@@ -207,11 +242,7 @@ async def shutdown(app: FastAPI) -> None:
         await services.invalidation_transport.stop()
         services.invalidation_transport = None
     if services.celery is not None:
-        from celery import _state
-
-        if _state.default_app is services.celery:
-            _state.set_default_app(services.previous_default_celery)
-        services.previous_default_celery = None
+        _pop_default_app(services.celery)
         services.celery.close()
     unbind_event_bus()
     # Before the engine goes: the final flush still needs it.
