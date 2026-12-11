@@ -313,13 +313,15 @@ frozen and the message copies its attachments into a tuple.
 
 SMTP sends each regular file (`content_id=None`) as a MIME attachment in
 `multipart/mixed`, alongside plain text and optional HTML. Set `content_id`
-(nonempty ASCII with no `<`, `>`, whitespace, or control characters) to embed
-an inline asset referenced from HTML as `<img src="cid:...">`: SMTP places
-inline attachments in a `multipart/related` part beside the HTML body with
-`Content-ID: <id>` and `Content-Disposition: inline`, keeping regular
-attachments in `multipart/mixed`. Console and fallback senders log each
-filename, byte count, and optional `cid:` identifier, never attachment content,
-even when body logging is enabled.
+(1–255 ASCII characters with no `<`, `>`, whitespace, or control characters;
+unique per message) to embed an inline asset referenced from HTML as
+`<img src="cid:...">`: when the message has an HTML body, SMTP places inline
+attachments in a `multipart/related; type="text/html"` part beside the HTML
+body with `Content-ID: <id>` and `Content-Disposition: inline`, keeping regular
+attachments in `multipart/mixed`; for text-only messages, inline attachments
+are emitted as `inline` parts with `Content-ID: <id>` under `multipart/mixed`.
+Console and fallback senders log each filename, byte count, and optional `cid:`
+identifier, never attachment content, even when body logging is enabled.
 
 For durable delivery, put the message in a dataclass domain event and publish
 with `bus.publish_durable(event, db)` in the transaction. The existing outbox

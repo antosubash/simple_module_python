@@ -14,9 +14,7 @@ handler has only its database session to go on (GH #496).
 
 from __future__ import annotations
 
-import base64
 import logging
-import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from email.errors import HeaderParseError
@@ -24,83 +22,36 @@ from email.headerregistry import Address, Group
 from email.message import EmailMessage
 from typing import Annotated, Any, Protocol, runtime_checkable
 
-from pydantic import BeforeValidator, ConfigDict, field_serializer, field_validator
-from sqlmodel import SQLModel
+from pydantic import BeforeValidator
 
+from simple_module_core.mailer._mail_attachments import (
+    MAX_ATTACHMENT_BYTES,
+    MAX_CONTENT_ID_LENGTH,
+    MailAttachment,
+    validate_unique_content_ids,
+)
 from simple_module_core.mailer._mail_headers import parse_mailbox, validate_mail_headers
 
 logger = logging.getLogger("simple_module.mail")
 
-MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
-_MEDIA_TYPE = re.compile(
-    r"[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}"
-)
-
-
-class MailAttachment(SQLModel):
-    """An attached file; content is bytes in Python and base64 in durable JSON."""
-
-    model_config = ConfigDict(frozen=True)  # ty: ignore[invalid-assignment]
-
-    filename: str
-    content_type: str
-    content: bytes
-    content_id: str | None = None
-
-    @field_validator("filename")
-    @classmethod
-    def validate_filename(cls, value: str) -> str:
-        if (
-            not value
-            or value in {".", ".."}
-            or any(c in value for c in "/\\")
-            or any(ord(c) < 32 or ord(c) == 127 for c in value)
-        ):
-            raise ValueError(
-                "attachment filename must be nonempty with no path separators or control characters"
-            )
-        return value
-
-    @field_validator("content_type")
-    @classmethod
-    def validate_content_type(cls, value: str) -> str:
-        if not _MEDIA_TYPE.fullmatch(value):
-            raise ValueError(
-                "attachment content_type must be a valid type/subtype without parameters"
-            )
-        if value.split("/", 1)[0].lower() in {"message", "multipart"}:
-            raise ValueError(
-                "attachment structured MIME types (message/*, multipart/*) are not supported"
-            )
-        return value
-
-    @field_validator("content_id")
-    @classmethod
-    def validate_content_id(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        if (
-            not value
-            or not value.isascii()
-            or any(c in value for c in "<>")
-            or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value)
-        ):
-            raise ValueError(
-                "attachment content_id must be nonempty ASCII with no angle brackets, "
-                "whitespace, or control characters"
-            )
-        return value
-
-    @field_validator("content", mode="before")
-    @classmethod
-    def decode_content(cls, value: Any) -> Any:
-        if isinstance(value, str):
-            return base64.b64decode(value, validate=True)
-        return value
-
-    @field_serializer("content", when_used="json")
-    def encode_content(self, value: bytes) -> str:
-        return base64.b64encode(value).decode("ascii")
+__all__ = [
+    "MAX_ATTACHMENT_BYTES",
+    "MAX_CONTENT_ID_LENGTH",
+    "ConsoleMailSender",
+    "MailAttachment",
+    "MailMessage",
+    "MailSender",
+    "MailSenderResolver",
+    "current_mail_sender",
+    "install_default_mail_sender",
+    "install_mail_resolver",
+    "install_mail_sender",
+    "mail_transport_installed",
+    "reset_mail_sender",
+    "resolve_mail_sender",
+    "smtp_address_header",
+    "validate_mail_headers",
+]
 
 
 def _check_encoded_attachment_size(value: Any) -> Any:
@@ -179,6 +130,7 @@ class MailMessage:
             _validate_reply_to(self.reply_to)
             smtp_address_header(self.reply_to)
         object.__setattr__(self, "attachments", tuple(self.attachments))
+        validate_unique_content_ids(self.attachments)
         if sum(len(item.content) for item in self.attachments) > MAX_ATTACHMENT_BYTES:
             raise ValueError(
                 f"attachment total size must not exceed {MAX_ATTACHMENT_BYTES} bytes (10 MiB)"
@@ -202,7 +154,8 @@ class ConsoleMailSender:
     reset or invite link. The fallback used when no transport is installed
     passes ``include_body=False``: those bodies carry one-time tokens and must
     not end up in a production log just because mail was never configured.
-    Attachments are logged only as filenames and byte counts in either mode.
+    Attachments are logged only as filenames, byte counts, and optional ``cid:``
+    identifiers in either mode.
     """
 
     delivers_email = False

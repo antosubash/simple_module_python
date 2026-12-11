@@ -18,12 +18,8 @@ class RegistrationConfirmed(Event):
     message: MailMessage
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-@pytest.mark.parametrize("legacy_reply_to", [False, True])
-@pytest.mark.parametrize("legacy_headers", [False, True])
-async def test_outbox_delivers_attachments_and_legacy_payload(
-    db_session, db_state, captured_mail, monkeypatch, legacy, legacy_reply_to, legacy_headers
-) -> None:
+@pytest.fixture
+def outbox_bus(monkeypatch) -> EventBus:
     bus = EventBus()
 
     async def deliver(event: RegistrationConfirmed, ctx: DurableContext) -> None:
@@ -33,6 +29,15 @@ async def test_outbox_delivers_attachments_and_legacy_payload(
     transport = WorkerOutboxTransport()
     monkeypatch.setattr(transport, "schedule", lambda db, ids: None)
     bus.durable_transport = transport
+    return bus
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("legacy_reply_to", [False, True])
+@pytest.mark.parametrize("legacy_headers", [False, True])
+async def test_outbox_delivers_attachments_and_legacy_payload(
+    db_session, db_state, captured_mail, outbox_bus, legacy, legacy_reply_to, legacy_headers
+) -> None:
     attachments = (
         []
         if legacy
@@ -44,7 +49,7 @@ async def test_outbox_delivers_attachments_and_legacy_payload(
             )
         ]
     )
-    await bus.publish_durable(
+    await outbox_bus.publish_durable(
         RegistrationConfirmed(
             MailMessage(
                 "a@test",
@@ -75,7 +80,7 @@ async def test_outbox_delivers_attachments_and_legacy_payload(
         assert isinstance(row.payload["message"]["attachments"][0]["content"], str)
     await db_session.commit()
     result = await dispatch(
-        db_state.session_factory, bus, OutboxPolicy(max_attempts=8, lease_seconds=300)
+        db_state.session_factory, outbox_bus, OutboxPolicy(max_attempts=8, lease_seconds=300)
     )
     assert result.delivered == 1
     message = captured_mail.to("a@test")[0]
@@ -91,18 +96,9 @@ async def test_outbox_delivers_attachments_and_legacy_payload(
 
 
 async def test_outbox_preserves_inline_attachment_content_id(
-    db_session, db_state, captured_mail, monkeypatch
+    db_session, db_state, captured_mail, outbox_bus
 ) -> None:
-    bus = EventBus()
-
-    async def deliver(event: RegistrationConfirmed, ctx: DurableContext) -> None:
-        await (await resolve_mail_sender(ctx.db)).send(event.message)
-
-    bus.subscribe_durable(RegistrationConfirmed, deliver, name="mail-inline-cid-test")
-    transport = WorkerOutboxTransport()
-    monkeypatch.setattr(transport, "schedule", lambda db, ids: None)
-    bus.durable_transport = transport
-    await bus.publish_durable(
+    await outbox_bus.publish_durable(
         RegistrationConfirmed(
             MailMessage(
                 "a@test",
@@ -132,7 +128,7 @@ async def test_outbox_preserves_inline_attachment_content_id(
     await db_session.commit()
 
     result = await dispatch(
-        db_state.session_factory, bus, OutboxPolicy(max_attempts=8, lease_seconds=300)
+        db_state.session_factory, outbox_bus, OutboxPolicy(max_attempts=8, lease_seconds=300)
     )
     assert result.delivered == 1
     message = captured_mail.to("a@test")[0]

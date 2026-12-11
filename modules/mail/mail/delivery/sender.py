@@ -83,31 +83,28 @@ class SmtpMailSender:
             if message.html:
                 email.add_alternative(message.html, subtype="html")
 
-        inline_attachments = [a for a in message.attachments if a.content_id is not None]
-        regular_attachments = [a for a in message.attachments if a.content_id is None]
+        inline_attachments = []
+        regular_attachments = []
+        for attachment in message.attachments:
+            if attachment.content_id is not None:
+                inline_attachments.append(attachment)
+            else:
+                regular_attachments.append(attachment)
         if inline_attachments:
             html_part = email.get_body(("html",))
+            add_inline = html_part.add_related if html_part is not None else email.add_attachment
             for attachment in inline_attachments:
                 maintype, subtype = attachment.content_type.split("/")
-                cid = f"<{attachment.content_id}>"
-                if html_part is not None:
-                    html_part.add_related(
-                        attachment.content,
-                        maintype=maintype,
-                        subtype=subtype,
-                        cid=cid,
-                        disposition="inline",
-                        filename=attachment.filename,
-                    )
-                else:
-                    email.add_attachment(
-                        attachment.content,
-                        maintype=maintype,
-                        subtype=subtype,
-                        cid=cid,
-                        disposition="inline",
-                        filename=attachment.filename,
-                    )
+                add_inline(
+                    attachment.content,
+                    maintype=maintype,
+                    subtype=subtype,
+                    cid=f"<{attachment.content_id}>",
+                    disposition="inline",
+                    filename=attachment.filename,
+                )
+            if html_part is not None:
+                html_part.set_param("type", "text/html")
         for attachment in regular_attachments:
             maintype, subtype = attachment.content_type.split("/")
             email.add_attachment(

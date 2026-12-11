@@ -23,7 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- Mail: optional `MailAttachment.content_id` for inline (`cid:`) image attachments. `SmtpMailSender` places inline attachments in a `multipart/related` part alongside the HTML body with `Content-ID: <id>` and `Content-Disposition: inline` while keeping regular attachments in `multipart/mixed`, `ConsoleMailSender` logs the `cid:` metadata without content, and durable outbox payloads round-trip `content_id` with backward-compatible defaults (#1421).
+- Mail: optional `MailAttachment.content_id` (1–255 ASCII chars, unique per message) for inline (`cid:`) image attachments. `SmtpMailSender` places inline attachments in a `multipart/related; type="text/html"` part alongside the HTML body with `Content-ID: <id>` and `Content-Disposition: inline` (or inline under `multipart/mixed` for text-only messages) while keeping regular attachments in `multipart/mixed`, `ConsoleMailSender` logs the `cid:` metadata without content, and durable outbox payloads round-trip `content_id` with backward-compatible defaults (#1421).
 
 ### Changed
 
