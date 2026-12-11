@@ -158,11 +158,17 @@ async def test_revoked_session_cookie_rejected_while_writer_holds_sqlite_lock(
             assert loaded.email == "revoked@example.com"
             assert "user" in loaded.roles
 
-            # Tenant membership side read also succeeds under writer contention.
+            # Tenant membership, slug, and service-key lookups succeed under writer contention.
+            from starlette.requests import Request
+            from tenants.resolution.host_resolver import _read_slug
             from tenants.resolution.resolver import _read_memberships
+            from tenants.resolution.token_tenant import _service_tenant
 
             memberships = await _read_memberships(app, str(user.id))
             assert isinstance(memberships, list)
+            assert await _read_slug(app, "nonexistent-slug") is None
+            req = Request({"type": "http", "app": app, "headers": []})
+            assert await _service_tenant(req, "nonexistent-tenant") is None
             await writer.rollback()
     finally:
         clear_session_version_cache()

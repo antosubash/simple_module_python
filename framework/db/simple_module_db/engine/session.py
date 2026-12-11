@@ -168,7 +168,11 @@ def init_db(
     )
 
 
-_SQLITE_TRUTHY = frozenset({"1", "true", "yes", "on"})
+def _sqlite_uri_bool(value: str | None) -> bool:
+    if not value:
+        return False
+    low = value.lower()
+    return low in ("true", "yes", "on") or (low.isdigit() and int(low) != 0)
 
 
 def _sqlite_url_flags(database_url: str) -> tuple[bool, bool, bool]:
@@ -181,16 +185,16 @@ def _sqlite_url_flags(database_url: str) -> tuple[bool, bool, bool]:
     uri_mode = bool(asbool(raw_uri[-1] if isinstance(raw_uri, tuple) else raw_uri))
     if not (uri_mode and db_path.startswith("file:")):
         return True, False, False
-    query = {
-        k.lower(): {v.lower() for v in (vs if isinstance(vs, tuple) else (vs,))}
-        for k, vs in parsed.query.items()
-    }
-    if db_path == "file::memory:" or "memory" in query.get("mode", set()):
+
+    def _param(key: str) -> str | None:
+        val = parsed.query.get(key)
+        return val[0] if isinstance(val, tuple) and val else (val if isinstance(val, str) else None)
+
+    mode = _param("mode")
+    if db_path == "file::memory:" or mode == "memory":
         return False, False, False
-    is_read_only = "ro" in query.get("mode", set()) or bool(
-        query.get("immutable", set()) & _SQLITE_TRUTHY
-    )
-    return True, is_read_only, "shared" in query.get("cache", set())
+    is_read_only = mode == "ro" or _sqlite_uri_bool(_param("immutable"))
+    return True, is_read_only, _param("cache") == "shared"
 
 
 def _ensure_wal(cursor, timeout_ms: int = 5000) -> None:

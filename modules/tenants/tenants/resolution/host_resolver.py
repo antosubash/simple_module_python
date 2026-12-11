@@ -27,6 +27,7 @@ from fastapi import FastAPI
 from simple_module_core.eventing.invalidation import Invalidation, InvalidationBus
 from simple_module_core.modules.app_state import get_public_routes, get_services
 from simple_module_core.runtime.singleflight import MISS, Miss, fill
+from simple_module_db import committed_read_session
 from sqlalchemy import select
 from starlette.requests import Request
 
@@ -119,7 +120,7 @@ async def tenant_for_slug(app: FastAPI, slug: str) -> tuple[str, str] | None:
 
 
 async def _read_slug(app: FastAPI, slug: str) -> tuple[str, str] | None:
-    async with app.state.sm.db.session_factory() as db:
+    async with committed_read_session(app) as db:
         row = (
             await db.execute(select(Tenant.id, Tenant.status).where(Tenant.slug == slug))
         ).first()
