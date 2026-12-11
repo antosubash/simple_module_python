@@ -111,6 +111,7 @@ def test_shared_runner_builds_celery_from_db_settings(db_url, tmp_path, monkeypa
     from background_tasks.executions import tenant_context
     from background_tasks.worker import celery_app, principals
     from background_tasks.worker.runner import build_runner_celery
+    from celery import _state
     from simple_module_core.runtime import leases
     from simple_module_db.engine.leases import DbLeaseBackend
     from simple_module_hosting.config.installation import load_installation_id
@@ -127,6 +128,8 @@ def test_shared_runner_builds_celery_from_db_settings(db_url, tmp_path, monkeypa
     monkeypatch.delenv("SM_BG_TASKS_INVALIDATION_CHANNEL", raising=False)
 
     # The runner sets process-wide state; don't leak it into later tests.
+    prev_default = _state.default_app
+    prev_current = _state._tls.current_app
     for name in ("_host_settings", "_app_registry", "_revision"):
         monkeypatch.setattr(principals, name, getattr(principals, name))
     monkeypatch.setattr(tenant_context, "_default_tenant", tenant_context._default_tenant)
@@ -139,14 +142,22 @@ def test_shared_runner_builds_celery_from_db_settings(db_url, tmp_path, monkeypa
     monkeypatch.delenv("SM_BG_TASKS_TASK_DEFAULT_QUEUE", raising=False)
     monkeypatch.delenv("SM_REDIS_URL", raising=False)
 
-    celery = build_runner_celery()
+    celery = None
+    try:
+        celery = build_runner_celery()
 
-    assert celery.conf.task_default_queue == "from-db"
-    identity = load_installation_id(db_url.replace("sqlite://", "sqlite+aiosqlite://"))
-    assert identity
-    assert configs[0].invalidation_channel == f"simple_module.invalidation.{identity}"
-    # GH #539: task bodies share the web process's leases (no Redis here: the table).
-    assert isinstance(leases.get_leases(), DbLeaseBackend)
+        assert celery.conf.task_default_queue == "from-db"
+        assert _state.default_app is celery
+        identity = load_installation_id(db_url.replace("sqlite://", "sqlite+aiosqlite://"))
+        assert identity
+        assert configs[0].invalidation_channel == f"simple_module.invalidation.{identity}"
+        # GH #539: task bodies share the web process's leases (no Redis here: the table).
+        assert isinstance(leases.get_leases(), DbLeaseBackend)
+    finally:
+        _state.set_default_app(prev_default)
+        _state._set_current_app(prev_current)
+        if celery is not None:
+            celery.close()
 
 
 def _forget_after_test(monkeypatch, *names: str) -> None:
