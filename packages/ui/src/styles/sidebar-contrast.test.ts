@@ -166,6 +166,11 @@ it('keeps light primary buttons and active sidebar text at AA, including button 
       tokens.get('--sidebar-primary') as number,
     ),
   ).toBeGreaterThanOrEqual(4.5);
+  // Dark mode primary pill & inverted active sidebar badge (--primary on --primary-foreground)
+  const darkTokens = await themeTokens('.dark');
+  expect(
+    ratio(darkTokens.get('--primary-foreground') as number, darkTokens.get('--primary') as number),
+  ).toBeGreaterThanOrEqual(4.5);
 });
 
 it('keeps dark primary text at AA on settings surfaces, including selected rows (#1184)', async () => {

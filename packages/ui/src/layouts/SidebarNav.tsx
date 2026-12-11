@@ -3,6 +3,7 @@ import { keys, useT } from '@simple-module-py/i18n';
 import { ChevronDown } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { NavIcon } from '../components/NavIcon';
+import { Badge } from '../components/ui/badge';
 import { flattenMenu, formatBadgeCount, resolveMenuBadgeCount } from '../lib/menu';
 import { isPostMenuItem, type MenuGroupInfo, type MenuItem } from '../types';
 import { AdminSectionLink } from './AdminSectionLink';
@@ -67,16 +68,14 @@ function NavItem({ item, active, theme, pageProps, onNavigate }: NavItemProps) {
         <NavIcon name={entry.icon} className="hidden lg:block w-5 h-5 shrink-0" />
         <span className="truncate">{entry.label}</span>
         {badgeCount !== null && (
-          <span
+          <Badge
             data-slot="menu-badge"
-            className={`ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${
-              isEntryActive
-                ? 'bg-primary-foreground/20 text-primary-foreground'
-                : 'bg-primary text-primary-foreground'
+            className={`ml-auto min-w-5 px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${
+              isEntryActive ? 'bg-primary-foreground text-primary' : ''
             }`}
           >
             {formatBadgeCount(badgeCount)}
-          </span>
+          </Badge>
         )}
       </Link>
     );

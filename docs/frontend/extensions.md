@@ -64,7 +64,7 @@ The component receives the slot's typed props:
 | --- | --- | --- | --- |
 | `slots.usersEditPanels` | `users.edit.panels` | `{ userId: string }` | Users edit card grid, before the danger zone |
 | `slots.tenantsSettingsSections` | `tenants.settings.sections` | `{ tenant: { id, name, slug } }` (all strings) | After the active tenant's settings |
-| `slots.topbarActions` | `topbar.actions` | `{ surface?: 'desktop' \| 'mobile' }` | `AppTopbar` before `LocaleSwitcher`, and `MobileBar` right-hand actions |
+| `slots.topbarActions` | `topbar.actions` | `{ surface?: 'desktop' \| 'mobile' }` | `AppTopbar` before `LocaleSwitcher`, and `MobileBar` right-hand actions (only the active surface mounts; keep mobile contributions compact or return `null`) |
 
 Lower `order` values render first; omitted order is zero. Ties preserve
 registration order. An empty slot adds no markup. Contributions own their card or

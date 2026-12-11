@@ -150,9 +150,11 @@ registry.add(
 
 When the resolved shared prop is a positive integer, the sidebar renders a
 compact count pill beside the item label (capped at `99+` for values above 99).
-Zero, negative, non-integer, or missing values render no badge. `badge_prop`
-works on top-level and nested child entries alike, and hosts can set or clear
-it through `registry.override(..., badge_prop=...)` (pass `""` to clear).
+Each path segment must be an own property of a non-array object (array indices
+and inherited prototype keys are ignored). Zero, negative, non-integer, or
+missing values render no badge. `badge_prop` works on top-level and nested child
+entries alike, and hosts can set or clear it through
+`registry.override(..., badge_prop=...)` (pass `""` to clear).
 
 ## Collapsing
 

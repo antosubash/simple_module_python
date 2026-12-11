@@ -8,6 +8,7 @@ import { Slot, slots } from '../extensions';
 import { initials } from '../lib/initials';
 import type { SidebarTheme } from './sidebar-theme';
 import { SIDEBAR_ICON_FOCUS } from './sidebar-theme';
+import { useIsDesktop } from './useDrawerA11y';
 
 interface MobileBarProps {
   theme: SidebarTheme;
@@ -62,6 +63,7 @@ export function MobileBar({
   keepMenuTrigger = false,
 }: MobileBarProps): React.ReactElement {
   const { t } = useT();
+  const isDesktop = useIsDesktop();
   const chrome = usePageChrome(currentUrl);
   const action = chrome?.mobileAction;
 
@@ -103,7 +105,7 @@ export function MobileBar({
       </span>
 
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        <Slot name={slots.topbarActions} props={{ surface: 'mobile' }} />
+        {isDesktop !== true && <Slot name={slots.topbarActions} props={{ surface: 'mobile' }} />}
         {action ? (
           <ActionSlot action={action} />
         ) : (

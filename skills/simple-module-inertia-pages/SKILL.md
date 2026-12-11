@@ -39,6 +39,7 @@ already; existing hosts need the wiring described in the frontend extension docs
 - `registry.registerSlot(slots.usersEditPanels, { id, order, permission, component })`
   supplies a panel receiving `{ userId: string }`.
 - `slots.tenantsSettingsSections` supplies a section receiving `{ tenant: { id, name, slug } }`.
+- `slots.topbarActions` supplies an action control in `AppTopbar` and `MobileBar`, receiving `{ surface?: 'desktop' | 'mobile' }` (only the active surface mounts; keep mobile contributions compact or return `null`).
 - Lower order renders first, default zero; ties keep registration order. IDs are
   unique per slot. Set `fallback` to a skeleton matching a lazy panel's dimensions.
   Optional permission checks use the current shared auth props

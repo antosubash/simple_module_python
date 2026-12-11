@@ -113,11 +113,13 @@ describe('SidebarNav badges', () => {
     renderNav([parent], parent);
 
     const parentBadge = within(screen.getByRole('link', { name: /Inbox/ })).getByText('9');
-    expect(parentBadge.className).toContain('bg-primary-foreground/20');
+    expect(parentBadge.className).toContain('bg-primary-foreground');
+    expect(parentBadge.className).toContain('text-primary');
 
     const childBadge = within(screen.getByRole('link', { name: /Alerts/ })).getByText('3');
     expect(childBadge.className).toContain('bg-primary');
-    expect(childBadge.className).not.toContain('bg-primary-foreground/20');
+    expect(childBadge.className).toContain('text-primary-foreground');
+    expect(childBadge.className).not.toContain('bg-primary-foreground');
   });
 
   test('keeps nested child badge hidden while parent is collapsed and shows it when expanded', () => {
