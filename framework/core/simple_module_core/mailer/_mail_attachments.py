@@ -16,6 +16,7 @@ MAX_CONTENT_ID_LENGTH = 255
 _MEDIA_TYPE = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}"
 )
+_ENCODED_WORD = re.compile(r"=\?[^?]+\?[bBqQ]\?[^?]*\?=")
 
 
 class MailAttachment(SQLModel):
@@ -66,10 +67,11 @@ class MailAttachment(SQLModel):
             or not value.isascii()
             or any(c in value for c in "<>")
             or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value)
+            or _ENCODED_WORD.search(value)
         ):
             raise ValueError(
                 f"attachment content_id must be 1-{MAX_CONTENT_ID_LENGTH} ASCII characters "
-                "with no angle brackets, whitespace, or control characters"
+                "with no angle brackets, whitespace, control characters, or encoded words"
             )
         return value
 

@@ -236,3 +236,32 @@ async def test_smtp_max_length_content_id_stays_unencoded_on_wire(monkeypatch) -
     assert b"=?" not in wire
     email = _parse(wire)
     assert list(email.iter_parts())[1]["Content-ID"] == f"<{cid}>"
+
+
+async def test_smtp_empty_text_html_without_inline_keeps_alternative(monkeypatch) -> None:
+    send = AsyncMock()
+    monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
+    await _smtp().send(
+        MailMessage(
+            "to@test",
+            "Hi",
+            "",
+            html="<p>Body</p>",
+            attachments=[
+                MailAttachment(
+                    filename="doc.pdf",
+                    content_type="application/pdf",
+                    content=b"%PDF-1.4",
+                )
+            ],
+        )
+    )
+    email = _parse(send.call_args.args[2])
+    assert email.get_content_type() == "multipart/mixed"
+    mixed_parts = list(email.iter_parts())
+    assert [p.get_content_type() for p in mixed_parts] == [
+        "multipart/alternative",
+        "application/pdf",
+    ]
+    alt_parts = list(mixed_parts[0].iter_parts())
+    assert [p.get_content_type() for p in alt_parts] == ["text/plain", "text/html"]

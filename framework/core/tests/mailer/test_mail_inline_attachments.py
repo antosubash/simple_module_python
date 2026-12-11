@@ -44,6 +44,8 @@ def test_valid_content_ids(content_id) -> None:
         "map\x00id",
         "map\x7fid",
         "m\u00e4p",
+        "=?us-ascii?Q?map?=",
+        "=?utf-8?b?bWFw?=",
         "a" * (mail.MAX_CONTENT_ID_LENGTH + 1),
     ],
 )
