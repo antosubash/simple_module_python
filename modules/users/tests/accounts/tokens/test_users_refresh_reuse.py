@@ -36,6 +36,17 @@ async def test_users_refresh_reuse_revokes_descendants_only(anon_client, users_a
 
 
 async def test_users_concurrent_refresh_has_one_winner(monkeypatch, tmp_path):
+    # Opt out of BEGIN IMMEDIATE so the two-party barrier can overlap both
+    # stale token reads before either request burns the refresh token.
+    from simple_module_db.engine import session as db_session_mod
+    from simple_module_hosting.boot import _app_boot
+
+    real_init_db = db_session_mod.init_db
+    monkeypatch.setattr(
+        _app_boot,
+        "init_db",
+        lambda *args, **kwargs: real_init_db(*args, sqlite_begin_immediate=False, **kwargs),
+    )
     # Separate connections: an in-memory SQLite StaticPool shares a transaction.
     app, lifespan = await _build_users_app(
         monkeypatch,

@@ -39,19 +39,16 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
 
+from background_tasks.executions._celery_publish import (
+    LazyCurrentApp,
+    is_non_eager_celery,
+    publish_bounded,
+    resolve_publish_target,
+    use_current_app,
+)
 from background_tasks.executions.context_propagation import bind_current_context
 
-
-class _LazyCurrentApp:
-    """``celery.current_app``, imported on first use so importing this module stays light."""
-
-    def __getattr__(self, name: str) -> Any:
-        from celery import current_app as _current_app
-
-        return getattr(_current_app, name)
-
-
-current_app: Any = _LazyCurrentApp()
+current_app: Any = LazyCurrentApp()
 
 logger = logging.getLogger(__name__)
 
@@ -68,66 +65,6 @@ _publish_executor = ThreadPoolExecutor(
 )
 _publish_slots = threading.Semaphore(_PUBLISH_MAX_INFLIGHT)
 _bg_publish_tasks: set[asyncio.Task[None]] = set()
-
-
-def _celery_app_for(task: Any) -> Any:
-    return current_app if isinstance(task, str) else getattr(task, "app", None)
-
-
-def _is_non_eager_celery(celery_app: Any) -> bool:
-    """True for a real Celery app publishing to a broker (not eager / mock)."""
-    conf = getattr(celery_app, "conf", None)
-    eager = getattr(conf, "task_always_eager", None)
-    return (
-        isinstance(eager, bool)
-        and not eager
-        and callable(getattr(celery_app, "connection_for_write", None))
-    )
-
-
-def _bounded_transport_options(celery_app: Any, timeout: float) -> dict[str, Any]:
-    conf = getattr(celery_app, "conf", None)
-    existing = getattr(conf, "broker_transport_options", None)
-    opts: dict[str, Any] = dict(existing) if isinstance(existing, dict) else {}
-    opts["max_retries"] = 0
-    broker_url = getattr(conf, "broker_url", None) or ""
-    if isinstance(broker_url, str) and broker_url.startswith(("redis://", "rediss://")):
-        opts["socket_connect_timeout"] = min(
-            float(opts.get("socket_connect_timeout", timeout)), timeout
-        )
-        opts["socket_timeout"] = min(float(opts.get("socket_timeout", timeout)), timeout)
-    return opts
-
-
-def _publish_bounded(
-    celery_app: Any,
-    task: Any,
-    args: tuple[Any, ...],
-    kwargs: dict[str, Any],
-    task_id: str,
-    timeout: float,
-) -> None:
-    opts = _bounded_transport_options(celery_app, timeout)
-    with celery_app.connection_for_write(connect_timeout=timeout, transport_options=opts) as conn:
-        if isinstance(task, str):
-            celery_app.send_task(
-                task,
-                args=list(args),
-                kwargs=kwargs,
-                task_id=task_id,
-                connection=conn,
-                retry=False,
-                ignore_result=True,
-            )
-        else:
-            task.apply_async(
-                args=args,
-                kwargs=kwargs,
-                task_id=task_id,
-                connection=conn,
-                retry=False,
-                ignore_result=True,
-            )
 
 
 def _run_batch_guarded(batch: Sequence[Publish]) -> None:
@@ -178,16 +115,22 @@ def enqueue_after_commit(db: AsyncSession | Session, task: Any, *args: Any, **kw
     for that request's tenant even when the commit happens elsewhere.
     """
     task_id = str(uuid.uuid4())
-    celery_app = _celery_app_for(task)
-    non_eager = _is_non_eager_celery(celery_app)
+    resolved_task, celery_app = resolve_publish_target(task, current_app_ref=current_app)
+    non_eager = is_non_eager_celery(celery_app)
 
     def publish() -> None:
         if non_eager:
-            _publish_bounded(celery_app, task, args, kwargs, task_id, PUBLISH_TIMEOUT_SECONDS)
-        elif isinstance(task, str):
-            current_app.send_task(task, args=list(args), kwargs=kwargs, task_id=task_id)
+            publish_bounded(
+                celery_app, resolved_task, args, kwargs, task_id, PUBLISH_TIMEOUT_SECONDS
+            )
         else:
-            task.apply_async(args=args, kwargs=kwargs, task_id=task_id)
+            with use_current_app(celery_app):
+                if isinstance(resolved_task, str):
+                    celery_app.send_task(
+                        resolved_task, args=list(args), kwargs=kwargs, task_id=task_id
+                    )
+                else:
+                    resolved_task.apply_async(args=args, kwargs=kwargs, task_id=task_id)
 
     after_commit(
         db,

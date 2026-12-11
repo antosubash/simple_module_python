@@ -26,7 +26,7 @@ from simple_module_core.access.tenancy import is_tenant_role
 from simple_module_core.eventing.invalidation import Invalidation, InvalidationBus
 from simple_module_core.modules.app_state import get_services
 from simple_module_core.runtime.singleflight import MISS, SingleFlight, fill
-from simple_module_db import is_valid_tenant_id
+from simple_module_db import committed_read_session, is_valid_tenant_id
 from simple_module_hosting.pipeline.middleware import TenantResolution
 from starlette.requests import Request
 
@@ -123,7 +123,7 @@ async def memberships_for(app: FastAPI, user_id: str) -> list[MyTenantView]:
 
 
 async def _read_memberships(app: FastAPI, user_id: str) -> list[MyTenantView]:
-    async with app.state.sm.db.session_factory() as db:
+    async with committed_read_session(app) as db:
         rows = await TenantService(db).list_for_user(user_id)
     return [
         MyTenantView(

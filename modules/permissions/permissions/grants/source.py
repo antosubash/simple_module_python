@@ -25,6 +25,7 @@ from cachetools import TTLCache
 from simple_module_core.eventing.invalidation import Invalidation
 from simple_module_core.modules.app_state import get_services
 from simple_module_core.runtime.singleflight import MISS, SingleFlight, fill
+from simple_module_db.engine.independent import committed_read_session
 
 from permissions.contracts.invalidation import USER_GRANTS_CHANNEL as CHANNEL
 
@@ -101,7 +102,7 @@ async def direct_grant_source(request: Request, user: Any) -> frozenset[str]:
         async def read() -> frozenset[str]:
             from permissions.grants.principal import direct_grants_for
 
-            async with request.app.state.sm.db.session_factory() as db:
+            async with committed_read_session(request.app) as db:
                 return await direct_grants_for(db, user)
 
         def store(keys: frozenset[str]) -> None:

@@ -21,6 +21,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Mail: optional `MailAttachment.content_id` (1–255 ASCII chars, unique per message) for inline (`cid:`) image attachments. `SmtpMailSender` places inline attachments in a `multipart/related; type="text/html"` part alongside the HTML body with `Content-ID: <id>` and `Content-Disposition: inline` (or inline under `multipart/mixed` for text-only messages) while keeping regular attachments in `multipart/mixed`, `ConsoleMailSender` logs the `cid:` metadata without content, and durable outbox payloads round-trip `content_id` with backward-compatible defaults (#1421).
+
 ### Changed
 
 - Menus: `get_for_user` resolves each menu group once per render and computes ad-hoc group order in one pass, and `MenuRegistry.groups()` caches its sorted list (cleared by `add_group` / `override_group`). Menu rendering benchmarks are about 2.7× faster at ~70 items and 7× faster at ~470 items (#1400).
@@ -28,6 +32,8 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - Hosting: `RedisWindowStore.from_url` now uses `BlockingConnectionPool` with a bounded default 0.5s wait (and optional `max_connections`/`pool_timeout`), and treats local pool saturation (`MaxConnectionsError` or `"No connection available."`) as a single-request per-worker fallback without tripping the 5-second Redis outage circuit breaker (#1422).
+- DB: file-backed SQLite engines now disable pysqlite's implicit deferred transactions (`isolation_level = None`) and emit `BEGIN IMMEDIATE` on transaction start by default (`init_db(..., sqlite_begin_immediate=True)`), so read-then-write transactions wait on `busy_timeout` instead of failing immediately with `SQLITE_BUSY_SNAPSHOT` ("database is locked") when another writer commits between the read and write; read-only `AUTOCOMMIT` sessions skip `BEGIN IMMEDIATE` and `:memory:` / `StaticPool` engines retain deferred transactions (#1407).
+- Background tasks: `enqueue_after_commit` now captures the caller thread's effective Celery app, unwraps `@shared_task` proxies, clones unbound `Signature`s so cached dispatch state stays per-enqueue without mutating caller-owned signatures or canvas children, and binds that app on the publishing thread, while host lifecycle installs and restores (and the worker runner installs for the worker process lifetime) the configured app as Celery's process-wide default — preventing publishes from falling back to Celery's unconfigured `amqp://localhost` default app or routing `@shared_task` messages to the `celery` queue (#1401, #1419).
 - Users: `oauth_oidc_entra_require_member_claim` no longer silently does nothing without an issuer allowlist. Saving it now fails unless `oauth_oidc_allowed_issuers` pins an Entra tenant GUID issuer; a previously stored invalid combination is ignored at boot with an error log naming the setting, and the sign-in gate also applies strict mode when only the flag is set (#1402). **Behaviour change** for apps that enabled strict mode without an allowlist: re-save the settings with the tenant issuer.
 - UI: **behaviour change** — command palette searches trim surrounding spaces, rank exact labels before word-prefix matches, and match group names without unrelated fuzzy results while retaining fuzzy label search (#1398).
 - UI: keep the mobile admin drawer trigger beside page back links, leave a tappable backdrop beside the drawer, and compact its header in landscape to give scrolling navigation more space (#1399).

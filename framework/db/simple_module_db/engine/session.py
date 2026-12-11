@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from sqlalchemy import event
+from sqlalchemy.engine.url import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -15,6 +16,8 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import AsyncAdaptedQueuePool, StaticPool
+from sqlalchemy.util import asbool
 
 from simple_module_db.engine.callbacks import OnCommitCallback, register_on_commit
 from simple_module_db.engine.engine_options import connect_args as timeout_connect_args
@@ -74,6 +77,7 @@ def init_db(
     sqlite_wal: bool = True,
     sqlite_busy_timeout_ms: int = 5000,
     sqlite_foreign_keys: bool = True,
+    sqlite_begin_immediate: bool = True,
 ) -> DatabaseState:
     """Create an async engine and session factory.
 
@@ -96,6 +100,14 @@ def init_db(
     * ``sqlite_foreign_keys`` — SQLite ships with FK enforcement **off**, which
       silently makes ``ondelete="RESTRICT"``/``CASCADE`` a no-op and lets SQLite
       and Postgres disagree about a delete that should have been refused.
+    * ``sqlite_begin_immediate`` — disable pysqlite's implicit deferred ``BEGIN``
+      and emit ``BEGIN IMMEDIATE`` on every SQLAlchemy transaction start on
+      **file** databases (GH #1407), so a read-then-write transaction waits on
+      ``busy_timeout`` instead of failing immediately with
+      ``SQLITE_BUSY_SNAPSHOT`` when another writer commits between its first
+      read and its first write. Skipped on ``:memory:`` / ``StaticPool`` engines,
+      which share a single connection and cannot hit cross-connection lock
+      upgrades.
 
     Returns a ``DatabaseState`` that should be stored on ``app.state.db``.
     """
@@ -112,6 +124,13 @@ def init_db(
         engine_kwargs["poolclass"] = poolclass
     if provider == DatabaseProvider.SQLITE:
         connect_args["check_same_thread"] = False
+        # SQLAlchemy infers StaticPool from ``mode=memory`` even when ``uri=true``
+        # is absent and sqlite3 opens a real disk file. Keep a file pool unless
+        # the caller explicitly supplied ``poolclass``.
+        if poolclass is None and _sqlite_url_flags(database_url)[0]:
+            parsed_url = make_url(database_url)
+            if parsed_url.query.get("mode") == "memory":
+                engine_kwargs["poolclass"] = AsyncAdaptedQueuePool
     elif poolclass is None:
         engine_kwargs.update(
             pool_timeout=pool_timeout,
@@ -129,6 +148,7 @@ def init_db(
             wal=sqlite_wal,
             busy_timeout_ms=sqlite_busy_timeout_ms,
             foreign_keys=sqlite_foreign_keys,
+            begin_immediate=sqlite_begin_immediate,
         )
     # Scoped Session subclass so event listeners only fire for this engine's sessions
     scoped_session_class = type("ScopedSession", (Session,), {})
@@ -148,11 +168,33 @@ def init_db(
     )
 
 
-def _is_file_database(database_url: str) -> bool:
-    """Whether this SQLite URL points at a file rather than an in-memory DB."""
-    path = database_url.partition("://")[2].lstrip("/")
-    path = path.partition("?")[0]
-    return bool(path) and path != ":memory:"
+def _sqlite_uri_bool(value: str | None) -> bool:
+    if not value:
+        return False
+    low = value.lower()
+    return low in ("true", "yes", "on") or (low.isdigit() and int(low) != 0)
+
+
+def _sqlite_url_flags(database_url: str) -> tuple[bool, bool, bool]:
+    """Return ``(is_file, is_read_only, is_shared_cache)`` using pysqlite URI rules."""
+    parsed = make_url(database_url)
+    db_path = parsed.database or ""
+    if not db_path or db_path == ":memory:":
+        return False, False, False
+    raw_uri = parsed.query.get("uri", False)
+    uri_mode = bool(asbool(raw_uri[-1] if isinstance(raw_uri, tuple) else raw_uri))
+    if not (uri_mode and db_path.startswith("file:")):
+        return True, False, False
+
+    def _param(key: str) -> str | None:
+        val = parsed.query.get(key)
+        return val[0] if isinstance(val, tuple) and val else (val if isinstance(val, str) else None)
+
+    mode = _param("mode")
+    if db_path == "file::memory:" or mode == "memory":
+        return False, False, False
+    is_read_only = mode == "ro" or _sqlite_uri_bool(_param("immutable"))
+    return True, is_read_only, _param("cache") == "shared"
 
 
 def _ensure_wal(cursor, timeout_ms: int = 5000) -> None:
@@ -190,21 +232,39 @@ def _configure_sqlite(
     wal: bool,
     busy_timeout_ms: int,
     foreign_keys: bool,
+    begin_immediate: bool = True,
 ) -> None:
-    """Apply per-connection PRAGMAs to every SQLite connection this engine opens.
+    """Apply per-connection PRAGMAs and transaction semantics to SQLite connections.
 
     Registered on the *sync* engine's ``connect`` event — the async engine is a
     facade, and ``connect`` fires on the DBAPI connection underneath it. All
     three PRAGMAs must be re-issued per connection except ``journal_mode``,
     which is a property of the file (see :func:`_ensure_wal`).
 
-    Also registers a ``savepoint`` listener that opens the transaction before an
-    outermost SAVEPOINT (pysqlite would otherwise let its RELEASE commit; GH #350).
+    When ``begin_immediate`` is enabled (the default, GH #1407), follows
+    SQLAlchemy's explicit-transaction recipe for pysqlite/aiosqlite: sets
+    ``dbapi_connection.isolation_level = None`` and emits ``BEGIN IMMEDIATE`` on
+    every ``begin`` event. That acquires the write lock up front (honoring
+    ``busy_timeout``) so a read-then-write transaction never has to upgrade a
+    stale deferred snapshot (which fails immediately with ``SQLITE_BUSY_SNAPSHOT``)
+    and also guarantees a real transaction is open before any outermost SAVEPOINT
+    (GH #350). When disabled, falls back to the ``savepoint`` listener so
+    outermost SAVEPOINTs still do not auto-commit on RELEASE.
     """
-    apply_wal = wal and _is_file_database(database_url)
+    is_file, is_read_only, is_shared_cache = _sqlite_url_flags(database_url)
+    apply_wal = wal and is_file and not is_read_only
+    apply_begin_immediate = (
+        begin_immediate
+        and is_file
+        and not is_read_only
+        and not is_shared_cache
+        and not isinstance(engine.pool, StaticPool)
+    )
 
     @event.listens_for(engine.sync_engine, "connect")
     def _set_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
+        if apply_begin_immediate:
+            dbapi_connection.isolation_level = None
         cursor = dbapi_connection.cursor()
         try:
             if foreign_keys:
@@ -216,14 +276,22 @@ def _configure_sqlite(
         finally:
             cursor.close()
 
-    @event.listens_for(engine.sync_engine, "savepoint")
-    def _begin_before_outermost_savepoint(conn, _name) -> None:
-        # pysqlite only emits BEGIN lazily before DML, so a SAVEPOINT that is
-        # the first statement would *start* the transaction and its RELEASE
-        # would COMMIT it, leaving the outer rollback nothing to undo (GH #350).
-        # Open the transaction ourselves, only in that case. SQLAlchemy's
-        # blanket recipe (isolation_level=None + BEGIN on every transaction)
-        # was rejected: it turns every read into a snapshot, so a later write
-        # fails with SQLITE_BUSY_SNAPSHOT, which ignores busy_timeout.
-        if not getattr(conn.connection.driver_connection, "in_transaction", False):
-            conn.exec_driver_sql("BEGIN")
+    if apply_begin_immediate:
+
+        @event.listens_for(engine.sync_engine, "begin")
+        def _begin_immediate(conn) -> None:
+            level = conn.get_execution_options().get("isolation_level")
+            if isinstance(level, str) and level.strip().upper() == "AUTOCOMMIT":
+                return
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+
+    else:
+
+        @event.listens_for(engine.sync_engine, "savepoint")
+        def _begin_before_outermost_savepoint(conn, _name) -> None:
+            # pysqlite only emits BEGIN lazily before DML, so a SAVEPOINT that is
+            # the first statement would *start* the transaction and its RELEASE
+            # would COMMIT it, leaving the outer rollback nothing to undo (GH #350).
+            # Open the transaction ourselves, only in that case.
+            if not getattr(conn.connection.driver_connection, "in_transaction", False):
+                conn.exec_driver_sql("BEGIN")
