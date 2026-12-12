@@ -1,5 +1,6 @@
 """Admin summaries avoid repeated scans, forget committed writes and publish explicitly."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from unittest.mock import patch
@@ -318,3 +319,27 @@ async def test_cold_summaries_share_the_list_connection(
         assert len(cache.slots) == 2
     finally:
         await state.engine.dispose()
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("method", ["list_roles", "count_user_states"])
+async def test_concurrent_summary_misses_share_one_checkout(app, method):
+    state = app.state.sm.db
+    summary_cache._cache(app).forget()
+    checkouts = 0
+
+    def record(*args):
+        nonlocal checkouts
+        checkouts += 1
+
+    async def read():
+        async with state.session_factory() as db:
+            return await getattr(service(db, app), method)()
+
+    event.listen(state.engine.sync_engine, "checkout", record)
+    try:
+        results = await asyncio.gather(*(read() for _ in range(6)))
+    finally:
+        event.remove(state.engine.sync_engine, "checkout", record)
+    assert all(result == results[0] for result in results)
+    assert checkouts == 1
