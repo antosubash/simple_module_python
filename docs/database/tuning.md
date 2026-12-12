@@ -17,6 +17,18 @@ and Alembic's online and offline environments (#967).
 
 ## Pool and timeout settings
 
+Each web worker opens connections on demand and keeps up to
+`SM_DB_POOL_SIZE=4` for reuse. Up to `SM_DB_MAX_OVERFLOW=6` more can serve
+bursts. Connections returned to a full pool close immediately. Two workers
+therefore retain at most 8 idle connections after traffic drains and use at
+most 20 web connections under load. A pool size of zero removes the size
+limit. Use a small positive size to reduce idle connections.
+
+Reusable connections can stay open until the worker stops.
+`SM_DB_POOL_RECYCLE=1800` checks connection age on the next checkout.
+It does not close connections after 30 minutes of inactivity. The
+idle-in-transaction timeout only applies inside open transactions.
+
 The application PostgreSQL engine uses `SM_DB_POOL_TIMEOUT=30` seconds to wait
 for a pooled connection and `SM_DB_CONNECT_TIMEOUT=10` seconds to connect.
 `SM_DB_STATEMENT_TIMEOUT_MS=0` and `SM_DB_IDLE_IN_TX_TIMEOUT_MS=0` omit their

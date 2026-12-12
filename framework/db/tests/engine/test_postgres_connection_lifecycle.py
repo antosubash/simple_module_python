@@ -1,13 +1,32 @@
 """Exercise the real PostgreSQL pool, including repeated use of a request session."""
 
 import asyncio
+from contextlib import AsyncExitStack
 
 import pytest
 from simple_module_db import PageParams, committed_read_session, finalize_session, init_db, paginate
 from simple_module_db.engine.transaction import rollback_session
 from sqlalchemy import literal, select, text
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 pytestmark = pytest.mark.postgres
+
+
+async def test_default_web_pool_discards_overflow_after_burst(settings):
+    db = init_db(settings.database_url, pool_timeout=0.1)
+    pool = db.engine.pool
+    try:
+        async with AsyncExitStack() as stack:
+            for _ in range(10):
+                await stack.enter_async_context(db.engine.connect())
+            assert pool.checkedout() == 10
+            with pytest.raises(PoolTimeout):
+                async with db.engine.connect():
+                    pytest.fail("default web pool exceeded ten connections")
+        assert pool.checkedout() == 0
+        assert pool.checkedin() == 4
+    finally:
+        await db.engine.dispose()
 
 
 @pytest.fixture

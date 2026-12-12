@@ -79,8 +79,8 @@ def test_defaults_unchanged() -> None:
     s = HostSettings()
     assert s.log_level == "INFO"
     assert s.log_format == "json"
-    assert s.db_pool_size == 10
-    assert s.db_max_overflow == 20
+    assert s.db_pool_size == 4
+    assert s.db_max_overflow == 6
     assert s.db_pool_pre_ping is True
     assert s.db_pool_recycle == 1800
     assert s.trusted_proxy is None
