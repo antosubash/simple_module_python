@@ -4,6 +4,8 @@ import asyncio
 from contextlib import AsyncExitStack
 
 import pytest
+from simple_module_core.eventing.invalidation import InvalidationBus
+from simple_module_core.eventing.invalidation_refresh import InvalidationRefresh
 from simple_module_db import PageParams, committed_read_session, finalize_session, init_db, paginate
 from simple_module_db.engine.transaction import rollback_session
 from sqlalchemy import literal, select, text
@@ -115,3 +117,27 @@ async def test_mutations_hold_one_checkout_until_settled(state, fail):
         assert callbacks == ([] if fail else [0])
         assert await db.scalar(text("select sum(n) from lease_test")) == (None if fail else 3)
     assert pool.checkedout() == 0
+
+
+async def test_periodic_refresh_does_not_keep_last_backend_alive(state, monkeypatch):
+    monkeypatch.setattr("simple_module_core.eventing.invalidation_refresh.REFRESH_SECONDS", 0.001)
+    pid = text("select pg_backend_pid()")
+    refreshed = asyncio.Event()
+    seen = []
+
+    async def reload(key):
+        async with state.engine.connect() as conn:
+            seen.append(await conn.scalar(pid))
+        refreshed.set()
+
+    refresh = InvalidationRefresh(InvalidationBus(), "test.snapshot", reload)
+    await refresh.refresh()
+    refreshed.clear()
+    refresh.start()
+    try:
+        await asyncio.wait_for(refreshed.wait(), timeout=3)
+    finally:
+        await refresh.stop()
+    assert seen[0] == seen[1]  # Regular refresh left its connection available for reuse.
+    async with state.engine.connect() as conn:
+        assert await conn.scalar(pid) != seen[-1]

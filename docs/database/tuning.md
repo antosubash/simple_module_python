@@ -24,10 +24,27 @@ therefore retain at most 8 idle connections after traffic drains and use at
 most 20 web connections under load. A pool size of zero removes the size
 limit. Use a small positive size to reduce idle connections.
 
-Reusable connections can stay open until the worker stops.
-`SM_DB_POOL_RECYCLE=1800` checks connection age on the next checkout.
-It does not close connections after 30 minutes of inactivity. The
-idle-in-transaction timeout only applies inside open transactions.
+PostgreSQL 14+ closes a session after 30 seconds idle outside a transaction
+(`SM_DB_IDLE_SESSION_TIMEOUT_MS=30000`). This applies to web, sync worker
+and outbox pools. Each pool reuses recently returned connections first so
+quiet connections can expire. SQLAlchemy may still count pool entries after
+PostgreSQL closes their sockets. On checkout, pre-ping replaces stale
+connections before handing them to the application. Check `pg_stat_activity`
+for actual database slots. Health probes and background queries restart the
+timer on the connections they use. With idle expiry enabled, periodic
+invalidation refreshes close their connections on return, so cache reloads
+every 30 seconds cannot keep an otherwise idle worker connected.
+
+The server measures time between queries, including on checked-out connections
+outside transactions. Avoid holding autocommit connections across slow I/O.
+Pre-ping cannot retry interrupted work. Disabling pre-ping on the web pool
+also omits its idle timeout. Custom pool classes manage their own expiry.
+`SM_DB_POOL_RECYCLE=1800` separately checks connection age at checkout.
+
+**Before upgrading** set `SM_DB_IDLE_SESSION_TIMEOUT_MS=0` on PostgreSQL
+before 14 or when using PgBouncer transaction pooling. This omits the startup
+parameter and leaves any server policy in effect. Restart web and worker
+processes after changing it.
 
 The application PostgreSQL engine uses `SM_DB_POOL_TIMEOUT=30` seconds to wait
 for a pooled connection and `SM_DB_CONNECT_TIMEOUT=10` seconds to connect.

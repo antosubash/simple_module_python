@@ -172,16 +172,19 @@ def _build_engine() -> Engine:
     sync_url = _sync_url(_resolve_url())
     # Small pool — signals fire sequentially per worker process.
     options = database_options()
+    idle_ms = options.pop("idle_session_timeout_ms", 30_000)
     args = connect_args(
         sync_url,
         connect_timeout=options.pop("connect_timeout", 10),
         statement_timeout_ms=options.pop("statement_timeout_ms", 0),
+        idle_session_timeout_ms=idle_ms,
         idle_in_tx_timeout_ms=options.pop("idle_in_tx_timeout_ms", 0),
     )
     if detect_provider(sync_url) == DatabaseProvider.SQLITE:
         options = {}
     else:
         options = {"pool_size": 2, "max_overflow": 3, "pool_recycle": 1800} | options
+        options["pool_use_lifo"] = bool(idle_ms)
     engine = create_engine(sync_url, pool_pre_ping=True, connect_args=args, **options)
     # A worker never runs create_app, so without this its sessions would have
     # no tenant filter at all: the tenant restored around a task body would

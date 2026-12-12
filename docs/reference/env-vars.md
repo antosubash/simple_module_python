@@ -108,10 +108,11 @@ These apply to the host's `/api/` policy and take effect live after a settings s
 | `SM_DB_POOL_SIZE` | `4` | SQLAlchemy pool size per process. |
 | `SM_DB_MAX_OVERFLOW` | `6` | Extra connections per process beyond the pool size. |
 | `SM_DB_POOL_PRE_PING` | `true` | Test connections before use. |
-| `SM_DB_POOL_RECYCLE` | `1800` | Maximum age in seconds checked at checkout. Idle connections have no timer. |
+| `SM_DB_POOL_RECYCLE` | `1800` | Maximum age in seconds checked at checkout. Independent of idle expiry. |
 | `SM_DB_POOL_TIMEOUT` | `30` | Seconds waiting for a pooled connection. |
 | `SM_DB_CONNECT_TIMEOUT` | `10` | Driver connection timeout in seconds. |
 | `SM_DB_STATEMENT_TIMEOUT_MS` | `0` | PostgreSQL statement timeout. Zero omits the startup parameter. |
+| `SM_DB_IDLE_SESSION_TIMEOUT_MS` | `30000` | PostgreSQL 14+ idle timeout outside transactions. Set to zero for older servers or PgBouncer transaction pooling. |
 | `SM_DB_IDLE_IN_TX_TIMEOUT_MS` | `0` | PostgreSQL idle-in-transaction timeout. Zero omits the startup parameter. |
 
 Total possible web connections are

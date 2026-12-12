@@ -32,5 +32,6 @@ def worker_database_options(host: Any, worker: WorkerDatabaseSettings) -> dict[s
             if worker.db_statement_timeout_ms is None
             else worker.db_statement_timeout_ms
         ),
+        "idle_session_timeout_ms": host.db_idle_session_timeout_ms,
         "idle_in_tx_timeout_ms": host.db_idle_in_tx_timeout_ms,
     }

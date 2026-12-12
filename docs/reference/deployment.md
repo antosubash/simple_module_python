@@ -153,7 +153,10 @@ When launching Uvicorn yourself, use `WEB_CONCURRENCY=2 uvicorn main:app` or pas
 
 **Size the DB pool to the worker count.** Each worker keeps its own connection pool of up to `SM_DB_POOL_SIZE + SM_DB_MAX_OVERFLOW` (default `4 + 6 = 10`) connections. Two workers can therefore open **20 PostgreSQL connections per replica**. The deployment's ceiling is `workers × (pool_size + max_overflow)`. Keep that under the database's `max_connections` (Postgres default `100`) or workers will throw `asyncpg.TooManyConnectionsError: sorry, too many clients already` under load. Four workers at the defaults can open 40 connections. Reserve slots for other replicas, background workers, administration and other databases on the same instance. For larger fleets, put PgBouncer in front instead of growing every pool.
 
-After a burst, two workers can retain up to 8 idle web connections for reuse.
+After a burst, two workers can retain up to 8 web connections for reuse.
+PostgreSQL closes each after 30 seconds idle outside a transaction.
+For PostgreSQL before 14 or PgBouncer transaction pooling, set
+`SM_DB_IDLE_SESSION_TIMEOUT_MS=0` before startup. See [pool tuning](../database/tuning.md).
 In PostgreSQL, `idle` means the backend is waiting outside a transaction.
 Check the pool's checked-out count separately. Investigate sustained
 `idle in transaction` sessions and their transaction age, especially after

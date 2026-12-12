@@ -43,6 +43,7 @@ def _fake_host_app(queue: str) -> Any:
             db_connect_timeout=10,
             db_statement_timeout_ms=0,
             db_idle_in_tx_timeout_ms=0,
+            db_idle_session_timeout_ms=30_000,
         ),
         event_bus=SimpleNamespace(durable_transport=None),
         invalidation=SimpleNamespace(clear_transport=lambda: None),

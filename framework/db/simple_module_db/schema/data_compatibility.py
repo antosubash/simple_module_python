@@ -22,7 +22,7 @@ async def database_compatibility_diagnostics(
         if not database_exists(database_url):
             return []  # Nothing migrated yet; opening it would create an empty SQLite file.
         # Read-only diagnostics: never switch a legacy SQLite file to WAL.
-        state = init_db(database_url, sqlite_wal=False)
+        state = init_db(database_url, sqlite_wal=False, idle_session_timeout_ms=0)
         # Doctor has no host settings: checks must explicitly opt into all tenants.
         state.tenant_strict = True
         register_listeners(state)

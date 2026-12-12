@@ -31,6 +31,7 @@ All notable changes to this project are documented in this file. The format is b
 
 - PostgreSQL returns connections before password verification and admin response rendering. User and audit lists fetch a populated page in one query and leave existing transactions intact (#1442).
 - The host and newly scaffolded apps now start two Uvicorn workers by default in Docker, Compose and non-reloading Python launches. Set `WEB_CONCURRENCY=1` to retain one worker.
+- PostgreSQL 14+ closes idle web and worker sessions outside transactions after 30 seconds (#1442). Set `SM_DB_IDLE_SESSION_TIMEOUT_MS=0` before upgrading older servers or using PgBouncer transaction pooling.
 - PostgreSQL web pools now retain up to 4 connections per worker and allow 6 extra during bursts (#1442). Two workers retain up to 8 and can open 20. To restore the previous limits set `SM_DB_POOL_SIZE=10` and `SM_DB_MAX_OVERFLOW=20`.
 - Menus: `get_for_user` resolves each menu group once per render and computes ad-hoc group order in one pass, and `MenuRegistry.groups()` caches its sorted list (cleared by `add_group` / `override_group`). Menu rendering benchmarks are about 2.7× faster at ~70 items and 7× faster at ~470 items (#1400).
 

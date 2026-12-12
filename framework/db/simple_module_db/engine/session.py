@@ -19,8 +19,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import AsyncAdaptedQueuePool, StaticPool
 from sqlalchemy.util import asbool
 
+from simple_module_db.engine import engine_options
 from simple_module_db.engine.callbacks import OnCommitCallback, register_on_commit
-from simple_module_db.engine.engine_options import connect_args as timeout_connect_args
 from simple_module_db.engine.provider import DatabaseProvider, detect_provider
 from simple_module_db.scoping.tenancy import DEFAULT_TENANT_ID
 
@@ -73,6 +73,7 @@ def init_db(
     connect_timeout: int = 10,
     statement_timeout_ms: int = 0,
     idle_in_tx_timeout_ms: int = 0,
+    idle_session_timeout_ms: int = 30_000,
     poolclass: type | None = None,
     sqlite_wal: bool = True,
     sqlite_busy_timeout_ms: int = 5000,
@@ -81,11 +82,8 @@ def init_db(
 ) -> DatabaseState:
     """Create an async engine and session factory.
 
-    Pool tuning only applies to server-side providers (Postgres) — SQLite
-    rejects ``pool_size``/etc. Pass ``poolclass=NullPool`` from test
-    fixtures running against asyncpg/Postgres so pytest-asyncio's per-test
-    event loops don't outlive pooled connections; the pool-tuning kwargs
-    are ignored in that case.
+    PostgreSQL pool settings are ignored with a custom pool class. Use
+    NullPool in tests where event loops change between asyncpg sessions.
 
     The ``sqlite_*`` arguments configure PRAGMAs that the driver otherwise
     leaves at defaults that do not match the framework's promises (GH #339):
@@ -113,11 +111,14 @@ def init_db(
     """
     provider = detect_provider(database_url)
 
-    connect_args = timeout_connect_args(
+    if not pool_pre_ping or poolclass is not None:
+        idle_session_timeout_ms = 0  # Only pre-ping can replace a stale pooled connection.
+    connect_args = engine_options.connect_args(
         database_url,
         connect_timeout=connect_timeout,
         statement_timeout_ms=statement_timeout_ms,
         idle_in_tx_timeout_ms=idle_in_tx_timeout_ms,
+        idle_session_timeout_ms=idle_session_timeout_ms,
     )
     engine_kwargs: dict = {"echo": echo, "connect_args": connect_args}
     if poolclass is not None:
@@ -137,6 +138,7 @@ def init_db(
             pool_size=pool_size,
             max_overflow=max_overflow,
             pool_pre_ping=pool_pre_ping,
+            pool_use_lifo=bool(idle_session_timeout_ms),
             pool_recycle=pool_recycle,
         )
 
@@ -150,6 +152,8 @@ def init_db(
             foreign_keys=sqlite_foreign_keys,
             begin_immediate=sqlite_begin_immediate,
         )
+    elif idle_session_timeout_ms:
+        event.listen(engine.sync_engine, "checkin", engine_options.release_periodic_connection)
     # Scoped Session subclass so event listeners only fire for this engine's sessions
     scoped_session_class = type("ScopedSession", (Session,), {})
     session_factory = async_sessionmaker(
@@ -161,11 +165,7 @@ def init_db(
 
     session_factory.configure(info={SESSION_FACTORY_KEY: session_factory})
 
-    return DatabaseState(
-        engine=engine,
-        session_factory=session_factory,
-        sync_session_class=scoped_session_class,
-    )
+    return DatabaseState(engine, session_factory, scoped_session_class)
 
 
 def _sqlite_uri_bool(value: str | None) -> bool:

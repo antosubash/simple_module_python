@@ -26,7 +26,13 @@ MOVED_FIELDS = (
     "db_pool_recycle",
 )
 
-POOL_FIELDS = ("db_pool_size", "db_max_overflow", "db_pool_pre_ping", "db_pool_recycle")
+POOL_FIELDS = (
+    "db_pool_size",
+    "db_max_overflow",
+    "db_pool_pre_ping",
+    "db_pool_recycle",
+    "db_idle_session_timeout_ms",
+)
 
 
 @pytest.mark.parametrize("field", MOVED_FIELDS)
@@ -83,6 +89,7 @@ def test_defaults_unchanged() -> None:
     assert s.db_max_overflow == 6
     assert s.db_pool_pre_ping is True
     assert s.db_pool_recycle == 1800
+    assert s.db_idle_session_timeout_ms == 30_000
     assert s.trusted_proxy is None
     assert s.auth_public_paths == []
 

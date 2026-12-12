@@ -6,11 +6,13 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from contextvars import ContextVar
 
 from simple_module_core.eventing.invalidation import Invalidation, InvalidationBus
 
 logger = logging.getLogger(__name__)
 REFRESH_SECONDS = 30
+periodic_refresh = ContextVar("periodic_refresh", default=False)
 
 
 class InvalidationRefresh:
@@ -45,7 +47,10 @@ class InvalidationRefresh:
     async def _periodic(self) -> None:
         while True:
             await asyncio.sleep(REFRESH_SECONDS)
+            token = periodic_refresh.set(True)
             try:
                 await self.refresh()
             except Exception:
                 logger.exception("Periodic state reload failed; retrying on the next interval")
+            finally:
+                periodic_refresh.reset(token)
