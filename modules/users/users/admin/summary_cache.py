@@ -100,14 +100,13 @@ async def _cached(
     if slot is not None and now < slot[1]:
         return slot[0]
     generation = cache.generation
-    # On StaticPool (in-memory SQLite), a side session shares the caller's
-    # physical connection, so setting AUTOCOMMIT on it would implicitly commit
-    # any active transaction on ``db``. Read through ``db`` directly instead
-    # (line 93 already skips caching when ``db`` has uncommitted user/role writes).
     if isinstance(app.state.sm.db.engine.pool, StaticPool):
+        # A side session would share the caller's physical connection.
         value = await load(db)
+    elif db.in_transaction():
+        # Never borrow a second connection or publish the caller's transaction snapshot.
+        return await load(db)
     else:
-        # Never cache uncommitted rows or retain the request's transaction snapshot.
         async with committed_read_session(app) as committed_db:
             value = await load(committed_db)
     if generation == cache.generation:

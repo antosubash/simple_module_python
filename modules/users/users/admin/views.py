@@ -70,6 +70,9 @@ async def admin_index(
         "sort": clean_sort,
         "order": clean_order,
     }
+    # Fill cold summary caches before the list query opens a request transaction.
+    roles = await service.list_roles()
+    aggregates = await service.count_user_states()
     users, total = await service.list_users(page=page, **filters)
     # A page requested past the end (a stale ?page= link, or the last row on
     # that page just got deleted) must be clamped and re-queried — otherwise
@@ -79,8 +82,6 @@ async def admin_index(
     if clamped != page:
         page = clamped
         users, total = await service.list_users(page=page, **filters)
-    roles = await service.list_roles()
-    aggregates = await service.count_user_states()
     return await inertia.render(
         _PAGE_ADMIN_INDEX,
         {

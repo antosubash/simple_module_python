@@ -292,3 +292,29 @@ async def test_static_pool_cold_summary_read_preserves_caller_transaction(users_
 
     async with users_app.state.sm.db.session_factory() as check:
         assert (await check.execute(text("SELECT id FROM scratch_items"))).scalars().all() == [99]
+
+
+@pytest.mark.postgres
+async def test_cold_summaries_share_the_list_connection(
+    app, settings, monkeypatch, authenticated_client
+):
+    from simple_module_db import init_db
+
+    state = init_db(settings.database_url, pool_size=1, max_overflow=0, pool_timeout=1)
+    monkeypatch.setattr(app.state.sm.db, "session_factory", state.session_factory)
+    cache = summary_cache._cache(app)
+    cache.forget()
+    try:
+        async with state.session_factory() as db:
+            svc = service(db, app)
+            _, total = await svc.list_users()
+            assert total
+            assert await svc.list_roles()
+            assert (await svc.count_user_states())["active"]
+            assert not cache.slots
+        response = await authenticated_client.get("/admin/users/", headers={"X-Inertia": "true"})
+        assert response.status_code == 200
+        assert response.json()["props"]["pagination"]["total"] == total
+        assert len(cache.slots) == 2
+    finally:
+        await state.engine.dispose()
