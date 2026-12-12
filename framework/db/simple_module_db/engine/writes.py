@@ -61,7 +61,8 @@ def mark_written(session: Session | AsyncSession) -> None:
     info = sync_session.info
     transaction = sync_session.get_nested_transaction() or sync_session.get_transaction()
     if transaction is None:
-        info[_UNTRACKED_WRITES_KEY] = True
+        # do_orm_execute can mark the first DML before SQLAlchemy autobegins.
+        info[_UNTRACKED_WRITES_KEY] = "pending"
     else:
         info.setdefault(_WRITE_TRANSACTIONS_KEY, set()).add(transaction)
     info[SESSION_HAS_WRITES_KEY] = True
@@ -70,7 +71,11 @@ def mark_written(session: Session | AsyncSession) -> None:
 def has_transaction_writes(session: AsyncSession) -> bool:
     """Exclude durable writes whose callbacks still await request finalization."""
     return bool(
-        session.info.get(_WRITE_TRANSACTIONS_KEY) or session.new or session.dirty or session.deleted
+        session.info.get(_UNTRACKED_WRITES_KEY) == "pending"
+        or session.info.get(_WRITE_TRANSACTIONS_KEY)
+        or session.new
+        or session.dirty
+        or session.deleted
     )
 
 
@@ -104,12 +109,14 @@ def _merge_written_transaction(session: Session) -> None:
     if transaction is None:
         return
     written: set[SessionTransaction] = session.info.get(_WRITE_TRANSACTIONS_KEY, set())
+    if transaction.parent is None and session.info.get(_UNTRACKED_WRITES_KEY) == "pending":
+        session.info[_UNTRACKED_WRITES_KEY] = "committed"
     if transaction not in written:
         return
     written.remove(transaction)
     if transaction.parent is None:
         # Durable now, but its on-commit work still waits for finalization.
-        session.info[_UNTRACKED_WRITES_KEY] = True
+        session.info[_UNTRACKED_WRITES_KEY] = "committed"
     else:
         written.add(transaction.parent)
 

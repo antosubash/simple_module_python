@@ -141,3 +141,25 @@ async def test_periodic_refresh_does_not_keep_last_backend_alive(state, monkeypa
     assert seen[0] == seen[1]  # Regular refresh left its connection available for reuse.
     async with state.engine.connect() as conn:
         assert await conn.scalar(pid) != seen[-1]
+
+
+async def test_first_core_write_inside_read_scope_survives_until_finalization(state):
+    from simple_module_db import postgres_read
+    from simple_module_db.models.listeners import attach_session_listeners
+    from sqlalchemy import Integer, column, insert, table
+
+    attach_session_listeners(state.sync_session_class)
+    async with state.engine.begin() as conn:
+        await conn.execute(text("create temporary table first_write (n integer)"))
+    rows = table("first_write", column("n", Integer))
+    async with state.session_factory() as db:
+        async with postgres_read(db):
+            await db.execute(insert(rows).values(n=1))
+        assert db.in_transaction()
+        await db.commit()
+        async with postgres_read(db):
+            assert await db.scalar(select(rows.c.n)) == 1
+        assert not db.in_transaction()
+        await finalize_session(db)
+    async with state.session_factory() as db:
+        assert await db.scalar(select(rows.c.n)) == 1
