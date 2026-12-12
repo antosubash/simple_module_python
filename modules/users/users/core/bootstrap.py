@@ -6,6 +6,7 @@ import logging
 import os
 from dataclasses import dataclass
 
+import sqlalchemy as sa
 from fastapi import FastAPI
 from fastapi_users.password import PasswordHelper
 from simple_module_core.settings.dotenv import parse_dotenv
@@ -33,6 +34,31 @@ _EVT_NOOP = "users.bootstrap.noop"
 _EVT_USER_NOOP = "users.bootstrap.user_noop"
 _EVT_USER_CREATED = "users.bootstrap.user_created"
 _EVT_FAILED = "users.bootstrap.failed"
+
+
+# The setup wizard and env bootstrap must lock the same first-admin election.
+_PG_LOCK_KEY = 0x534D_5345_5455_5041  # "SMSETUPA"
+
+
+async def _lock_admin_creation(session: AsyncSession) -> None:
+    """Serialize admin creation across workers for the rest of this transaction.
+
+    * Postgres: a transaction-scoped advisory lock, released at commit or
+      rollback. Taken before the re-check, so under READ COMMITTED the re-check
+      reads every admin committed by whoever held the lock before us.
+    * SQLite: a write statement that matches no rows. It still opens a write
+      transaction and takes the database's RESERVED lock, which a second
+      writer blocks on (``busy_timeout``) until this one commits; its own
+      re-check then runs against the committed admin.
+    """
+    connection = await session.connection()
+    if connection.dialect.name == "postgresql":
+        await session.execute(sa.text("SELECT pg_advisory_xact_lock(:key)"), {"key": _PG_LOCK_KEY})
+        return
+    table = User.__table__
+    await session.execute(
+        sa.update(table).where(sa.false()).values(is_superuser=table.c.is_superuser)
+    )
 
 
 @dataclass
@@ -243,6 +269,7 @@ async def bootstrap_admin_from_env(app: FastAPI) -> None:
 
     session_factory = app.state.sm.db.session_factory
     async with session_factory() as session:
+        await _lock_admin_creation(session)
         if not await _user_table_is_empty(session):
             logger.debug("users.bootstrap.skipped (users table non-empty)")
             return
