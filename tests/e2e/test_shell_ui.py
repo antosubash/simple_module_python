@@ -9,6 +9,8 @@ LIKE metacharacters as literal text.
 
 from __future__ import annotations
 
+from urllib.parse import urlencode
+
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -59,3 +61,17 @@ def test_user_search_treats_like_metacharacters_literally(authenticated_page: Pa
     page = authenticated_page
     page.goto("/admin/users/?q=_")
     expect(page.get_by_text("No users match these filters")).to_be_visible()
+
+
+def test_filtered_user_page_clamps_to_matching_account(
+    authenticated_page: Page, e2e_username: str
+) -> None:
+    """An empty page must still fetch the filtered total and retry the last page."""
+    page = authenticated_page
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    query = urlencode({"q": e2e_username, "page": 99999})
+    page.goto(f"/admin/users/?{query}")
+    expect(page.get_by_role("row").filter(has_text=e2e_username)).to_be_visible()
+    assert not errors
