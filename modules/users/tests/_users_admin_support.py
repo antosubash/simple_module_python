@@ -52,7 +52,7 @@ async def _login(client, email: str, password: str = "SecurePass1!") -> None:
     assert resp.status_code == 204
 
 
-def _build_service(session, users_app_empty):
+def _build_service(session, users_app_empty, *, app=None):
     """Build a UserService directly (bypass FastAPI Depends)."""
     from users.accounts.db_adapter import UserDatabaseWithRoles
     from users.accounts.manager import UserManager
@@ -66,4 +66,8 @@ def _build_service(session, users_app_empty):
         users_app_empty.state.users.settings,
         users_app_empty.state.users.token_secrets,
     )
-    return UserService(session, manager)
+    return UserService(session, manager, app)
+
+
+def _summary_service(db, app):
+    return _build_service(db, app, app=app)

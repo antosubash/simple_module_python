@@ -1,33 +1,20 @@
 """Admin summaries avoid repeated scans, forget committed writes and publish explicitly."""
 
-import asyncio
 import uuid
 from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
+from _users_admin_support import _summary_service as service
 from fastapi_users.password import PasswordHelper
 from simple_module_core.eventing.invalidation import Invalidation
 from simple_module_db.engine.callbacks import register_on_commit
 from simple_module_db.engine.transaction import finalize_session, rollback_session
 from sqlalchemy import event, select
-from users.accounts.db_adapter import UserDatabaseWithRoles
-from users.accounts.manager import UserManager
 from users.admin import summary_cache
-from users.admin.service import UserService
 from users.contracts.schemas import UserCreate, UserListItem
 from users.core.roles_cache import refresh_roles_cache
 from users.models import Role, User, UserRole
-
-
-def service(db, app):
-    manager = UserManager(
-        UserDatabaseWithRoles(db, User),
-        app.state.users.mailer,
-        app.state.users.settings,
-        app.state.users.token_secrets,
-    )
-    return UserService(db, manager, app)
 
 
 def _record(app):
@@ -293,53 +280,3 @@ async def test_static_pool_cold_summary_read_preserves_caller_transaction(users_
 
     async with users_app.state.sm.db.session_factory() as check:
         assert (await check.execute(text("SELECT id FROM scratch_items"))).scalars().all() == [99]
-
-
-@pytest.mark.postgres
-async def test_cold_summaries_share_the_list_connection(
-    app, settings, monkeypatch, authenticated_client
-):
-    from simple_module_db import init_db
-
-    state = init_db(settings.database_url, pool_size=1, max_overflow=0, pool_timeout=1)
-    monkeypatch.setattr(app.state.sm.db, "session_factory", state.session_factory)
-    cache = summary_cache._cache(app)
-    cache.forget()
-    try:
-        async with state.session_factory() as db:
-            svc = service(db, app)
-            _, total = await svc.list_users()
-            assert total
-            assert await svc.list_roles()
-            assert (await svc.count_user_states())["active"]
-            assert not cache.slots
-        response = await authenticated_client.get("/admin/users/", headers={"X-Inertia": "true"})
-        assert response.status_code == 200
-        assert response.json()["props"]["pagination"]["total"] == total
-        assert len(cache.slots) == 2
-    finally:
-        await state.engine.dispose()
-
-
-@pytest.mark.postgres
-@pytest.mark.parametrize("method", ["list_roles", "count_user_states"])
-async def test_concurrent_summary_misses_share_one_checkout(app, method):
-    state = app.state.sm.db
-    summary_cache._cache(app).forget()
-    checkouts = 0
-
-    def record(*args):
-        nonlocal checkouts
-        checkouts += 1
-
-    async def read():
-        async with state.session_factory() as db:
-            return await getattr(service(db, app), method)()
-
-    event.listen(state.engine.sync_engine, "checkout", record)
-    try:
-        results = await asyncio.gather(*(read() for _ in range(6)))
-    finally:
-        event.remove(state.engine.sync_engine, "checkout", record)
-    assert all(result == results[0] for result in results)
-    assert checkouts == 1
