@@ -69,6 +69,7 @@ class OutboxService:
             .where(*where)
             .order_by(col(OutboxMessage.created_at).desc(), col(OutboxMessage.id)),
             PageParams(page=page, per_page=per_page),
+            release_read=True,
             scalars=False,
         )
         return OutboxListResponse(

@@ -36,6 +36,24 @@ when a service reads its own uncommitted changes. Login also releases a
 standalone account lookup before password verification. The request session
 can still open a transaction for later writes.
 
+### Releasing a buffered read
+
+Use `async with postgres_read(db)` from `simple_module_db` around a group of
+non-locking SELECTs when slow work follows. Consume the rows inside the
+block. Format the response, verify a password, or send a batch to a client
+after leaving it. The helper closes only a fresh PostgreSQL read. It leaves
+caller-owned transactions, writes and other database providers alone.
+
+For a read-only page, `paginate(..., release_read=True)` applies the same
+boundary. Leave this option off for locks and operations that need a
+transaction to span multiple steps. Never release a connection underneath
+an open server-side cursor.
+
+Use `committed_read_session(app)` only when an independent read of committed
+data is needed. On PostgreSQL, entering that scope borrows no connection
+until the first SQL statement. Avoid opening a second session while holding
+a checkout from the same pool.
+
 Usage in endpoints:
 
 ```python

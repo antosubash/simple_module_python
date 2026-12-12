@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 from file_storage.core import constants
 
 API = constants.ROUTE_PREFIX_API
@@ -146,3 +147,28 @@ async def test_ranged_download_never_opens_the_full_body(authenticated_client, m
     full = await authenticated_client.get(url, headers={"Accept-Encoding": "identity"})
     assert full.status_code == 200
     assert len(opened) == 1
+
+
+@pytest.mark.postgres
+async def test_download_releases_before_storage_io(authenticated_client, monkeypatch):
+    from file_storage.backends.filesystem import FilesystemBackend
+    from file_storage.files.service import FileStorageService
+
+    sessions = []
+    observed = []
+    real_get = FileStorageService.get
+    real_open = FilesystemBackend.get
+
+    async def lookup(self, *args, **kwargs):
+        sessions.append(self.db)
+        return await real_get(self, *args, **kwargs)
+
+    async def open_body(self, key):
+        observed.append(sessions[-1].in_transaction())
+        return await real_open(self, key)
+
+    monkeypatch.setattr(FileStorageService, "get", lookup)
+    monkeypatch.setattr(FilesystemBackend, "get", open_body)
+    response = await _download(authenticated_client)
+    assert response.status_code == 200
+    assert observed == [False]

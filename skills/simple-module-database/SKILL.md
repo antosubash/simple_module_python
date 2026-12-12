@@ -76,6 +76,8 @@ async def create_order(session: AsyncSession, payload: OrderCreate) -> Order:
     return order  # the dependency commits when the request returns
 ```
 
+For PostgreSQL, group standalone, non-locking SELECTs in `async with postgres_read(session)` from `simple_module_db` and consume the results inside the block. Do CPU work and external I/O after the block. Use `paginate(..., release_read=True)` for a buffered page. Keep caller-owned transactions, locks and streaming cursors under their owner's control. See `docs/database/sessions.md`.
+
 ## Pitfalls
 
 - **Setting `tenant_id` manually.** `MultiTenantMixin` populates it on insert from request state (`current_tenant_id`). Setting it to a *different* tenant than the active context raises `TenantIsolationError`; changing it on an existing row raises too.

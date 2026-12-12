@@ -29,3 +29,31 @@ async def test_page_and_past_end_preserve_filtered_total_and_release_read(app):
         assert completed == []
         await finalize_session(db)
         assert completed == [True]
+
+
+@pytest.mark.postgres
+async def test_csv_releases_before_waiting_for_consumer(app):
+    from audit_log.entries.export import stream_csv
+    from audit_log.entries.filters import EntryFilters
+    from simple_module_core.access.user_directory import get_user_directory
+
+    factory = app.state.sm.db.session_factory
+    async with factory() as db:
+        db.add(AuditEntry(entity_type="Widget", entity_id="1", action=ACTION_UPDATED, changes=[]))
+        await finalize_session(db)
+
+    async with factory() as db:
+        stream = stream_csv(
+            AuditLogService(db),
+            db,
+            app.state.sm.audit_links,
+            get_user_directory(app),
+            EntryFilters(entity_type="Widget"),
+            set(),
+        )
+        try:
+            await anext(stream)  # header
+            assert "Widget" in await anext(stream)
+            assert not db.in_transaction()
+        finally:
+            await stream.aclose()

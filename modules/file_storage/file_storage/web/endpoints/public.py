@@ -10,6 +10,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
+from simple_module_db import postgres_read
 from simple_module_db.scoping.query_filter import strict_configured
 from simple_module_hosting.i18n.i18n_deps import TranslatorDep
 
@@ -38,7 +39,8 @@ async def _public_row(
     service: FileStorageService, file_id: uuid.UUID, request: Request, t: TranslatorDep
 ):
     try:
-        row = await service.get_public(file_id)
+        async with postgres_read(service.db):
+            row = await service.get_public(file_id)
         # Only a multi-tenant install keys files to registry rows: platform files
         # (branding logo/favicon) and a single-tenant install's fallback tenant
         # (``default`` or ``default_tenant``) have none by design.

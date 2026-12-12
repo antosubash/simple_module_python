@@ -9,7 +9,11 @@ from simple_module_db.engine.deps import get_db
 from simple_module_db.engine.independent import committed_read_session, independent_session
 from simple_module_db.engine.provider import DatabaseProvider, detect_provider
 from simple_module_db.engine.session import DatabaseState, RequestSession, init_db
-from simple_module_db.engine.transaction import CommitBeforeResponseMiddleware, finalize_session
+from simple_module_db.engine.transaction import (
+    CommitBeforeResponseMiddleware,
+    finalize_session,
+    postgres_read,
+)
 from simple_module_db.engine.writes import hard_delete, mark_written
 from simple_module_db.models.base import create_module_base
 from simple_module_db.models.extensions import UnsupportedDatabaseError, ensure_db_extensions
@@ -114,6 +118,7 @@ __all__ = [
     "mark_written",
     "no_tenant",
     "paginate",
+    "postgres_read",
     "principal_for",
     "record_bulk_audit",
     "register_scope",

@@ -9,6 +9,7 @@ tenant filters apply to the count exactly as they do to the rows.
 from __future__ import annotations
 
 import math
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -70,25 +71,29 @@ async def paginate(
     params: PageParams,
     *,
     scalars: bool = True,
+    release_read: bool = False,
 ) -> Page[Any]:
     """Run ``stmt`` one page at a time.
 
     ``stmt`` must carry its own ``ORDER BY``. A page past the end is clamped to
     the last page, so the client never gets an empty list with a non-zero
     total. ``scalars=False`` returns row objects for multi-column selects.
+    Set ``release_read`` for a buffered, non-locking page. A transaction already
+    open on entry always remains with the caller.
     """
     count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
     # The count wraps ``stmt`` in a new SELECT, so carry its options (include_deleted,
     # all_tenants) across or the listeners would filter the count differently.
     count_stmt = count_stmt.execution_options(**stmt.get_execution_options())
-    total = int((await session.execute(count_stmt)).scalar_one())
-    served = PageParams(
-        page=clamp_page(params.page, total, params.per_page), per_page=params.per_page
-    )
-    page = served.page
-    paged = stmt.offset(served.offset).limit(served.per_page)
-    result = await session.execute(paged)
-    items = list(result.scalars().all() if scalars else result.all())
+    async with postgres_read(session) if release_read else nullcontext():
+        total = int((await session.execute(count_stmt)).scalar_one())
+        served = PageParams(
+            page=clamp_page(params.page, total, params.per_page), per_page=params.per_page
+        )
+        page = served.page
+        paged = stmt.offset(served.offset).limit(served.per_page)
+        result = await session.execute(paged)
+        items = list(result.scalars().all() if scalars else result.all())
     return Page(
         items=items,
         total=total,

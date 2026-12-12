@@ -129,13 +129,13 @@ async def finalize_session(session: AsyncSession) -> None:
 
     Read-only handlers close their transaction, rolling back and releasing the
     connection without expiring loaded objects needed by streams or tasks.
-    A repeat call with nothing new pending returns immediately.
+    A later read starts another transaction, even if no writes are pending.
 
     On commit failure the session is rolled back before the error propagates,
     so the caller never has to reason about a half-finalized session.
     """
     if not _has_pending(session):
-        if session.info.get(_FINALIZED_KEY):
+        if session.info.get(_FINALIZED_KEY) and not session.in_transaction():
             return
         _settle(session)
         discard_on_commit_callbacks(session)
@@ -166,7 +166,7 @@ async def rollback_session(session: AsyncSession) -> None:
     """Roll ``session`` back and drop its pending work. Idempotent."""
     discard_on_commit_callbacks(session)
     has_pending = _has_pending(session)
-    if session.info.get(_FINALIZED_KEY) and not has_pending:
+    if session.info.get(_FINALIZED_KEY) and not has_pending and not session.in_transaction():
         return
     _settle(session)
     await session.rollback()

@@ -6,7 +6,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from simple_module_db.engine.callbacks import discard_on_commit_callbacks, run_on_commit_callbacks
@@ -70,7 +70,18 @@ async def committed_read_session(source: Any) -> AsyncGenerator[RequestSession]:
     """
     db_state = source if hasattr(source, "session_factory") else source.state.sm.db
     engine = getattr(db_state, "engine", None)
-    async with db_state.session_factory() as session:
+    factory = db_state.session_factory
+    if isinstance(factory, async_sessionmaker):
+        # Use the factory's actual bind (tests and hosts may replace the factory).
+        bind = factory.kw.get("bind")
+        if isinstance(bind, AsyncEngine) and bind.dialect.name == "postgresql":
+            # Share the pool, but defer checkout until the first statement.
+            async with factory(
+                bind=bind.execution_options(isolation_level="AUTOCOMMIT")
+            ) as session:
+                yield session
+            return
+    async with factory() as session:
         if engine is not None and not isinstance(engine.pool, StaticPool):
             await session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
         yield session

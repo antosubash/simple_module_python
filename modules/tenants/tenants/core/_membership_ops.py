@@ -67,7 +67,7 @@ class MembershipOpsMixin:
             .where(col(Membership.tenant_id) == tenant_id)
             .order_by(Membership.created_at, col(Membership.id))
         )
-        return await paginate(self.db, stmt, params)
+        return await paginate(self.db, stmt, params, release_read=True)
 
     async def seats_used(self, tenant_id: str, *, members: int | None = None) -> int:
         """Members plus pending invitations — an invite reserves a seat.

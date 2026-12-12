@@ -38,7 +38,7 @@ async def list_admin_shares(
         col(ResourceShare.created_at).desc(), col(ResourceShare.id)
     )
     try:
-        page = await paginate(service.db, stmt, params)
+        page = await paginate(service.db, stmt, params, release_read=True)
         shares = await present_shares(
             get_user_directory(request.app),
             service.db,
