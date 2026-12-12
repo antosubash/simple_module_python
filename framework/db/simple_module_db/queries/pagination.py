@@ -90,14 +90,13 @@ async def paginate(
         served = PageParams(
             page=clamp_page(params.page, total, params.per_page), per_page=params.per_page
         )
-        page = served.page
         paged = stmt.offset(served.offset).limit(served.per_page)
         result = await session.execute(paged)
         items = list(result.scalars().all() if scalars else result.all())
     return Page(
         items=items,
         total=total,
-        page=page,
+        page=served.page,
         per_page=params.per_page,
         pages=total_pages(total, params.per_page),
     )

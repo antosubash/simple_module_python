@@ -176,8 +176,6 @@ class _UserServiceBase:
             User.invited_at,  # ty: ignore[invalid-argument-type]
             User.locked_until,  # ty: ignore[invalid-argument-type]
         )
-        count_stmt = select(func.count()).select_from(User)
-
         conditions = []
 
         if search:
@@ -206,9 +204,10 @@ class _UserServiceBase:
             )
             conditions.append(User.id.in_(subq))
 
-        for cond in conditions:
-            stmt = stmt.where(cond)
-            count_stmt = count_stmt.where(cond)
+        stmt = stmt.where(*conditions)
+        count_stmt = (
+            select(func.count()).select_from(User).where(*conditions) if include_total else None
+        )
 
         sort_col_map = {
             "email": User.email,
@@ -240,7 +239,7 @@ class _UserServiceBase:
             stmt = stmt.add_columns(roles.label("role_names"))
 
         roles_by_user: dict[uuid.UUID, list[str]] = {}
-        rows, total = await fetch_page_rows(self._db, stmt, count_stmt if include_total else None)
+        rows, total = await fetch_page_rows(self._db, stmt, count_stmt)
         if not pg and rows:
             role_rows = await self._db.execute(
                 select(UserRole.user_id, Role.name)
