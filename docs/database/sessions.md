@@ -29,6 +29,13 @@ rather than calling `session.rollback()`. Session listeners see
 `after_rollback` or `after_soft_rollback`; a listener that must observe the end
 of every request transaction should hook `after_transaction_end`.
 
+PostgreSQL user and audit lists release their connection once the page rows
+are buffered. A standalone page read uses autocommit for its SELECTs. An
+existing transaction keeps its connection and isolation level, including
+when a service reads its own uncommitted changes. Login also releases a
+standalone account lookup before password verification. The request session
+can still open a transaction for later writes.
+
 Usage in endpoints:
 
 ```python

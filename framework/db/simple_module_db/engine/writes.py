@@ -67,6 +67,13 @@ def mark_written(session: Session | AsyncSession) -> None:
     info[SESSION_HAS_WRITES_KEY] = True
 
 
+def has_transaction_writes(session: AsyncSession) -> bool:
+    """Exclude durable writes whose callbacks still await request finalization."""
+    return bool(
+        session.info.get(_WRITE_TRANSACTIONS_KEY) or session.new or session.dirty or session.deleted
+    )
+
+
 def clear_written(session: Session | AsyncSession) -> None:
     """Forget every write mark: the session's work was finalized."""
     for key in (SESSION_HAS_WRITES_KEY, _WRITE_TRANSACTIONS_KEY, _UNTRACKED_WRITES_KEY):

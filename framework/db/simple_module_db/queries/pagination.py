@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import func, select
 from sqlmodel import SQLModel
 
+from simple_module_db.engine.transaction import postgres_read
+
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.sql import Select
@@ -94,3 +96,28 @@ async def paginate(
         per_page=params.per_page,
         pages=total_pages(total, params.per_page),
     )
+
+
+async def fetch_page_rows(session: AsyncSession, page: Select, count: Select | None):
+    """Buffer a projected page and optional total. Both statements must be pure SELECTs.
+
+    A fresh PostgreSQL read uses autocommit so the server can release its snapshot
+    as soon as the query finishes, even when the event loop is busy. Keep existing
+    transactions, externally managed connections and SQLite under caller control.
+    """
+    if session.get_bind().dialect.name != "postgresql":
+        total = (await session.execute(count)).scalar_one() if count is not None else None
+        return (await session.execute(page)).all(), total
+
+    if count is not None:
+        page = page.add_columns(count.correlate(None).scalar_subquery().label("_page_total"))
+
+    async with postgres_read(session) as owns_read:
+        if owns_read:
+            await session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
+        rows = (await session.execute(page)).all()
+        if count is None:
+            return rows, None
+        # A page past the end carries no row from which to read the total.
+        total = rows[0]._page_total if rows else (await session.execute(count)).scalar_one()
+        return rows, total

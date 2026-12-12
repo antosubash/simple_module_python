@@ -102,3 +102,14 @@ async def test_package_lock_is_held_until_transaction_ends(db_state, finish):
         await getattr(first, finish)()
         assert await second.scalar(probe, parameters) is True
         await second.rollback()
+
+
+@pytest.mark.postgres
+async def test_override_listing_releases_its_read(app):
+    async with app.state.sm.db.session_factory() as db:
+        store = SettingsStore(SettingService(db))
+        await store.all_override_fields()
+        assert not db.in_transaction()
+        await store.lock_package("users")
+        await store.all_override_fields()
+        assert db.in_transaction()

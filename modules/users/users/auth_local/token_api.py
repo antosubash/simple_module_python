@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from simple_module_db.engine.deps import get_db
-from simple_module_db.engine.transaction import rollback_session
+from simple_module_db.engine.transaction import postgres_read, rollback_session
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import SQLModel, col
@@ -83,7 +83,8 @@ async def token_login(
     # Case-insensitive, like ``UserDatabaseWithRoles.get_by_email`` behind the
     # session login, so ``Alice@X`` reaches the account it is counted against.
     stmt = select(User).where(func.lower(User.email) == body.email.lower())
-    user = (await db.execute(stmt)).scalar_one_or_none()
+    async with postgres_read(db):
+        user = (await db.execute(stmt)).scalar_one_or_none()
     if (
         user is None
         or not user.is_active

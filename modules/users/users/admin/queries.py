@@ -9,8 +9,9 @@ from typing import Any, cast
 from fastapi import FastAPI
 from simple_module_db import LIKE_ESCAPE_CHAR, like_contains_pattern
 from simple_module_db.engine.transaction import rollback_session
-from simple_module_db.queries.pagination import PageParams
+from simple_module_db.queries.pagination import PageParams, fetch_page_rows
 from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -152,12 +153,12 @@ class _UserServiceBase:
         verified: str | None = None,
         sort: str = "email",
         order: str = "asc",
-    ) -> tuple[list[UserListItem], int]:
+        include_total: bool = True,
+    ) -> tuple[list[UserListItem], int | None]:
         """Returns (items, total_count). last_login_at sort always uses NULLS LAST.
 
-        Selects only the columns ``UserListItem`` needs (plain rows, not ORM
-        entities) + one batched roles query — avoids hydrating full User+Role
-        ORM graphs, which dominated this endpoint's CPU under load.
+        The JSON API only needs items. Skip its count, especially for substring
+        searches that would otherwise scan the entire table.
         """
         # Clamp here, not in the endpoints: the admin view takes these params
         # raw, and a page<=0 would reach SQL as a negative OFFSET.
@@ -200,7 +201,7 @@ class _UserServiceBase:
         if role_name is not None:
             subq = (
                 select(UserRole.user_id)
-                .join(Role, Role.id == UserRole.role_id)
+                .join(Role, col(Role.id) == col(UserRole.role_id))
                 .where(Role.name == role_name)
             )
             conditions.append(User.id.in_(subq))
@@ -208,8 +209,6 @@ class _UserServiceBase:
         for cond in conditions:
             stmt = stmt.where(cond)
             count_stmt = count_stmt.where(cond)
-
-        total = (await self._db.execute(count_stmt)).scalar_one()
 
         sort_col_map = {
             "email": User.email,
@@ -226,22 +225,31 @@ class _UserServiceBase:
             order_clause = sort_col.desc() if order == "desc" else sort_col.asc()
 
         stmt = stmt.order_by(order_clause).offset(params.offset).limit(params.per_page)
-        rows = (await self._db.execute(stmt)).all()
+        pg = self._db.get_bind().dialect.name == "postgresql"
+        if pg:
+            # Correlate on the paged user, keeping role filters separate from the
+            # complete, ordered role list displayed for each matching user.
+            roles = (
+                select(func.array_agg(aggregate_order_by(col(Role.name), col(Role.name))))
+                .select_from(UserRole)
+                .join(Role, col(Role.id) == col(UserRole.role_id))
+                .where(col(UserRole.user_id) == col(User.id))
+                .correlate(User)
+                .scalar_subquery()
+            )
+            stmt = stmt.add_columns(roles.label("role_names"))
 
-        # One batched roles query, grouped in Python — DB-agnostic (no
-        # array_agg/group_concat) and builds no Role ORM objects.
-        user_ids = [r.id for r in rows]
         roles_by_user: dict[uuid.UUID, list[str]] = {}
-        if user_ids:
+        rows, total = await fetch_page_rows(self._db, stmt, count_stmt if include_total else None)
+        if not pg and rows:
             role_rows = await self._db.execute(
                 select(UserRole.user_id, Role.name)
-                .join(Role, Role.id == UserRole.role_id)
-                .where(UserRole.user_id.in_(user_ids))
+                .join(Role, col(Role.id) == col(UserRole.role_id))
+                .where(UserRole.user_id.in_([r.id for r in rows]))
                 .order_by(UserRole.user_id, Role.name)
             )
             for uid, role_name_ in role_rows:
                 roles_by_user.setdefault(uid, []).append(role_name_)
-
         # Selected columns == UserListItem fields (minus the derived ones and
         # roles): unpack directly.
         items = [
@@ -251,7 +259,7 @@ class _UserServiceBase:
                 ),
                 invite_expires_at=self._invite_expiry(r.invited_at),
                 state=user_state(r.is_active, r.is_verified, r.invited_at),
-                roles=roles_by_user.get(r.id, []),
+                roles=(r.role_names or []) if pg else roles_by_user.get(r.id, []),
             )
             for r in rows
         ]
