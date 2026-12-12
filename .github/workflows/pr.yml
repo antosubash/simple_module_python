@@ -380,6 +380,7 @@ jobs:
       - run: uv run --project host alembic -c host/alembic.ini upgrade heads
       - name: Start API + Vite
         run: |
+          export E2E_PROBES_DB="$(mktemp)"
           WEB_CONCURRENCY="${WEB_CONCURRENCY:-2}" uv run --project host uvicorn host.main:app --port 8000 > api.log 2>&1 &
           echo $! > api.pid
           npm run --workspace host/client_app dev > vite.log 2>&1 &
