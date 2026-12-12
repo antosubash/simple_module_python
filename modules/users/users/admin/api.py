@@ -75,6 +75,7 @@ async def admin_list_users(
     """List all users (paginated, optional search and filters)."""
     _status, _verified, _sort, _order = sanitize_list_filters(status, verified, sort, order)
     items, _ = await service.list_users(
+        include_total=False,
         page=params.page,
         per_page=params.per_page,
         search=q,

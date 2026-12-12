@@ -18,6 +18,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from simple_module_core.eventing.invalidation import InvalidationBus
+from simple_module_core.runtime.singleflight import SingleFlight
 from simple_module_db.engine.callbacks import register_on_commit
 from simple_module_db.engine.independent import committed_read_session
 from sqlalchemy import event, func, select
@@ -65,8 +66,13 @@ async def load_roles(db: AsyncSession) -> list[RoleListItem]:
 class SummaryCache:
     def __init__(self) -> None:
         self.slots: dict[str, tuple[Any, float]] = {}
+        self.flights = SingleFlight()
         self.generation = 0
         self.wired = False
+
+    def get(self, key: str) -> Any:
+        slot = self.slots.get(key)
+        return slot[0] if slot is not None and time.monotonic() < slot[1] else None
 
     def forget(self) -> None:
         self.slots.clear()
@@ -95,24 +101,27 @@ async def _cached(
     if app is None or db.new or db.dirty or db.deleted or db.info.get(CHANNEL):
         return await load(db)
     cache = _cache(app)
-    slot = cache.slots.get(key)
-    now = time.monotonic()
-    if slot is not None and now < slot[1]:
-        return slot[0]
-    generation = cache.generation
-    # On StaticPool (in-memory SQLite), a side session shares the caller's
-    # physical connection, so setting AUTOCOMMIT on it would implicitly commit
-    # any active transaction on ``db``. Read through ``db`` directly instead
-    # (line 93 already skips caching when ``db`` has uncommitted user/role writes).
-    if isinstance(app.state.sm.db.engine.pool, StaticPool):
-        value = await load(db)
-    else:
-        # Never cache uncommitted rows or retain the request's transaction snapshot.
-        async with committed_read_session(app) as committed_db:
-            value = await load(committed_db)
-    if generation == cache.generation:
-        cache.slots[key] = (value, now + TTL_SECONDS)
-    return value
+    if (hit := cache.get(key)) is not None:
+        return hit
+    static = isinstance(app.state.sm.db.engine.pool, StaticPool)
+    if not static and db.in_transaction():
+        # Never wait for another checkout while holding a connection, or cache this snapshot.
+        return await load(db)
+
+    async with cache.flights.hold(key):
+        if (hit := cache.get(key)) is not None:
+            return hit
+        generation = cache.generation
+        expires = time.monotonic() + TTL_SECONDS
+        if static:
+            # A side session would share the caller's physical connection.
+            value = await load(db)
+        else:
+            async with committed_read_session(app) as committed_db:
+                value = await load(committed_db)
+        if generation == cache.generation:
+            cache.slots[key] = (value, expires)
+        return value
 
 
 async def get_role_summary(app: FastAPI | None, db: AsyncSession) -> list[RoleListItem]:

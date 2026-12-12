@@ -5,7 +5,10 @@ Module-pages manifest tests live in ``test_module_pages_manifest.py``.
 
 from __future__ import annotations
 
+import os
+import runpy
 import tomllib
+from unittest.mock import patch
 
 import pytest
 
@@ -49,6 +52,28 @@ class TestCreateHost:
             "templates/index.html",
         ]:
             assert (dest / relpath).exists(), f"missing: {relpath}"
+
+    @pytest.mark.parametrize(
+        ("development", "override", "expected"),
+        [(False, None, "2"), (False, "1", "1"), (True, None, None)],
+    )
+    def test_direct_host_workers(self, tmp_path, development, override, expected):
+        from simple_module_cli.scaffold.scaffolding import create_host
+
+        dest = tmp_path / "demo"
+        create_host(dest, name="demo", modules=[])
+        with (
+            patch.dict(os.environ),
+            patch("simple_module_hosting.boot.host.build_host_app") as build,
+            patch("uvicorn.run") as run,
+        ):
+            os.environ.pop("WEB_CONCURRENCY", None)
+            if override is not None:
+                os.environ["WEB_CONCURRENCY"] = override
+            build.return_value.state.sm.settings.is_development = development
+            runpy.run_path(str(dest / "main.py"), run_name="__main__")
+            assert run.call_args.kwargs["reload"] is development
+            assert os.getenv("WEB_CONCURRENCY") == expected
 
     async def test_pages_ts_excludes_colocated_test_files(self, tmp_path):
         """Guards template drift from host/client_app/pages.ts: without these

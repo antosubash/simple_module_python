@@ -31,10 +31,14 @@ app.state.sm.menu_registry.add_many(
 mount_e2e_inertia_if_development(app, app.state.sm.settings)
 
 if __name__ == "__main__":
+    import os
+
     import uvicorn
 
+    if not app.state.sm.settings.is_development:
+        os.environ.setdefault("WEB_CONCURRENCY", "2")
     uvicorn.run(
-        "main:app",
+        "host.main:app",
         host="0.0.0.0",
         port=8000,
         reload=app.state.sm.settings.is_development,

@@ -15,6 +15,7 @@ class DatabaseOptions(TypedDict):
     pool_timeout: int
     connect_timeout: int
     statement_timeout_ms: int
+    idle_session_timeout_ms: int
     idle_in_tx_timeout_ms: int
 
 
@@ -28,5 +29,6 @@ def database_options(settings: HostSettings) -> DatabaseOptions:
         "pool_timeout": settings.db_pool_timeout,
         "connect_timeout": settings.db_connect_timeout,
         "statement_timeout_ms": settings.db_statement_timeout_ms,
+        "idle_session_timeout_ms": settings.db_idle_session_timeout_ms,
         "idle_in_tx_timeout_ms": settings.db_idle_in_tx_timeout_ms,
     }

@@ -2,7 +2,9 @@
 
 from typing import Any
 
+from simple_module_core.eventing.invalidation_refresh import periodic_refresh
 from sqlalchemy.engine import make_url
+from sqlalchemy.pool import ConnectionPoolEntry
 
 _ASYNCPG = "asyncpg"
 _LIBPQ_DRIVERS = frozenset({"psycopg", "psycopg2"})
@@ -21,6 +23,7 @@ def connect_args(
     connect_timeout: int = 10,
     statement_timeout_ms: int = 0,
     idle_in_tx_timeout_ms: int = 0,
+    idle_session_timeout_ms: int = 0,
 ) -> dict[str, Any]:
     """Build startup arguments without opening a connection; zero omits a limit."""
     url = make_url(database_url)
@@ -31,6 +34,7 @@ def connect_args(
         for key, value in (
             (_STATEMENT, statement_timeout_ms),
             (_IDLE, idle_in_tx_timeout_ms),
+            ("idle_session_timeout", idle_session_timeout_ms),
         )
         if value
     }
@@ -51,3 +55,9 @@ def connect_args(
             flags = [f"-c {key}={value}" for key, value in settings.items()]
             args[_OPTIONS] = " ".join([*own_flags, *flags])
     return args
+
+
+def release_periodic_connection(connection: Any, record: ConnectionPoolEntry) -> None:
+    # Periodic cache reloads otherwise renew the last idle session every 30 seconds.
+    if connection is not None and periodic_refresh.get():
+        record.invalidate()

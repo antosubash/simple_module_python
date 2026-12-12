@@ -271,3 +271,27 @@ async def test_bootstrap_logs_generated_password_only_once(
         ]
     else:
         assert first_messages == []
+
+
+@pytest.mark.postgres
+async def test_bootstrap_locks_before_checking_for_users(db_state, monkeypatch):
+    from sqlalchemy import text
+    from users.core import bootstrap
+
+    factory = db_state.session_factory
+    app = _make_fake_app(
+        factory, monkeypatch, bootstrap_email="first@test.example", bootstrap_password="BootPass1!"
+    )
+    checked = False
+
+    async def check_under_lock(session):
+        nonlocal checked
+        async with factory() as contender:
+            probe = text("SELECT pg_try_advisory_xact_lock(:key)")
+            assert await contender.scalar(probe, {"key": bootstrap._PG_LOCK_KEY}) is False
+        checked = True
+        return False
+
+    monkeypatch.setattr(bootstrap, "_user_table_is_empty", check_under_lock)
+    await bootstrap_admin_from_env(app)
+    assert checked

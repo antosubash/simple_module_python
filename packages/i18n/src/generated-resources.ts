@@ -838,6 +838,8 @@ export default {
     'hosting.settings_form.fields.db_connect_timeout.label': '',
     'hosting.settings_form.fields.db_idle_in_tx_timeout_ms.help': '',
     'hosting.settings_form.fields.db_idle_in_tx_timeout_ms.label': '',
+    'hosting.settings_form.fields.db_idle_session_timeout_ms.help': '',
+    'hosting.settings_form.fields.db_idle_session_timeout_ms.label': '',
     'hosting.settings_form.fields.db_max_overflow.help': '',
     'hosting.settings_form.fields.db_max_overflow.label': '',
     'hosting.settings_form.fields.db_pool_pre_ping.help': '',

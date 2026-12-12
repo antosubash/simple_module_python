@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 
 from simple_module_db.engine.callbacks import OnCommitCallback
+from simple_module_db.engine.transaction import postgres_read
 from simple_module_db.queries.stored_settings import (  # noqa: F401  (re-exported, #500)
     SYSTEM_SCOPE_ID,
     get_overrides_sync,
@@ -74,7 +75,8 @@ class SettingsStore:
         SYSTEM scope per package, so calling it in a loop over the installed
         modules is one full read per module for the same rows.
         """
-        items = await self._service.list_by_scope_unmasked(SettingScope.SYSTEM, SYSTEM_SCOPE_ID)
+        async with postgres_read(self._service.db):
+            items = await self._service.list_by_scope_unmasked(SettingScope.SYSTEM, SYSTEM_SCOPE_ID)
         out: dict[str, set[str]] = {}
         for item in items:
             package, sep, field_name = item.key.partition(".")

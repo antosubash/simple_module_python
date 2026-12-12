@@ -72,6 +72,7 @@ RUN rm -rf host/client_app/node_modules
 
 FROM python:3.12-slim-bookworm AS runtime
 
+ENV WEB_CONCURRENCY=2
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"

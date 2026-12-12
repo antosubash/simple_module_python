@@ -5,28 +5,16 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
+from _users_admin_support import _summary_service as service
 from fastapi_users.password import PasswordHelper
 from simple_module_core.eventing.invalidation import Invalidation
 from simple_module_db.engine.callbacks import register_on_commit
 from simple_module_db.engine.transaction import finalize_session, rollback_session
 from sqlalchemy import event, select
-from users.accounts.db_adapter import UserDatabaseWithRoles
-from users.accounts.manager import UserManager
 from users.admin import summary_cache
-from users.admin.service import UserService
 from users.contracts.schemas import UserCreate, UserListItem
 from users.core.roles_cache import refresh_roles_cache
 from users.models import Role, User, UserRole
-
-
-def service(db, app):
-    manager = UserManager(
-        UserDatabaseWithRoles(db, User),
-        app.state.users.mailer,
-        app.state.users.settings,
-        app.state.users.token_secrets,
-    )
-    return UserService(db, manager, app)
 
 
 def _record(app):

@@ -9,6 +9,7 @@ services:
       context: .
       dockerfile: Dockerfile
     environment:
+      - WEB_CONCURRENCY=${WEB_CONCURRENCY:-2}
       # Left unset, the host generates a key once and persists it in the DB
       # after the entrypoint applies migrations, preserving sessions on restart.
       - SM_SECRET_KEY

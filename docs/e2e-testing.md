@@ -52,7 +52,10 @@ browser:
 
 - Routes: [`host/e2e_inertia/`](../host/e2e_inertia/) under
   `/__e2e/inertia/*`, plus loader counters at `GET /__e2e/inertia/_probes`
-  (reset with `POST /__e2e/inertia/_probes/reset`).
+  (reset with `POST /__e2e/inertia/_probes/reset`). With multiple web workers,
+  run `export E2E_PROBES_DB="$(mktemp)"` before starting the server so all
+  workers share one temporary SQLite counter file for that run. Single-worker
+  development keeps counters in memory by default.
 - Pages: `host/client_app/pages/E2eInertia/*.tsx`, rendered as
   `E2eInertia/<Page>`. They are marked `i18n-exempt-file` and never shown to
   users.

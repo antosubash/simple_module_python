@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 
 from simple_module_db.engine.provider import DatabaseProvider
+from simple_module_db.queries.pagination import fetch_page_rows
 from sqlalchemy import Select, and_, func, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
@@ -122,15 +123,14 @@ class AuditLogService:
             cols = cols.where(cond)
             count_stmt = count_stmt.where(cond)
 
-        total = (await self.db.execute(count_stmt)).scalar_one()
-
         offset = (page - 1) * page_size
         stmt = (
             cols.order_by(AuditEntry.created_at.desc(), AuditEntry.id)
             .offset(offset)
             .limit(page_size)
         )
-        rows = (await self.db.execute(stmt)).all()
+        rows, total = await fetch_page_rows(self.db, stmt, count_stmt)
+        assert total is not None
         items = [AuditEntryRead(**row._mapping) for row in rows]
 
         return AuditEntryList(items=items, total=total, page=page, page_size=page_size)

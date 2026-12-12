@@ -19,6 +19,7 @@ def options(**changes):
         db_connect_timeout=4,
         db_statement_timeout_ms=1000,
         db_idle_in_tx_timeout_ms=2000,
+        db_idle_session_timeout_ms=3000,
     )
     return worker_database_options(host, BackgroundTasksSettings(**changes))
 
@@ -44,6 +45,7 @@ def test_worker_env(monkeypatch):
         "connect_timeout": 4,
         "statement_timeout_ms": 0,
         "idle_in_tx_timeout_ms": 2000,
+        "idle_session_timeout_ms": 3000,
     }
 
 
@@ -75,6 +77,7 @@ def test_sync_options():
     assert captured["connect_timeout"] == 4
     assert captured["options"] == (
         "-c statement_timeout=1000 -c idle_in_transaction_session_timeout=2000"
+        " -c idle_session_timeout=3000"
     )
 
 

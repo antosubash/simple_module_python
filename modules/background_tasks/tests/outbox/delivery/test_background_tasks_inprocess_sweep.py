@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 @pytest.fixture
 def settings(settings, tmp_path):
-    """Run on a file database, not the default in-memory one.
+    """Use a file for in-memory SQLite and preserve the PostgreSQL test database.
 
     An in-memory SQLite engine holds ONE shared connection. The sweep loop and
     the test's polling session then run on the same DBAPI connection, so a poll
@@ -29,6 +29,8 @@ def settings(settings, tmp_path):
     connection so the next checkout is an empty database ("no such table").
     A file database gives each session its own connection, like production.
     """
+    if not settings.database_url.startswith("sqlite"):
+        return settings
     return settings.model_copy(update={"database_url": f"sqlite+aiosqlite:///{tmp_path}/sweep.db"})
 
 
@@ -158,8 +160,7 @@ def test_purge_uses_db_retention(sync_sqlite, monkeypatch):
 
 @pytest.mark.postgres
 async def test_two_web_loops_deliver_once(app):
-    if app.state.sm.db.engine.dialect.name != "postgresql":
-        pytest.skip("requires PostgreSQL")
+    assert app.state.sm.db.engine.dialect.name == "postgresql"
     from background_tasks.outbox.sweep import sweep_loop
 
     seen = []

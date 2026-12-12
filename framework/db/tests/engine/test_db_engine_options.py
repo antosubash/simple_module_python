@@ -69,6 +69,7 @@ async def test_init_db_options():
         assert captured["timeout"] == 4
         assert captured["server_settings"] == {
             "statement_timeout": "123",
+            "idle_session_timeout": "30000",
             "idle_in_transaction_session_timeout": "456",
         }
     finally:
@@ -104,3 +105,41 @@ def test_libpq_url_options_and_connect_timeout_survive() -> None:
         statement_timeout_ms=500,
     )
     assert args == {"options": "-c search_path=foo -c statement_timeout=500"}
+
+
+@pytest.mark.postgres
+async def test_idle_backend_expires_and_first_checkout_reconnects():
+    state = init_db(database_url_for_tests(), idle_session_timeout_ms=300)
+    pid = text("select pg_backend_pid()")
+    try:
+        async with state.engine.begin() as transaction, state.engine.connect() as observer:
+            held = await transaction.scalar(pid)
+            async with state.engine.connect() as pooled:
+                old = await pooled.scalar(pid)
+            # Keep one query running and one transaction open past the idle deadline.
+            await observer.execute(text("select pg_sleep(0.7)"))
+            assert await transaction.scalar(pid) == held
+            assert not await observer.scalar(
+                text("select exists(select from pg_stat_activity where pid = :pid)"), {"pid": old}
+            )
+            async with state.engine.connect() as fresh:
+                assert await fresh.scalar(pid) != old
+    finally:
+        await state.engine.dispose()
+
+
+@pytest.mark.parametrize("options", [{"pool_pre_ping": False}, {"idle_session_timeout_ms": 0}])
+async def test_no_idle_startup_parameter_when_disabled(options):
+    state = init_db("postgresql+asyncpg://localhost/db", **options)
+
+    @event.listens_for(state.engine.sync_engine, "do_connect")
+    def capture(dialect, record, args, kwargs):
+        assert "server_settings" not in kwargs
+        raise RuntimeError("captured")
+
+    try:
+        with pytest.raises(RuntimeError, match="captured"):
+            async with state.engine.connect():
+                pass
+    finally:
+        await state.engine.dispose()

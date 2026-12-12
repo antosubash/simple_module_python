@@ -114,6 +114,7 @@ def worker_session_factory() -> async_sessionmaker[Any]:
             pool_timeout=options.get("pool_timeout", 30),
             connect_timeout=options.get("connect_timeout", 10),
             statement_timeout_ms=options.get("statement_timeout_ms", 0),
+            idle_session_timeout_ms=options.get("idle_session_timeout_ms", 30_000),
             idle_in_tx_timeout_ms=options.get("idle_in_tx_timeout_ms", 0),
         )
         attach_session_listeners(state.sync_session_class)

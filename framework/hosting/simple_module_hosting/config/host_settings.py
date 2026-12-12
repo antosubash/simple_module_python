@@ -1,7 +1,6 @@
 """Host-level settings stored in the DB (not env).
 
-Registered under ``package="host"`` so the UI shows them alongside module
-settings. The hosting layer still reads these directly from
+Registered under ``package="host"``. Hosting reads them from
 ``app.state.host.settings``.
 
 These are read twice per boot. ``_preapp_config.merge_host_settings`` reads
@@ -34,6 +33,8 @@ from simple_module_hosting.config._host_settings_support import (
     _RESTART_TENANCY,
     DEFAULT_LOGIN_REDIRECT_URL,
 )
+
+_TimeoutMs = Annotated[int, Field(ge=0, le=2_147_483_647, json_schema_extra={**_RESTART_DB})]
 
 
 class HostSettings(BaseSettings):
@@ -214,8 +215,8 @@ class HostSettings(BaseSettings):
     """Serve ``/api/openapi.json`` outside development, anonymously. Off by default:
     the schema lists every endpoint, so exposing it is an operator decision."""
 
-    db_pool_size: int = Field(default=10, ge=0, le=1000, json_schema_extra=_RESTART_DB)
-    db_max_overflow: int = Field(default=20, ge=-1, le=1000, json_schema_extra=_RESTART_DB)
+    db_pool_size: int = Field(default=4, ge=0, le=1000, json_schema_extra=_RESTART_DB)
+    db_max_overflow: int = Field(default=6, ge=-1, le=1000, json_schema_extra=_RESTART_DB)
     db_pool_pre_ping: bool = Field(default=True, json_schema_extra=_RESTART_DB)
     db_pool_recycle: int = Field(
         default=1800, ge=-1, le=2_147_483_647, json_schema_extra=_RESTART_DB
@@ -224,13 +225,11 @@ class HostSettings(BaseSettings):
     """Seconds a request waits for a pooled connection before failing."""
     db_connect_timeout: int = Field(default=10, ge=1, le=86400, json_schema_extra=_RESTART_DB)
     """Seconds to wait for a new connection to open (Postgres drivers only)."""
-    db_statement_timeout_ms: int = Field(
-        default=0, ge=0, le=2_147_483_647, json_schema_extra=_RESTART_DB
-    )
+    db_statement_timeout_ms: _TimeoutMs = 0
     """Postgres ``statement_timeout`` in milliseconds; ``0`` disables."""
-    db_idle_in_tx_timeout_ms: int = Field(
-        default=0, ge=0, le=2_147_483_647, json_schema_extra=_RESTART_DB
-    )
+    db_idle_session_timeout_ms: _TimeoutMs = 30_000
+    """PostgreSQL 14+ idle timeout outside transactions in ms. Zero omits the setting."""
+    db_idle_in_tx_timeout_ms: _TimeoutMs = 0
     """Postgres ``idle_in_transaction_session_timeout`` in ms; ``0`` disables."""
 
     @field_validator("public_base_url", mode="after")

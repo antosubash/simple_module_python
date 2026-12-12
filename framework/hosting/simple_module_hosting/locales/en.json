@@ -227,6 +227,10 @@
         "label": "Statement timeout (milliseconds)",
         "help": "Cancel PostgreSQL statements that run longer than this. 0 keeps whatever limit the database already sets."
       },
+      "db_idle_session_timeout_ms": {
+        "label": "Idle session timeout (milliseconds)",
+        "help": "Close PostgreSQL sessions that stay idle outside a transaction for longer than this. Set to 0 to keep the database default. Requires PostgreSQL 14 or later."
+      },
       "db_idle_in_tx_timeout_ms": {
         "label": "Idle transaction timeout (milliseconds)",
         "help": "Close PostgreSQL sessions that sit idle inside a transaction for longer than this. 0 keeps whatever limit the database already sets."

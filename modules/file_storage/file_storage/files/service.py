@@ -22,6 +22,7 @@ from simple_module_core.access.file_access import (
     FileAccessPolicyRegistry,
 )
 from simple_module_core.access.resources import ACTION_VIEW, ResourcePrincipal
+from simple_module_db import postgres_read
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
@@ -226,7 +227,8 @@ class FileStorageService(FileStoragePublic, FileStorageReads, FileStorageDeletes
         provider-agnostic — adding a new backend that supports presigning
         works without touching this method.
         """
-        row = await self.get(file_id, platform=platform, owner=owner)
+        async with postgres_read(self.db):
+            row = await self.get(file_id, platform=platform, owner=owner)
         require_backend(self.backend, row)
         if self.backend.supports_presigned_url:
             url = await presigned_download_url(

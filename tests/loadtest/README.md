@@ -40,7 +40,10 @@ wipe and re-seed.
 
 ## 2. Run the app on a dedicated port
 
+Match the shipped two-worker default for load tests and CPU profiles. Set `WEB_CONCURRENCY=1` to compare a single worker. Memray profiles one process.
+
 ```sh
+export WEB_CONCURRENCY="${WEB_CONCURRENCY:-2}"
 SM_MODULES_ENABLED='["Auth","FeatureFlags","Settings","FileStorage","Users","AuditLog","BackgroundTasks","Dashboard","Permissions"]' \
   uv run --project host uvicorn host.main:app --port 8000 --host 127.0.0.1
 ```
@@ -69,8 +72,8 @@ returned 409 instead of exercising their endpoints, and successful
 page responses could include the full catalog (~71 KB). Their latency,
 throughput and failure rates are not comparable with corrected runs.
 
-**Size the pool before increasing concurrency.** At 300 users the default
-`10 + 20` connection pool can be exhausted; queuing or pool timeouts then
+**Size the pool before increasing concurrency.** Under load the default
+`4 + 6` pool per worker can be exhausted. Queuing or pool timeouts then
 dominate the result. Account for every worker's pool and Postgres's connection
 limit, as described in [Deployment: pool sizing](../../docs/reference/deployment.md).
 Record worker count, pool size/overflow, database size and asset version with

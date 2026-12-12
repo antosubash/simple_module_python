@@ -20,6 +20,7 @@ from typing import Any
 
 from simple_module_core.access.user_directory import UserDirectory
 from simple_module_core.web.audit_links import AuditLinkRegistry
+from simple_module_db import postgres_read
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from audit_log.contracts.schemas import AuditEntryRead
@@ -144,14 +145,20 @@ async def stream_csv(
     writer.writerow(CSV_COLUMNS)
     yield flush()
 
-    async for batch in service.iter_entries(filters):
-        actors = await resolve_actors(directory, db, [entry.user_id for entry in batch])
-        labels = await resolve_entity_labels(
-            db,
-            registry,
-            [(entry.entity_type, entry.entity_id) for entry in batch],
-            permissions,
-        )
+    batches = service.iter_entries(filters)
+    while True:
+        # Buffer one batch and its labels, then release before formatting or sending.
+        async with postgres_read(db):
+            batch = await anext(batches, None)
+            if batch is None:
+                return
+            actors = await resolve_actors(directory, db, [entry.user_id for entry in batch])
+            labels = await resolve_entity_labels(
+                db,
+                registry,
+                [(entry.entity_type, entry.entity_id) for entry in batch],
+                permissions,
+            )
         for entry in batch:
             writer.writerow(
                 _row(

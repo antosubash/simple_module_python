@@ -73,3 +73,30 @@ async def test_paginate_rows(seeded):
     stmt = select(_Item.n).order_by(_Item.n)
     page = await paginate(seeded, stmt, PageParams(per_page=3), scalars=False)
     assert [r.n for r in page.items] == [0, 1, 2]
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("fail", [False, True])
+async def test_page_read_releases_checkout_and_restores_transaction_mode(settings, fail):
+    from simple_module_db import init_db
+    from simple_module_db.queries.pagination import fetch_page_rows
+    from sqlalchemy import literal_column
+    from sqlalchemy.exc import DBAPIError
+
+    db_state = init_db(settings.database_url, pool_size=1, max_overflow=0)
+    try:
+        async with db_state.session_factory() as session:
+            if fail:
+                with pytest.raises(DBAPIError):
+                    await fetch_page_rows(session, select(literal_column("1 / 0")), None)
+            else:
+                rows, total = await fetch_page_rows(session, select(literal_column("42")), None)
+                assert rows[0][0] == 42 and total is None
+            assert not session.in_transaction()
+            assert db_state.engine.pool.checkedout() == 0
+            # The next operation must be transactional even if the page read failed.
+            txid = select(literal_column("txid_current()"))
+            first = (await session.execute(txid)).scalar_one()
+            assert (await session.execute(txid)).scalar_one() == first
+    finally:
+        await db_state.engine.dispose()

@@ -45,7 +45,7 @@ echo "[loadtest-memray] starting uvicorn under memray → $PROFILE"
 # --force overwrites any previous profile; --follow-fork picks up any children
 # uvicorn might spawn (none in single-worker mode, but harmless).
 setsid uv run memray run --force --follow-fork -o "$PROFILE" \
-  -m uvicorn host.main:app --host 127.0.0.1 --port "$PORT" --log-level warning &
+  -m uvicorn host.main:app --workers 1 --host 127.0.0.1 --port "$PORT" --log-level warning &
 SERVER_PID=$!
 
 # setsid gives the wrapper and its descendants a process group owned by this run.

@@ -51,7 +51,7 @@ async def test_postgres_advisory_lock_is_held_for_the_transaction() -> None:
         async with state.session_factory() as first, state.session_factory() as second:
             await _lock_admin_creation(first)
             probe = sa.text("SELECT pg_try_advisory_xact_lock(:key)")
-            from users.core.setup_action import _PG_LOCK_KEY
+            from users.core.bootstrap import _PG_LOCK_KEY
 
             assert await second.scalar(probe, {"key": _PG_LOCK_KEY}) is False
             await second.rollback()

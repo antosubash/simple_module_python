@@ -54,6 +54,19 @@ Connections use `NullPool` because pytest-asyncio gives each test
 its own event loop. Use `-p no:anyio` when invoking pytest directly on Postgres;
 the Make target already includes it.
 
+### Checking PostgreSQL connection returns
+
+This repository enables `simple_module_test.db.checkouts` in its root
+`conftest.py`. Other projects can add that module to `pytest_plugins`.
+With a PostgreSQL test URL, a checkout still held after test teardown fails
+the test. Idle connections already back in the pool are allowed. The guard
+observes SQLAlchemy's PostgreSQL drivers in the pytest process, including
+worker threads. Separate processes need their own checks.
+
+A balanced return count cannot tell you whether the checkout was held during
+a slow operation. For that, use a real single-connection pool with no overflow
+and assert its checked-out count at the handoff to external work.
+
 ## `settings`
 
 A pre-built `Settings` object using the in-memory SQLite URL and `multi_tenant=True`. Most tests don't use it directly — the `app` fixture consumes it.

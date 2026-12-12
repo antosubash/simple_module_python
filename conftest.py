@@ -13,3 +13,5 @@ Add genuinely repo-local fixtures here if the need arises; shared ones belong in
 """
 
 from __future__ import annotations
+
+pytest_plugins = ["simple_module_test.db.checkouts"]

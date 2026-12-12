@@ -74,6 +74,7 @@ class LogService:
             .where(*where)
             .order_by(col(RetainedLog.ts).desc(), col(RetainedLog.id)),
             PageParams(page=page, per_page=per_page),
+            release_read=True,
         )
         return LogListResponse(
             items=[

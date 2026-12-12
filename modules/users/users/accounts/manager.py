@@ -14,6 +14,7 @@ from fastapi import Depends, Request
 from fastapi_users import BaseUserManager, UUIDIDMixin, exceptions
 from fastapi_users.jwt import generate_jwt
 from simple_module_db.engine.callbacks import register_on_commit
+from simple_module_db.engine.transaction import postgres_read
 from simple_module_hosting.pipeline.session import sign_in_preserved_keys, stamp_session_expiry
 
 from users.accounts.db_adapter import UserDatabaseWithRoles, get_user_db
@@ -88,20 +89,18 @@ class UserManager(  # ty: ignore[incompatible-property-override] upstream only r
             raise exceptions.InvalidPasswordException(reason="Password cannot be all numbers")
 
     async def authenticate(self, credentials):
-        """Authenticate by email + password.
-
-        Mirrors ``BaseUserManager.authenticate`` but rejects **external (SSO)
-        users**: they have ``hashed_password is None``, so there is no local
+        """Authenticate by email and password, rejecting external (SSO)
+        users. They have ``hashed_password is None``, so there is no local
         password to verify. We still run a dummy hash to keep timing uniform
         with the user-not-found and wrong-password paths.
         """
-        try:
-            user = await self.get_by_email(credentials.username)
-        except exceptions.UserNotExists:
-            await asyncio.to_thread(self.password_helper.hash, credentials.password)
-            return None
+        async with postgres_read(self.user_db.session):
+            try:
+                user = await self.get_by_email(credentials.username)
+            except exceptions.UserNotExists:
+                user = None
 
-        if user.hashed_password is None:
+        if user is None or user.hashed_password is None:
             await asyncio.to_thread(self.password_helper.hash, credentials.password)
             return None
 

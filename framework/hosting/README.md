@@ -33,9 +33,12 @@ settings = Settings()  # reads SM_* env vars
 app = create_app(settings)  # discovers + registers every installed module
 
 if __name__ == "__main__":
+    import os
+
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    os.environ.setdefault("WEB_CONCURRENCY", "2")
+    uvicorn.run("main:app", host="0.0.0.0", port=8000)
 ```
 
 CLI (after also installing `simple_module_cli`):

@@ -32,10 +32,11 @@ Only change if you know what you're doing — these must be set *before* the DB 
 
 | Variable | Default | Notes |
 |---|---|---|
-| `SM_DB_POOL_SIZE` | `10` | SQLAlchemy `pool_size` |
-| `SM_DB_MAX_OVERFLOW` | `20` | SQLAlchemy `max_overflow` |
+| `SM_DB_POOL_SIZE` | `4` | SQLAlchemy `pool_size` |
+| `SM_DB_MAX_OVERFLOW` | `6` | SQLAlchemy `max_overflow` |
 | `SM_DB_POOL_PRE_PING` | `true` | Test connections before use |
-| `SM_DB_POOL_RECYCLE` | `1800` | Recycle connections after N seconds |
+| `SM_DB_IDLE_SESSION_TIMEOUT_MS` | `30000` | PostgreSQL 14+ idle timeout outside transactions. Use zero for older servers or PgBouncer transaction pooling. |
+| `SM_DB_POOL_RECYCLE` | `1800` | Check connection age at checkout |
 
 ## Internationalization
 

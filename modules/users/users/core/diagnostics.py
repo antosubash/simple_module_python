@@ -19,7 +19,7 @@ async def _stored_origins(
 ) -> tuple[dict[str, tuple[str, str]], dict[str, tuple[str, str]]]:
     if not database_exists(database_url):
         return {}, {}
-    db = init_db(database_url, sqlite_wal=False)
+    db = init_db(database_url, sqlite_wal=False, idle_session_timeout_ms=0)
     try:
         async with db.session_factory() as session:
             if await settings_table_exists(session):

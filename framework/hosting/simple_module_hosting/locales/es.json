@@ -227,6 +227,10 @@
         "label": "Tiempo máximo de consulta (milisegundos)",
         "help": "Cancela las sentencias de PostgreSQL que duren más que esto. 0 mantiene el límite que ya fije la base de datos."
       },
+      "db_idle_session_timeout_ms": {
+        "label": "Tiempo máximo de sesión inactiva (milisegundos)",
+        "help": "Cierra las sesiones de PostgreSQL que permanezcan inactivas fuera de una transacción durante más tiempo. Usa 0 para mantener el valor predeterminado de la base de datos. Requiere PostgreSQL 14 o posterior."
+      },
       "db_idle_in_tx_timeout_ms": {
         "label": "Tiempo máximo de transacción inactiva (milisegundos)",
         "help": "Cierra las sesiones de PostgreSQL que permanezcan inactivas dentro de una transacción más tiempo que esto. 0 mantiene el límite que ya fije la base de datos."

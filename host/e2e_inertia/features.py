@@ -10,7 +10,7 @@ from simple_module_inertia import always, deep_merge, defer, merge, once, option
 from starlette.responses import RedirectResponse
 
 from host.e2e_inertia import constants as c
-from host.e2e_inertia.probes import count, counters, loader
+from host.e2e_inertia.probes import count, loader, reset, snapshot
 
 router = APIRouter()
 
@@ -36,12 +36,12 @@ async def index(inertia: InertiaDep):
 
 @router.get("/_probes")
 async def probes():
-    return counters.copy()
+    return snapshot()
 
 
 @router.post("/_probes/reset")
 async def reset_probes():
-    counters.clear()
+    reset()
     return {}
 
 

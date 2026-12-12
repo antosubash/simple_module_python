@@ -243,3 +243,27 @@ def test_makefile_gets_docker_targets(tmp_path: Path) -> None:
     assert "docker-build:" in makefile
     assert "docker-up:" in makefile
     assert "docker-down:" in makefile
+
+
+@pytest.mark.parametrize(
+    ("layout", "db"),
+    [
+        ("repo", "sqlite"),
+        ("flat", "sqlite"),
+        ("flat", "postgres"),
+        ("workspace", "sqlite"),
+        ("workspace", "postgres"),
+    ],
+)
+def test_web_workers_default_to_two(tmp_path, layout, db):
+    if layout == "repo":
+        target = Path(__file__).resolve().parents[4]
+        dockerfile = target / "Dockerfile"
+    else:
+        target = tmp_path / "demo"
+        _create(target, db=db, flat=layout == "flat")
+        dockerfile = target / "docker/host.Dockerfile"
+    runtime = dockerfile.read_text().split(" AS runtime", 1)[1]
+    assert "ENV WEB_CONCURRENCY=2" in runtime
+    assert "--workers" not in runtime
+    assert "${WEB_CONCURRENCY:-2}" in (target / "docker-compose.yml").read_text()

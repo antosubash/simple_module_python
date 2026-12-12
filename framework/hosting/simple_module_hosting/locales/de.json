@@ -227,6 +227,10 @@
         "label": "Zeitlimit für Abfragen (Millisekunden)",
         "help": "PostgreSQL-Anweisungen abbrechen, die länger laufen. 0 behält das Limit bei, das die Datenbank bereits setzt."
       },
+      "db_idle_session_timeout_ms": {
+        "label": "Zeitlimit für inaktive Sitzungen (Millisekunden)",
+        "help": "PostgreSQL-Sitzungen schließen, die außerhalb einer Transaktion länger inaktiv sind. Bei 0 gilt die Standardeinstellung der Datenbank. Erfordert PostgreSQL 14 oder höher."
+      },
       "db_idle_in_tx_timeout_ms": {
         "label": "Zeitlimit für ruhende Transaktionen (Millisekunden)",
         "help": "PostgreSQL-Sitzungen schließen, die länger untätig in einer Transaktion verharren. 0 behält das Limit bei, das die Datenbank bereits setzt."

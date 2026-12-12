@@ -28,6 +28,7 @@ services:
       # Containers serve the built bundle; development mode would emit
       # asset tags pointing at the (absent) Vite dev server.
       SM_ENVIRONMENT: production
+      WEB_CONCURRENCY: "${WEB_CONCURRENCY:-2}"
       SM_DATABASE_URL: "postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/{{PG_DB}}"
 {{APP_EXTRA_ENV}}    ports:
       - "8000:8000"

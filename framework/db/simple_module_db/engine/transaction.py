@@ -30,17 +30,21 @@ import contextlib
 import json
 import logging
 import time
-from collections.abc import MutableMapping
+from collections.abc import AsyncGenerator, MutableMapping
 from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import Session
 
 from simple_module_db.engine.callbacks import (
     discard_on_commit_callbacks,
     run_on_commit_callbacks,
 )
-from simple_module_db.engine.writes import SESSION_HAS_WRITES_KEY, clear_written
+from simple_module_db.engine.writes import (
+    SESSION_HAS_WRITES_KEY,
+    clear_written,
+    has_transaction_writes,
+)
 
 logger = logging.getLogger("simple_module.db")
 
@@ -63,6 +67,25 @@ def _close_read_only_transaction(session: Session) -> None:
     # Transaction.close rolls back and releases connections without expiring ORM state.
     while transaction := session.get_nested_transaction() or session.get_transaction():
         transaction.close()
+
+
+@contextlib.asynccontextmanager
+async def postgres_read(session: AsyncSession) -> AsyncGenerator[bool]:
+    """Release a fresh PostgreSQL read before CPU work, keeping loaded attributes.
+
+    Only wrap buffered SELECTs. Yield whether this scope owns the transaction.
+    Never finalize writes or take over caller-owned transactions or connections.
+    """
+    owns_read = (
+        not session.in_transaction()
+        and isinstance(session.bind, AsyncEngine)
+        and session.bind.dialect.name == "postgresql"
+    )
+    try:
+        yield owns_read
+    finally:
+        if owns_read and not has_transaction_writes(session):
+            await session.run_sync(_close_read_only_transaction)
 
 
 def _elapsed_ms(session: AsyncSession) -> float:
@@ -106,13 +129,13 @@ async def finalize_session(session: AsyncSession) -> None:
 
     Read-only handlers close their transaction, rolling back and releasing the
     connection without expiring loaded objects needed by streams or tasks.
-    A repeat call with nothing new pending returns immediately.
+    A later read starts another transaction, even if no writes are pending.
 
     On commit failure the session is rolled back before the error propagates,
     so the caller never has to reason about a half-finalized session.
     """
     if not _has_pending(session):
-        if session.info.get(_FINALIZED_KEY):
+        if session.info.get(_FINALIZED_KEY) and not session.in_transaction():
             return
         _settle(session)
         discard_on_commit_callbacks(session)
@@ -143,7 +166,7 @@ async def rollback_session(session: AsyncSession) -> None:
     """Roll ``session`` back and drop its pending work. Idempotent."""
     discard_on_commit_callbacks(session)
     has_pending = _has_pending(session)
-    if session.info.get(_FINALIZED_KEY) and not has_pending:
+    if session.info.get(_FINALIZED_KEY) and not has_pending and not session.in_transaction():
         return
     _settle(session)
     await session.rollback()
