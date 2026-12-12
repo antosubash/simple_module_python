@@ -31,6 +31,11 @@ builds `docker/host.Dockerfile` and runs the full stack from
 `docker-compose.yml` (services match your `--db` choice), applying
 migrations on container start.
 
+The container and non-reloading Python entry point use two Uvicorn workers.
+Set `WEB_CONCURRENCY=1` in the process environment to run a single worker.
+For PostgreSQL, budget up to 60 web connections per replica at the default
+pool settings. Development hot reload uses one worker.
+
 ## Adding a module
 
 ```bash

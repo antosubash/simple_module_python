@@ -79,7 +79,7 @@ Open `http://localhost:8000`. The first visit goes to the `/setup` wizard until 
 
 The repo ships a default image (`./Dockerfile`) that builds the host plus every
 bundled module (Python workspace, `gen-pages`, and the production Vite bundle)
-and serves it with uvicorn. It is standalone: SQLite lives inside the container
+and serves it with two Uvicorn workers by default. Override with `WEB_CONCURRENCY=1 make docker-app` or `docker run -e WEB_CONCURRENCY=1 …`. SQLite lives inside the container
 under `/app/data`, so no Postgres and no Redis are needed to boot.
 
 ```bash

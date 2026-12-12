@@ -43,6 +43,7 @@ RUN rm -rf node_modules client_app/node_modules
 
 FROM python:3.12-slim-bookworm AS runtime
 
+ENV WEB_CONCURRENCY=2
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     SM_PROJECT_ROOT=/app \
@@ -69,4 +70,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # `upgrade head` (singular) errors once a second module ships its own
 # branch label.
 WORKDIR /app
-CMD ["sh", "-c", "alembic upgrade heads && uvicorn main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "alembic upgrade heads && exec uvicorn main:app --host 0.0.0.0 --port 8000"]

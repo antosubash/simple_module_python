@@ -1,6 +1,6 @@
 # Deployment
 
-A production deployment is one FastAPI process (plus optional Celery workers) behind a reverse proxy, backed by Postgres and Redis. Nothing exotic — standard 12-factor plumbing.
+The default production deployment runs two Uvicorn workers behind a reverse proxy. Celery workers run separately when enabled.
 
 ## Production checklist
 
@@ -147,9 +147,11 @@ inputs before running Vite so installed modules and their catalogs enter the bun
 
 ### Sizing the web process
 
-The shipped `CMD` runs a single Uvicorn worker. Tune worker count with `--workers N` for multi-CPU boxes, or run behind a process manager like Gunicorn with Uvicorn workers. A single worker is CPU-bound (one process, the GIL) — multiple workers scale read throughput roughly linearly on a multi-core box.
+The host and new projects default to **two Uvicorn workers** in Docker, Compose and direct Python launches without hot reload. Set `WEB_CONCURRENCY=1` for one process or increase it to suit your CPU and database budget. For example, run `WEB_CONCURRENCY=1 docker compose up app`. Development hot reload uses one worker.
 
-**Size the DB pool to the worker count.** Each worker keeps its own connection pool of up to `SM_DB_POOL_SIZE + SM_DB_MAX_OVERFLOW` (default `10 + 20 = 30`) connections, so the deployment's ceiling is `workers × (pool_size + max_overflow)`. Keep that under the database's `max_connections` (Postgres default `100`) or workers will throw `asyncpg.TooManyConnectionsError: sorry, too many clients already` under load. For example, 4 workers want roughly `SM_DB_POOL_SIZE=5`, `SM_DB_MAX_OVERFLOW=10` (≤ 60 connections). For larger fleets, put PgBouncer in front instead of growing every pool.
+When launching Uvicorn yourself, use `WEB_CONCURRENCY=2 uvicorn main:app` or pass `--workers 2`. Each process has its own in-memory caches and rate limits. Set `SM_REDIS_URL` for shared rate limits. Cross-worker [cache invalidation](../framework/invalidation.md) also requires the `background_tasks` module or another transport.
+
+**Size the DB pool to the worker count.** Each worker keeps its own connection pool of up to `SM_DB_POOL_SIZE + SM_DB_MAX_OVERFLOW` (default `10 + 20 = 30`) connections. Two workers can therefore open **60 PostgreSQL connections per replica**. The deployment's ceiling is `workers × (pool_size + max_overflow)`. Keep that under the database's `max_connections` (Postgres default `100`) or workers will throw `asyncpg.TooManyConnectionsError: sorry, too many clients already` under load. For example, 4 workers want roughly `SM_DB_POOL_SIZE=5`, `SM_DB_MAX_OVERFLOW=10` (≤ 60 connections). For larger fleets, put PgBouncer in front instead of growing every pool.
 
 With `background_tasks` installed, task signals and sync task sessions can open a separate sync engine in each web or Celery process, with up to `SM_BG_TASKS_DB_POOL_SIZE + SM_BG_TASKS_DB_MAX_OVERFLOW` connections (default `2 + 3`). Each calling thread using the worker outbox session factory also owns an async engine, adding up to `min(1, SM_BG_TASKS_DB_POOL_SIZE) + min(2, SM_BG_TASKS_DB_MAX_OVERFLOW)` connections (default `1 + 2`). Under Celery's `prefork` pool this is one outbox engine per child; under `threads` it is one per calling task thread. In-process durable delivery and its recovery sweep reuse the app pool instead.
 
@@ -157,7 +159,7 @@ Both worker engine types read the same settings, including when worker helpers r
 
 ### Migrations on container start
 
-The shipped `CMD` runs `alembic upgrade heads && uvicorn …`. Note **`heads` (plural)**: a history that carries per-module `branch_labels` can end up with several heads, and `upgrade head` (singular) errors out when it does.
+The container applies `alembic upgrade heads` once before starting Uvicorn. Note **`heads` (plural)**: a history that carries per-module `branch_labels` can end up with several heads, and `upgrade head` (singular) errors out when it does.
 
 That default is right for a single container. Once you run more than one replica, move migrations to a one-shot job instead — see [Running migrations on deploy](#running-migrations-on-deploy).
 

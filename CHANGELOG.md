@@ -29,6 +29,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The host and newly scaffolded apps now start two Uvicorn workers by default in Docker, Compose and non-reloading Python launches. Set `WEB_CONCURRENCY=1` to retain one worker. Budget up to 60 PostgreSQL connections per replica with the default web pools.
 - Menus: `get_for_user` resolves each menu group once per render and computes ad-hoc group order in one pass, and `MenuRegistry.groups()` caches its sorted list (cleared by `add_group` / `override_group`). Menu rendering benchmarks are about 2.7× faster at ~70 items and 7× faster at ~470 items (#1400).
 
 ### Fixed

@@ -40,7 +40,10 @@ wipe and re-seed.
 
 ## 2. Run the app on a dedicated port
 
+Match the shipped two-worker default for load tests and CPU profiles. Set `WEB_CONCURRENCY=1` to compare a single worker. Memray profiles one process.
+
 ```sh
+export WEB_CONCURRENCY="${WEB_CONCURRENCY:-2}"
 SM_MODULES_ENABLED='["Auth","FeatureFlags","Settings","FileStorage","Users","AuditLog","BackgroundTasks","Dashboard","Permissions"]' \
   uv run --project host uvicorn host.main:app --port 8000 --host 127.0.0.1
 ```
