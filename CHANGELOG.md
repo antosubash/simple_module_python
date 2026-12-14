@@ -21,6 +21,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.0.54] — 2026-12-14
+
 ### Added
 
 - UI / Menus: add the ordered `topbar.actions` extension slot (`slots.topbarActions` in `@simple-module-py/ui/extensions`), rendered before `LocaleSwitcher` in `AppTopbar` and in `MobileBar`, and optional `MenuItem.badge_prop` (serialized as `badgeProp`, also supported by `MenuRegistry.override`) so sidebar items can display a compact positive-integer badge (capped at `99+`) from Inertia shared props (#1395).
@@ -2419,7 +2421,8 @@ Initial public release. All 12 Python packages publish to PyPI and all 3 JS pack
 - PyPI Trusted Publishing workflow (`.github/workflows/release.yml`) for zero-secret releases.
 - npm Trusted Publishing for all three JS packages.
 
-[Unreleased]: https://github.com/antosubash/simple_module_python/compare/v0.0.53...HEAD
+[Unreleased]: https://github.com/antosubash/simple_module_python/compare/v0.0.54...HEAD
+[0.0.54]: https://github.com/antosubash/simple_module_python/compare/v0.0.53...v0.0.54
 [0.0.53]: https://github.com/antosubash/simple_module_python/compare/v0.0.52...v0.0.53
 [0.0.52]: https://github.com/antosubash/simple_module_python/compare/v0.0.51...v0.0.52
 [0.0.51]: https://github.com/antosubash/simple_module_python/compare/v0.0.50...v0.0.51
