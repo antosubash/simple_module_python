@@ -264,3 +264,32 @@ def test_landing_page_next_steps_match_the_first_module_guide(tmp_path: Path, fl
         assert "smpy add" not in text
     assert "make migrate" in text
     assert "https://docs.py.simplemodule.dev/" in text
+
+
+@pytest.mark.parametrize("flat", [False, True], ids=["workspace", "flat"])
+def test_makefile_lint_runs_typecheck_js_only_when_tsc_exists(tmp_path: Path, flat: bool) -> None:
+    """DX-02: `make lint` skips `typecheck-js` without `tsc`, and runs it when `tsc` exists."""
+    import subprocess
+
+    from simple_module_cli.scaffold.app_project import create_app_project
+
+    target = tmp_path / "demo"
+    create_app_project(target, name="demo", db="sqlite", tenancy=False, selected=[], flat=flat)
+    stub_bin, uv_log = tmp_path / "stub_bin", tmp_path / "uv.log"
+    stub_bin.mkdir()
+    uv_stub = stub_bin / "uv"
+    uv_stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{uv_log}"\nexit 0\n', encoding="utf-8")
+    uv_stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{stub_bin}:{os.environ['PATH']}"}
+    no_tsc = subprocess.run(["make", "lint"], cwd=target, env=env, capture_output=True, text=True)
+    assert no_tsc.returncode == 0, no_tsc.stdout + no_tsc.stderr
+    assert "smpy host typecheck" not in uv_log.read_text(encoding="utf-8")
+    uv_log.unlink()
+    tsc = target / ("client_app" if flat else "host/client_app") / "node_modules/.bin/tsc"
+    tsc.parent.mkdir(parents=True, exist_ok=True)
+    tsc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    tsc.chmod(0o755)
+    with_tsc = subprocess.run(["make", "lint"], cwd=target, env=env, capture_output=True, text=True)
+    assert with_tsc.returncode == 0, with_tsc.stdout + with_tsc.stderr
+    logged = uv_log.read_text(encoding="utf-8")
+    assert "smpy host gen-pages" in logged and "smpy host typecheck" in logged

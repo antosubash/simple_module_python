@@ -51,6 +51,7 @@ def run_generation(project_root: Path | None = None) -> list[str]:
     from simple_module_hosting.frontend.generation import FRONTEND_BUILD_STEPS
     from simple_module_hosting.frontend.manifest import (
         collect_module_js_deps,
+        repo_root_from_client_app,
         write_module_pages_manifest,
     )
     from simple_module_hosting.i18n._i18n_modules import module_key_outputs
@@ -161,14 +162,19 @@ def run_generation(project_root: Path | None = None) -> list[str]:
     )
 
     deps = collect_module_js_deps(installed)
-    npm_root, _ = resolve_npm_install_context(root, client)
+    npm_repo_root = repo_root_from_client_app(client)
+    npm_root, _ = resolve_npm_install_context(client, repo_root=npm_repo_root)
     dep_files = [
         base / "node_modules" / dep / "package.json"
         for block in deps.values()
         for dep in block
         for base in {npm_root, client}
     ]
-    manifests = [root / "package.json", client / "package.json", npm_root / "package-lock.json"]
+    manifests = [
+        npm_repo_root / "package.json",
+        client / "package.json",
+        npm_root / "package-lock.json",
+    ]
     add_step(
         "deps",
         lambda: {

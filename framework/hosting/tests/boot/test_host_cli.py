@@ -153,10 +153,16 @@ def test_sync_js_deps_isolates_nested_verify_host_from_parent_workspace(
         ),
         (["{host,apps}/client_app"], "host/client_app", True),
         (["{host,apps}/client_app"], "other/client_app", False),
+        (["h{m..p}st/client_app"], "host/client_app", True),
         (["@(host|apps)/client_app"], "host/client_app", True),
         (["@(host|apps)/client_app"], "other/client_app", False),
-        (["!(ignored)/client_app"], "host/client_app", True),
-        (["!(ignored)/client_app"], "ignored/client_app", False),
+        (["!(ignored)/client_app"], "host/client_app", False),
+        (["host/**", "!host/client_app", "host/*"], "host/client_app", False),
+        (["host/client_app", "!host/client_app", "modules/*", "host/*"], "host/client_app", False),
+        (["packages/**", "!packages/b/**", "packages/b/a"], "packages/b/a", True),
+        (["host/client_app", "host/[]a]"], "host/client_app", True),
+        (["host/client_app", "host/[z-a]"], "host/client_app", True),
+        (["[]/*", "host/client_app"], "host/client_app", True),
         (["packages/*", "!packages/ignored"], "packages/ui", True),
         (["packages/*", "!packages/ignored"], "packages/ignored", False),
         ({"packages": ["apps/**"]}, "apps/web/client_app", True),
@@ -173,7 +179,7 @@ def test_resolve_npm_install_context_matches_npm_patterns(
     (tmp_path / "package.json").write_text(json.dumps({"workspaces": workspaces}), encoding="utf-8")
     target = tmp_path / rel
     target.mkdir(parents=True, exist_ok=True)
-    cwd, args = resolve_npm_install_context(tmp_path, target)
+    cwd, args = resolve_npm_install_context(target, repo_root=tmp_path)
     if expect_workspace:
         assert cwd == tmp_path.resolve()
         assert args == ["--workspace", rel]
