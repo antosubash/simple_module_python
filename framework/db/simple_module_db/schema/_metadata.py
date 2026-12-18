@@ -68,14 +68,14 @@ def resolve_cross_module_foreign_keys(bases: Iterable[Any] | None = None) -> Non
                         for candidate_base in target_bases
                         for key, candidate in candidate_base.metadata.tables.items()
                     }
-                parenttable, tablekey, colname = fk._resolve_col_tokens()
+                _parenttable, tablekey, _colname = fk._resolve_col_tokens()
                 target_table = tables_by_key.get(tablekey)
                 if target_table is None:
                     continue
-                col = fk._link_to_col_by_colstring(parenttable, target_table, colname)
+                fk._set_remote_table(target_table)
+                col = fk.column
                 fk._colspec = col
                 fk._table_column = col
-                fk.__dict__["column"] = col
 
 
 def merge_module_metadata(bases: Iterable[Any] | None = None) -> MetaData:

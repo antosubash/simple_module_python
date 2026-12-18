@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Sequence
 from importlib.machinery import ModuleSpec
 from importlib.util import find_spec
 from typing import TYPE_CHECKING
@@ -25,6 +26,31 @@ def to_snake_case(name: str) -> str:
     s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s)
     s = re.sub(r"_+", "_", s)
     return s.lower()
+
+
+def module_package_labels(module: ModuleBase) -> tuple[str, set[str]]:
+    """Return ``(package_name, {package_name, dotted_to_underscored})``."""
+    pkg = get_module_package_name(module)
+    return pkg, {pkg, pkg.replace(".", "_")}
+
+
+def resolve_target_module(
+    target_label: str,
+    modules: Sequence[ModuleBase],
+) -> ModuleBase | None:
+    """Resolve ``target_label`` uniquely, preferring package identity over metadata name."""
+    pkg_matches = [mod for mod in modules if target_label in module_package_labels(mod)[1]]
+    if len(pkg_matches) > 1:
+        names = ", ".join(mod.meta.name for mod in pkg_matches)
+        raise ValueError(f"Ambiguous migration target {target_label!r}: matches {names}")
+    if len(pkg_matches) == 1:
+        return pkg_matches[0]
+
+    meta_matches = [mod for mod in modules if target_label == to_snake_case(mod.meta.name)]
+    if len(meta_matches) > 1:
+        names = ", ".join(mod.meta.name for mod in meta_matches)
+        raise ValueError(f"Ambiguous migration target {target_label!r}: matches {names}")
+    return meta_matches[0] if meta_matches else None
 
 
 def get_module_package_name(module: ModuleBase | str) -> str:

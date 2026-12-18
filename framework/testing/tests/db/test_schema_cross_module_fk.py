@@ -9,8 +9,9 @@ import pytest
 from simple_module_core import ModuleBase, ModuleMeta
 from simple_module_db.models import base as base_mod
 from simple_module_db.models.base import create_module_base
+from simple_module_db.schema._metadata import resolve_cross_module_foreign_keys
 from simple_module_test.db import _schema, _sqlite_template, database
-from sqlalchemy import inspect
+from sqlalchemy import Column, ForeignKey, Integer, Table, inspect
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlmodel import Field, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -95,6 +96,34 @@ async def test_create_all_tables_resolves_cross_module_foreign_keys_and_orm_writ
             if base in base_mod.all_module_bases:
                 base_mod.all_module_bases.remove(base)
         _schema._ensure_models_imported.cache_clear()
+
+
+def test_resolve_cross_module_foreign_keys_propagates_column_type_and_is_idempotent() -> None:
+    """Implicitly typed FK columns inherit the target type and re-runs are no-ops."""
+    parent_name = "dx09_type_parent"
+    child_name = "dx09_type_child"
+    parent_base = create_module_base(parent_name)
+    child_base = create_module_base(child_name)
+    try:
+        Table(
+            "dx09_type_parent_item", parent_base.metadata, Column("id", Integer, primary_key=True)
+        )
+        child_tbl = Table(
+            "dx09_type_child_item",
+            child_base.metadata,
+            Column("id", Integer, primary_key=True),
+            Column("pid", ForeignKey("dx09_type_parent_item.id")),
+        )
+        assert child_tbl.c.pid.type._isnull
+        resolve_cross_module_foreign_keys((parent_base, child_base))
+        assert isinstance(child_tbl.c.pid.type, Integer)
+        resolve_cross_module_foreign_keys((parent_base, child_base))
+        assert isinstance(child_tbl.c.pid.type, Integer)
+    finally:
+        for name, base in ((parent_name, parent_base), (child_name, child_base)):
+            base_mod._base_cache.pop(name, None)
+            if base in base_mod.all_module_bases:
+                base_mod.all_module_bases.remove(base)
 
 
 def test_ensure_models_imported_reraises_inner_module_not_found(monkeypatch) -> None:

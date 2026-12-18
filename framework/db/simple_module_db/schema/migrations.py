@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
+from collections.abc import Set as AbstractSet
 from typing import Any, Literal
 
 from alembic.operations.ops import CreateIndexOp, CreateTableOp, DropIndexOp, DropTableOp
@@ -104,6 +105,7 @@ def make_include_object(
     metadata: MetaData,
     *,
     ignore_unmodeled_fks: bool = True,
+    allowed_tables: AbstractSet[str] | None = None,
 ) -> IncludeObjectFn:
     """Return an Alembic ``include_object`` filter scoped to the module tables.
 
@@ -123,6 +125,8 @@ def make_include_object(
         Set to ``False`` to recover the prior, drop-on-sight behaviour.
     """
     allowlist = {t.name for t in metadata.tables.values()}
+    if allowed_tables is not None:
+        allowlist &= set(allowed_tables)
 
     def include_object(
         object: SchemaItem,

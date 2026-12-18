@@ -12,7 +12,8 @@ from simple_module_core import ModuleBase
 from simple_module_core.modules.discovery import (
     SM_MIGRATION_TARGET_MODULE_ENV,
     discover_modules,
-    get_module_package_name,
+    module_package_labels,
+    resolve_target_module,
     to_snake_case,
 )
 from simple_module_db import (
@@ -23,13 +24,25 @@ from simple_module_db import (
     make_process_revision_directives,
     render_item,
 )
-from simple_module_db.schema.migrations import IncludeObjectFn
 from sqlalchemy import MetaData, engine_from_config, pool
 from sqlalchemy.engine import make_url
 
 from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
 
 logger = logging.getLogger("alembic.env")
+
+
+def _tables_for_names(
+    bases: Sequence,
+    names: set[str],
+    target_tables: set[str],
+) -> set[str]:
+    return {
+        table.name
+        for base in bases
+        if getattr(base, "__module_name__", None) in names
+        for table in base.metadata.tables.values()
+    } & target_tables
 
 
 def _scoped_table_names(
@@ -40,39 +53,25 @@ def _scoped_table_names(
     """Return table names owned by ``target_label`` when a matching module has tables."""
     from simple_module_db.models.base import all_module_bases
 
-    matching_base_names: set[str] = set()
-    for mod in modules:
-        pkg = get_module_package_name(mod)
-        pkg_label = pkg.replace(".", "_")
-        meta_label = to_snake_case(mod.meta.name)
-        if target_label in {pkg, pkg_label, meta_label}:
-            matching_base_names.update({target_label, pkg, pkg_label, meta_label})
-    if not matching_base_names:
+    mod = resolve_target_module(target_label, modules)
+    if mod is None:
         return None
-    table_names = {
-        table.name
-        for base in all_module_bases
-        if getattr(base, "__module_name__", None) in matching_base_names
-        for table in base.metadata.tables.values()
-    } & set(target_metadata.tables)
+    target_tables = set(target_metadata.tables)
+    _, pkg_labels = module_package_labels(mod)
+    table_names = _tables_for_names(all_module_bases, pkg_labels, target_tables)
+    if table_names:
+        return table_names
+
+    meta_label = to_snake_case(mod.meta.name)
+    other_pkg_labels = {
+        other_label
+        for other in modules
+        if other is not mod
+        for other_label in module_package_labels(other)[1]
+    }
+    if meta_label not in other_pkg_labels:
+        table_names = _tables_for_names(all_module_bases, {meta_label}, target_tables)
     return table_names or None
-
-
-def _scoped_include_object(
-    base_include_object: IncludeObjectFn,
-    scoped_tables: set[str],
-) -> IncludeObjectFn:
-    def include_object(object, name, type_, reflected, compare_to):
-        if type_ == "table":
-            return name in scoped_tables and base_include_object(
-                object, name, type_, reflected, compare_to
-            )
-        parent_table = getattr(object, "table", None)
-        if parent_table is not None and parent_table.name not in scoped_tables:
-            return False
-        return base_include_object(object, name, type_, reflected, compare_to)
-
-    return include_object
 
 
 def run_migrations(context) -> None:
@@ -90,18 +89,13 @@ def run_migrations(context) -> None:
         # The setup wizard runs in-process; keep existing app loggers enabled.
         fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-    modules = discover_modules()
-    target_metadata = build_module_metadata(modules)
-    base_include_object = make_include_object(target_metadata)
     target_label = os.environ.get(SM_MIGRATION_TARGET_MODULE_ENV, "").strip()
+    modules = discover_modules(strict=True) if target_label else discover_modules()
+    target_metadata = build_module_metadata(modules)
     scoped_tables = (
         _scoped_table_names(target_label, target_metadata, modules) if target_label else None
     )
-    include_object = (
-        _scoped_include_object(base_include_object, scoped_tables)
-        if scoped_tables is not None
-        else base_include_object
-    )
+    include_object = make_include_object(target_metadata, allowed_tables=scoped_tables)
     # Preserve expression indexes, portable Boolean defaults and SQLite warnings.
     process_revision_directives = make_process_revision_directives(target_metadata)
 

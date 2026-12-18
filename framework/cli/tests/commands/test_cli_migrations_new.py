@@ -227,19 +227,24 @@ def test_new_root_resolves_package_labelled_and_namespaced_dependencies(alembic_
 
 
 def test_new_root_fails_when_module_discovery_raises(alembic_host, monkeypatch):
+    from types import SimpleNamespace
+
     from simple_module_core.modules import discovery
 
-    def broken_discover(strict=False):
-        raise RuntimeError("incompatible framework")
-
-    monkeypatch.setattr(discovery, "discover_modules", broken_discover)
+    broken_ep = SimpleNamespace(
+        name="broken",
+        value="broken.module:BrokenModule",
+        dist=None,
+        load=lambda: (_ for _ in ()).throw(ImportError("missing dependency")),
+    )
+    monkeypatch.setattr(discovery, "entry_points", lambda group=None: [broken_ep])
     called: list[list[str]] = []
     monkeypatch.setattr(
         migrations_cmd, "_default_exec_runner", lambda cmd, cwd: called.append(cmd) or 0
     )
     result = CliRunner().invoke(app, ["migrations", "new", "orders", "-m", "init"])
     assert result.exit_code != 0
-    assert "incompatible framework" in result.output
+    assert "Failed to load module entry point 'broken'" in result.output
     assert called == []
 
 

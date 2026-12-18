@@ -20,6 +20,7 @@ def test_file_storage_routes_declare_binary_and_redirect_openapi_responses() -> 
             "type": "string",
             "format": "binary",
         }
+        assert "304" in responses
 
     for suffix in (
         constants.PATH_FILE_DOWNLOAD,
@@ -28,8 +29,12 @@ def test_file_storage_routes_declare_binary_and_redirect_openapi_responses() -> 
     ):
         path = f"{constants.ROUTE_PREFIX_API}{suffix}"
         responses = schema["paths"][path]["get"]["responses"]
-        assert responses["200"]["content"]["application/octet-stream"]["schema"] == {
+        assert responses["200"]["content"]["*/*"]["schema"] == {
             "type": "string",
             "format": "binary",
         }
-        assert "302" in responses
+        assert responses["206"]["content"]["*/*"]["schema"] == {
+            "type": "string",
+            "format": "binary",
+        }
+        assert {"302", "304", "416"} <= set(responses)

@@ -159,13 +159,16 @@ class TestBuildTestApp:
         assert not hasattr(app.state, "echo")
         assert getattr(app.state, _POLICY_MODULES_ATTR, frozenset()) == frozenset()
 
-    async def test_registers_settings_in_dependency_order_with_boot_settings(self):
-        """Dependent modules passed first still register after dependencies with boot_settings."""
+    async def test_registers_settings_in_dependency_order_with_boot_settings(self, monkeypatch):
+        """Dependent modules register after dependencies with isolated boot_settings."""
         from simple_module_test import build_test_app
+        from simple_module_test.db.database import database_url_for_tests
 
+        monkeypatch.setenv("SM_DATABASE_URL", "postgresql+asyncpg://user:pass@localhost/dev_db")
         app = build_test_app(_AlphaDependentModule, _BetaBaseModule)
         assert isinstance(app.state.module, _AlphaDependentModule)
         assert app.state.boot_settings.secret_key == "test-secret-key"
+        assert app.state.boot_settings.database_url == database_url_for_tests()
         assert app.state.alpha_saw_beta == "test-secret-key"
 
     async def test_records_file_access_policy_ownership_via_run_register_settings(self):

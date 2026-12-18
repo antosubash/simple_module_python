@@ -135,7 +135,7 @@ def test_runner_scopes_include_object_when_target_module_has_tables(monkeypatch)
         context.begin_transaction.return_value = nullcontext()
 
         migrations_env.run_migrations(context)
-        discover.assert_called_once_with()
+        discover.assert_called_once_with(strict=True)
         include_object = context.configure.call_args.kwargs["include_object"]
         assert include_object(
             metadata.tables["dx08_clients_client"], "dx08_clients_client", "table", False, None
@@ -158,11 +158,11 @@ def test_runner_scopes_namespaced_module_tables(monkeypatch):
     from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
 
     billing_base = create_module_base("acme.billing")
-    other_base = create_module_base("acme.other")
+    other_base = create_module_base("billing")
 
     try:
         billing_tbl = Table("acme_billing_item", billing_base.metadata, Column("id", Integer))
-        other_tbl = Table("acme_other_item", other_base.metadata, Column("id", Integer))
+        other_tbl = Table("billing_other_item", other_base.metadata, Column("id", Integer))
 
         metadata = MetaData()
         billing_tbl.to_metadata(metadata)
@@ -171,11 +171,19 @@ def test_runner_scopes_namespaced_module_tables(monkeypatch):
         class _BillingMod(ModuleBase):
             meta = ModuleMeta(name="Billing", route_prefix="/api/billing", view_prefix="/billing")
 
+        class _OtherMod(ModuleBase):
+            meta = ModuleMeta(
+                name="OtherBilling", route_prefix="/api/obilling", view_prefix="/obilling"
+            )
+
         _BillingMod.__module__ = "acme.billing.module"
+        _OtherMod.__module__ = "billing.module"
         monkeypatch.setattr(migrations_env, "build_module_metadata", lambda _modules=None: metadata)
         monkeypatch.setattr(migrations_env, "ensure_db_extensions", Mock())
-        monkeypatch.setattr(migrations_env, "discover_modules", lambda: [_BillingMod()])
-        monkeypatch.setenv("SM_MIGRATION_TARGET_MODULE", "billing")
+        monkeypatch.setattr(
+            migrations_env, "discover_modules", lambda strict=False: [_BillingMod(), _OtherMod()]
+        )
+        monkeypatch.setenv("SM_MIGRATION_TARGET_MODULE", "acme_billing")
 
         context = Mock()
         context.config = Config()
@@ -189,10 +197,10 @@ def test_runner_scopes_namespaced_module_tables(monkeypatch):
             metadata.tables["acme_billing_item"], "acme_billing_item", "table", False, None
         )
         assert not include_object(
-            metadata.tables["acme_other_item"], "acme_other_item", "table", False, None
+            metadata.tables["billing_other_item"], "billing_other_item", "table", False, None
         )
     finally:
-        for name, base in (("acme.billing", billing_base), ("acme.other", other_base)):
+        for name, base in (("acme.billing", billing_base), ("billing", other_base)):
             base_mod._base_cache.pop(name, None)
             if base in base_mod.all_module_bases:
                 base_mod.all_module_bases.remove(base)
@@ -207,7 +215,7 @@ def test_runner_keeps_unfiltered_include_object_for_initial_or_tableless_target(
     Table("other", metadata, Column("id", Integer))
     monkeypatch.setattr(migrations_env, "build_module_metadata", lambda _modules=None: metadata)
     monkeypatch.setattr(migrations_env, "ensure_db_extensions", Mock())
-    monkeypatch.setattr(migrations_env, "discover_modules", list)
+    monkeypatch.setattr(migrations_env, "discover_modules", lambda strict=False: [])
     monkeypatch.setenv("SM_MIGRATION_TARGET_MODULE", "initial")
 
     context = Mock()

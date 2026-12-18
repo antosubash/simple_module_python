@@ -150,12 +150,19 @@ THUMBNAIL_OPENAPI_RESPONSES: dict[int | str, dict[str, Any]] = {
         "description": "Thumbnail image",
         "content": {constants.THUMBNAIL_CONTENT_TYPE: {"schema": BINARY_SCHEMA}},
     },
+    status.HTTP_304_NOT_MODIFIED: {"description": "Not modified"},
 }
 
 BINARY_DOWNLOAD_OPENAPI_RESPONSES: dict[int | str, dict[str, Any]] = {
     status.HTTP_200_OK: {
         "description": "File content stream",
-        "content": {"application/octet-stream": {"schema": BINARY_SCHEMA}},
+        "content": {"*/*": {"schema": BINARY_SCHEMA}},
+    },
+    status.HTTP_206_PARTIAL_CONTENT: {
+        "description": "Partial file content stream",
+        "content": {"*/*": {"schema": BINARY_SCHEMA}},
     },
     status.HTTP_302_FOUND: {"description": "Redirect to presigned download URL"},
+    status.HTTP_304_NOT_MODIFIED: {"description": "Not modified"},
+    status.HTTP_416_RANGE_NOT_SATISFIABLE: {"description": "Range not satisfiable"},
 }

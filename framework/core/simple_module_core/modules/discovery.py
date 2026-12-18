@@ -16,6 +16,12 @@ from simple_module_core.modules._module_conventions import (
     get_module_package_name as get_module_package_name,
 )
 from simple_module_core.modules._module_conventions import (
+    module_package_labels as module_package_labels,
+)
+from simple_module_core.modules._module_conventions import (
+    resolve_target_module as resolve_target_module,
+)
+from simple_module_core.modules._module_conventions import (
     to_snake_case as to_snake_case,
 )
 from simple_module_core.modules._module_ordering import (

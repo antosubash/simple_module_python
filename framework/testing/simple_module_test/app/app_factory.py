@@ -8,7 +8,8 @@ from simple_module_core.modules.discovery import topological_sort
 from simple_module_hosting.boot._module_routes import wire_fallback_routes
 from simple_module_hosting.boot.app_builder import wire_module_routes
 from simple_module_hosting.config._settings_registration import run_register_settings
-from simple_module_hosting.config.settings import Settings
+
+from simple_module_test.app._settings import build_test_settings
 
 
 def build_test_app(
@@ -30,11 +31,7 @@ def build_test_app(
     app = FastAPI()
     app.state.module = instances[0]
     app.state.modules = instances
-    app.state.boot_settings = Settings(
-        _env_file=None,
-        environment="testing",
-        secret_key="test-secret-key",
-    )
+    app.state.boot_settings = build_test_settings()
     if register_settings:
         run_register_settings(app, ordered)
     for instance in ordered:

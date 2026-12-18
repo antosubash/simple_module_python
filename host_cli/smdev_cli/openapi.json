@@ -3411,6 +3411,9 @@
               }
             }
           },
+          "304": {
+            "description": "Not modified"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -3456,7 +3459,18 @@
           "200": {
             "description": "File content stream",
             "content": {
-              "application/octet-stream": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial file content stream",
+            "content": {
+              "*/*": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -3466,6 +3480,12 @@
           },
           "302": {
             "description": "Redirect to presigned download URL"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "416": {
+            "description": "Range not satisfiable"
           },
           "422": {
             "description": "Validation Error",
@@ -3930,6 +3950,9 @@
               }
             }
           },
+          "304": {
+            "description": "Not modified"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -3968,7 +3991,18 @@
           "200": {
             "description": "File content stream",
             "content": {
-              "application/octet-stream": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial file content stream",
+            "content": {
+              "*/*": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -3978,6 +4012,12 @@
           },
           "302": {
             "description": "Redirect to presigned download URL"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "416": {
+            "description": "Range not satisfiable"
           },
           "422": {
             "description": "Validation Error",
@@ -4026,7 +4066,18 @@
           "200": {
             "description": "File content stream",
             "content": {
-              "application/octet-stream": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial file content stream",
+            "content": {
+              "*/*": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -4036,6 +4087,12 @@
           },
           "302": {
             "description": "Redirect to presigned download URL"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "416": {
+            "description": "Range not satisfiable"
           },
           "422": {
             "description": "Validation Error",

@@ -8,7 +8,7 @@ import re
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import uuid4
 
 import typer
@@ -51,21 +51,13 @@ def _target_module_env_var() -> str:
     return SM_MIGRATION_TARGET_MODULE_ENV
 
 
-def _module_labels(
-    mod: Any,
-    get_package_name: Any,
-    normalize_name: Any,
-) -> set[str]:
-    pkg = get_package_name(mod)
-    return {pkg, pkg.replace(".", "_"), normalize_name(mod.meta.name)}
-
-
 def _module_depends_on_labels(label: str, existing_labels: set[str]) -> list[str]:
     """Return sorted existing branch labels that ``label``'s module depends on."""
     try:
         from simple_module_core.modules.discovery import (
             discover_modules,
-            get_module_package_name,
+            module_package_labels,
+            resolve_target_module,
         )
         from simple_module_core.modules.discovery import (
             to_snake_case as core_to_snake_case,
@@ -73,37 +65,39 @@ def _module_depends_on_labels(label: str, existing_labels: set[str]) -> list[str
     except ImportError:
         return []
     try:
-        modules = discover_modules(strict=False)
+        modules = discover_modules(strict=True)
+        mod = resolve_target_module(label, modules)
     except Exception as exc:
         raise typer.BadParameter(
             f"Failed to discover modules while resolving migration dependencies: {exc}"
         ) from exc
 
-    mod_labels = [
-        (mod, _module_labels(mod, get_module_package_name, core_to_snake_case)) for mod in modules
-    ]
+    if mod is None:
+        return []
+
     deps: set[str] = set()
-    for mod, labels in mod_labels:
-        if label not in labels:
+    for dep in mod.meta.depends_on:
+        dep_norm = core_to_snake_case(dep)
+        try:
+            dep_mod = resolve_target_module(dep, modules) or resolve_target_module(
+                dep_norm, modules
+            )
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        if dep_mod is None:
+            if dep_norm != label and dep_norm in existing_labels:
+                deps.add(dep_norm)
             continue
-        for dep in mod.meta.depends_on:
-            dep_norm = core_to_snake_case(dep)
-            matched_labels: set[str] = set()
-            matched_any = False
-            for candidate_mod, candidate_labels in mod_labels:
-                if dep == candidate_mod.meta.name or dep_norm in candidate_labels:
-                    matched_any = True
-                    matched_labels.update((candidate_labels & existing_labels) - {label})
-            if not matched_any:
-                if dep_norm != label and dep_norm in existing_labels:
-                    deps.add(dep_norm)
-                continue
-            if len(matched_labels) > 1:
-                raise typer.BadParameter(
-                    f"Ambiguous migration branch labels for dependency {dep!r}: "
-                    f"{', '.join(sorted(matched_labels))}"
-                )
-            deps.update(matched_labels)
+        _, dep_pkg_labels = module_package_labels(dep_mod)
+        candidates = (
+            (dep_pkg_labels | {core_to_snake_case(dep_mod.meta.name)}) & existing_labels
+        ) - {label}
+        if len(candidates) > 1:
+            raise typer.BadParameter(
+                f"Ambiguous migration branch labels for dependency {dep!r}: "
+                f"{', '.join(sorted(candidates))}"
+            )
+        deps.update(candidates)
     return sorted(deps)
 
 
