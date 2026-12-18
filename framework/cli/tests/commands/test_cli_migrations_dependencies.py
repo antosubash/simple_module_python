@@ -18,7 +18,7 @@ def test_new_root_resolves_depends_on_by_exact_meta_name_when_packages_collide(
     versions.mkdir(parents=True)
     (host / "alembic.ini").write_text(
         "[alembic]\nscript_location = %(here)s/migrations\n"
-        "version_path_separator = os\n"
+        "path_separator = os\n"
         "version_locations = %(here)s/migrations/versions\n"
     )
     (versions / "acc.py").write_text(
@@ -82,3 +82,54 @@ def test_new_root_resolves_depends_on_by_exact_meta_name_when_packages_collide(
     cmd = recorded[0]
     depends = [cmd[i + 1] for i, tok in enumerate(cmd) if tok == "--depends-on"]
     assert depends == ["acme_billing@head", "customer_accounts@head"]
+
+
+def test_new_root_rejects_colliding_normalized_package_branch(tmp_path, monkeypatch):
+    from simple_module_core import ModuleBase, ModuleMeta
+    from simple_module_core.modules import discovery
+
+    host = tmp_path / "host"
+    versions = host / "migrations" / "versions"
+    versions.mkdir(parents=True)
+    (host / "alembic.ini").write_text(
+        "[alembic]\nscript_location = %(here)s/migrations\n"
+        "path_separator = os\n"
+        "version_locations = %(here)s/migrations/versions\n"
+    )
+    (versions / "flat.py").write_text(
+        "revision = 'flat1'\ndown_revision = None\nbranch_labels = ('acme_billing',)\n"
+    )
+
+    class _NsMod(ModuleBase):
+        meta = ModuleMeta(name="Billing", route_prefix="/api/ns", view_prefix="/ns")
+
+    class _FlatMod(ModuleBase):
+        meta = ModuleMeta(name="FlatBilling", route_prefix="/api/flat", view_prefix="/flat")
+
+    class _OrdersMod(ModuleBase):
+        meta = ModuleMeta(
+            name="Orders",
+            route_prefix="/api/orders",
+            view_prefix="/orders",
+            depends_on=("Billing",),
+        )
+
+    _NsMod.__module__ = "acme.billing.module"
+    _FlatMod.__module__ = "acme_billing.module"
+    _OrdersMod.__module__ = "orders.module"
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        discovery,
+        "discover_modules",
+        lambda strict=False: [_NsMod(), _FlatMod(), _OrdersMod()],
+    )
+    called: list[list[str]] = []
+    monkeypatch.setattr(
+        migrations_cmd, "_default_exec_runner", lambda cmd, cwd: called.append(cmd) or 0
+    )
+
+    result = CliRunner().invoke(app, ["migrations", "new", "orders", "-m", "init"])
+    assert result.exit_code != 0
+    assert "Ambiguous migration branch label" in result.output
+    assert called == []

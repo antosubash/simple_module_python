@@ -15,7 +15,6 @@ from simple_module_core.modules.discovery import discover_modules
 from simple_module_db.models.base import all_module_bases
 from simple_module_db.schema._metadata import (
     import_module_models,
-    merge_module_metadata,
     resolve_cross_module_foreign_keys,
 )
 
@@ -63,20 +62,22 @@ async def _create_all_tables(engine) -> None:
     Without the stamp the check would raise because ``create_all`` doesn't
     touch alembic_version.
     """
-    from sqlalchemy import text
+    from sqlalchemy import MetaData, text
 
     from simple_module_test.db.database import prepare_schema_once
 
     _ensure_models_imported()
     resolve_cross_module_foreign_keys()
     heads = _alembic_heads()
+    tables = [table for base in all_module_bases for table in base.metadata.tables.values()]
 
     async def _build(engine) -> None:
-        combined = merge_module_metadata()
         async with engine.begin() as conn:
 
             def _sync_create_all(sync_conn):
-                combined.create_all(sync_conn)
+                # Create from original tables (FKs already bound across bases) so
+                # dialect ddl_if rules and table listeners stay intact.
+                MetaData().create_all(sync_conn, tables=tables)
 
             await conn.run_sync(_sync_create_all)
             # Part of the build, so a reused Postgres schema's fingerprint covers it.
@@ -90,7 +91,6 @@ async def _create_all_tables(engine) -> None:
                 )
             )
 
-    tables = [table for base in all_module_bases for table in base.metadata.tables.values()]
     # Postgres reuses the schema built for an earlier test, emptied of rows.
     await prepare_schema_once(engine, tables, _build)
 

@@ -12,6 +12,7 @@ from simple_module_core import ModuleBase
 from simple_module_core.modules.discovery import (
     SM_MIGRATION_TARGET_MODULE_ENV,
     discover_modules,
+    get_module_package_name,
     module_package_labels,
     resolve_target_module,
     to_snake_case,
@@ -57,20 +58,23 @@ def _scoped_table_names(
     if mod is None:
         return None
     target_tables = {table.name for table in target_metadata.tables.values()}
-    _, pkg_labels = module_package_labels(mod)
-    table_names = _tables_for_names(all_module_bases, pkg_labels, target_tables)
+    pkg = get_module_package_name(mod)
+    table_names = _tables_for_names(all_module_bases, {pkg}, target_tables)
     if table_names:
         return table_names
 
-    meta_label = to_snake_case(mod.meta.name)
     other_pkg_labels = {
         other_label
         for other in modules
         if other is not mod
         for other_label in module_package_labels(other)[1]
     }
-    if meta_label not in other_pkg_labels:
-        table_names = _tables_for_names(all_module_bases, {meta_label}, target_tables)
+    candidates: set[str] = set()
+    for alias in (pkg.replace(".", "_"), to_snake_case(mod.meta.name)):
+        if alias not in other_pkg_labels:
+            candidates.add(alias)
+    if candidates:
+        table_names = _tables_for_names(all_module_bases, candidates, target_tables)
     return table_names or None
 
 

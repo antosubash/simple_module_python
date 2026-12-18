@@ -38,19 +38,19 @@ def resolve_target_module(
     target_label: str,
     modules: Sequence[ModuleBase],
 ) -> ModuleBase | None:
-    """Resolve ``target_label`` uniquely, preferring package identity over metadata name."""
-    pkg_matches = [mod for mod in modules if target_label in module_package_labels(mod)[1]]
-    if len(pkg_matches) > 1:
-        names = ", ".join(mod.meta.name for mod in pkg_matches)
-        raise ValueError(f"Ambiguous migration target {target_label!r}: matches {names}")
-    if len(pkg_matches) == 1:
-        return pkg_matches[0]
-
-    meta_matches = [mod for mod in modules if target_label == to_snake_case(mod.meta.name)]
-    if len(meta_matches) > 1:
-        names = ", ".join(mod.meta.name for mod in meta_matches)
-        raise ValueError(f"Ambiguous migration target {target_label!r}: matches {names}")
-    return meta_matches[0] if meta_matches else None
+    """Resolve ``target_label`` uniquely: exact package > normalized package > metadata name."""
+    tiers = (
+        [mod for mod in modules if get_module_package_name(mod) == target_label],
+        [mod for mod in modules if get_module_package_name(mod).replace(".", "_") == target_label],
+        [mod for mod in modules if to_snake_case(mod.meta.name) == target_label],
+    )
+    for matches in tiers:
+        if len(matches) > 1:
+            names = ", ".join(mod.meta.name for mod in matches)
+            raise ValueError(f"Ambiguous migration target {target_label!r}: matches {names}")
+        if len(matches) == 1:
+            return matches[0]
+    return None
 
 
 def get_module_package_name(module: ModuleBase | str) -> str:

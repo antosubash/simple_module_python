@@ -11,7 +11,7 @@ from simple_module_db.models import base as base_mod
 from simple_module_db.models.base import create_module_base
 from simple_module_db.schema._metadata import resolve_cross_module_foreign_keys
 from simple_module_test.db import _schema, _sqlite_template, database
-from sqlalchemy import Column, ForeignKey, Integer, Table, inspect
+from sqlalchemy import Column, ForeignKey, Index, Integer, String, Table, func, inspect
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlmodel import Field, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -124,6 +124,32 @@ def test_resolve_cross_module_foreign_keys_propagates_column_type_and_is_idempot
             base_mod._base_cache.pop(name, None)
             if base in base_mod.all_module_bases:
                 base_mod.all_module_bases.remove(base)
+
+
+async def test_create_all_tables_preserves_postgres_ddl_if_on_sqlite(
+    _isolated_sqlite_template, memory_engine
+) -> None:
+    """Postgres-only ddl_if expression indexes are skipped during SQLite schema creation."""
+    mod_name = "dx09_ddl_if"
+    base = create_module_base(mod_name)
+    try:
+        tbl = Table(
+            "dx09_ddl_if_item",
+            base.metadata,
+            Column("id", Integer, primary_key=True),
+            Column("title", String),
+        )
+        Index("ix_dx09_pg_only", func.to_tsvector(tbl.c.title)).ddl_if(dialect="postgresql")
+
+        await _schema._create_all_tables(memory_engine)
+        async with memory_engine.connect() as conn:
+            indexes = await conn.run_sync(lambda sc: inspect(sc).get_indexes("dx09_ddl_if_item"))
+        assert [idx["name"] for idx in indexes] == []
+    finally:
+        base_mod._base_cache.pop(mod_name, None)
+        if base in base_mod.all_module_bases:
+            base_mod.all_module_bases.remove(base)
+        _schema._ensure_models_imported.cache_clear()
 
 
 def test_ensure_models_imported_reraises_inner_module_not_found(monkeypatch) -> None:
