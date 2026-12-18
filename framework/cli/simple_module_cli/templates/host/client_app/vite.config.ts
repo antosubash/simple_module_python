@@ -9,7 +9,7 @@ export { findNodeModulesRoot } from '@simple-module-py/vite-plugin';
 
 const { origin: devUrl, port: devPort } = viteDevServer();
 
-// Chunks smaller than this get merged into their importer. See build.rollupOptions.
+// Minimum byte size for an `advancedChunks` group to emit its own chunk.
 const MIN_CHUNK_BYTES = 20_000;
 
 export default defineConfig(({ command }) => ({
@@ -23,8 +23,8 @@ export default defineConfig(({ command }) => ({
     rollupOptions: {
       input: path.resolve(import.meta.dirname, 'main.tsx'),
       output: {
-        // Vite 8 bundles with Rolldown, so `advancedChunks` merges tiny split
-        // chunks into their importer and separates stable vendor dependencies.
+        // Vite 8 bundles with Rolldown; `advancedChunks` separates stable vendor
+        // groups and skips emitting groups smaller than `minSize`.
         advancedChunks: {
           minSize: MIN_CHUNK_BYTES,
           groups: [

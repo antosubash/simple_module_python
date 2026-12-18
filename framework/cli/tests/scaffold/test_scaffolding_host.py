@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import runpy
 import tomllib
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -238,3 +239,28 @@ class TestCreateHost:
         assert "simple_module_dashboard" in (tmp_path / "out" / "pyproject.toml").read_text(
             encoding="utf-8"
         )
+
+
+@pytest.mark.parametrize("flat", [False, True], ids=["workspace", "flat"])
+def test_landing_page_next_steps_match_the_first_module_guide(tmp_path: Path, flat: bool) -> None:
+    """GH #898 / DOC-02: `/setup` creates the first admin, workspace `create-module`
+    wires itself into the host while flat apps still need `smpy add`, and
+    "Read the docs" goes to the docs site."""
+    from simple_module_cli.scaffold.app_project import create_app_project
+
+    target = tmp_path / "demo"
+    host_dir, _ = create_app_project(
+        target, name="demo", db="sqlite", tenancy=False, selected=[], flat=flat
+    )
+    text = (host_dir / "client_app" / "pages" / "Landing.tsx").read_text(encoding="utf-8")
+    assert "create-admin" not in text
+    assert "smpy create-module orders --dest modules/orders" in text
+    if flat:
+        assert "host/client_app/pages/Landing.tsx" not in text
+        assert "client_app/pages/Landing.tsx" in text
+        assert "uv run smpy add ./modules/orders" in text
+    else:
+        assert "host/client_app/pages/Landing.tsx" in text
+        assert "smpy add" not in text
+    assert "make migrate" in text
+    assert "https://docs.py.simplemodule.dev/" in text

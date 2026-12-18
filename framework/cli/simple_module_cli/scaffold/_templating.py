@@ -80,3 +80,18 @@ def _apply_template_files(
         else:
             shutil.copy2(src, target)
     return preserved
+
+
+def _host_landing_substitutions(host_root: Path, *, flat: bool) -> dict[str, str]:
+    """Build layout-specific Landing.tsx substitutions for workspace vs flat hosts."""
+    step_tpl = host_root / "_optional" / "landing-add-step.tsx.tpl"
+    return {
+        "{{LANDING_PAGE_PATH}}": (
+            "client_app/pages/Landing.tsx" if flat else "host/client_app/pages/Landing.tsx"
+        ),
+        "{{ADD_MODULE_STEP}}": (
+            "\n" + step_tpl.read_text(encoding="utf-8").rstrip()
+            if flat and step_tpl.is_file()
+            else ""
+        ),
+    }

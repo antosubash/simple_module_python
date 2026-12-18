@@ -15,12 +15,7 @@ from typing import Annotated
 import typer
 from simple_module_core import discover_modules, resolve_auth_provider, select_auth_provider
 
-from simple_module_hosting.frontend._npm_workspaces import (
-    declares_workspaces as _declares_workspaces,
-)
-from simple_module_hosting.frontend._npm_workspaces import (
-    is_workspace_member as _is_workspace_member,
-)
+from simple_module_hosting.frontend._npm_workspaces import resolve_npm_install_context
 from simple_module_hosting.frontend.generation import FRONTEND_BUILD_STEPS
 from simple_module_hosting.frontend.manifest import (
     collect_module_js_deps,
@@ -220,21 +215,7 @@ def sync_module_js_deps(
         raise typer.Exit(code=1)
 
     repo_root = repo_root_from_client_app(host_client_app)
-    client_app = host_client_app.resolve()
-    has_workspaces = _declares_workspaces(repo_root)
-    if (
-        has_workspaces
-        and client_app.is_relative_to(repo_root)
-        and _is_workspace_member(repo_root, client_app)
-    ):
-        cwd, target = repo_root, ["--workspace", client_app.relative_to(repo_root).as_posix()]
-    elif has_workspaces:
-        # Nested client_app (e.g. .smpy/verify-host/client_app) under a workspace
-        # ancestor that does not list it: disable npm workspace lookup.
-        cwd, target = client_app, ["--workspaces=false"]
-    else:
-        # A flat app's client_app is its own npm project, with no workspace root above it.
-        cwd, target = client_app, []
+    cwd, target = resolve_npm_install_context(repo_root, host_client_app)
 
     cmd = [
         npm,

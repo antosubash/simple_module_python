@@ -2,30 +2,29 @@
 
 from __future__ import annotations
 
-import importlib
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 from simple_module_cli.scaffold.scaffolding import create_module
-from simple_module_db.engine.session import init_db
-from simple_module_db.models.listeners import register_listeners
-from sqlalchemy.orm import configure_mappers
-from sqlalchemy.pool import StaticPool
 
 
-def _import_from(dest: Path, module_name: str, monkeypatch):
-    monkeypatch.syspath_prepend(str(dest))
-    return importlib.import_module(module_name)
-
-
-def _clear_sys_modules(prefix: str) -> None:
-    for name in list(sys.modules):
-        if name == prefix or name.startswith(f"{prefix}."):
-            sys.modules.pop(name, None)
+def _run_in_isolated_python(dest: Path, script: str) -> None:
+    """Run ``script`` in a subprocess so global SQLModel base registries stay clean."""
+    env = {"PYTHONPATH": str(dest)}
+    res = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert res.returncode == 0, f"Subprocess failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
 
 
 def test_scaffolded_models_omit_future_annotations_and_configure_relationships(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
 ) -> None:
     """DX-11: removing ``from __future__ import annotations`` lets SQLModel
     ``Relationship(back_populates=...)`` forward refs configure cleanly."""
@@ -49,19 +48,22 @@ def test_scaffolded_models_omit_future_annotations_and_configure_relationships(
     )
     models_path.write_text(patched, encoding="utf-8")
 
-    try:
-        mod = _import_from(dest, "dx11_orders.models", monkeypatch)
-        configure_mappers()
-        assert mod.Dx11Order.__mapper__.relationships["items"].mapper.class_ is mod.Dx11OrderItem
-    finally:
-        _clear_sys_modules("dx11_orders")
+    _run_in_isolated_python(
+        dest,
+        (
+            "from sqlalchemy.orm import configure_mappers\n"
+            "import dx11_orders.models as mod\n"
+            "configure_mappers()\n"
+            "rel_cls = mod.Dx11Order.__mapper__.relationships['items'].mapper.class_\n"
+            "assert rel_cls is mod.Dx11OrderItem\n"
+        ),
+    )
 
 
-async def test_scaffolded_service_hides_soft_deleted_item_in_same_session(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_scaffolded_service_hides_soft_deleted_item_in_same_session(tmp_path: Path) -> None:
     """DX-12: ``select(...).where(...)`` + ``flush()`` ensures ``SoftDeleteMixin``
-    hides a deleted item immediately within the same session."""
+    hides a deleted item immediately within the same session (even with identity-map
+    caching and ``no_autoflush``)."""
     dest = create_module(tmp_path / "dx12_items", name="dx12_items")
     models_path = dest / "dx12_items" / "models.py"
     models_text = models_path.read_text(encoding="utf-8")
@@ -74,28 +76,55 @@ async def test_scaffolded_service_hides_soft_deleted_item_in_same_session(
     )
     models_path.write_text(models_text, encoding="utf-8")
 
-    try:
-        models_mod = _import_from(dest, "dx12_items.models", monkeypatch)
-        schemas_mod = importlib.import_module("dx12_items.contracts.schemas")
-        service_mod = importlib.import_module("dx12_items.web.service")
+    _run_in_isolated_python(
+        dest,
+        (
+            "import asyncio\n"
+            "from sqlalchemy.pool import StaticPool\n"
+            "from simple_module_db.engine.session import init_db\n"
+            "from simple_module_db.models.listeners import register_listeners\n"
+            "import dx12_items.models as models_mod\n"
+            "import dx12_items.contracts.schemas as schemas_mod\n"
+            "import dx12_items.web.service as service_mod\n"
+            "\n"
+            "async def main():\n"
+            "    db_state = init_db('sqlite+aiosqlite:///:memory:', poolclass=StaticPool)\n"
+            "    try:\n"
+            "        register_listeners(db_state)\n"
+            "        async with db_state.engine.begin() as conn:\n"
+            "            await conn.run_sync(models_mod.Base.metadata.create_all)\n"
+            "        async with db_state.session_factory() as session:\n"
+            "            svc = service_mod.Dx12ItemService(session)\n"
+            "            created = await svc.create(schemas_mod.Dx12ItemCreate(name='Widget'))\n"
+            "            assert created.id is not None\n"
+            "            orm_entity = await session.get(models_mod.Dx12Item, created.id)\n"
+            "            assert orm_entity is not None\n"
+            "            assert await svc.delete(created.id) is True\n"
+            "            assert orm_entity.is_deleted is True\n"
+            "            with session.no_autoflush:\n"
+            "                assert await svc.get_by_id(created.id) is None\n"
+            "                assert await svc.get_all() == []\n"
+            "                upd = schemas_mod.Dx12ItemUpdate(name='New')\n"
+            "                assert await svc.update(created.id, upd) is None\n"
+            "                assert await svc.delete(created.id) is False\n"
+            "    finally:\n"
+            "        await db_state.engine.dispose()\n"
+            "\n"
+            "asyncio.run(main())\n"
+        ),
+    )
 
-        db_state = init_db("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
-        try:
-            register_listeners(db_state)
-            async with db_state.engine.begin() as conn:
-                await conn.run_sync(models_mod.Base.metadata.create_all)
 
-            async with db_state.session_factory() as session:
-                svc = service_mod.Dx12ItemService(session)
-                created = await svc.create(schemas_mod.Dx12ItemCreate(name="Widget"))
-                assert created.id is not None
-
-                assert await svc.delete(created.id) is True
-                assert await svc.get_by_id(created.id) is None
-                assert await svc.get_all() == []
-                assert await svc.update(created.id, schemas_mod.Dx12ItemUpdate(name="New")) is None
-                assert await svc.delete(created.id) is False
-        finally:
-            await db_state.engine.dispose()
-    finally:
-        _clear_sys_modules("dx12_items")
+def test_scaffolded_long_module_name_passes_ruff_format(tmp_path: Path) -> None:
+    """Long module names like ``inventory_adjustments`` must keep ``service.py`` under 100 chars."""
+    ruff = shutil.which("ruff") or str(Path(sys.executable).parent / "ruff")
+    dest = create_module(tmp_path / "inventory_adjustments", name="inventory_adjustments")
+    service_py = dest / "inventory_adjustments" / "web" / "service.py"
+    fmt = subprocess.run(
+        [ruff, "format", "--check", str(service_py)],
+        cwd=dest,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert fmt.returncode == 0, f"`ruff format --check` failed:\n{fmt.stdout}\n{fmt.stderr}"

@@ -277,20 +277,3 @@ def test_sm_new_generated_app_passes_its_own_lint(tmp_path: Path, with_settings:
     assert fmt.returncode == 0, f"`ruff format --check` failed:\n{fmt.stdout}\n{fmt.stderr}"
     check = subprocess.run([ruff, "check", "."], cwd=target, capture_output=True, text=True)
     assert check.returncode == 0, f"`ruff check` failed:\n{check.stdout}\n{check.stderr}"
-
-
-def test_landing_page_next_steps_match_the_first_module_guide() -> None:
-    """GH #898 / DOC-02: `/setup` creates the first admin, `create-module` wires
-    itself into the workspace host without a redundant `smpy add`, and
-    "Read the docs" goes to the docs site."""
-
-    landing = (
-        Path(simple_module_cli.__file__).parent / "templates" / "host" / "client_app" / "pages"
-    ) / "Landing.tsx"
-    text = landing.read_text(encoding="utf-8")
-    assert "create-admin" not in text
-    assert "host/client_app/pages/Landing.tsx" in text
-    assert "smpy create-module orders --dest modules/orders" in text
-    assert "smpy add" not in text
-    assert "make migrate" in text
-    assert "https://docs.py.simplemodule.dev/" in text

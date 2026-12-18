@@ -144,6 +144,15 @@ def test_sync_js_deps_isolates_nested_verify_host_from_parent_workspace(
         (["host/client_app", "modules/*"], "host/client_app", True),
         (["host/client_app", "modules/*"], "modules/orders", True),
         (["host/client_app", "modules/*"], "modules/orders/.smpy/verify-host/client_app", False),
+        (["modules/**"], "modules/orders/.smpy/verify-host/client_app", False),
+        (["modules/**"], "modules/orders/client_app", True),
+        (
+            ["modules/**/.smpy/verify-host/client_app"],
+            "modules/orders/.smpy/verify-host/client_app",
+            True,
+        ),
+        (["{host,apps}/client_app"], "host/client_app", True),
+        (["{host,apps}/client_app"], "other/client_app", False),
         (["packages/*", "!packages/ignored"], "packages/ui", True),
         (["packages/*", "!packages/ignored"], "packages/ignored", False),
         ({"packages": ["apps/**"]}, "apps/web/client_app", True),
@@ -155,9 +164,56 @@ def test_is_workspace_member_matches_npm_patterns(
 ) -> None:
     import json
 
-    from simple_module_hosting.host_cli import _is_workspace_member
+    from simple_module_hosting.frontend._npm_workspaces import is_workspace_member
 
     (tmp_path / "package.json").write_text(json.dumps({"workspaces": workspaces}), encoding="utf-8")
     target = tmp_path / rel
     target.mkdir(parents=True, exist_ok=True)
-    assert _is_workspace_member(tmp_path, target) is expected
+    assert is_workspace_member(tmp_path, target) is expected
+
+
+@pytest.mark.parametrize(
+    ("workspaces", "rel", "expect_workspace"),
+    [
+        ('["modules/**"]', "modules/orders/.smpy/verify-host/client_app", False),
+        ('["{host,apps}/client_app"]', "host/client_app", True),
+    ],
+)
+def test_sync_js_deps_handles_recursive_dotfiles_and_brace_patterns(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    workspaces: str,
+    rel: str,
+    expect_workspace: bool,
+) -> None:
+    (tmp_path / "package.json").write_text(f'{{"workspaces": {workspaces}}}', encoding="utf-8")
+    client_app = tmp_path / rel
+    client_app.mkdir(parents=True)
+    (client_app / "package.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr("simple_module_hosting.host_cli.discover_modules", list)
+    monkeypatch.setattr("simple_module_hosting.host_cli.select_auth_provider", lambda m, _p: m)
+    monkeypatch.setattr(
+        "simple_module_hosting.host_cli.collect_module_js_deps", lambda _m: {"x": {"dep": "^1"}}
+    )
+    monkeypatch.setattr("simple_module_hosting.host_cli.shutil.which", lambda _n: "npm")
+    calls: list[tuple[list[str], Path]] = []
+
+    def fake_run(cmd: list[str], *, cwd: Path, check: bool = False) -> subprocess.CompletedProcess:
+        calls.append((cmd, cwd))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr("simple_module_hosting.host_cli.subprocess.run", fake_run)
+
+    result = CliRunner().invoke(app, ["sync-js-deps", "--host-client-app", str(client_app)])
+
+    assert result.exit_code == 0, result.output
+    cmd, cwd = calls[0]
+    if expect_workspace:
+        assert cwd == tmp_path.resolve()
+        assert "--workspace" in cmd
+        assert rel in cmd
+    else:
+        assert cwd == client_app.resolve()
+        assert "--workspace" not in cmd
+        assert "--workspaces=false" in cmd

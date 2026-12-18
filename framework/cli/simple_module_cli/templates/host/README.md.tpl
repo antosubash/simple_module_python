@@ -34,7 +34,7 @@ migrations on container start.
 Non-reloading Python launches and Compose default `WEB_CONCURRENCY` to one
 Uvicorn worker on SQLite (avoiding multi-process write contention) and two on
 PostgreSQL. Override `WEB_CONCURRENCY` in the process environment as needed.
-For PostgreSQL, budget up to 60 web connections per replica at the default
+For PostgreSQL, budget up to 20 web connections per replica at the default
 pool settings. Development hot reload uses one worker.
 
 ## Adding a module

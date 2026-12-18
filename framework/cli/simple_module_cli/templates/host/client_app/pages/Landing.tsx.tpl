@@ -26,7 +26,7 @@ export default function Landing({ isAuthenticated }: LandingProps) {
           <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-sm">smpy new</code>.
           Edit{' '}
           <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-sm">
-            host/client_app/pages/Landing.tsx
+            {{LANDING_PAGE_PATH}}
           </code>{' '}
           to make it yours.
         </p>
@@ -55,7 +55,7 @@ export default function Landing({ isAuthenticated }: LandingProps) {
             <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[13px] text-foreground">
               uv run smpy create-module orders --dest modules/orders
             </code>
-          </li>
+          </li>{{ADD_MODULE_STEP}}
           <li>
             Create its tables:{' '}
             <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[13px] text-foreground">

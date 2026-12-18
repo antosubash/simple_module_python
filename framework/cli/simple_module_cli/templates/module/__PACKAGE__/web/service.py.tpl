@@ -27,7 +27,8 @@ class {{SINGULAR_CLASS}}Service:
         self.db = db
 
     async def _get_entity(self, item_id: int) -> {{SINGULAR_CLASS}} | None:
-        result = await self.db.execute(select({{SINGULAR_CLASS}}).where({{SINGULAR_CLASS}}.id == item_id))
+        model = {{SINGULAR_CLASS}}
+        result = await self.db.execute(select(model).where(model.id == item_id))
         return result.scalar_one_or_none()
 
     async def get_all(self) -> list[{{SINGULAR_CLASS}}Out]:

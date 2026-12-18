@@ -111,6 +111,7 @@ def create_app_project(
             modules=display_names,
             framework_version=_FRAMEWORK_VERSION,
             preserve_existing=SAFE_PRESERVED_NAMES if flat else frozenset(),
+            flat=flat,
         )
     )
     if not flat:
