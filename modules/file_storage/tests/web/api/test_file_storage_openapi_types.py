@@ -2,12 +2,34 @@
 
 from __future__ import annotations
 
+from file_storage.core import constants
 from file_storage.module import FileStorageModule
 from simple_module_cli.tooling.openapi_types import filter_operations, untyped_operations
 from simple_module_test import build_test_app
 
 
-def test_file_storage_routes_have_no_untyped_openapi_responses() -> None:
+def test_file_storage_routes_declare_binary_and_redirect_openapi_responses() -> None:
     app = build_test_app(FileStorageModule, register_settings=False)
     schema = filter_operations(app.openapi(), ["file_storage"])
     assert untyped_operations(schema) == []
+
+    for suffix in (constants.PATH_FILE_THUMBNAIL, constants.PATH_PUBLIC_THUMBNAIL):
+        path = f"{constants.ROUTE_PREFIX_API}{suffix}"
+        responses = schema["paths"][path]["get"]["responses"]
+        assert responses["200"]["content"][constants.THUMBNAIL_CONTENT_TYPE]["schema"] == {
+            "type": "string",
+            "format": "binary",
+        }
+
+    for suffix in (
+        constants.PATH_FILE_DOWNLOAD,
+        constants.PATH_PUBLIC,
+        constants.PATH_PUBLIC_NAMED,
+    ):
+        path = f"{constants.ROUTE_PREFIX_API}{suffix}"
+        responses = schema["paths"][path]["get"]["responses"]
+        assert responses["200"]["content"]["application/octet-stream"]["schema"] == {
+            "type": "string",
+            "format": "binary",
+        }
+        assert "302" in responses

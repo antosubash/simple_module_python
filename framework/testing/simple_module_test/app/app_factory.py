@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 from simple_module_core import ModuleBase
+from simple_module_core.modules.discovery import topological_sort
 from simple_module_hosting.boot._module_routes import wire_fallback_routes
 from simple_module_hosting.boot.app_builder import wire_module_routes
+from simple_module_hosting.config._settings_registration import run_register_settings
+from simple_module_hosting.config.settings import Settings
 
 
 def build_test_app(
@@ -17,21 +20,25 @@ def build_test_app(
 
     Accepts module classes (instantiated lazily) or pre-built instances.
     Stores ``app.state.module`` (the first module) and ``app.state.modules``
-    (all mounted instances). When ``register_settings`` is ``True``, each
-    module's :meth:`~ModuleBase.register_settings` runs before routes are
-    wired so tests don't need the full :func:`simple_module_hosting.create_app`
-    machinery.
+    (all mounted instances). When ``register_settings`` is ``True``, modules
+    are sorted in dependency order and wired via ``run_register_settings``
+    with test-safe ``app.state.boot_settings`` initialized first.
     """
     instances = [mod() if isinstance(mod, type) else mod for mod in (module, *extra_modules)]
+    ordered = topological_sort(instances, strict=False)
 
     app = FastAPI()
     app.state.module = instances[0]
     app.state.modules = instances
+    app.state.boot_settings = Settings(
+        _env_file=None,
+        environment="testing",
+        secret_key="test-secret-key",
+    )
     if register_settings:
-        for instance in instances:
-            instance.register_settings(app)
-    for instance in instances:
+        run_register_settings(app, ordered)
+    for instance in ordered:
         wire_module_routes(app, instance)
-    for instance in instances:
+    for instance in ordered:
         wire_fallback_routes(app, instance)
     return app

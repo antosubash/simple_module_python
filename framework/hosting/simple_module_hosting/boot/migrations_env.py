@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import logging
 import os
-import re
+from collections.abc import Sequence
 from logging.config import fileConfig
 from pathlib import Path
 
-from simple_module_core.modules.discovery import discover_modules
+from simple_module_core import ModuleBase
+from simple_module_core.modules.discovery import (
+    SM_MIGRATION_TARGET_MODULE_ENV,
+    discover_modules,
+    get_module_package_name,
+    to_snake_case,
+)
 from simple_module_db import (
     build_module_metadata,
     detect_provider,
@@ -25,26 +31,22 @@ from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
 
 logger = logging.getLogger("alembic.env")
 
-SM_MIGRATION_TARGET_MODULE_ENV = "SM_MIGRATION_TARGET_MODULE"
 
-
-def _to_snake_case(name: str) -> str:
-    s = re.sub(r"[\s\-]+", "_", name)
-    s = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", s)
-    s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s)
-    return re.sub(r"_+", "_", s).lower()
-
-
-def _scoped_table_names(target_label: str, target_metadata: MetaData) -> set[str] | None:
+def _scoped_table_names(
+    target_label: str,
+    target_metadata: MetaData,
+    modules: Sequence[ModuleBase],
+) -> set[str] | None:
     """Return table names owned by ``target_label`` when a matching module has tables."""
     from simple_module_db.models.base import all_module_bases
 
     matching_base_names: set[str] = set()
-    for mod in discover_modules():
-        pkg = type(mod).__module__.split(".")[0]
-        meta_label = _to_snake_case(mod.meta.name)
-        if target_label in {pkg, meta_label}:
-            matching_base_names.update({target_label, pkg, meta_label})
+    for mod in modules:
+        pkg = get_module_package_name(mod)
+        pkg_label = pkg.replace(".", "_")
+        meta_label = to_snake_case(mod.meta.name)
+        if target_label in {pkg, pkg_label, meta_label}:
+            matching_base_names.update({target_label, pkg, pkg_label, meta_label})
     if not matching_base_names:
         return None
     table_names = {
@@ -88,10 +90,13 @@ def run_migrations(context) -> None:
         # The setup wizard runs in-process; keep existing app loggers enabled.
         fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-    target_metadata = build_module_metadata()
+    modules = discover_modules()
+    target_metadata = build_module_metadata(modules)
     base_include_object = make_include_object(target_metadata)
     target_label = os.environ.get(SM_MIGRATION_TARGET_MODULE_ENV, "").strip()
-    scoped_tables = _scoped_table_names(target_label, target_metadata) if target_label else None
+    scoped_tables = (
+        _scoped_table_names(target_label, target_metadata, modules) if target_label else None
+    )
     include_object = (
         _scoped_include_object(base_include_object, scoped_tables)
         if scoped_tables is not None
@@ -134,7 +139,7 @@ def run_migrations(context) -> None:
         )
 
         # Emit CREATE EXTENSION for what modules declare (ModuleBase.db_extensions).
-        ensure_db_extensions(None, discover_modules())
+        ensure_db_extensions(None, modules)
         with context.begin_transaction():
             context.run_migrations()
 
@@ -161,7 +166,7 @@ def run_migrations(context) -> None:
 
                 # Extensions first, in their own committed transaction, so revisions
                 # that use their types find them installed (ModuleBase.db_extensions).
-                ensure_db_extensions(connection, discover_modules())
+                ensure_db_extensions(connection, modules)
                 connection.commit()
 
                 with context.begin_transaction():

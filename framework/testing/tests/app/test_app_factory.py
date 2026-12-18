@@ -7,7 +7,12 @@ from dataclasses import dataclass
 from fastapi import APIRouter, FastAPI
 from pydantic_settings import BaseSettings
 from simple_module_core import Event, ModuleBase, ModuleMeta
+from simple_module_core.access.file_access import FileAccessPolicyRegistry
 from simple_module_core.settings.module_settings import register_module_settings
+from simple_module_hosting.config._settings_registration import (
+    _POLICY_MODULES_ATTR,
+    check_settings_registration,
+)
 
 
 @dataclass
@@ -64,6 +69,44 @@ class _PingModule(ModuleBase):
             return {"ok": True}
 
 
+class _BetaBaseModule(ModuleBase):
+    meta = ModuleMeta(name="BetaBase", route_prefix="/api/beta", view_prefix="/beta")
+
+    def register_settings(self, app: FastAPI) -> None:
+        app.state.beta_secret = app.state.boot_settings.secret_key
+
+
+class _AlphaDependentModule(ModuleBase):
+    meta = ModuleMeta(
+        name="AlphaDep",
+        route_prefix="/api/alpha",
+        view_prefix="/alpha",
+        depends_on=("BetaBase",),
+    )
+
+    def register_settings(self, app: FastAPI) -> None:
+        app.state.alpha_saw_beta = app.state.beta_secret
+
+
+class _AllowAllPolicy:
+    def filter(self, principal, action, stmt):
+        return stmt
+
+    def can(self, principal, action, obj) -> bool:
+        return True
+
+
+class _PolicyOwnerModule(ModuleBase):
+    meta = ModuleMeta(name="PolicyOwner", route_prefix="/api/policy", view_prefix="/policy")
+
+    def register_settings(self, app: FastAPI) -> None:
+        registry = getattr(app.state, "file_access_policies", None)
+        if not isinstance(registry, FileAccessPolicyRegistry):
+            registry = FileAccessPolicyRegistry()
+            app.state.file_access_policies = registry
+        registry.register("custom_owner.media", _AllowAllPolicy())
+
+
 class TestBuildTestApp:
     async def test_returns_fastapi_instance_from_class(self):
         """Passing a ModuleBase subclass instantiates it and returns a FastAPI app."""
@@ -112,8 +155,26 @@ class TestBuildTestApp:
         """Passing register_settings=False omits module settings registration."""
         from simple_module_test import build_test_app
 
-        app = build_test_app(_SettingsEchoModule, register_settings=False)
+        app = build_test_app(_SettingsEchoModule, _PolicyOwnerModule, register_settings=False)
         assert not hasattr(app.state, "echo")
+        assert getattr(app.state, _POLICY_MODULES_ATTR, frozenset()) == frozenset()
+
+    async def test_registers_settings_in_dependency_order_with_boot_settings(self):
+        """Dependent modules passed first still register after dependencies with boot_settings."""
+        from simple_module_test import build_test_app
+
+        app = build_test_app(_AlphaDependentModule, _BetaBaseModule)
+        assert isinstance(app.state.module, _AlphaDependentModule)
+        assert app.state.boot_settings.secret_key == "test-secret-key"
+        assert app.state.alpha_saw_beta == "test-secret-key"
+
+    async def test_records_file_access_policy_ownership_via_run_register_settings(self):
+        """Policies registered under non-package owners are attributed to the module."""
+        from simple_module_test import build_test_app
+
+        app = build_test_app(_PolicyOwnerModule)
+        assert "PolicyOwner" in getattr(app.state, _POLICY_MODULES_ATTR)
+        assert check_settings_registration(app, [app.state.module]) == []
 
     async def test_isolates_from_other_installed_modules(self):
         """build_test_app only mounts the given module — Products/Auth routes are absent."""

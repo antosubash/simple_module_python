@@ -51,7 +51,14 @@ from file_storage.files.service import (
 from file_storage.multipart.support import QuotaExceededError, StorageBusyError
 from file_storage.web.deps import get_authorized_file_storage_service, get_event_bus
 from file_storage.web.endpoints.upload_errors import busy, quota
-from file_storage.web.serving import etag_for, not_found, sandbox_headers, thumbnail_response
+from file_storage.web.serving import (
+    BINARY_DOWNLOAD_OPENAPI_RESPONSES,
+    THUMBNAIL_OPENAPI_RESPONSES,
+    etag_for,
+    not_found,
+    sandbox_headers,
+    thumbnail_response,
+)
 
 router = APIRouter()
 
@@ -187,6 +194,7 @@ async def update_file(
     constants.PATH_FILE_THUMBNAIL,
     response_class=Response,
     response_model=None,
+    responses=THUMBNAIL_OPENAPI_RESPONSES,
     dependencies=[Depends(RequiresPermission(constants.Permission.DOWNLOAD))],
 )
 async def file_thumbnail(
@@ -208,6 +216,7 @@ async def file_thumbnail(
     constants.PATH_FILE_DOWNLOAD,
     response_class=Response,
     response_model=None,
+    responses=BINARY_DOWNLOAD_OPENAPI_RESPONSES,
     dependencies=[Depends(RequiresPermission(constants.Permission.DOWNLOAD))],
 )
 async def download_file(

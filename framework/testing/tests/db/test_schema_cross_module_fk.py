@@ -11,8 +11,9 @@ from simple_module_db.models import base as base_mod
 from simple_module_db.models.base import create_module_base
 from simple_module_test.db import _schema, _sqlite_template, database
 from sqlalchemy import inspect
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlmodel import Field
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlmodel import Field, select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 pytestmark = pytest.mark.skipif(
     database.database_is_postgres(), reason="cross-module SQLite schema regression test"
@@ -36,10 +37,10 @@ async def memory_engine():
         await engine.dispose()
 
 
-async def test_create_all_tables_resolves_cross_module_foreign_keys(
+async def test_create_all_tables_resolves_cross_module_foreign_keys_and_orm_writes(
     _isolated_sqlite_template, memory_engine
 ) -> None:
-    """Separate module MetaDatas are merged so cross-module FKs create cleanly."""
+    """Cross-module FKs create cleanly, preserve module ownership, and flush via ORM."""
     parent_name = "dx09_parent"
     child_name = "dx09_child"
     parent_base = create_module_base(parent_name)
@@ -50,6 +51,7 @@ async def test_create_all_tables_resolves_cross_module_foreign_keys(
         class Dx09ParentItem(parent_base, table=True):  # ty: ignore[unsupported-base]
             __tablename__ = "dx09_parent_item"
             id: int | None = Field(default=None, primary_key=True)
+            name: str
 
         class Dx09ChildItem(child_base, table=True):  # ty: ignore[unsupported-base]
             __tablename__ = "dx09_child_item"
@@ -58,11 +60,35 @@ async def test_create_all_tables_resolves_cross_module_foreign_keys(
 
         await _schema._create_all_tables(memory_engine)
 
+        assert set(parent_base.metadata.tables) == {"dx09_parent_item"}
+        assert set(child_base.metadata.tables) == {"dx09_child_item"}
+
         async with memory_engine.connect() as conn:
             table_names = await conn.run_sync(lambda sc: set(inspect(sc).get_table_names()))
             fks = await conn.run_sync(lambda sc: inspect(sc).get_foreign_keys("dx09_child_item"))
         assert {"dx09_parent_item", "dx09_child_item"} <= table_names
         assert any(fk["referred_table"] == "dx09_parent_item" for fk in fks)
+
+        session_factory = async_sessionmaker(
+            memory_engine, class_=AsyncSession, expire_on_commit=False
+        )
+        async with session_factory() as session:
+            parent = Dx09ParentItem(name="alpha")
+            session.add(parent)
+            await session.flush()
+            assert parent.id is not None
+
+            child = Dx09ChildItem(parent_id=parent.id)
+            session.add(child)
+            await session.flush()
+            await session.commit()
+
+            loaded = (
+                await session.exec(
+                    select(Dx09ChildItem).where(Dx09ChildItem.parent_id == parent.id)
+                )
+            ).one()
+            assert loaded.id == child.id
     finally:
         for name, base in ((parent_name, parent_base), (child_name, child_base)):
             base_mod._base_cache.pop(name, None)

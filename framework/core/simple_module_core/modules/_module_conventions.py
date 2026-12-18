@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from importlib.machinery import ModuleSpec
 from importlib.util import find_spec
@@ -9,6 +10,21 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from simple_module_core.modules.module import ModuleBase
+
+SM_MIGRATION_TARGET_MODULE_ENV = "SM_MIGRATION_TARGET_MODULE"
+
+
+def to_snake_case(name: str) -> str:
+    """Convert a module or feature name to a snake_case branch/package label.
+
+    Keep in step with ``simple_module_cli.scaffold.case.to_snake_case`` (which
+    remains standalone so scaffolding requires no framework dependencies).
+    """
+    s = re.sub(r"[\s\-]+", "_", name)
+    s = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", s)
+    s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s)
+    s = re.sub(r"_+", "_", s)
+    return s.lower()
 
 
 def get_module_package_name(module: ModuleBase | str) -> str:

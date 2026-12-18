@@ -83,10 +83,13 @@ make migrate
 ### Branch labels — set on the FIRST revision per module
 
 `uv run smpy migrations new <module> -m "..."` selects `<module>@head` when the
-label exists, or creates a first root with `--head base --branch-label <module>`.
-It resolves flat and workspace configs and runs from the app root. Review the
-revision before `make migrate`: autogenerate sees every installed module. If you
-use Alembic directly, set the first revision's label yourself:
+label exists, or creates a first root with `--head base --branch-label <module>`
+(adding `--depends-on <dep>@head` for existing `depends_on` branches).
+It resolves flat and workspace configs and runs from the app root. When the
+target module owns tables, autogenerate scopes `include_object` to those tables;
+targets that own no tables fall back to comparing all installed metadata. Review
+the revision before `make migrate`. If you use Alembic directly, set the first
+revision's label yourself:
 
 ```python
 # host/migrations/versions/70786227af4c_add_audit_log_tables.py

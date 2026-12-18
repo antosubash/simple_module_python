@@ -10,7 +10,13 @@ from importlib.metadata import entry_points
 from simple_module_core.modules._auth_providers import provides_auth
 from simple_module_core.modules._entry_point_errors import own_package_missing, stale_path_message
 from simple_module_core.modules._module_conventions import (
+    SM_MIGRATION_TARGET_MODULE_ENV as SM_MIGRATION_TARGET_MODULE_ENV,
+)
+from simple_module_core.modules._module_conventions import (
     get_module_package_name as get_module_package_name,
+)
+from simple_module_core.modules._module_conventions import (
+    to_snake_case as to_snake_case,
 )
 from simple_module_core.modules._module_ordering import (
     missing_dependencies as missing_dependencies,

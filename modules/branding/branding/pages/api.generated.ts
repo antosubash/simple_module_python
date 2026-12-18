@@ -324,8 +324,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description Branding image asset */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            /** @description Redirect to presigned branding image URL */
+            302: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -426,8 +435,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description Branding image asset */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            /** @description Redirect to presigned branding image URL */
+            302: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -497,8 +515,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description Branding image asset */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            /** @description Redirect to presigned branding image URL */
+            302: {
                 headers: {
                     [name: string]: unknown;
                 };

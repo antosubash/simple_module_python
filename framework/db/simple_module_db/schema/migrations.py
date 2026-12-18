@@ -14,7 +14,6 @@ whether the module was installed via workspace path, PyPI wheel, or
 
 from __future__ import annotations
 
-import importlib
 import logging
 from collections.abc import Callable, Sequence
 from typing import Any, Literal
@@ -27,9 +26,12 @@ from sqlalchemy import Index, MetaData
 from sqlalchemy.exc import NoReferenceError
 from sqlalchemy.schema import SchemaItem
 
-from simple_module_db.models.base import all_module_bases
 from simple_module_db.models.extensions import (  # noqa: F401  (ensure_db_extensions re-exported)
     ensure_db_extensions,
+)
+from simple_module_db.schema._metadata import (
+    import_module_models,
+    merge_module_metadata,
 )
 from simple_module_db.schema._migration_render import render_item  # noqa: F401  (re-exported)
 from simple_module_db.schema._sqlite_index_compare import differs_only_in_sqlite_ordering
@@ -68,27 +70,8 @@ def build_module_metadata(modules: Sequence[ModuleBase] | None = None) -> MetaDa
     """
     if modules is None:
         modules = discover_modules()
-    # Framework-owned tables, plugin or not: settings_setting (#500), sm_lease (#539).
-    import simple_module_db.engine.leases
-    import simple_module_db.queries.stored_settings  # noqa: F401
-
-    for mod in modules:
-        pkg = get_module_package_name(mod)
-        models_module = f"{pkg}.models"
-        try:
-            importlib.import_module(models_module)
-        except ModuleNotFoundError as exc:
-            if exc.name is None or not (
-                exc.name == models_module or models_module.startswith(f"{exc.name}.")
-            ):
-                raise
-            logger.debug("No models submodule for module '%s' (pkg=%s)", mod.meta.name, pkg)
-
-    combined = MetaData()
-    for base in all_module_bases:
-        for table in base.metadata.tables.values():
-            table.to_metadata(combined)
-    return combined
+    import_module_models(modules, get_package_name=get_module_package_name)
+    return merge_module_metadata()
 
 
 def _fk_signature(fk: Any) -> tuple[str, frozenset[tuple[str, str]]] | None:

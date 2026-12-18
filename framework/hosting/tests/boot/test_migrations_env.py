@@ -30,11 +30,12 @@ def test_runner_uses_target_url_and_shared_hooks(tmp_path, monkeypatch, offline,
     )
     metadata = MetaData()
     Table("marker", metadata, Column("id", Integer))
-    monkeypatch.setattr(migrations_env, "build_module_metadata", lambda: metadata)
+    monkeypatch.setattr(migrations_env, "build_module_metadata", lambda _modules=None: metadata)
     extensions = Mock()
     monkeypatch.setattr(migrations_env, "ensure_db_extensions", extensions)
     modules = []
-    monkeypatch.setattr(migrations_env, "discover_modules", lambda: modules)
+    discover = Mock(return_value=modules)
+    monkeypatch.setattr(migrations_env, "discover_modules", discover)
     output = StringIO()
     config = Config(output_buffer=output)
     config.set_main_option("script_location", str(scripts))
@@ -45,6 +46,7 @@ def test_runner_uses_target_url_and_shared_hooks(tmp_path, monkeypatch, offline,
     monkeypatch.setenv("SM_DATABASE_URL", "invalid://must-not-be-used" if locked else url)
     monkeypatch.setenv("SM_PROJECT_ROOT", str(tmp_path))
     command.upgrade(config, "heads", sql=offline)
+    discover.assert_called_once_with()
     if offline:
         assert "CREATE TABLE marker" in output.getvalue()
         assert not database.exists()
@@ -61,7 +63,7 @@ def test_runner_configures_autogenerate_hooks(monkeypatch):
 
     metadata = MetaData()
     Table("owned", metadata, Column("id", Integer))
-    monkeypatch.setattr(migrations_env, "build_module_metadata", lambda: metadata)
+    monkeypatch.setattr(migrations_env, "build_module_metadata", lambda _modules=None: metadata)
     monkeypatch.setattr(migrations_env, "ensure_db_extensions", Mock())
     monkeypatch.setattr(migrations_env, "discover_modules", list)
     context = Mock()
@@ -85,7 +87,8 @@ def test_runner_rejects_unsupported_dialect_without_credentials(monkeypatch, off
     from simple_module_hosting.boot import migrations_env
     from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
 
-    monkeypatch.setattr(migrations_env, "build_module_metadata", MetaData)
+    monkeypatch.setattr(migrations_env, "build_module_metadata", lambda _modules=None: MetaData())
+    monkeypatch.setattr(migrations_env, "discover_modules", list)
     context = Mock()
     context.config = Config()
     context.config.attributes[ALEMBIC_DATABASE_URL_ATTRIBUTE] = (
@@ -119,9 +122,10 @@ def test_runner_scopes_include_object_when_target_module_has_tables(monkeypatch)
             meta = ModuleMeta(name="Dx08Clients", route_prefix="/api/dx08c", view_prefix="/dx08c")
 
         _ClientsMod.__module__ = "dx08_clients.module"
-        monkeypatch.setattr(migrations_env, "build_module_metadata", lambda: metadata)
+        discover = Mock(return_value=[_ClientsMod()])
+        monkeypatch.setattr(migrations_env, "build_module_metadata", lambda _modules=None: metadata)
         monkeypatch.setattr(migrations_env, "ensure_db_extensions", Mock())
-        monkeypatch.setattr(migrations_env, "discover_modules", lambda: [_ClientsMod()])
+        monkeypatch.setattr(migrations_env, "discover_modules", discover)
         monkeypatch.setenv("SM_MIGRATION_TARGET_MODULE", "dx08_clients")
 
         context = Mock()
@@ -131,6 +135,7 @@ def test_runner_scopes_include_object_when_target_module_has_tables(monkeypatch)
         context.begin_transaction.return_value = nullcontext()
 
         migrations_env.run_migrations(context)
+        discover.assert_called_once_with()
         include_object = context.configure.call_args.kwargs["include_object"]
         assert include_object(
             metadata.tables["dx08_clients_client"], "dx08_clients_client", "table", False, None
@@ -145,6 +150,54 @@ def test_runner_scopes_include_object_when_target_module_has_tables(monkeypatch)
                 base_mod.all_module_bases.remove(base)
 
 
+def test_runner_scopes_namespaced_module_tables(monkeypatch):
+    from simple_module_core import ModuleBase, ModuleMeta
+    from simple_module_db.models import base as base_mod
+    from simple_module_db.models.base import create_module_base
+    from simple_module_hosting.boot import migrations_env
+    from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
+
+    billing_base = create_module_base("acme.billing")
+    other_base = create_module_base("acme.other")
+
+    try:
+        billing_tbl = Table("acme_billing_item", billing_base.metadata, Column("id", Integer))
+        other_tbl = Table("acme_other_item", other_base.metadata, Column("id", Integer))
+
+        metadata = MetaData()
+        billing_tbl.to_metadata(metadata)
+        other_tbl.to_metadata(metadata)
+
+        class _BillingMod(ModuleBase):
+            meta = ModuleMeta(name="Billing", route_prefix="/api/billing", view_prefix="/billing")
+
+        _BillingMod.__module__ = "acme.billing.module"
+        monkeypatch.setattr(migrations_env, "build_module_metadata", lambda _modules=None: metadata)
+        monkeypatch.setattr(migrations_env, "ensure_db_extensions", Mock())
+        monkeypatch.setattr(migrations_env, "discover_modules", lambda: [_BillingMod()])
+        monkeypatch.setenv("SM_MIGRATION_TARGET_MODULE", "billing")
+
+        context = Mock()
+        context.config = Config()
+        context.config.attributes[ALEMBIC_DATABASE_URL_ATTRIBUTE] = "sqlite+aiosqlite:///:memory:"
+        context.is_offline_mode.return_value = True
+        context.begin_transaction.return_value = nullcontext()
+
+        migrations_env.run_migrations(context)
+        include_object = context.configure.call_args.kwargs["include_object"]
+        assert include_object(
+            metadata.tables["acme_billing_item"], "acme_billing_item", "table", False, None
+        )
+        assert not include_object(
+            metadata.tables["acme_other_item"], "acme_other_item", "table", False, None
+        )
+    finally:
+        for name, base in (("acme.billing", billing_base), ("acme.other", other_base)):
+            base_mod._base_cache.pop(name, None)
+            if base in base_mod.all_module_bases:
+                base_mod.all_module_bases.remove(base)
+
+
 def test_runner_keeps_unfiltered_include_object_for_initial_or_tableless_target(monkeypatch):
     from simple_module_hosting.boot import migrations_env
     from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
@@ -152,7 +205,7 @@ def test_runner_keeps_unfiltered_include_object_for_initial_or_tableless_target(
     metadata = MetaData()
     Table("owned", metadata, Column("id", Integer))
     Table("other", metadata, Column("id", Integer))
-    monkeypatch.setattr(migrations_env, "build_module_metadata", lambda: metadata)
+    monkeypatch.setattr(migrations_env, "build_module_metadata", lambda _modules=None: metadata)
     monkeypatch.setattr(migrations_env, "ensure_db_extensions", Mock())
     monkeypatch.setattr(migrations_env, "discover_modules", list)
     monkeypatch.setenv("SM_MIGRATION_TARGET_MODULE", "initial")

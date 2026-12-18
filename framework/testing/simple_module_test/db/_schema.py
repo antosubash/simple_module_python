@@ -11,27 +11,19 @@ from __future__ import annotations
 import importlib
 from functools import lru_cache
 
-from simple_module_core.modules.discovery import discover_modules, get_module_package_name
+from simple_module_core.modules.discovery import discover_modules
 from simple_module_db.models.base import all_module_bases
+from simple_module_db.schema._metadata import (
+    import_module_models,
+    merge_module_metadata,
+    resolve_cross_module_foreign_keys,
+)
 
 
 @lru_cache(maxsize=1)
-def _ensure_models_imported() -> list:
+def _ensure_models_imported() -> None:
     """Import all module models so all_module_bases is populated (cached)."""
-    import simple_module_db.engine.leases  # framework-owned table (#539)
-    import simple_module_db.queries.stored_settings  # noqa: F401  framework-owned table (#500)
-
-    for mod in discover_modules():
-        pkg = get_module_package_name(mod)
-        models_module = f"{pkg}.models"
-        try:
-            importlib.import_module(models_module)
-        except ModuleNotFoundError as exc:
-            if exc.name is None or not (
-                exc.name == models_module or models_module.startswith(f"{exc.name}.")
-            ):
-                raise
-    return list(all_module_bases)
+    import_module_models(discover_modules(), import_module=importlib.import_module)
 
 
 _heads_cache: tuple[str, ...] | None = None
@@ -71,19 +63,16 @@ async def _create_all_tables(engine) -> None:
     Without the stamp the check would raise because ``create_all`` doesn't
     touch alembic_version.
     """
-    from sqlalchemy import MetaData, text
+    from sqlalchemy import text
 
     from simple_module_test.db.database import prepare_schema_once
 
     _ensure_models_imported()
+    resolve_cross_module_foreign_keys()
     heads = _alembic_heads()
 
-    combined = MetaData()
-    for base in all_module_bases:
-        for table in base.metadata.tables.values():
-            table.to_metadata(combined)
-
     async def _build(engine) -> None:
+        combined = merge_module_metadata()
         async with engine.begin() as conn:
 
             def _sync_create_all(sync_conn):
@@ -101,7 +90,7 @@ async def _create_all_tables(engine) -> None:
                 )
             )
 
-    tables = list(combined.tables.values())
+    tables = [table for base in all_module_bases for table in base.metadata.tables.values()]
     # Postgres reuses the schema built for an earlier test, emptied of rows.
     await prepare_schema_once(engine, tables, _build)
 

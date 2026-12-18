@@ -104,11 +104,11 @@ module's schema changes since your previous version:
 
    If your host graph has multiple heads (for example after preparing a labelled
    data recipe), pass `--head <rev_id>` for an unlabelled head or
-   `--head <label>@head` for an existing branch label. Only use the scaffold's
-   `SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" make migration LABEL=<existing-label> msg="upgrade framework"`
-   shortcut when `<existing-label>` is an **already-existing** branch label
-   (`smpy migrations new` creates a new independent root with `--head base` if
-   the label does not exist).
+   `--head <label>@head` for an existing branch label on the unscoped Alembic
+   command above. Avoid `make migration LABEL=<module> ...` / `smpy migrations new`
+   for framework-wide upgrades when `<module>` owns tables, because that command
+   scopes autogenerate to `<module>`'s tables (and creates a new independent root
+   with `--head base` if the label does not exist).
 4. **Inspect the generated revision** against the checklist below. Add any
    partial/expression index updates, pre-migration conflict checks, data
    backfills, or SQLite `batch_alter_table` wrappers that autogenerate cannot

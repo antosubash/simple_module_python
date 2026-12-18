@@ -3401,7 +3401,15 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "description": "Thumbnail image",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -3446,7 +3454,18 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "description": "File content stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect to presigned download URL"
           },
           "422": {
             "description": "Validation Error",
@@ -3901,7 +3920,15 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "description": "Thumbnail image",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -3939,7 +3966,18 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "description": "File content stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect to presigned download URL"
           },
           "422": {
             "description": "Validation Error",
@@ -3986,7 +4024,18 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "description": "File content stream",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect to presigned download URL"
           },
           "422": {
             "description": "Validation Error",
@@ -4090,7 +4139,18 @@
         "operationId": "branding_serve_logo",
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "description": "Branding image asset",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect to presigned branding image URL"
           }
         },
         "x-sm-token": false,
@@ -4234,7 +4294,18 @@
         "operationId": "branding_serve_logo_dark",
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "description": "Branding image asset",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect to presigned branding image URL"
           }
         },
         "x-sm-token": false,
@@ -4326,7 +4397,18 @@
         "operationId": "branding_serve_favicon",
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "description": "Branding image asset",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect to presigned branding image URL"
           }
         },
         "x-sm-token": false,
