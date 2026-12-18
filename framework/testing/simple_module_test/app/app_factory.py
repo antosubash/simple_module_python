@@ -31,7 +31,7 @@ def build_test_app(
     app = FastAPI()
     app.state.module = instances[0]
     app.state.modules = instances
-    app.state.boot_settings = build_test_settings()
+    app.state.boot_settings = build_test_settings(isolated=True)
     if register_settings:
         run_register_settings(app, ordered)
     for instance in ordered:

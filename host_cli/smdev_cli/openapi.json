@@ -3411,9 +3411,6 @@
               }
             }
           },
-          "304": {
-            "description": "Not modified"
-          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -3480,9 +3477,6 @@
           },
           "302": {
             "description": "Redirect to presigned download URL"
-          },
-          "304": {
-            "description": "Not modified"
           },
           "416": {
             "description": "Range not satisfiable"
@@ -4013,11 +4007,11 @@
           "302": {
             "description": "Redirect to presigned download URL"
           },
-          "304": {
-            "description": "Not modified"
-          },
           "416": {
             "description": "Range not satisfiable"
+          },
+          "304": {
+            "description": "Not modified"
           },
           "422": {
             "description": "Validation Error",
@@ -4088,11 +4082,11 @@
           "302": {
             "description": "Redirect to presigned download URL"
           },
-          "304": {
-            "description": "Not modified"
-          },
           "416": {
             "description": "Range not satisfiable"
+          },
+          "304": {
+            "description": "Not modified"
           },
           "422": {
             "description": "Validation Error",

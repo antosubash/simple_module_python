@@ -682,13 +682,6 @@ export interface operations {
                     "image/webp": string;
                 };
             };
-            /** @description Not modified */
-            304: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -731,13 +724,6 @@ export interface operations {
             };
             /** @description Redirect to presigned download URL */
             302: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not modified */
-            304: {
                 headers: {
                     [name: string]: unknown;
                 };

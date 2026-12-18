@@ -24,8 +24,8 @@ from file_storage.files.service import FileStorageService, StoredFileNotFoundErr
 from file_storage.models import StoredFile
 from file_storage.web.deps import get_file_storage_service
 from file_storage.web.serving import (
-    BINARY_DOWNLOAD_OPENAPI_RESPONSES,
-    THUMBNAIL_OPENAPI_RESPONSES,
+    PUBLIC_DOWNLOAD_OPENAPI_RESPONSES,
+    PUBLIC_THUMBNAIL_OPENAPI_RESPONSES,
     _headers,
     _not_modified,
     etag_for,
@@ -62,7 +62,7 @@ async def _public_row(
     constants.PATH_PUBLIC_THUMBNAIL,
     response_class=Response,
     response_model=None,
-    responses=THUMBNAIL_OPENAPI_RESPONSES,
+    responses=PUBLIC_THUMBNAIL_OPENAPI_RESPONSES,
 )
 async def public_thumbnail(
     file_id: uuid.UUID,
@@ -125,7 +125,7 @@ async def _public_file_head(
     constants.PATH_PUBLIC,
     response_class=Response,
     response_model=None,
-    responses=BINARY_DOWNLOAD_OPENAPI_RESPONSES,
+    responses=PUBLIC_DOWNLOAD_OPENAPI_RESPONSES,
 )
 async def public_file(
     file_id: uuid.UUID,
@@ -140,7 +140,7 @@ async def public_file(
     constants.PATH_PUBLIC_NAMED,
     response_class=Response,
     response_model=None,
-    responses=BINARY_DOWNLOAD_OPENAPI_RESPONSES,
+    responses=PUBLIC_DOWNLOAD_OPENAPI_RESPONSES,
 )
 async def public_file_named(
     file_id: uuid.UUID,

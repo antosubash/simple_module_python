@@ -75,13 +75,12 @@ def _module_depends_on_labels(label: str, existing_labels: set[str]) -> list[str
     if mod is None:
         return []
 
+    by_name = {candidate.meta.name: candidate for candidate in modules}
     deps: set[str] = set()
     for dep in mod.meta.depends_on:
         dep_norm = core_to_snake_case(dep)
         try:
-            dep_mod = resolve_target_module(dep, modules) or resolve_target_module(
-                dep_norm, modules
-            )
+            dep_mod = by_name.get(dep) or resolve_target_module(dep_norm, modules)
         except ValueError as exc:
             raise typer.BadParameter(str(exc)) from exc
         if dep_mod is None:
@@ -89,9 +88,14 @@ def _module_depends_on_labels(label: str, existing_labels: set[str]) -> list[str
                 deps.add(dep_norm)
             continue
         _, dep_pkg_labels = module_package_labels(dep_mod)
-        candidates = (
-            (dep_pkg_labels | {core_to_snake_case(dep_mod.meta.name)}) & existing_labels
-        ) - {label}
+        other_pkg_labels = {
+            other_label
+            for other in modules
+            if other is not dep_mod
+            for other_label in module_package_labels(other)[1]
+        }
+        allowed = dep_pkg_labels | ({core_to_snake_case(dep_mod.meta.name)} - other_pkg_labels)
+        candidates = (allowed & existing_labels) - {label}
         if len(candidates) > 1:
             raise typer.BadParameter(
                 f"Ambiguous migration branch labels for dependency {dep!r}: "

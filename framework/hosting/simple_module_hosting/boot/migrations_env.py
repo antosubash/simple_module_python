@@ -56,7 +56,7 @@ def _scoped_table_names(
     mod = resolve_target_module(target_label, modules)
     if mod is None:
         return None
-    target_tables = set(target_metadata.tables)
+    target_tables = {table.name for table in target_metadata.tables.values()}
     _, pkg_labels = module_package_labels(mod)
     table_names = _tables_for_names(all_module_bases, pkg_labels, target_tables)
     if table_names:

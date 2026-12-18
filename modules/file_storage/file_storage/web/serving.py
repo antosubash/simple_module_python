@@ -150,6 +150,10 @@ THUMBNAIL_OPENAPI_RESPONSES: dict[int | str, dict[str, Any]] = {
         "description": "Thumbnail image",
         "content": {constants.THUMBNAIL_CONTENT_TYPE: {"schema": BINARY_SCHEMA}},
     },
+}
+
+PUBLIC_THUMBNAIL_OPENAPI_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **THUMBNAIL_OPENAPI_RESPONSES,
     status.HTTP_304_NOT_MODIFIED: {"description": "Not modified"},
 }
 
@@ -163,6 +167,10 @@ BINARY_DOWNLOAD_OPENAPI_RESPONSES: dict[int | str, dict[str, Any]] = {
         "content": {"*/*": {"schema": BINARY_SCHEMA}},
     },
     status.HTTP_302_FOUND: {"description": "Redirect to presigned download URL"},
-    status.HTTP_304_NOT_MODIFIED: {"description": "Not modified"},
     status.HTTP_416_RANGE_NOT_SATISFIABLE: {"description": "Range not satisfiable"},
+}
+
+PUBLIC_DOWNLOAD_OPENAPI_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **BINARY_DOWNLOAD_OPENAPI_RESPONSES,
+    status.HTTP_304_NOT_MODIFIED: {"description": "Not modified"},
 }

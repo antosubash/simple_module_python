@@ -160,16 +160,23 @@ class TestBuildTestApp:
         assert getattr(app.state, _POLICY_MODULES_ATTR, frozenset()) == frozenset()
 
     async def test_registers_settings_in_dependency_order_with_boot_settings(self, monkeypatch):
-        """Dependent modules register after dependencies with isolated boot_settings."""
+        """Dependent modules register after dependencies with fully isolated boot_settings."""
         from simple_module_test import build_test_app
         from simple_module_test.db.database import database_url_for_tests
 
         monkeypatch.setenv("SM_DATABASE_URL", "postgresql+asyncpg://user:pass@localhost/dev_db")
+        monkeypatch.setenv("SM_REDIS_URL", "redis://override:6379/9")
+        monkeypatch.setenv("SM_MODULES_ENABLED", "not-valid-json")
         app = build_test_app(_AlphaDependentModule, _BetaBaseModule)
         assert isinstance(app.state.module, _AlphaDependentModule)
         assert app.state.boot_settings.secret_key == "test-secret-key"
         assert app.state.boot_settings.database_url == database_url_for_tests()
+        assert app.state.boot_settings.redis_url is None
+        assert app.state.boot_settings.modules_enabled is None
         assert app.state.alpha_saw_beta == "test-secret-key"
+
+        unregistered = build_test_app(_AlphaDependentModule, register_settings=False)
+        assert unregistered.state.boot_settings.modules_enabled is None
 
     async def test_records_file_access_policy_ownership_via_run_register_settings(self):
         """Policies registered under non-package owners are attributed to the module."""

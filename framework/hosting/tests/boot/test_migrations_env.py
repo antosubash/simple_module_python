@@ -228,3 +228,54 @@ def test_runner_keeps_unfiltered_include_object_for_initial_or_tableless_target(
     include_object = context.configure.call_args.kwargs["include_object"]
     assert include_object(metadata.tables["owned"], "owned", "table", False, None)
     assert include_object(metadata.tables["other"], "other", "table", False, None)
+
+
+def test_runner_scopes_schema_qualified_tables(monkeypatch):
+    from simple_module_core import ModuleBase, ModuleMeta
+    from simple_module_db.models import base as base_mod
+    from simple_module_db.models.base import create_module_base
+    from simple_module_hosting.boot import migrations_env
+    from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
+
+    orders_base = create_module_base("dx08_schema_orders")
+    other_base = create_module_base("dx08_schema_other")
+    try:
+        orders_tbl = Table(
+            "dx08_orders_item", orders_base.metadata, Column("id", Integer), schema="public"
+        )
+        other_tbl = Table("dx08_other_item", other_base.metadata, Column("id", Integer))
+
+        metadata = MetaData()
+        orders_tbl.to_metadata(metadata)
+        other_tbl.to_metadata(metadata)
+
+        class _OrdersMod(ModuleBase):
+            meta = ModuleMeta(
+                name="Dx08SchemaOrders", route_prefix="/api/dx08so", view_prefix="/dx08so"
+            )
+
+        _OrdersMod.__module__ = "dx08_schema_orders.module"
+        monkeypatch.setattr(migrations_env, "build_module_metadata", lambda _modules=None: metadata)
+        monkeypatch.setattr(migrations_env, "ensure_db_extensions", Mock())
+        monkeypatch.setattr(migrations_env, "discover_modules", lambda strict=False: [_OrdersMod()])
+        monkeypatch.setenv("SM_MIGRATION_TARGET_MODULE", "dx08_schema_orders")
+
+        context = Mock()
+        context.config = Config()
+        context.config.attributes[ALEMBIC_DATABASE_URL_ATTRIBUTE] = "sqlite+aiosqlite:///:memory:"
+        context.is_offline_mode.return_value = True
+        context.begin_transaction.return_value = nullcontext()
+
+        migrations_env.run_migrations(context)
+        include_object = context.configure.call_args.kwargs["include_object"]
+        assert include_object(
+            metadata.tables["public.dx08_orders_item"], "dx08_orders_item", "table", False, None
+        )
+        assert not include_object(
+            metadata.tables["dx08_other_item"], "dx08_other_item", "table", False, None
+        )
+    finally:
+        for name, base in (("dx08_schema_orders", orders_base), ("dx08_schema_other", other_base)):
+            base_mod._base_cache.pop(name, None)
+            if base in base_mod.all_module_bases:
+                base_mod.all_module_bases.remove(base)
