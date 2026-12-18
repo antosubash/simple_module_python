@@ -378,14 +378,14 @@ Do **not** use `downgrade orders@base` to roll back just the orders module. The 
 
 ## First migration of a new module
 
-When you scaffold a module with `smpy create-module`, the *first* autogenerate revision produces a file that needs this marker added by hand:
+When you create a module's initial revision via `uv run smpy migrations new <label> -m "..."` (or `make migration LABEL=<label> msg="..."`), the CLI automatically passes `--head base --branch-label <label>` (plus `--depends-on <dep>@head` for any existing branch labels declared in `ModuleMeta.depends_on`) so `branch_labels` is populated for you. If you invoke `alembic revision --autogenerate` directly without `smpy migrations new`, add the label marker by hand:
 
 ```python
 # host/migrations/versions/XXXX_add_orders_tables.py
 
 revision = "..."
 down_revision = "..."
-branch_labels = ("orders",)  # ← add this
+branch_labels = ("orders",)  # ← smpy migrations new sets this automatically
 depends_on = None
 ```
 
@@ -452,8 +452,9 @@ Fires as a warning when a database at every head lacks a table a module's `model
 If `invoices` has an FK to `orders_order.id`:
 
 - Alembic will emit `ADD CONSTRAINT` in the invoices table's migration.
-- The migration that creates `invoices_invoice` must come **after** the one that creates `orders_order` in the history (an ancestor, not a sibling branch).
-- `smpy create-module` + `make migration` handle this naturally as long as `depends_on` is correct in `ModuleMeta`.
+- The migration that creates `invoices_invoice` must come **after** the one that creates `orders_order` in the history (an ancestor or explicit `--depends-on` parent, not an unordered sibling branch).
+- `smpy migrations new <label> -m "..."` resolves `ModuleMeta.depends_on` into `--depends-on <dep>@head` flags when creating a module's initial root, and sets `SM_MIGRATION_TARGET_MODULE` during autogenerate so `simple_module_hosting.boot.migrations_env.run_migrations` scopes `include_object` to that module's tables when its `Base` defines tables.
+- Always review the generated revision before applying it: manual review still catches edge cases such as cross-module or unmodeled constraints, column renames, expression indexes, and enum changes.
 
 All tables share the host's single schema on both Postgres and SQLite, so a cross-module FK is just an ordinary same-schema reference (`orders_order.id ← invoices_invoice.order_id`).
 

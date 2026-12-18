@@ -14,13 +14,15 @@ from sqlmodel import Field
 Base = create_module_base("orders")
 
 
-class Order(Base, AuditMixin, table=True):
+class Order(Base, AuditMixin, table=True):  # ty: ignore[unsupported-base]
     __tablename__ = "orders_order"
 
     id: int | None = Field(default=None, primary_key=True)
     customer_email: str = Field(max_length=200, index=True)
     status: str = Field(default="pending", max_length=20)
 ```
+
+`create_module_base("orders")` returns a dynamic base class, so table classes carry `# ty: ignore[unsupported-base]`.
 
 ### Table naming
 
@@ -30,14 +32,31 @@ All modules share the host's single schema, so `__tablename__` must be prefixed 
 
 Use `int | None = Field(default=None, primary_key=True)` for auto-increment. `None` is acceptable before insert; the session flush populates it.
 
-For UUID keys:
+For UUID keys (or foreign keys referencing `users_user.id`):
 
 ```python
 import uuid
+from fastapi_users_db_sqlalchemy.generics import GUID
 from sqlmodel import Field
 
-id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+id: uuid.UUID = Field(default_factory=uuid.uuid4, sa_type=GUID, primary_key=True)
 ```
+
+Use `sa_type=GUID` when matching `users_user.id` or other `GUID` columns: on SQLite, SQLModel's default `Uuid` stores bare 32-character hex while `GUID` stores dashed UUIDs, so a foreign key mixing the two never matches.
+
+### Datetime columns
+
+Bare `datetime` fields on SQLModel tables use SQLModel's `UTCDateTime`. Whenever a column needs an explicit `sa_type`, use `AwareDateTime()` from `simple_module_db.models.types` (never raw `sa.DateTime(timezone=True)`):
+
+```python
+from datetime import datetime
+from simple_module_db.models.types import AwareDateTime
+from sqlmodel import Field
+
+expires_at: datetime | None = Field(default=None, sa_type=AwareDateTime())
+```
+
+`AwareDateTime` accepts naive UTC values on write and always reads back timezone-aware UTC datetimes on both SQLite and PostgreSQL.
 
 ### Foreign keys
 
@@ -131,26 +150,29 @@ Only define a `Protocol` for a service when you have a **real** extension point 
 SQLModel `Relationship` is the usual pattern:
 
 ```python
-class Order(Base, table=True):
+class Order(Base, table=True):  # ty: ignore[unsupported-base]
     id: int | None = Field(default=None, primary_key=True)
     lines: list["OrderLine"] = Relationship(back_populates="order")
 
 
-class OrderLine(Base, table=True):
+class OrderLine(Base, table=True):  # ty: ignore[unsupported-base]
     id: int | None = Field(default=None, primary_key=True)
     order_id: int = Field(foreign_key="orders_order.id")
     order: Order = Relationship(back_populates="lines")
 ```
 
+> [!WARNING]
+> Do **not** add `from __future__ import annotations` to `models.py` when declaring SQLModel `Relationship` fields such as `list["OrderLine"]`: stringified annotations prevent SQLAlchemy from resolving forward references when configuring mappers.
+
 For **async** loading, prefer explicit `selectinload` in queries over implicit lazy loading, which doesn't work with the async session:
 
 ```python
+from sqlalchemy import select
 from sqlalchemy.orm import selectinload
-from sqlmodel import select
 
 stmt = select(Order).options(selectinload(Order.lines))
-result = await session.exec(stmt)
-orders = result.all()
+result = await session.execute(stmt)
+orders = result.scalars().all()
 ```
 
 ## Ty false positives

@@ -83,7 +83,7 @@ still enforce authorization, and tenant routes must use the active tenant.
 The app-level `LayoutComponentsProvider` supplies `UserMenu`, `Topbar`,
 `AppLayout`, `ErrorLayout`, and `LoginAside`. `UserMenu` and `Topbar` default to
 `SidebarUserMenu` and `AppTopbar`; `AppLayout` replaces the signed-in non-admin
-shell used by `users/pages/Profile.tsx` (via `AppShellLayout`) and non-admin
+shell used by `users/pages/Profile.tsx` (served at `/users/me`, via `AppShellLayout`) and non-admin
 `ErrorPage` views; `ErrorLayout` overrides `ErrorShell` everywhere (taking
 precedence over both `AppLayout` and `AdminLayout`); `LoginAside` replaces the
 default `AuthSplitAside` column on `users/pages/Login.tsx` while keeping the

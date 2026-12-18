@@ -33,15 +33,15 @@ async def test_service_creates_order(db_session):
 
 # API test — JSON endpoint
 async def test_api_lists_orders(authenticated_client):
-    resp = await authenticated_client.get("/api/orders")
+    resp = await authenticated_client.get("/api/orders/")
     assert resp.status_code == 200
 
 
 # View test — Inertia endpoint (X-Inertia header)
-async def test_view_renders_index(authenticated_client):
+async def test_view_renders_browse(authenticated_client):
     resp = await authenticated_client.get("/orders/", headers={"X-Inertia": "true"})
     assert resp.status_code == 200
-    assert resp.json()["component"] == "Orders/Index"
+    assert resp.json()["component"] == "Orders/Browse"
 ```
 
 `authenticated_client` already carries the cookie — don't manually pass `cookies=`.
@@ -85,11 +85,11 @@ uv run pytest modules/orders/tests/web/crud/test_orders_crud.py
 # One test
 uv run pytest modules/orders/tests/web/crud/test_orders_crud.py::test_creates_order
 
-# One JS test (vitest's `include` covers packages/** and host/client_app/** only)
+# One JS test
 npx vitest run packages/ui/src/components/StatCard.test.tsx
 ```
 
-`make test` runs `test-py` then `test-js`. `make test-py` (`uv run pytest`) and `make test-js` (`npm test` → `vitest run --passWithNoTests`) run only one suite each. Vitest's `include` globs (`vitest.config.ts`) only match `packages/**` and `host/client_app/**`, so a `.test.tsx` placed under `modules/**` is **not** picked up by `make test-js` — colocate UI tests with the page in `host/client_app/` or in a `packages/*` workspace.
+`make test` runs `test-py` then `test-js`. `make test-py` (`uv run pytest`) and `make test-js` (`npm test` → `vitest run --passWithNoTests`) run only one suite each. Vitest's `jsdom` project (`vitest.config.mts`) includes `packages/**/*.test.{ts,tsx}`, `framework/hosting/tests-js/**/*.test.{ts,tsx}`, `host/client_app/**/*.test.{ts,tsx}`, and `modules/**/tests-js/**/*.test.{ts,tsx}` (while the `node` project covers `scripts/**/*.test.mts`, `packages/vite-plugin/**/*.test.ts`, and `packages/i18n/**/*.test.ts`), so module frontend tests go in `modules/<name>/tests-js/`.
 
 ## E2E tests (Playwright)
 

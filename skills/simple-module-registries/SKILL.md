@@ -70,12 +70,15 @@ class OrdersModule(ModuleBase):
     def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
+                key="orders.list",
                 label="Orders",
+                label_key="orders.nav.title",
                 url="/orders/",
-                icon="shopping-cart",
+                icon="box",
                 order=10,
                 section=MenuSection.SIDEBAR,
-                roles=["admin", "staff"],  # empty list = all authenticated users
+                group="content",
+                permissions=["orders.view"],
             )
         )
 ```
@@ -86,7 +89,7 @@ class OrdersModule(ModuleBase):
 
 **Nesting:** give entries a stable `key="<module>.<entry>"`; secondary screens (Trash, Import, Settings) set `parent=<that key>` instead of taking their own sidebar row. One level only. Pages can render the same entries as tabs with `<ModuleTabs />` from `@simple-module-py/ui`.
 
-**Badges:** set `badge_prop="my_module.unreadCount"` to display a positive integer count from Inertia shared props beside the sidebar label (capped at `99+`; `0`, missing, or non-integer values hide the badge; own properties of non-array objects only). Clear it via `registry.override("<key>", badge_prop="")`.
+**Badges:** set `badge_prop="billingBadge.unpaidInvoices"` to display a positive integer count from Inertia shared props beside the sidebar label (capped at `99+`; `0`, missing, or non-integer values hide the badge; own properties of non-array objects only). Use a dedicated, module-namespaced top-level shared key (`<module>Badge.<metric>`) rather than generic keys such as `"invoices"` or `"notifications"` or any reserved shared key (`auth`, `menus`, `menuGroups`, `i18n`, `csrfToken`, `nativePrefixes`, `homeUrl`, `branding`): ordinary providers cannot overwrite reserved keys, and page-level props from `inertia.render(...)` overwrite shared props on the same top-level key. Clear it via `registry.override("<key>", badge_prop="")`.
 
 **Host overrides:** an app adjusts other modules' entries with `app.state.sm.menu_registry.override("<key>", hidden=True | group=... | order=... | label=... | badge_prop=...)` and `override_group(...)`. Full reference: `docs/framework/menus.md`.
 

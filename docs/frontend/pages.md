@@ -66,7 +66,10 @@ A minimal page:
 // modules/orders/orders/pages/Browse.tsx
 import { useT } from "@simple-module-py/i18n";
 import { SectionTitle } from "@simple-module-py/ui/components/SectionTitle";
-import type { OrderOut } from "../contracts";
+import type { components } from "./api.generated";
+import { keys } from "./i18n.generated";
+
+type OrderOut = components["schemas"]["OrderOut"];
 
 interface BrowseProps {
   orders: OrderOut[];
@@ -76,11 +79,11 @@ export default function Browse({ orders }: BrowseProps) {
   const { t } = useT();
   return (
     <>
-      <SectionTitle>{t("orders.browse.title")}</SectionTitle>
+      <SectionTitle>{t(keys.orders.browse.title)}</SectionTitle>
       <ul>
         {orders.map((o) => (
           <li key={o.id}>
-            {o.customer_email} — {o.status}
+            {o.name} — {o.is_active ? t(keys.orders.status.active) : t(keys.orders.status.inactive)}
           </li>
         ))}
       </ul>
@@ -190,11 +193,18 @@ Chrome height is published as the `--app-chrome-h` CSS custom property. A full-h
 
 | Prop | Purpose |
 |---|---|
-| `title` | Page heading, and the breadcrumb leaf. |
-| `description` | Optional sub-heading. |
-| `actions` | Right-aligned header controls. |
+| `title` | Page heading (`<h1>`) and the breadcrumb / phone-bar leaf. |
+| `description` | Optional sub-heading (`ReactNode`). |
+| `leading` | Rendered before `title` (avatar, status dot, icon tile). |
+| `badge` | Rendered beside `title` (e.g. a status pill). |
+| `actions` | Right-aligned header controls (hidden on `< sm` when `mobileAction` is set). |
+| `mobileAction` | Compact `{ label, href?, onClick? }` control shown in the phone bar instead of duplicating `actions`. |
+| `back` | Href for the phone bar's back chevron (detail pages point back to their index). |
+| `mono` | Render the phone bar's title in monospace. |
+| `titleClassName` | Classes merged onto the `<h1>` heading (e.g. `font-mono` for task names or ids). |
 | `maxWidth` | `'screen-xl'` (default) or `'full'`. |
-| `section` | The sidebar section this page belongs to — see below. |
+| `fill` | Grow the shell to fill viewport height on `lg` (`min-h-[calc(100vh-var(--app-chrome-h))]`) so an inner surface can use `lg:flex-1`. |
+| `section` | The sidebar section URL this page belongs to — see below. |
 
 `section` is only needed when a page's own path sits **outside** the section it belongs to; otherwise the section is matched from the url and setting it is redundant. The permissions screens are the worked example: they live under `/admin/permissions/` but are reached from — and belong to — Users, so without it nothing highlights in the sidebar and the crumb has no parent.
 
@@ -202,19 +212,39 @@ It is resolved against the **visible** menu, so a page never offers a parent cru
 
 ## Shared components
 
-`packages/ui` is a shared shadcn-based component library. It's a proper npm workspace — import via its package name, not relative paths. Module pages import shadcn primitives and layouts from their subpaths:
+`packages/ui` (`@simple-module-py/ui`) is a shared shadcn-based component library. It's a proper npm workspace — import via its package name, never relative paths.
+
+Top-level helpers, layouts, and common composite primitives (`PageShell`, `StatCard`, `ConfirmActionDialog`, `FilterPills`, `PaginationBar`, `ModuleTabs`, `SectionTitle`, `SegmentedControl`, `AuthenticatedLayout`, `usePageProps`, `apiFetch`, `apiResult`, etc.) are exported from `@simple-module-py/ui` as well as by subpath (`@simple-module-py/ui/components/...`, `@simple-module-py/ui/layouts/...`). Shadcn primitives (`@simple-module-py/ui/components/ui/...`) and subpath-only components (`EmptyState`, `CopyableId`, `InlineBanner`, `TableEmptyRow`) are imported via their subpath — prefer subpath imports in module pages for consistency with the scaffold:
 
 ```tsx
 // ✅
 import { Button } from "@simple-module-py/ui/components/ui/button";
+import { NativeSelect, NativeSelectOption } from "@simple-module-py/ui/components/ui/native-select";
 import { StatCard } from "@simple-module-py/ui/components/StatCard";
+import { EmptyState } from "@simple-module-py/ui/components/EmptyState";
 import { AuthenticatedLayout } from "@simple-module-py/ui/layouts/AuthenticatedLayout";
 
 // ❌
 import { Button } from "../../../../packages/ui/src/components/ui/button";
 ```
 
-The package's `exports` map and tsconfig `paths` resolve `@simple-module-py/ui/*` at build time.
+The package's `exports` map and generated tsconfig `paths` resolve `@simple-module-py/ui/*` at build time.
+
+### `@simple-module-py/ui` component reference
+
+| Component | Import path | Key props & notes |
+|---|---|---|
+| `StatCard` | `@simple-module-py/ui/components/StatCard` (or root) | `label`, `value`, `icon?`, `delta?`, `deltaTone?` (`'success' \| 'info' \| 'warning' \| 'destructive' \| 'secondary'`), `suffix?`, `tone?` (`'default' \| 'warning' \| 'destructive'`), `valueClassName?`, `className?` |
+| `EmptyState` | `@simple-module-py/ui/components/EmptyState` | `icon`, `title`, `description?`, `action?`, `className?` — standard empty list panel |
+| `ConfirmActionDialog` | `@simple-module-py/ui/components/ConfirmActionDialog` (or root) | `open`, `onOpenChange`, `onCloseAutoFocus?`, `tone?` (`'destructive' \| 'primary'`), `icon`, `title`, `description`, `confirmLabel`, `cancelLabel`, `onConfirm`, `busy?`, `confirmText?`, `children?` |
+| `FilterPills` | `@simple-module-py/ui/components/FilterPills` (or root) | `options` (`{ value, label }[]`), `value`, `onChange`, `className?` |
+| `PaginationBar` | `@simple-module-py/ui/components/PaginationBar` (or root) | `page`, `perPage`, `total`, `onPageChange`, `hideWhenSinglePage?`, `className?` |
+| `ModuleTabs` | `@simple-module-py/ui/components/ModuleTabs` (or root) | `section?` (`'sidebar' \| 'adminSidebar'`) — renders parent/child menu entries as tabs |
+| `SectionTitle` | `@simple-module-py/ui/components/SectionTitle` (or root) | `children`, `description?`, `right?`, `as?` (`'h2' \| 'h3'`), `ref?`, `tabIndex?`, `className?` |
+| `SegmentedControl` | `@simple-module-py/ui/components/SegmentedControl` (or root) | `value`, `onChange`, `options`, `'aria-label'`, `size?` (`'sm' \| 'md'`), `className?` |
+| `CopyableId` | `@simple-module-py/ui/components/CopyableId` | `value`, `label?`, `title?`, `className?` — monospace click-to-copy chip |
+| `InlineBanner` | `@simple-module-py/ui/components/InlineBanner` | `icon`, `tone?` (`'info' \| 'warning'`), `title`, `description?`, `action?`, `align?` (`'center' \| 'start'`), `className?` |
+| `NativeSelect` | `@simple-module-py/ui/components/ui/native-select` | `wrapperClassName?`, `size?` (`'sm' \| 'default'`), plus `<select>` props (`NativeSelectOption`, `NativeSelectOptGroup`). Put width classes (e.g. `w-full`) on `wrapperClassName`, not `className`, because the outer wrapper is `w-fit`. |
 
 ## Module-scoped CSS
 
@@ -232,7 +262,7 @@ The host generates module typecheck configs unless a module supplies a `tsconfig
 
 ## Testing pages
 
-React tests use Vitest + Testing Library, configured in the repo-root `vitest.config.ts` + `vitest.setup.ts` and run via `npm test`. A minimal page test:
+React tests use Vitest + Testing Library, configured in the repo-root `vitest.config.mts` + `vitest.setup.ts` and run via `npm test`. A minimal page test:
 
 ```tsx
 // packages/ui/src/components/StatCard.test.tsx
@@ -240,9 +270,9 @@ import { render, screen } from "@testing-library/react";
 import Browse from "./Browse";
 
 it("renders orders", () => {
-  render(<Browse orders={[{ id: 1, customer_email: "a@b.c", status: "pending" }]} />);
-  expect(screen.getByText(/a@b.c/)).toBeInTheDocument();
+  render(<Browse orders={[{ id: 1, name: "Widget", is_active: true }]} />);
+  expect(screen.getByText(/Widget/)).toBeInTheDocument();
 });
 ```
 
-The root `vitest.config.ts` only includes tests under `packages/**` and `host/client_app/**`, so place `.test.tsx` files there. For components that read shared props (`useT`, `usePage`), mock the source module with `vi.mock("@simple-module-py/i18n", ...)` / `vi.mock("@inertiajs/react", ...)` — see `packages/ui/src/components/LocaleSwitcher.test.tsx`.
+The `jsdom` project in `vitest.config.mts` includes tests under `packages/**/*.test.{ts,tsx}`, `framework/hosting/tests-js/**/*.test.{ts,tsx}`, `host/client_app/**/*.test.{ts,tsx}`, and `modules/**/tests-js/**/*.test.{ts,tsx}` (and the `node` project covers `scripts/**/*.test.mts`, `packages/vite-plugin/**/*.test.ts`, and `packages/i18n/**/*.test.ts`), so module frontend tests belong under `modules/<name>/tests-js/`. For components that read shared props (`useT`, `usePage`), mock the source module with `vi.mock("@simple-module-py/i18n", ...)` / `vi.mock("@inertiajs/react", ...)` — see `packages/ui/src/components/LocaleSwitcher.test.tsx`.

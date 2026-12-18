@@ -21,6 +21,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- Docs / Skills: sync documentation and shipped agent skills with `v0.0.54` and DX audit improvements (#1466):
+  - `DOC-01` / `DX-07`: update `docs/frontend/shared-props.md` and `docs/framework/menus.md` with the current `SharedProps` interface, `SharedPropsProvider` registration, `menu_registry.get_for_request(...)`, typed `apiResult(api.POST(...))` toasts, and `badge_prop` / shared-prop namespace collision guidance (`<module>Badge.<metric>`).
+  - `DOC-03` / `DX-01`: align `docs/guide/first-module.md`, `docs/guide/quickstart.md`, and `docs/guide/installation.md` with the `v0.0.54` module scaffold, trailing-slash endpoints, `smpy new` vs `uv run smpy`, and `host/` vs flat `uvicorn` invocation.
+  - `DOC-04`: update `docs/reference/make-commands.md`, `docs/frontend/pages.md`, `docs/database/{models,mixins,migrations}.md`, `docs/framework/{permissions,lifecycle}.md`, `docs/frontend/extensions.md`, `docs/reference/diagnostic-codes.md`, and `skills/simple-module-{testing,doctor,registries}/SKILL.md` (`PageShell` and `@simple-module-py/ui` components, `vitest.config.mts`, `session.execute`, `AwareDateTime`, `GUID`, `SoftDeleteMixin`, `smpy migrations new`, `PermissionCatalogue`, `/admin/permissions/`, `/users/me`, and `SM001–SM037`).
+
 ## [0.0.54] — 2026-12-14
 
 ### Added

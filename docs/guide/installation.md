@@ -1,6 +1,6 @@
 # Installation
 
-You install simple_module_python by installing its **CLI** — `uv run smpy` — and using it to scaffold a new app. There's no repo to clone; the framework ships as a set of Python packages on PyPI and the CLI assembles them into a working project for you.
+You install simple_module_python by installing its **CLI** — `smpy` — and using it to scaffold a new app (or running it ad-hoc with `uvx --from simple-module-cli smpy`). There's no repo to clone; the framework ships as a set of Python packages on PyPI and the CLI assembles them into a working project for you. Once inside a created app, use `uv run smpy ...` so commands use that app's environment.
 
 ## Prerequisites
 
@@ -26,30 +26,30 @@ If you prefer pipx:
 pipx install simple_module_cli
 ```
 
-That installs the `smpy` executable. Run it through `uv run` to use the app environment. Confirm with:
+That installs the `smpy` executable. Confirm with:
 
 ```bash
-uv run smpy --help
+smpy --help
 ```
 
-Already installed? `uv tool upgrade simple_module_cli` (or `pipx upgrade simple_module_cli`). A new app pins the framework to the CLI's own version, so an old CLI scaffolds an old app; `uv run smpy new` warns when PyPI has a newer one.
+(Once you `cd` into a scaffolded app, run `uv run smpy ...` to invoke the app's own pinned environment.) Already installed? `uv tool upgrade simple_module_cli` (or `pipx upgrade simple_module_cli`). A new app pins the framework to the CLI's own version, so an old CLI scaffolds an old app; `smpy new` warns when PyPI has a newer one.
 
 ## Scaffold a new app
 
 ```bash
-uv run smpy new myapp
+smpy new myapp
 ```
 
-Interactive — you pick the database (SQLite / Postgres), whether to enable multi-tenancy, and which bundled modules to include. Skip the prompts and accept the defaults with:
+Interactive — you pick the database (SQLite / Postgres), whether to enable multi-tenancy, and which bundled modules to include. You can also run without installing globally via `uvx --from simple-module-cli smpy new myapp`. Skip the prompts and accept the defaults with:
 
 ```bash
-uv run smpy new myapp --yes
+smpy new myapp --yes
 ```
 
 Or pick a preset and add modules non-interactively:
 
 ```bash
-uv run smpy new myapp --preset standard --with background_tasks,file_storage
+smpy new myapp --preset standard --with background_tasks,file_storage
 ```
 
 | Preset | Modules |
@@ -76,7 +76,7 @@ starting the app. Discovery removes the other providers, including `Users`;
 exclude any third-party module that requires an inactive provider. See
 [auth-provider selection](/framework/discovery#provides-auth).
 
-After scaffolding, `uv run smpy new` runs `uv sync --all-packages` (`uv sync` for `--flat`), `npm install`, and `alembic upgrade heads` for you. With `--no-install` it prints those steps instead, starting with `make install`.
+After scaffolding, `smpy new` runs `uv sync --all-packages` (`uv sync` for `--flat`), `npm install`, and `alembic upgrade heads` for you. With `--no-install` it prints those steps instead, starting with `make install`.
 
 ## Boot it
 
@@ -87,20 +87,20 @@ make dev
 
 The scaffolded Makefile delegates to `uv run smpy dev`, which generates frontend artifacts before starting both servers:
 
-- `uvicorn main:app` on `:8000` (the FastAPI + Inertia app)
+- `uvicorn main:app` on `:8000` (the FastAPI + Inertia app; in the default workspace layout, `main.py` lives under `host/` so `make dev-api` runs `cd host && uv run uvicorn main:app ...`, whereas `--flat` apps place `main.py` at the app root)
 - `vite` on the first free port starting at `:5050` (the frontend dev server with HMR)
 
 Hit `http://localhost:8000`. You should see the landing page. Use `uv run smpy dev --port 8010` for a second app; add `--vite-port 5201` only when you need a fixed Vite port. Ctrl-C or SIGTERM cleans up both owned process groups, including reload workers. A child exiting also stops its sibling. Python is the dotenv reader; exported variables win over file values, and the selected Vite URL is passed to both children.
 
 ## Database choice
 
-`uv run smpy new` writes a committed `.env.example` (placeholders only) and a gitignored `.env` holding the generated secrets. The default is SQLite (zero setup):
+`smpy new` writes a committed `.env.example` (placeholders only) and a gitignored `.env` holding the generated secrets. The default is SQLite (zero setup):
 
 ```bash
 SM_DATABASE_URL=sqlite+aiosqlite:///./app.db
 ```
 
-For Postgres, scaffold with `--db postgres` (or pick Postgres in the wizard) and `uv run smpy new` writes a matching `SM_DATABASE_URL`:
+For Postgres, scaffold with `--db postgres` (or pick Postgres in the wizard) and `smpy new` writes a matching `SM_DATABASE_URL`:
 
 ```bash
 POSTGRES_PASSWORD=<generated>
@@ -234,6 +234,6 @@ Re-run `make install` (`uv sync --all-packages`) — entry points are registered
 ## Next steps
 
 - [Quickstart](/guide/quickstart) — bootstrap and tour the running app in five minutes.
-- [Project structure](/guide/project-structure) — what `uv run smpy new` lays down.
+- [Project structure](/guide/project-structure) — what `smpy new` lays down.
 - [Your first module](/guide/first-module) — extend the app with your own domain logic.
 - [Bundled modules](/modules/) — what each pre-installed module ships.
