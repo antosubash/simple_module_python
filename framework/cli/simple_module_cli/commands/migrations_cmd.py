@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ast
+import os
 import re
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -25,6 +28,43 @@ from simple_module_cli.scaffold.case import to_snake_case
 from simple_module_cli.sources._add_install import _default_exec_runner
 
 migrations_app = typer.Typer(help="Create and prepare host-owned Alembic revisions.")
+
+
+@contextmanager
+def _scoped_env(key: str, value: str) -> Generator[None]:
+    previous = os.environ.get(key)
+    os.environ[key] = value
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = previous
+
+
+def _module_depends_on_labels(label: str, existing_labels: set[str]) -> list[str]:
+    """Return sorted existing branch labels that ``label``'s module depends on."""
+    try:
+        from simple_module_core.modules.discovery import discover_modules
+    except ImportError:
+        return []
+    try:
+        modules = discover_modules(strict=False)
+    except Exception:
+        return []
+
+    deps: set[str] = set()
+    for mod in modules:
+        pkg = type(mod).__module__.split(".")[0]
+        meta_label = to_snake_case(mod.meta.name)
+        if label not in {pkg, meta_label}:
+            continue
+        for dep in mod.meta.depends_on:
+            dep_label = to_snake_case(dep)
+            if dep_label != label and dep_label in existing_labels:
+                deps.add(dep_label)
+    return sorted(deps)
 
 
 @migrations_app.command("new")
@@ -60,19 +100,23 @@ def new_revision(
     if ini.parent == root / "host":
         cmd.extend(["--project", str(ini.parent)])
     cmd.extend(["alembic", "-c", str(ini), "revision", "--autogenerate", "-m", message])
-    cmd.extend(
-        ["--head", f"{label}@head"]
-        if label in labels
-        else [
-            "--head",
-            "base",
-            "--branch-label",
-            label,
-            "--version-path",
-            str(script._version_locations[0]),
-        ]
-    )
-    raise typer.Exit(_default_exec_runner(cmd, root))
+    if label in labels:
+        cmd.extend(["--head", f"{label}@head"])
+    else:
+        cmd.extend(
+            [
+                "--head",
+                "base",
+                "--branch-label",
+                label,
+                "--version-path",
+                str(script._version_locations[0]),
+            ]
+        )
+        for dep_label in _module_depends_on_labels(label, labels):
+            cmd.extend(["--depends-on", f"{dep_label}@head"])
+    with _scoped_env("SM_MIGRATION_TARGET_MODULE", label):
+        raise typer.Exit(_default_exec_runner(cmd, root))
 
 
 @migrations_app.command("prepare")

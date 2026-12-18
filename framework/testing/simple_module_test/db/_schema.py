@@ -8,11 +8,10 @@ and stamping ``alembic_version`` so the boot-time migration check passes.
 
 from __future__ import annotations
 
-import contextlib
 import importlib
 from functools import lru_cache
 
-from simple_module_core.modules.discovery import discover_modules
+from simple_module_core.modules.discovery import discover_modules, get_module_package_name
 from simple_module_db.models.base import all_module_bases
 
 
@@ -23,9 +22,15 @@ def _ensure_models_imported() -> list:
     import simple_module_db.queries.stored_settings  # noqa: F401  framework-owned table (#500)
 
     for mod in discover_modules():
-        pkg = type(mod).__module__.split(".")[0]
-        with contextlib.suppress(ModuleNotFoundError):
-            importlib.import_module(f"{pkg}.models")
+        pkg = get_module_package_name(mod)
+        models_module = f"{pkg}.models"
+        try:
+            importlib.import_module(models_module)
+        except ModuleNotFoundError as exc:
+            if exc.name is None or not (
+                exc.name == models_module or models_module.startswith(f"{exc.name}.")
+            ):
+                raise
     return list(all_module_bases)
 
 
@@ -66,19 +71,23 @@ async def _create_all_tables(engine) -> None:
     Without the stamp the check would raise because ``create_all`` doesn't
     touch alembic_version.
     """
-    from sqlalchemy import text
+    from sqlalchemy import MetaData, text
 
     from simple_module_test.db.database import prepare_schema_once
 
-    bases = _ensure_models_imported()
+    _ensure_models_imported()
     heads = _alembic_heads()
+
+    combined = MetaData()
+    for base in all_module_bases:
+        for table in base.metadata.tables.values():
+            table.to_metadata(combined)
 
     async def _build(engine) -> None:
         async with engine.begin() as conn:
 
             def _sync_create_all(sync_conn):
-                for base in bases:
-                    base.metadata.create_all(sync_conn)
+                combined.create_all(sync_conn)
 
             await conn.run_sync(_sync_create_all)
             # Part of the build, so a reused Postgres schema's fingerprint covers it.
@@ -92,7 +101,7 @@ async def _create_all_tables(engine) -> None:
                 )
             )
 
-    tables = [table for base in bases for table in base.metadata.tables.values()]
+    tables = list(combined.tables.values())
     # Postgres reuses the schema built for an earlier test, emptied of rows.
     await prepare_schema_once(engine, tables, _build)
 

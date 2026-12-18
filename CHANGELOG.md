@@ -21,6 +21,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- Testing / CLI / Hosting / OpenAPI (#1466):
+  - `DX-09`: `simple_module_test.db._schema._create_all_tables` now merges every module `Base` into a single `MetaData` via `table.to_metadata(...)` so cross-module SQL foreign keys resolve without `NoReferencedTableError`, and `_ensure_models_imported` re-raises inner `ModuleNotFoundError`s inside `<pkg>.models` instead of swallowing broken imports.
+  - `DX-08`: `smpy migrations new` now passes `--depends-on <dep>@head` when creating a new module branch root whose `ModuleMeta.depends_on` targets existing branch labels, and sets `SM_MIGRATION_TARGET_MODULE` during autogenerate so `simple_module_hosting.boot.migrations_env.run_migrations` scopes `include_object` to that module's tables when its `Base` defines tables.
+  - `DX-10`: `build_test_app(module, *extra_modules, register_settings=True)` now accepts multiple modules (`app.state.modules`) and calls `register_settings(app)` on each module by default.
+  - `DX-03`: branding asset routes (`serve_logo`, `serve_logo_dark`, `serve_favicon`) and `file_storage` binary/streaming download and thumbnail routes (`file_thumbnail`, `download_file`, `public_thumbnail`, `public_file`, `public_file_named`) now declare `response_class=Response`, eliminating `untyped response` warnings in `smpy openapi gen-types`.
+
 ## [0.0.54] — 2026-12-14
 
 ### Added

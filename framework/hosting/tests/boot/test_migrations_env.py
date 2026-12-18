@@ -95,3 +95,75 @@ def test_runner_rejects_unsupported_dialect_without_credentials(monkeypatch, off
     with pytest.raises(ValueError, match="mysql") as error:
         migrations_env.run_migrations(context)
     assert "hidden-password" not in str(error.value)
+
+
+def test_runner_scopes_include_object_when_target_module_has_tables(monkeypatch):
+    from simple_module_core import ModuleBase, ModuleMeta
+    from simple_module_db.models import base as base_mod
+    from simple_module_db.models.base import create_module_base
+    from simple_module_hosting.boot import migrations_env
+    from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
+
+    clients_base = create_module_base("dx08_clients")
+    invoices_base = create_module_base("dx08_invoices")
+
+    try:
+        clients_tbl = Table("dx08_clients_client", clients_base.metadata, Column("id", Integer))
+        invoices_tbl = Table("dx08_invoices_invoice", invoices_base.metadata, Column("id", Integer))
+
+        metadata = MetaData()
+        clients_tbl.to_metadata(metadata)
+        invoices_tbl.to_metadata(metadata)
+
+        class _ClientsMod(ModuleBase):
+            meta = ModuleMeta(name="Dx08Clients", route_prefix="/api/dx08c", view_prefix="/dx08c")
+
+        _ClientsMod.__module__ = "dx08_clients.module"
+        monkeypatch.setattr(migrations_env, "build_module_metadata", lambda: metadata)
+        monkeypatch.setattr(migrations_env, "ensure_db_extensions", Mock())
+        monkeypatch.setattr(migrations_env, "discover_modules", lambda: [_ClientsMod()])
+        monkeypatch.setenv("SM_MIGRATION_TARGET_MODULE", "dx08_clients")
+
+        context = Mock()
+        context.config = Config()
+        context.config.attributes[ALEMBIC_DATABASE_URL_ATTRIBUTE] = "sqlite+aiosqlite:///:memory:"
+        context.is_offline_mode.return_value = True
+        context.begin_transaction.return_value = nullcontext()
+
+        migrations_env.run_migrations(context)
+        include_object = context.configure.call_args.kwargs["include_object"]
+        assert include_object(
+            metadata.tables["dx08_clients_client"], "dx08_clients_client", "table", False, None
+        )
+        assert not include_object(
+            metadata.tables["dx08_invoices_invoice"], "dx08_invoices_invoice", "table", False, None
+        )
+    finally:
+        for name, base in (("dx08_clients", clients_base), ("dx08_invoices", invoices_base)):
+            base_mod._base_cache.pop(name, None)
+            if base in base_mod.all_module_bases:
+                base_mod.all_module_bases.remove(base)
+
+
+def test_runner_keeps_unfiltered_include_object_for_initial_or_tableless_target(monkeypatch):
+    from simple_module_hosting.boot import migrations_env
+    from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
+
+    metadata = MetaData()
+    Table("owned", metadata, Column("id", Integer))
+    Table("other", metadata, Column("id", Integer))
+    monkeypatch.setattr(migrations_env, "build_module_metadata", lambda: metadata)
+    monkeypatch.setattr(migrations_env, "ensure_db_extensions", Mock())
+    monkeypatch.setattr(migrations_env, "discover_modules", list)
+    monkeypatch.setenv("SM_MIGRATION_TARGET_MODULE", "initial")
+
+    context = Mock()
+    context.config = Config()
+    context.config.attributes[ALEMBIC_DATABASE_URL_ATTRIBUTE] = "sqlite+aiosqlite:///:memory:"
+    context.is_offline_mode.return_value = True
+    context.begin_transaction.return_value = nullcontext()
+
+    migrations_env.run_migrations(context)
+    include_object = context.configure.call_args.kwargs["include_object"]
+    assert include_object(metadata.tables["owned"], "owned", "table", False, None)
+    assert include_object(metadata.tables["other"], "other", "table", False, None)

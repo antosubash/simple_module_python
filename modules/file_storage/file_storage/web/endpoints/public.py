@@ -56,7 +56,7 @@ async def _public_row(
 
 
 # Declared before the ``{filename}`` route so "thumbnail" is not read as a name.
-@router.get(constants.PATH_PUBLIC_THUMBNAIL, response_model=None)
+@router.get(constants.PATH_PUBLIC_THUMBNAIL, response_class=Response, response_model=None)
 async def public_thumbnail(
     file_id: uuid.UUID,
     request: Request,
@@ -114,7 +114,7 @@ async def _public_file_head(
 
 # Two functions, not stacked decorators: the operationId is derived from the
 # function name, so sharing one would give both routes the same id.
-@router.get(constants.PATH_PUBLIC, response_model=None)
+@router.get(constants.PATH_PUBLIC, response_class=Response, response_model=None)
 async def public_file(
     file_id: uuid.UUID,
     request: Request,
@@ -124,7 +124,7 @@ async def public_file(
     return await _serve_public(service, file_id, request, t)
 
 
-@router.get(constants.PATH_PUBLIC_NAMED, response_model=None)
+@router.get(constants.PATH_PUBLIC_NAMED, response_class=Response, response_model=None)
 async def public_file_named(
     file_id: uuid.UUID,
     request: Request,

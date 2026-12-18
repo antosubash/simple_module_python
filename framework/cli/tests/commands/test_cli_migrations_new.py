@@ -1,5 +1,6 @@
 """Module migrations choose a branch in flat and workspace hosts (#984)."""
 
+import os
 from os import pathsep
 from pathlib import Path
 from shutil import copyfile
@@ -117,3 +118,67 @@ def test_first_root_with_multiple_version_locations_is_created_in_configured_dir
     assert revision.down_revision is None
     assert Path(revision.path).parent == destination
     assert [path.name for path in versions.glob("*.py")] == ["local.py"]
+
+
+def test_new_root_adds_depends_on_for_existing_branches_and_sets_target_env(
+    alembic_host, monkeypatch
+):
+    from simple_module_core import ModuleBase, ModuleMeta
+    from simple_module_core.modules import discovery
+
+    host, versions = alembic_host
+    (versions / "auth_root.py").write_text(
+        "revision = 'auth1'\ndown_revision = None\nbranch_labels = ('auth',)\n"
+    )
+    (versions / "users_root.py").write_text(
+        "revision = 'users1'\ndown_revision = None\nbranch_labels = ('users',)\n"
+    )
+
+    class _OrdersModule(ModuleBase):
+        meta = ModuleMeta(
+            name="Orders",
+            route_prefix="/api/orders",
+            view_prefix="/orders",
+            depends_on=("Users", "auth", "missing_branch"),
+        )
+
+    _OrdersModule.__module__ = "orders.module"
+    monkeypatch.setattr(discovery, "discover_modules", lambda strict=False: [_OrdersModule()])
+
+    recorded: list[tuple[list[str], str | None]] = []
+
+    def fake_runner(cmd, cwd):
+        recorded.append((cmd, os.environ.get("SM_MIGRATION_TARGET_MODULE")))
+        return 0
+
+    monkeypatch.setattr(migrations_cmd, "_default_exec_runner", fake_runner)
+    monkeypatch.delenv("SM_MIGRATION_TARGET_MODULE", raising=False)
+    result = CliRunner().invoke(app, ["migrations", "new", "orders", "-m", "init"])
+    assert result.exit_code == 0, result.output
+    assert "SM_MIGRATION_TARGET_MODULE" not in os.environ
+    assert recorded == [
+        (
+            [
+                "uv",
+                "run",
+                "alembic",
+                "-c",
+                str(host / "alembic.ini"),
+                "revision",
+                "--autogenerate",
+                "-m",
+                "init",
+                "--head",
+                "base",
+                "--branch-label",
+                "orders",
+                "--version-path",
+                str(versions),
+                "--depends-on",
+                "auth@head",
+                "--depends-on",
+                "users@head",
+            ],
+            "orders",
+        )
+    ]

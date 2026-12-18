@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import re
 from logging.config import fileConfig
 from pathlib import Path
 
@@ -15,12 +17,60 @@ from simple_module_db import (
     make_process_revision_directives,
     render_item,
 )
-from sqlalchemy import engine_from_config, pool
+from simple_module_db.schema.migrations import IncludeObjectFn
+from sqlalchemy import MetaData, engine_from_config, pool
 from sqlalchemy.engine import make_url
 
 from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
 
 logger = logging.getLogger("alembic.env")
+
+SM_MIGRATION_TARGET_MODULE_ENV = "SM_MIGRATION_TARGET_MODULE"
+
+
+def _to_snake_case(name: str) -> str:
+    s = re.sub(r"[\s\-]+", "_", name)
+    s = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", s)
+    s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s)
+    return re.sub(r"_+", "_", s).lower()
+
+
+def _scoped_table_names(target_label: str, target_metadata: MetaData) -> set[str] | None:
+    """Return table names owned by ``target_label`` when a matching module has tables."""
+    from simple_module_db.models.base import all_module_bases
+
+    matching_base_names: set[str] = set()
+    for mod in discover_modules():
+        pkg = type(mod).__module__.split(".")[0]
+        meta_label = _to_snake_case(mod.meta.name)
+        if target_label in {pkg, meta_label}:
+            matching_base_names.update({target_label, pkg, meta_label})
+    if not matching_base_names:
+        return None
+    table_names = {
+        table.name
+        for base in all_module_bases
+        if getattr(base, "__module_name__", None) in matching_base_names
+        for table in base.metadata.tables.values()
+    } & set(target_metadata.tables)
+    return table_names or None
+
+
+def _scoped_include_object(
+    base_include_object: IncludeObjectFn,
+    scoped_tables: set[str],
+) -> IncludeObjectFn:
+    def include_object(object, name, type_, reflected, compare_to):
+        if type_ == "table":
+            return name in scoped_tables and base_include_object(
+                object, name, type_, reflected, compare_to
+            )
+        parent_table = getattr(object, "table", None)
+        if parent_table is not None and parent_table.name not in scoped_tables:
+            return False
+        return base_include_object(object, name, type_, reflected, compare_to)
+
+    return include_object
 
 
 def run_migrations(context) -> None:
@@ -39,7 +89,14 @@ def run_migrations(context) -> None:
         fileConfig(config.config_file_name, disable_existing_loggers=False)
 
     target_metadata = build_module_metadata()
-    include_object = make_include_object(target_metadata)
+    base_include_object = make_include_object(target_metadata)
+    target_label = os.environ.get(SM_MIGRATION_TARGET_MODULE_ENV, "").strip()
+    scoped_tables = _scoped_table_names(target_label, target_metadata) if target_label else None
+    include_object = (
+        _scoped_include_object(base_include_object, scoped_tables)
+        if scoped_tables is not None
+        else base_include_object
+    )
     # Preserve expression indexes, portable Boolean defaults and SQLite warnings.
     process_revision_directives = make_process_revision_directives(target_metadata)
 

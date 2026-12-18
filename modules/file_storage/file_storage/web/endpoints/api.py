@@ -185,6 +185,7 @@ async def update_file(
 
 @router.get(
     constants.PATH_FILE_THUMBNAIL,
+    response_class=Response,
     response_model=None,
     dependencies=[Depends(RequiresPermission(constants.Permission.DOWNLOAD))],
 )
@@ -205,6 +206,7 @@ async def file_thumbnail(
 
 @router.get(
     constants.PATH_FILE_DOWNLOAD,
+    response_class=Response,
     response_model=None,
     dependencies=[Depends(RequiresPermission(constants.Permission.DOWNLOAD))],
 )
