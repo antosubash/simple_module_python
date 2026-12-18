@@ -39,6 +39,7 @@ from simple_module_cli.scaffold.case import (
     to_pascal_case,
     to_singular,
     to_snake_case,
+    to_title_case,
     validate_scaffold_name,
 )
 
@@ -171,6 +172,7 @@ def create_host(
         dest,
         {
             "{{HOST_NAME}}": validate_scaffold_name(name),
+            "{{APP_DISPLAY_NAME}}": to_title_case(name),
             "{{HOST_PYPI_NAME}}": to_kebab_case(name),
             "{{MODULE_DEPS}}": module_dep_lines,
             "{{FRAMEWORK_VERSION}}": framework_version,

@@ -84,6 +84,8 @@ def test_sm_new_writes_generated_secrets_to_gitignored_env(tmp_path: Path) -> No
         assert legacy not in example_text
     # Non-secret settings stay in step between the two files.
     assert env["SM_DATABASE_URL"] == example["SM_DATABASE_URL"]
+    assert env["SM_PUBLIC_BASE_URL"] == "http://localhost:8000"
+    assert example["SM_PUBLIC_BASE_URL"] == "http://localhost:8000"
 
 
 def test_sm_new_keeps_an_existing_env(tmp_path: Path) -> None:

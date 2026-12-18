@@ -6,7 +6,6 @@ and the manifest helpers; they're not part of the standalone scaffolder.
 
 from __future__ import annotations
 
-import json
 import logging
 import shutil
 import subprocess
@@ -16,21 +15,18 @@ from typing import Annotated
 import typer
 from simple_module_core import discover_modules, resolve_auth_provider, select_auth_provider
 
+from simple_module_hosting.frontend._npm_workspaces import (
+    declares_workspaces as _declares_workspaces,
+)
+from simple_module_hosting.frontend._npm_workspaces import (
+    is_workspace_member as _is_workspace_member,
+)
 from simple_module_hosting.frontend.generation import FRONTEND_BUILD_STEPS
 from simple_module_hosting.frontend.manifest import (
     collect_module_js_deps,
     repo_root_from_client_app,
     write_module_pages_manifest,
 )
-
-
-def _declares_workspaces(root: Path) -> bool:
-    """True when ``root/package.json`` is an npm workspace root."""
-    try:
-        return "workspaces" in json.loads((root / "package.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return False
-
 
 app = typer.Typer(
     help="Project-time helpers (frontend pages manifest, module JS dep sync).",
@@ -225,8 +221,17 @@ def sync_module_js_deps(
 
     repo_root = repo_root_from_client_app(host_client_app)
     client_app = host_client_app.resolve()
-    if _declares_workspaces(repo_root) and client_app.is_relative_to(repo_root):
-        cwd, target = repo_root, ["--workspace", str(client_app.relative_to(repo_root))]
+    has_workspaces = _declares_workspaces(repo_root)
+    if (
+        has_workspaces
+        and client_app.is_relative_to(repo_root)
+        and _is_workspace_member(repo_root, client_app)
+    ):
+        cwd, target = repo_root, ["--workspace", client_app.relative_to(repo_root).as_posix()]
+    elif has_workspaces:
+        # Nested client_app (e.g. .smpy/verify-host/client_app) under a workspace
+        # ancestor that does not list it: disable npm workspace lookup.
+        cwd, target = client_app, ["--workspaces=false"]
     else:
         # A flat app's client_app is its own npm project, with no workspace root above it.
         cwd, target = client_app, []

@@ -43,7 +43,9 @@ def run_verify(info: ModuleInfo, *, fresh: bool = False, runner=subprocess.run) 
             else ()
         ),
         ("uv sync", [uv, "sync"], host),
-        ("npm install", [npm, "install"], client_app),
+        # Disable ancestor workspace lookup so .smpy/verify-host/client_app
+        # installs standalone even inside a parent npm workspace.
+        ("npm install", [npm, "install", "--workspaces=false"], client_app),
         ("gen", [uv, "run", "smpy", "gen"], host),
         (
             "typecheck",

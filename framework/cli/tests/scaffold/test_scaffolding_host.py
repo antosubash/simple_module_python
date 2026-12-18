@@ -38,6 +38,7 @@ class TestCreateHost:
             "migrations/versions/.gitkeep",
             ".env.example",
             ".gitignore",
+            ".python-version",
             "README.md",
             "Makefile",
             "client_app/package.json",
@@ -54,10 +55,17 @@ class TestCreateHost:
             assert (dest / relpath).exists(), f"missing: {relpath}"
 
     @pytest.mark.parametrize(
-        ("development", "override", "expected"),
-        [(False, None, "2"), (False, "1", "1"), (True, None, None)],
+        ("development", "database_url", "override", "expected"),
+        [
+            (False, "sqlite+aiosqlite:///./app.db", None, "1"),
+            (False, "sqlite+aiosqlite:///./app.db", "2", "2"),
+            (False, "postgresql+asyncpg://localhost/app", None, "2"),
+            (False, "postgresql+asyncpg://localhost/app", "1", "1"),
+            (True, "sqlite+aiosqlite:///./app.db", None, None),
+            (True, "postgresql+asyncpg://localhost/app", None, None),
+        ],
     )
-    def test_direct_host_workers(self, tmp_path, development, override, expected):
+    def test_direct_host_workers(self, tmp_path, development, database_url, override, expected):
         from simple_module_cli.scaffold.scaffolding import create_host
 
         dest = tmp_path / "demo"
@@ -71,9 +79,18 @@ class TestCreateHost:
             if override is not None:
                 os.environ["WEB_CONCURRENCY"] = override
             build.return_value.state.sm.settings.is_development = development
+            build.return_value.state.sm.settings.database_url = database_url
             runpy.run_path(str(dest / "main.py"), run_name="__main__")
             assert run.call_args.kwargs["reload"] is development
             assert os.getenv("WEB_CONCURRENCY") == expected
+
+    async def test_title_cases_app_name_in_main_py(self, tmp_path):
+        from simple_module_cli.scaffold.scaffolding import create_host
+
+        dest = tmp_path / "demo"
+        create_host(dest, name="invoice-manager", modules=[])
+        main_py = (dest / "main.py").read_text(encoding="utf-8")
+        assert 'app_name="Invoice Manager"' in main_py
 
     async def test_pages_ts_excludes_colocated_test_files(self, tmp_path):
         """Guards template drift from host/client_app/pages.ts: without these

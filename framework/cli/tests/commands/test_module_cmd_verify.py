@@ -56,6 +56,7 @@ class TestRunVerify:
         host = str(module_root / ".smpy" / "verify-host")
         assert calls[idx["sync"]][1] == host
         assert calls[idx["install"]][1] == f"{host}/client_app"
+        assert "--workspaces=false" in calls[idx["install"]][0]
         assert calls[idx["smpy gen"]][1] == host
         assert calls[idx["typecheck"]][1] == host
         assert calls[idx["run build"]][1] == f"{host}/client_app"

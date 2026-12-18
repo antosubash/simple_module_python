@@ -47,8 +47,15 @@ def test_sm_new_default_lays_down_workspace_layout(tmp_path: Path) -> None:
         app,
         ["new", "demo", "--yes", "--db", "sqlite", "--no-install", "--dest", str(target)],
     )
-    for relpath in ("pyproject.toml", "package.json", "Makefile", ".env.example"):
+    for relpath in (
+        "pyproject.toml",
+        "package.json",
+        "Makefile",
+        ".env.example",
+        ".python-version",
+    ):
         assert (target / relpath).is_file(), f"missing workspace root file: {relpath}"
+    assert (target / ".python-version").read_text(encoding="utf-8") == "3.12\n"
     for relpath in (
         "main.py",
         "alembic.ini",
@@ -57,7 +64,7 @@ def test_sm_new_default_lays_down_workspace_layout(tmp_path: Path) -> None:
         "client_app/vite.config.ts",
     ):
         assert (target / "host" / relpath).is_file(), f"missing host file: {relpath}"
-    for relpath in (".env.example", "README.md", ".gitignore", "Makefile"):
+    for relpath in (".env.example", ".python-version", "README.md", ".gitignore", "Makefile"):
         assert not (target / "host" / relpath).exists()
     assert not (target / "modules" / "hello" / ".github").exists()
 
@@ -103,6 +110,7 @@ def test_sm_new_flat_skips_modules_dir(tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.output
     assert not (target / "modules").exists()
+    assert (target / ".python-version").read_text(encoding="utf-8") == "3.12\n"
     pyproject_text = (target / "pyproject.toml").read_text()
     assert "simple_module_hello" not in pyproject_text
     # No workspace plumbing pointing at a non-existent modules/ tree.
@@ -143,8 +151,9 @@ def test_sm_new_makefile_has_quality_gate_targets(tmp_path: Path) -> None:
     target = tmp_path / "demo"
     create_app_project(target, name="demo", db="sqlite", tenancy=False, selected=[])
     makefile = (target / "Makefile").read_text()
-    for tgt in ("test:", "test-py:", "test-js:", "lint:", "doctor:"):
+    for tgt in ("test:", "test-py:", "test-js:", "lint:", "typecheck-js:", "doctor:"):
         assert tgt in makefile, f"missing Makefile target {tgt}"
+    assert "node_modules/.bin/tsc" in makefile
     assert "upgrade heads" in makefile
     assert "upgrade head\n" not in makefile  # the buggy singular form is gone
 
@@ -177,6 +186,7 @@ def test_sm_new_makefile_uses_unified_commands(tmp_path: Path, flat: bool) -> No
         "build": "uv run smpy gen",
         "dev": "uv run smpy dev",
         "doctor": "uv run smpy doctor",
+        "typecheck-js": "smpy host typecheck",
         "gen-pages": "uv run smpy host gen-pages",
         "gen-i18n": "uv run smpy host gen-i18n",
         "sync-js-deps" if flat else "sync-module-deps": "uv run smpy host sync-js-deps",
@@ -270,14 +280,17 @@ def test_sm_new_generated_app_passes_its_own_lint(tmp_path: Path, with_settings:
 
 
 def test_landing_page_next_steps_match_the_first_module_guide() -> None:
-    """GH #898: `/setup` already creates the first admin, a module still has to
-    be wired into the host, and "Read the docs" goes to the docs site."""
+    """GH #898 / DOC-02: `/setup` creates the first admin, `create-module` wires
+    itself into the workspace host without a redundant `smpy add`, and
+    "Read the docs" goes to the docs site."""
 
     landing = (
         Path(simple_module_cli.__file__).parent / "templates" / "host" / "client_app" / "pages"
     ) / "Landing.tsx"
     text = landing.read_text(encoding="utf-8")
     assert "create-admin" not in text
-    assert "smpy add ../modules/orders --path host" in text
+    assert "host/client_app/pages/Landing.tsx" in text
+    assert "smpy create-module orders --dest modules/orders" in text
+    assert "smpy add" not in text
     assert "make migrate" in text
     assert "https://docs.py.simplemodule.dev/" in text

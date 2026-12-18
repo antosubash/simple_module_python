@@ -255,7 +255,7 @@ def test_makefile_gets_docker_targets(tmp_path: Path) -> None:
         ("workspace", "postgres"),
     ],
 )
-def test_web_workers_default_to_two(tmp_path, layout, db):
+def test_web_workers_default_by_database(tmp_path, layout, db):
     if layout == "repo":
         target = Path(__file__).resolve().parents[4]
         dockerfile = target / "Dockerfile"
@@ -266,4 +266,9 @@ def test_web_workers_default_to_two(tmp_path, layout, db):
     runtime = dockerfile.read_text().split(" AS runtime", 1)[1]
     assert "ENV WEB_CONCURRENCY=2" in runtime
     assert "--workers" not in runtime
-    assert "${WEB_CONCURRENCY:-2}" in (target / "docker-compose.yml").read_text()
+    expected = (
+        "${WEB_CONCURRENCY:-1}"
+        if (layout != "repo" and db == "sqlite")
+        else "${WEB_CONCURRENCY:-2}"
+    )
+    assert expected in (target / "docker-compose.yml").read_text()
