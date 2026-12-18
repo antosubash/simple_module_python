@@ -69,13 +69,23 @@ def _scoped_table_names(
         if other is not mod
         for other_label in module_package_labels(other)[1]
     }
-    candidates: set[str] = set()
-    for alias in (pkg.replace(".", "_"), to_snake_case(mod.meta.name)):
-        if alias not in other_pkg_labels:
-            candidates.add(alias)
-    if candidates:
-        table_names = _tables_for_names(all_module_bases, candidates, target_tables)
-    return table_names or None
+    other_meta_labels = {to_snake_case(other.meta.name) for other in modules if other is not mod}
+    tiers = (
+        (pkg.replace(".", "_"), other_pkg_labels),
+        (to_snake_case(mod.meta.name), other_pkg_labels | other_meta_labels),
+    )
+    for alias, owned_by_other in tiers:
+        table_names = _tables_for_names(all_module_bases, {alias}, target_tables)
+        if alias in owned_by_other:
+            if table_names:
+                raise ValueError(
+                    f"Ambiguous migration table ownership for {target_label!r}: "
+                    f"alias {alias!r} collides with another installed module"
+                )
+            continue
+        if table_names:
+            return table_names
+    return None
 
 
 def run_migrations(context) -> None:
