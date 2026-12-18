@@ -29,6 +29,7 @@ Users reset and verification keys are derived from it; no secret env variable is
 | `SM_PREVIOUS_SECRET_KEYS` | `()` | Optional retired signing secrets (JSON array or comma-separated) accepted for verification only during key rotation (for example, signed URLs). Minting always uses `SM_SECRET_KEY`. Production rejects `change-me-in-production`. |
 | `SM_MODULES_ENABLED` | unset | JSON array of metadata names or explicit `ep:<entry_point_name>` selectors. Unset loads all installed modules. An empty array loads none. |
 | `SM_PROJECT_ROOT` | discovered | Overrides project-root discovery for `.env` and relative SQLite paths. Otherwise discovery walks up from the working directory and stops at repository or home-directory boundaries. |
+| `SM_MIGRATION_TARGET_MODULE` | unset | Module branch/package name set by `smpy migrations new` so `run_migrations` scopes Alembic autogenerate `include_object` to that module's tables when it owns tables. |
 
 The repository's Docker entrypoint generates and exports a process-local
 signing key when absent. This bypasses the framework's DB-backed key, so set a

@@ -172,3 +172,20 @@ async def test_download_releases_before_storage_io(authenticated_client, monkeyp
     response = await _download(authenticated_client)
     assert response.status_code == 200
     assert observed == [False]
+
+
+async def test_if_none_match_returns_304_only_on_public_download(authenticated_client, client):
+    body = await _upload(authenticated_client, public="true")
+    auth_first = await authenticated_client.get(f"{API}/files/{body['id']}/download")
+    assert auth_first.status_code == 200
+    etag = auth_first.headers["etag"]
+
+    auth_conditional = await authenticated_client.get(
+        f"{API}/files/{body['id']}/download", headers={"If-None-Match": etag}
+    )
+    assert auth_conditional.status_code == 200
+
+    public_conditional = await client.get(
+        f"{API}/public/{body['id']}", headers={"If-None-Match": etag}
+    )
+    assert public_conditional.status_code == 304

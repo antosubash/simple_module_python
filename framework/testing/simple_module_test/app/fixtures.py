@@ -30,6 +30,7 @@ from simple_module_db.engine.session import DatabaseState, init_db
 from simple_module_hosting.config.settings import Settings
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from simple_module_test.app._settings import build_test_settings
 from simple_module_test.db._schema import _create_all_tables
 from simple_module_test.db.database import begin_test, database_url_for_tests, init_db_kwargs
 from simple_module_test.web.inertia import inertia_headers
@@ -85,16 +86,7 @@ def settings() -> Settings:
     Pin the auth provider and Vite URL even when the developer's shell exports
     different values. Project dotenv files are ignored by the plugin.
     """
-    return Settings(
-        database_url=database_url_for_tests(),
-        environment="testing",
-        secret_key="test-secret-key",
-        multi_tenant=True,
-        tenant_header="X-Tenant-ID",
-        auth_provider="users",
-        vite_dev_url="http://localhost:5050",
-        in_process_scheduler=False,
-    )
+    return build_test_settings()
 
 
 @pytest.fixture

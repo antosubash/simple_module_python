@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ast
+import os
 import re
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -25,6 +28,90 @@ from simple_module_cli.scaffold.case import to_snake_case
 from simple_module_cli.sources._add_install import _default_exec_runner
 
 migrations_app = typer.Typer(help="Create and prepare host-owned Alembic revisions.")
+
+
+@contextmanager
+def _scoped_env(key: str, value: str) -> Generator[None]:
+    previous = os.environ.get(key)
+    os.environ[key] = value
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = previous
+
+
+def _target_module_env_var() -> str:
+    try:
+        from simple_module_core.modules.discovery import SM_MIGRATION_TARGET_MODULE_ENV
+    except ImportError:
+        return "SM_MIGRATION_TARGET_MODULE"
+    return SM_MIGRATION_TARGET_MODULE_ENV
+
+
+def _module_depends_on_labels(label: str, existing_labels: set[str]) -> list[str]:
+    """Return sorted existing branch labels that ``label``'s module depends on."""
+    try:
+        from simple_module_core.modules.discovery import (
+            discover_modules,
+            get_module_package_name,
+            module_package_labels,
+            resolve_target_module,
+        )
+        from simple_module_core.modules.discovery import (
+            to_snake_case as core_to_snake_case,
+        )
+    except ImportError:
+        return []
+    try:
+        modules = discover_modules(strict=True)
+        mod = resolve_target_module(label, modules)
+    except Exception as exc:
+        raise typer.BadParameter(
+            f"Failed to discover modules while resolving migration dependencies: {exc}"
+        ) from exc
+
+    if mod is None:
+        return []
+
+    by_name = {candidate.meta.name: candidate for candidate in modules}
+    deps: set[str] = set()
+    for dep in mod.meta.depends_on:
+        dep_norm = core_to_snake_case(dep)
+        try:
+            dep_mod = by_name.get(dep) or resolve_target_module(dep_norm, modules)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        if dep_mod is None:
+            if dep_norm != label and dep_norm in existing_labels:
+                deps.add(dep_norm)
+            continue
+        dep_pkg = get_module_package_name(dep_mod)
+        dep_alias = dep_pkg.replace(".", "_")
+        other_pkg_labels = {
+            other_label
+            for other in modules
+            if other is not dep_mod
+            for other_label in module_package_labels(other)[1]
+        }
+        if dep_alias != dep_pkg and dep_alias in other_pkg_labels and dep_alias in existing_labels:
+            raise typer.BadParameter(
+                f"Ambiguous migration branch label {dep_alias!r} for dependency {dep!r}: "
+                f"collides with another installed module"
+            )
+        allowed = {dep_pkg} | (
+            {dep_alias, core_to_snake_case(dep_mod.meta.name)} - other_pkg_labels
+        )
+        candidates = (allowed & existing_labels) - {label}
+        if len(candidates) > 1:
+            raise typer.BadParameter(
+                f"Ambiguous migration branch labels for dependency {dep!r}: "
+                f"{', '.join(sorted(candidates))}"
+            )
+        deps.update(candidates)
+    return sorted(deps)
 
 
 @migrations_app.command("new")
@@ -60,19 +147,23 @@ def new_revision(
     if ini.parent == root / "host":
         cmd.extend(["--project", str(ini.parent)])
     cmd.extend(["alembic", "-c", str(ini), "revision", "--autogenerate", "-m", message])
-    cmd.extend(
-        ["--head", f"{label}@head"]
-        if label in labels
-        else [
-            "--head",
-            "base",
-            "--branch-label",
-            label,
-            "--version-path",
-            str(script._version_locations[0]),
-        ]
-    )
-    raise typer.Exit(_default_exec_runner(cmd, root))
+    if label in labels:
+        cmd.extend(["--head", f"{label}@head"])
+    else:
+        cmd.extend(
+            [
+                "--head",
+                "base",
+                "--branch-label",
+                label,
+                "--version-path",
+                str(script._version_locations[0]),
+            ]
+        )
+        for dep_label in _module_depends_on_labels(label, labels):
+            cmd.extend(["--depends-on", f"{dep_label}@head"])
+    with _scoped_env(_target_module_env_var(), label):
+        raise typer.Exit(_default_exec_runner(cmd, root))
 
 
 @migrations_app.command("prepare")

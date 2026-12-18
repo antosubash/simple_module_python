@@ -22,7 +22,7 @@ in the revision. Existing revisions are not rewritten (#813).
 ## Why centralized?
 
 - **Dependency ordering is global.** If `invoices` depends on `orders_order.id`, their migrations must order correctly. One shared Alembic history, with `down_revision` links between modules, enforces this.
-- **Autogenerate sees everything.** `host/migrations/env.py` delegates to `run_migrations(context)`, which calls `build_module_metadata()` to union every installed module's `MetaData`. Autogenerate diffs the DB against that union and writes one migration covering all changes.
+- **Autogenerate can run unscoped or per module.** `host/migrations/env.py` delegates to `run_migrations(context)`, which calls `build_module_metadata()` to union every installed module's `MetaData`. Unscoped `alembic revision --autogenerate` diffs the DB against that full union, while `smpy migrations new <module>` sets `SM_MIGRATION_TARGET_MODULE` so `run_migrations` scopes `include_object` to that module's tables when it owns any.
 - **Operators run one command.** `make migrate` is the only target. No "did you also run `orders/migrate`?" footgun.
 
 ## Module data upgrades in consuming hosts (#711)
@@ -104,11 +104,11 @@ module's schema changes since your previous version:
 
    If your host graph has multiple heads (for example after preparing a labelled
    data recipe), pass `--head <rev_id>` for an unlabelled head or
-   `--head <label>@head` for an existing branch label. Only use the scaffold's
-   `SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" make migration LABEL=<existing-label> msg="upgrade framework"`
-   shortcut when `<existing-label>` is an **already-existing** branch label
-   (`smpy migrations new` creates a new independent root with `--head base` if
-   the label does not exist).
+   `--head <label>@head` for an existing branch label on the unscoped Alembic
+   command above. Avoid `make migration LABEL=<module> ...` / `smpy migrations new`
+   for framework-wide upgrades when `<module>` owns tables, because that command
+   scopes autogenerate to `<module>`'s tables (and creates a new independent root
+   with `--head base` if the label does not exist).
 4. **Inspect the generated revision** against the checklist below. Add any
    partial/expression index updates, pre-migration conflict checks, data
    backfills, or SQLite `batch_alter_table` wrappers that autogenerate cannot
@@ -341,10 +341,14 @@ an ancestor has expired; inactive users' rows wait until their next login.
 ### Create a migration
 
 ```bash
-make migration msg="add orders tables"
+# Framework repository (raw Alembic on an existing branch; requires LABEL)
+make migration LABEL=orders msg="add orders tables"
+
+# Scaffolded app (auto-selects <module>@head or creates a labelled root)
+uv run smpy migrations new orders -m "add orders tables"
 ```
 
-This runs `alembic -c host/alembic.ini revision --autogenerate` from the repo root. The resulting file lands in `host/migrations/versions/XXXX_add_orders_tables.py`.
+In this framework repository, `make migration LABEL=<branch> msg="..."` runs `alembic -c host/alembic.ini revision --autogenerate -m "..." --head <branch>@head` directly from the repo root (unscoped across all installed metadata). In a scaffolded app, `make migration LABEL=<module> msg="..."` delegates to `smpy migrations new`, which creates a first branch root when needed (with `--depends-on` for existing `depends_on` branches) and sets `SM_MIGRATION_TARGET_MODULE` so autogenerate scopes to that module's tables. The resulting file lands in the configured `version_locations` directory (`host/migrations/versions/` in workspace hosts, or `migrations/versions/` in flat hosts).
 
 A `post_write_hooks` entry in `host/alembic.ini` (this repo's and every scaffolded app's) runs the project's ruff on each new revision: `ruff check --select I --fix`, then `ruff format`. A fresh revision therefore passes `make lint`. Only the import rules are fixed, so an empty handwritten revision keeps its `sa` and `op` imports. Ruff must be installed in the venv Alembic runs from: every scaffold puts it in the default `dev` dependency group (the workspace root's, or the host's for `smpy create-host`). Without it Alembic writes the file and then fails with `Could not find module ruff`; run `uv add --dev ruff`. An app scaffolded before 0.0.45 can copy the `[post_write_hooks]` block from a new `smpy new` app's `host/alembic.ini`, provided its Alembic is 1.16.3 or newer, the first release with the `module` hook runner (#896).
 
@@ -378,14 +382,14 @@ Do **not** use `downgrade orders@base` to roll back just the orders module. The 
 
 ## First migration of a new module
 
-When you scaffold a module with `smpy create-module`, the *first* autogenerate revision produces a file that needs this marker added by hand:
+`uv run smpy migrations new orders -m "add orders tables"` automatically sets `--branch-label orders` (and `--depends-on <dep>@head` for existing dependency branches) when creating a module's first root revision. If you bypass `smpy migrations new` and run raw `alembic revision --autogenerate` directly, add `branch_labels` (and any `depends_on`) by hand on that first revision:
 
 ```python
 # host/migrations/versions/XXXX_add_orders_tables.py
 
 revision = "..."
 down_revision = "..."
-branch_labels = ("orders",)  # ← add this
+branch_labels = ("orders",)  # ← add this when invoking raw alembic
 depends_on = None
 ```
 
@@ -402,7 +406,7 @@ from simple_module_hosting.boot.migrations_env import run_migrations
 run_migrations(context)
 ```
 
-The runner discovers metadata from **every installed module**, regardless of the
+The runner discovers metadata from **every installed module** (and scopes `include_object` to `SM_MIGRATION_TARGET_MODULE` when set for a module that owns tables), regardless of the
 web app's enabled-module subset. Both offline SQL generation and online migration
 runs use the same hooks:
 
