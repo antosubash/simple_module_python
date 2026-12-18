@@ -124,6 +124,24 @@ def test_runner_rejects_colliding_alias_and_prefers_normalized_package_over_meta
         with pytest.raises(ValueError, match="Ambiguous migration table ownership"):
             run("billing")
 
+        # If the target also owns an unambiguous metadata-named base, it takes precedence.
+        billing_meta_base = create_module_base("billing")
+        try:
+            Table(
+                "billing_meta_tbl", billing_meta_base.metadata, Column("id", Integer)
+            ).to_metadata(metadata)
+            billing_include = run("billing")
+            assert billing_include(
+                metadata.tables["billing_meta_tbl"], "billing_meta_tbl", "table", False, None
+            )
+            assert not billing_include(
+                metadata.tables["flat_only"], "flat_only", "table", False, None
+            )
+        finally:
+            base_mod._base_cache.pop("billing", None)
+            if billing_meta_base in base_mod.all_module_bases:
+                base_mod.all_module_bases.remove(billing_meta_base)
+
         include_object = run("acme_sales_ops")
         assert include_object(metadata.tables["ns_sales_tbl"], "ns_sales_tbl", "table", False, None)
         assert not include_object(

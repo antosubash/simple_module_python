@@ -74,17 +74,20 @@ def _scoped_table_names(
         (pkg.replace(".", "_"), other_pkg_labels),
         (to_snake_case(mod.meta.name), other_pkg_labels | other_meta_labels),
     )
+    collision: str | None = None
     for alias, owned_by_other in tiers:
         table_names = _tables_for_names(all_module_bases, {alias}, target_tables)
         if alias in owned_by_other:
-            if table_names:
-                raise ValueError(
-                    f"Ambiguous migration table ownership for {target_label!r}: "
-                    f"alias {alias!r} collides with another installed module"
-                )
+            if table_names and collision is None:
+                collision = alias
             continue
         if table_names:
             return table_names
+    if collision is not None:
+        raise ValueError(
+            f"Ambiguous migration table ownership for {target_label!r}: "
+            f"alias {collision!r} collides with another installed module"
+        )
     return None
 
 
