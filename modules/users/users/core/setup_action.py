@@ -60,7 +60,15 @@ async def _administrator_input(data: dict) -> AdministratorIn:
         payload = AdministratorIn.model_validate(data)
     except PydanticValidationError as exc:
         raise HTTPException(
-            status_code=422, detail="; ".join(e["msg"] for e in exc.errors())
+            status_code=422,
+            detail=[
+                {
+                    "loc": ["body", *(str(p) for p in e["loc"])],
+                    "msg": e["msg"],
+                    "type": e["type"],
+                }
+                for e in exc.errors()
+            ],
         ) from exc
     await _validate_password(payload.password, payload.email)
     return payload

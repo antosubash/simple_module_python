@@ -1,5 +1,5 @@
 import { keys, useT } from '@simple-module-py/i18n';
-import { BRAND_ACCENT, BRAND_FOOTER_LINKS, type BrandLink } from '../lib/brand';
+import { BRAND_ACCENT, type BrandLink } from '../lib/brand';
 import { BrandingMark } from './BrandingMark';
 
 /** Stable for the lifetime of the bundle — the year only matters at page load. */
@@ -16,8 +16,8 @@ interface BrandingFooterProps {
    */
   variant?: 'app' | 'public';
   /**
-   * Links shown on the right. Omitted or `null` falls back to the framework's
-   * own `BRAND_FOOTER_LINKS`, so a host that configures nothing is unchanged.
+   * Links shown on the right. When omitted, `null`, or empty, no `<nav>` is
+   * rendered so an unconfigured install does not advertise framework links.
    * Layouts pass the `branding` shared prop's `footerLinks` through, which is
    * what makes the footer white-labellable without forking this component.
    */
@@ -40,10 +40,7 @@ export function BrandingFooter({
   footerText,
 }: BrandingFooterProps): React.ReactElement {
   const { t } = useT();
-  // An empty array is treated as "unset" too: it is what the server sends
-  // for a deployment that has cleared its links, and a footer with no links
-  // at all reads as broken rather than deliberate.
-  const shown = links?.length ? links : BRAND_FOOTER_LINKS;
+  const shown = links ?? [];
   // Trimmed for the same reason the link list is length-checked: whitespace is
   // what an admin leaves behind when clearing the field, and a blank caption
   // reads as a broken footer rather than a deliberate one.
@@ -64,25 +61,27 @@ export function BrandingFooter({
             caption={caption}
           />
         </div>
-        <nav
-          aria-label={t(keys.ui.nav.footer)}
-          className="flex flex-wrap items-center gap-5 text-xs text-muted-foreground"
-        >
-          {shown.map((link, index) => (
-            <a
-              // Index-keyed: `links` is admin-supplied and nothing enforces
-              // href uniqueness, so two rows pointing at the same target would
-              // collide on a href key. The list is static within a render.
-              // biome-ignore lint/suspicious/noArrayIndexKey: see above
-              key={index}
-              href={link.href}
-              className="inline-flex items-center justify-center transition-colors hover:text-foreground max-lg:min-h-11 max-lg:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-              rel="noopener noreferrer"
-            >
-              {link.label}
-            </a>
-          ))}
-        </nav>
+        {shown.length > 0 && (
+          <nav
+            aria-label={t(keys.ui.nav.footer)}
+            className="flex flex-wrap items-center gap-5 text-xs text-muted-foreground"
+          >
+            {shown.map((link, index) => (
+              <a
+                // Index-keyed: `links` is admin-supplied and nothing enforces
+                // href uniqueness, so two rows pointing at the same target would
+                // collide on a href key. The list is static within a render.
+                // biome-ignore lint/suspicious/noArrayIndexKey: see above
+                key={index}
+                href={link.href}
+                className="inline-flex items-center justify-center transition-colors hover:text-foreground max-lg:min-h-11 max-lg:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                rel="noopener noreferrer"
+              >
+                {link.label}
+              </a>
+            ))}
+          </nav>
+        )}
       </div>
     </footer>
   );

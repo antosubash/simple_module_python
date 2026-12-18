@@ -74,9 +74,9 @@ describe('translated editor', () => {
       field({ name: 'smtp_host', group: 'SMTP account', description: 'Python text' }),
       field({ name: 'smtp_port', type: 'int', value: 587, default: 587, group: 'SMTP account' }),
     ]);
-    expect(screen.getByRole('heading', { level: 2, name: 'Mail' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'Mail' })).toBeVisible();
     expect(screen.getByText('How the app sends email.')).toBeVisible();
-    expect(screen.getByRole('heading', { level: 3, name: 'SMTP account' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 2, name: 'SMTP account' })).toBeVisible();
     expect(screen.getByLabelText('SMTP server')).toHaveAccessibleDescription(
       'Host name of your mail server.',
     );
@@ -108,7 +108,7 @@ describe('translated editor', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
     // The focused Discard button unmounted; focus lands on the module heading.
-    expect(screen.getByRole('heading', { level: 2, name: 'Mail' })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'Mail' })).toHaveFocus();
   });
 });
 

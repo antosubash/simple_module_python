@@ -148,15 +148,9 @@ function ModulesEdit({ modules, testable = {} }: Props) {
         />
 
         <div className="flex min-w-0 flex-1 flex-col px-4 pt-5 sm:px-6 lg:px-8 lg:pt-7 lg:pb-8">
-          {/* One h1 per screen (#422); the selected module's own heading in
-              ModuleForm is an h2 beneath it. */}
-          <h1
-            ref={heading}
-            tabIndex={-1}
-            className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-          >
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t(keys.settings.modules.title)}
-          </h1>
+          </p>
           {current?.manage_url ? (
             <Card className="border-border p-8">
               {/* No second editor for these fields — the module's own page is
@@ -165,9 +159,13 @@ function ModulesEdit({ modules, testable = {} }: Props) {
                 <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-primary-600/10 text-primary-text">
                   <Box className="h-5 w-5" aria-hidden="true" />
                 </span>
-                <h2 className="text-lg font-semibold text-foreground">
+                <h1
+                  ref={heading}
+                  tabIndex={-1}
+                  className="text-lg font-semibold text-foreground focus:outline-none"
+                >
                   {t(keys.settings.modules.managed_title)}
-                </h2>
+                </h1>
                 <p className="text-sm text-muted-foreground">
                   {t(keys.settings.modules.managed_description, {
                     module: titles[current.package],
@@ -187,9 +185,16 @@ function ModulesEdit({ modules, testable = {} }: Props) {
               module={current}
               checks={testable[current.package] ?? []}
               onDirtyChange={setDirty}
+              headingRef={heading}
             />
           ) : (
-            <p className="text-muted-foreground">{t(keys.settings.modules.empty_title)}</p>
+            <h1
+              ref={heading}
+              tabIndex={-1}
+              className="text-lg font-semibold text-muted-foreground focus:outline-none"
+            >
+              {t(keys.settings.modules.empty_title)}
+            </h1>
           )}
         </div>
       </div>

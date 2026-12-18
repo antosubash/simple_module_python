@@ -53,6 +53,7 @@ function Dropzone({
       <input
         ref={inputRef}
         type="file"
+        aria-label={slot.label}
         accept={ACCEPTED_IMAGE_TYPES}
         className="hidden"
         onChange={(e: ChangeEvent<HTMLInputElement>) => {

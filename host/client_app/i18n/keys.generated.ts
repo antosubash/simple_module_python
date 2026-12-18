@@ -1332,6 +1332,10 @@ export const keys = {
       connections: {
         description: 'hosting.setup.connections.description',
         heading: 'hosting.setup.connections.heading',
+        names: {
+          database: 'hosting.setup.connections.names.database',
+          redis: 'hosting.setup.connections.names.redis',
+        },
         retest: 'hosting.setup.connections.retest',
         testing: 'hosting.setup.connections.testing',
       },

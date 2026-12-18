@@ -6,7 +6,11 @@
       "heading": "Verbindungen",
       "description": "Die für diese Installation benötigten Dienste werden geprüft.",
       "retest": "Erneut testen",
-      "testing": "Wird getestet…"
+      "testing": "Wird getestet…",
+      "names": {
+        "database": "Datenbank",
+        "redis": "Redis"
+      }
     },
     "migrations": {
       "apply": "Migrationen anwenden",

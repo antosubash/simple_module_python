@@ -96,7 +96,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <BrandingHead />
-      <Toaster richColors position="top-right" />
+      <Toaster richColors position="bottom-right" />
       <BrandingBanner />
       <nav className="sticky top-0 z-50 border-b border-border bg-background">
         <div className="mx-auto max-w-6xl px-4 py-3 sm:px-8 sm:py-3.5">

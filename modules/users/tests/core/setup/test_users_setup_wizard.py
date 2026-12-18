@@ -185,7 +185,18 @@ async def test_malformed_payload_is_422(setup_pending_app) -> None:
         resp = await post_step(client, STEP_ADMINISTRATOR, {"email": "not-an-address"})
 
     assert resp.status_code == 422
-    assert isinstance(resp.json()["detail"], str)
+    detail = resp.json()["detail"]
+    assert isinstance(detail, list)
+    assert len(detail) >= 1
+    assert all(
+        isinstance(item, dict)
+        and isinstance(item.get("loc"), list)
+        and item["loc"][0] == "body"
+        and isinstance(item.get("msg"), str)
+        and isinstance(item.get("type"), str)
+        for item in detail
+    )
+    assert {"email", "password"} <= {item["loc"][1] for item in detail}
 
 
 async def test_first_administrator_refreshes_the_roles_cache(setup_pending_app) -> None:

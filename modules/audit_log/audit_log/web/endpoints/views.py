@@ -157,6 +157,7 @@ async def browse(
         )
         items.append(payload)
 
+    settings = getattr(request.app.state.sm, "settings", None)
     return await inertia.render(
         PAGE_BROWSE,
         {
@@ -166,6 +167,7 @@ async def browse(
             "page_size": result.page_size,
             "entity_types": entity_types,
             "tenant_ids": await service.distinct_tenant_ids(),
+            "multi_tenant": bool(getattr(settings, "multi_tenant", True)),
             "platform_tenant_value": PLATFORM_TENANT_FILTER,
             "export_url": f"{API_PREFIX}/export.csv",
             "target_user_label": labels.get(target_ref) if target_ref is not None else None,

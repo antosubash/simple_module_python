@@ -115,4 +115,23 @@ describe('branding Manage publish', () => {
     expect(input).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('gives each ImageDropzones file input an accessible label and stacks LoginCopyField', () => {
+    render(<Manage {...props()} />);
+    for (const labelKey of [
+      keys.branding.manage.logo_label,
+      keys.branding.manage.logo_dark_label,
+      keys.branding.manage.favicon_label,
+    ]) {
+      const fileInput = document.querySelector(`input[type="file"][aria-label="${labelKey}"]`);
+      expect(fileInput).toBeInTheDocument();
+    }
+
+    const headingInput = screen.getByLabelText(keys.branding.manage.login_heading_label);
+    const taglineInput = screen.getByLabelText(keys.branding.manage.login_tagline_label);
+    const stack = headingInput.closest('.space-y-3');
+    expect(stack).toBeInTheDocument();
+    expect(stack).toContainElement(taglineInput);
+    expect(stack).not.toHaveClass('sm:grid-cols-2');
+  });
 });

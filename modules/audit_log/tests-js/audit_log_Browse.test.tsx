@@ -99,5 +99,59 @@ describe('audit_log Browse', () => {
     expect(screen.getByText('Alice')).toBeInTheDocument();
     expect(screen.getByText('Meeting notes')).toBeInTheDocument();
     expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(
+      screen.getByRole('columnheader', { name: keys.audit_log.table.tenant }),
+    ).toBeInTheDocument();
+  });
+
+  it('exposes accessible labels on select filter triggers', () => {
+    render(<Browse {...props} />);
+    expect(
+      screen.getByRole('combobox', { name: keys.audit_log.filters.entity_type_label }),
+    ).toHaveAttribute('id', 'audit-entity-type');
+    expect(
+      screen.getByRole('combobox', { name: keys.audit_log.filters.action_label }),
+    ).toHaveAttribute('id', 'audit-action');
+    expect(
+      screen.getByRole('combobox', { name: keys.audit_log.filters.tenant_label }),
+    ).toHaveAttribute('id', 'audit-tenant');
+  });
+
+  it('hides the tenant filter and tenant column when multi_tenant is false', () => {
+    render(
+      <Browse
+        {...props}
+        multi_tenant={false}
+        total={1}
+        items={[
+          {
+            id: 'audit-1',
+            entity_type: 'Note',
+            entity_id: 'note-1',
+            action: 'created',
+            changes: [],
+            user_id: 'user-1',
+            actor: 'Alice',
+            actor_url: null,
+            entity: {
+              display: 'Meeting notes',
+              url: null,
+              label: 'Note',
+              table_name: 'notes_note',
+            },
+            correlation_id: null,
+            tenant_id: 'acme',
+            created_at: '2026-10-01T12:00:00Z',
+          },
+        ]}
+      />,
+    );
+    expect(
+      screen.queryByRole('combobox', { name: keys.audit_log.filters.tenant_label }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('columnheader', { name: keys.audit_log.table.tenant }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('acme')).not.toBeInTheDocument();
   });
 });

@@ -122,4 +122,20 @@ describe('api_tokens Admin', () => {
     fireEvent.click(await screen.findByRole('button', { name: keys.api_tokens.revoke.confirm }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(keys.api_tokens.toasts.failed));
   });
+
+  it('hides pagination when on the first page with no more tokens or when tenant_required is true', () => {
+    const { rerender } = render(<Admin {...state.props} />);
+    expect(screen.queryByRole('button', { name: keys.ui.pagination.previous })).toBeNull();
+    expect(screen.queryByRole('button', { name: keys.ui.pagination.next })).toBeNull();
+
+    setProps({ tenant_required: true, pagination: { limit: 10, offset: 10, has_more: true } });
+    rerender(<Admin {...state.props} />);
+    expect(screen.queryByRole('button', { name: keys.ui.pagination.previous })).toBeNull();
+    expect(screen.queryByRole('button', { name: keys.ui.pagination.next })).toBeNull();
+
+    setProps({ tenant_required: false, pagination: { limit: 10, offset: 0, has_more: true } });
+    rerender(<Admin {...state.props} />);
+    expect(screen.getByRole('button', { name: keys.ui.pagination.previous })).toBeDisabled();
+    expect(screen.getByRole('button', { name: keys.ui.pagination.next })).toBeEnabled();
+  });
 });

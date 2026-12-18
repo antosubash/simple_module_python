@@ -49,6 +49,7 @@ export function EntityCell({ entry }: { entry: AuditEntryRef }) {
   const url = entry.entity?.url ?? null;
   const tableName = entry.entity?.table_name || entry.entity_type;
   const named = display !== entry.entity_id;
+  const isCompositePk = entry.entity_id.startsWith('(') && entry.entity_id.endsWith(')');
 
   return (
     <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
@@ -62,8 +63,17 @@ export function EntityCell({ entry }: { entry: AuditEntryRef }) {
         </Link>
       ) : (
         <>
-          {named && <span className="text-sm break-words">{display}</span>}
-          <CopyableId value={entry.entity_id} label={short(entry.entity_id)} />
+          {named && (
+            <span
+              className="text-sm break-words"
+              title={isCompositePk ? entry.entity_id : undefined}
+            >
+              {display}
+            </span>
+          )}
+          {!(named && isCompositePk) && (
+            <CopyableId value={entry.entity_id} label={short(entry.entity_id)} />
+          )}
         </>
       )}
       <span className="text-xs text-muted-foreground">{tableName}</span>

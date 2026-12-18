@@ -916,6 +916,8 @@ export default {
     'hosting.settings_form.title': '',
     'hosting.setup.connections.description': '',
     'hosting.setup.connections.heading': '',
+    'hosting.setup.connections.names.database': '',
+    'hosting.setup.connections.names.redis': '',
     'hosting.setup.connections.retest': '',
     'hosting.setup.connections.testing': '',
     'hosting.setup.done': '',

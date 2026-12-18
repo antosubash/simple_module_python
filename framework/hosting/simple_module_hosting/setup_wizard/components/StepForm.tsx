@@ -45,6 +45,46 @@ export function errorMessage(body: unknown, fallback: string): string {
   return fallback;
 }
 
+function splitErrors(
+  result: {
+    status: number;
+    fieldErrors: Record<string, string>;
+    error: unknown;
+  },
+  fieldNames: Set<string>,
+  fallback: string,
+): { fieldErrors: Record<string, string>; formError: string | null } {
+  const mappedFields: Record<string, string> = {};
+  for (const [name, msg] of Object.entries(result.fieldErrors)) {
+    if (fieldNames.has(name)) mappedFields[name] = msg;
+  }
+
+  const bodyDetail = (result.error as { detail?: unknown } | null)?.detail;
+  if (result.status === 422 && Array.isArray(bodyDetail)) {
+    const formParts: string[] = [];
+    for (const item of bodyDetail as { loc?: unknown[]; msg?: unknown }[]) {
+      const msg = typeof item === 'string' ? item : item?.msg;
+      if (typeof msg !== 'string' || !msg) continue;
+      const locField = item?.loc?.[item.loc.length - 1];
+      const fieldKey = locField !== undefined ? String(locField) : null;
+      if (fieldKey && fieldNames.has(fieldKey)) {
+        if (!mappedFields[fieldKey]) mappedFields[fieldKey] = msg;
+      } else {
+        formParts.push(msg);
+      }
+    }
+    return {
+      fieldErrors: mappedFields,
+      formError: formParts.length > 0 ? formParts.join('; ') : null,
+    };
+  }
+
+  return {
+    fieldErrors: mappedFields,
+    formError: errorMessage(result.error, fallback),
+  };
+}
+
 /**
  * Completes one setup step through the action its module registered.
  *
@@ -66,12 +106,14 @@ export function StepForm({
   const { t } = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(initialError ?? null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    setFieldErrors({});
 
     const form = new FormData(event.currentTarget);
     const data: Record<string, string | null> = {};
@@ -92,7 +134,10 @@ export function StepForm({
       json: data,
     });
     if (!result.ok) {
-      setError(errorMessage(result.error, t(keys.hosting.setup.request_failed)));
+      const fieldNames = new Set(action.fields.map((f) => f.name));
+      const split = splitErrors(result, fieldNames, t(keys.hosting.setup.request_failed));
+      setFieldErrors(split.fieldErrors);
+      setError(split.formError);
     } else {
       setDone(true);
       const body = result.data as { redirect?: string } | undefined;
@@ -105,6 +150,8 @@ export function StepForm({
     <form onSubmit={submit} className="space-y-4">
       {action.fields.map((field) => {
         const id = `setup-${stepId}-${field.name}`;
+        const fieldErr = fieldErrors[field.name];
+        const errorId = `${id}-error`;
         return (
           <div key={field.name} className="space-y-1.5">
             <Label htmlFor={id}>{field.label}</Label>
@@ -115,12 +162,32 @@ export function StepForm({
               required={field.required}
               minLength={field.minLength ?? undefined}
               autoComplete={field.autocomplete || undefined}
+              aria-invalid={Boolean(fieldErr)}
+              aria-describedby={fieldErr ? errorId : undefined}
+              onChange={() => {
+                if (fieldErr) {
+                  setFieldErrors((prev) => {
+                    const next = { ...prev };
+                    delete next[field.name];
+                    return next;
+                  });
+                }
+              }}
             />
+            {fieldErr && (
+              <p id={errorId} className="text-sm text-destructive">
+                {fieldErr}
+              </p>
+            )}
           </div>
         );
       })}
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
       {done && <p className="text-sm text-primary-700">{t(keys.hosting.setup.done)}</p>}
 
       <Button type="submit" disabled={busy}>

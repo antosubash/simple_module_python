@@ -112,6 +112,14 @@ async def test_browse_view_exposes_tenant_ids(authenticated_client, seeded):
     assert {"tenant-a", "tenant-b"} <= set(props["tenant_ids"])
     assert props["total"] == 2
     assert props["filters"]["tenant_id"] == "tenant-a"
+    assert props["multi_tenant"] is True
+
+
+async def test_browse_view_exposes_single_tenant_flag(app, authenticated_client, monkeypatch):
+    monkeypatch.setattr(app.state.sm.settings, "multi_tenant", False)
+    resp = await authenticated_client.get("/admin/audit-log/", headers=_INERTIA)
+    assert resp.status_code == 200
+    assert resp.json()["props"]["multi_tenant"] is False
 
 
 @pytest.mark.parametrize("role", list(TenantRole))

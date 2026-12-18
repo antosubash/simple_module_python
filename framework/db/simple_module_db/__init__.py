@@ -4,6 +4,7 @@ from simple_module_core.runtime.context import register_authority_readers
 
 from simple_module_db.auditing.audit import AuditRecord
 from simple_module_db.auditing.bulk_audit import UnauditedWriteError, record_bulk_audit
+from simple_module_db.auditing.suppress import is_audit_suppressed, suppress_audit
 from simple_module_db.engine.callbacks import OnCommitCallback
 from simple_module_db.engine.deps import get_db
 from simple_module_db.engine.independent import committed_read_session, independent_session
@@ -110,6 +111,7 @@ __all__ = [
     "hard_delete",
     "independent_session",
     "init_db",
+    "is_audit_suppressed",
     "is_valid_tenant_id",
     "like_contains_pattern",
     "like_prefix_pattern",
@@ -123,6 +125,7 @@ __all__ = [
     "record_bulk_audit",
     "register_scope",
     "render_item",
+    "suppress_audit",
     "tenant_context",
     "total_pages",
 ]

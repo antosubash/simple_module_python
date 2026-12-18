@@ -245,7 +245,7 @@ function SidebarShell({ children, menuKey, theme, headerSlot, footerNavSlot }: S
         </main>
       </div>
       {/* Mounted here, not in a concrete layout, so every sidebar shell (app and admin) can toast. */}
-      <Toaster richColors position="top-right" />
+      <Toaster richColors position="bottom-right" />
     </TooltipProvider>
   );
 }

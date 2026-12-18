@@ -10,6 +10,14 @@ export interface CheckResult {
   detail: string;
 }
 
+function formatCheckName(name: string, labels: Record<string, string>): string {
+  if (name in labels) return labels[name];
+  if (!name.includes('.')) return name;
+  const segment = name.slice(name.lastIndexOf('.') + 1);
+  const words = segment.replace(/[_-]+/g, ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
+}
+
 /**
  * Live pass/fail for the services this install depends on.
  *
@@ -29,6 +37,10 @@ export function ConnectionList({
   const [checks, setChecks] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const checkLabels: Record<string, string> = {
+    'host.database': t(keys.hosting.setup.connections.names.database),
+    'background_tasks.redis': t(keys.hosting.setup.connections.names.redis),
+  };
 
   async function retest() {
     setBusy(true);
@@ -56,7 +68,7 @@ export function ConnectionList({
               ) : (
                 <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
               )}
-              <span className="font-medium">{check.name}</span>
+              <span className="font-medium">{formatCheckName(check.name, checkLabels)}</span>
               <span className={ok ? 'text-muted-foreground' : 'text-destructive'}>
                 {check.detail}
               </span>

@@ -123,11 +123,35 @@ describe('StepForm', () => {
     expect(await req.json()).toEqual({ email: 'a@b.co', note: null });
   });
 
-  it('joins the messages of a 422 detail list', async () => {
+  it('joins the messages of a 422 detail list without field locs', async () => {
     stub(422, { detail: [{ msg: 'too short' }, { msg: 'bad address' }] });
     render(<StepForm stepId="s" action={action} csrfToken="t" />);
     fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
-    expect(await screen.findByText('too short; bad address')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('too short; bad address');
+  });
+
+  it('places field-level 422 errors beneath the matching input with aria-invalid and aria-describedby', async () => {
+    stub(422, {
+      detail: [
+        {
+          loc: ['body', 'email'],
+          msg: 'value is not a valid email address',
+          type: 'value_error',
+        },
+        { loc: ['body', 'other'], msg: 'unexpected form error', type: 'value_error' },
+      ],
+    });
+    render(<StepForm stepId="s" action={action} csrfToken="t" />);
+    fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
+
+    const emailInput = screen.getByLabelText('Email');
+    await waitFor(() => expect(emailInput).toHaveAttribute('aria-invalid', 'true'));
+    expect(emailInput).toHaveAttribute('aria-describedby', 'setup-s-email-error');
+    expect(document.getElementById('setup-s-email-error')).toHaveTextContent(
+      'value is not a valid email address',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('unexpected form error');
+    expect(screen.getByLabelText('Note')).toHaveAttribute('aria-invalid', 'false');
   });
 
   it('falls back to a translated line when the body has no detail', async () => {
@@ -158,5 +182,23 @@ describe('ConnectionList', () => {
     render(<ConnectionList initial={[]} csrfToken="t" />);
     fireEvent.click(screen.getByRole('button', { name: keys.hosting.setup.connections.retest }));
     expect(await screen.findByText(keys.hosting.setup.request_failed)).toBeInTheDocument();
+  });
+
+  it('humanizes known and fallback dotted connection check names', () => {
+    render(
+      <ConnectionList
+        initial={[
+          { name: 'host.database', status: 'healthy', detail: 'ok' },
+          { name: 'background_tasks.redis', status: 'healthy', detail: 'ok' },
+          { name: 'custom_mod.mail_relay', status: 'unhealthy', detail: 'down' },
+        ]}
+        csrfToken="t"
+      />,
+    );
+    expect(screen.getByText(keys.hosting.setup.connections.names.database)).toBeInTheDocument();
+    expect(screen.getByText(keys.hosting.setup.connections.names.redis)).toBeInTheDocument();
+    expect(screen.getByText('Mail relay')).toBeInTheDocument();
+    expect(screen.queryByText('host.database')).not.toBeInTheDocument();
+    expect(screen.queryByText('background_tasks.redis')).not.toBeInTheDocument();
   });
 });

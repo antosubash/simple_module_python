@@ -177,4 +177,39 @@ describe('MobileBar', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('suppresses topbar.actions on mobile when the page declares a mobileAction', () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      const registry = new ExtensionRegistry();
+      registry.registerSlot(slots.topbarActions, {
+        id: 'mod.action',
+        component: () => <button type="button">Extra action</button>,
+      });
+      render(
+        <ExtensionsProvider registry={registry}>
+          <PageHeadingProvider>
+            <Page
+              heading={{
+                title: 'Users',
+                mobileAction: { label: '+ Add', href: '/admin/users/add' },
+              }}
+            />
+            {bar()}
+          </PageHeadingProvider>
+        </ExtensionsProvider>,
+      );
+      expect(screen.getByRole('link', { name: '+ Add' })).toHaveAttribute(
+        'href',
+        '/admin/users/add',
+      );
+      expect(screen.queryByRole('button', { name: 'Extra action' })).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

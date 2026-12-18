@@ -53,6 +53,7 @@ from simple_module_db.auditing._bulk_audit_records import (  # noqa: F401  (re-e
 from simple_module_db.auditing.audit import _excluded_fields, format_pk
 from simple_module_db.auditing.audit_redaction import redact_changes
 from simple_module_db.auditing.bulk_audit_targets import _is_set, _shown, _targets
+from simple_module_db.auditing.suppress import is_audit_suppressed
 from simple_module_db.models import model_registry as registry
 from simple_module_db.scoping.query_filter import engine_policy
 from simple_module_db.scoping.scopes import _scopes
@@ -178,7 +179,7 @@ def audit_statement(execute_state: ORMExecuteState) -> Any:
     if not (execute_state.is_insert or execute_state.is_update or execute_state.is_delete):
         return None
     session = execute_state.session
-    if session.info.get(_ACTIVE_KEY):
+    if session.info.get(_ACTIVE_KEY) or is_audit_suppressed(session):
         return None
     cls = _target_class(execute_state)
     if cls is None or getattr(cls, "__audit_exclude__", False) is True:

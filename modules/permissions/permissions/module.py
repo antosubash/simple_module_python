@@ -9,7 +9,7 @@ from simple_module_core.access.permissions import PermissionRegistry
 from simple_module_core.modules.module import ModuleBase, ModuleMeta
 from simple_module_core.web.audit_links import AuditLink, AuditLinkRegistry
 from simple_module_core.web.menu import MenuItem, MenuSection
-from simple_module_db import independent_session
+from simple_module_db import independent_session, suppress_audit
 
 from permissions.core.constants import (
     _MODULE_AUTH,
@@ -131,7 +131,8 @@ class PermissionsModule(ModuleBase):
         async with independent_session(app) as db:
             service = PermissionService(db, registry)
             await service.load_all_into_registry()
-            await service.sync_admin_all_permissions()
+            with suppress_audit(db):
+                await service.sync_admin_all_permissions()
 
         if hasattr(self, "_refresh"):
             self._refresh.start()
