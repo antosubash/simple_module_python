@@ -41,7 +41,7 @@ lint:
 		$(MAKE) typecheck-js; \
 	fi
 
-typecheck-js:
+typecheck-js: gen-pages
 	uv run smpy host typecheck --host-dir=client_app
 
 # Module diagnostics: structural checks also run at development boot, not production.

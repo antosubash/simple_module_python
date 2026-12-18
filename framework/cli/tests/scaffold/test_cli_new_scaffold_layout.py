@@ -153,6 +153,7 @@ def test_sm_new_makefile_has_quality_gate_targets(tmp_path: Path) -> None:
     makefile = (target / "Makefile").read_text()
     for tgt in ("test:", "test-py:", "test-js:", "lint:", "typecheck-js:", "doctor:"):
         assert tgt in makefile, f"missing Makefile target {tgt}"
+    assert "typecheck-js: gen-pages" in makefile
     assert "node_modules/.bin/tsc" in makefile
     assert "upgrade heads" in makefile
     assert "upgrade head\n" not in makefile  # the buggy singular form is gone
@@ -277,3 +278,13 @@ def test_sm_new_generated_app_passes_its_own_lint(tmp_path: Path, with_settings:
     assert fmt.returncode == 0, f"`ruff format --check` failed:\n{fmt.stdout}\n{fmt.stderr}"
     check = subprocess.run([ruff, "check", "."], cwd=target, capture_output=True, text=True)
     assert check.returncode == 0, f"`ruff check` failed:\n{check.stdout}\n{check.stderr}"
+
+    tsc = target / "node_modules" / ".bin" / "tsc"
+    tsc.parent.mkdir(parents=True, exist_ok=True)
+    tsc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    tsc.chmod(0o755)
+    dry_lint = subprocess.run(
+        ["make", "-n", "lint"], cwd=target, env=env, capture_output=True, text=True, timeout=30
+    )
+    assert dry_lint.returncode == 0, dry_lint.stdout + dry_lint.stderr
+    assert "typecheck-js" in dry_lint.stdout

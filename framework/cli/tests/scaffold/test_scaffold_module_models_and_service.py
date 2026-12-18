@@ -115,9 +115,11 @@ def test_scaffolded_service_hides_soft_deleted_item_in_same_session(tmp_path: Pa
     )
 
 
-def test_scaffolded_long_module_name_passes_ruff_format(tmp_path: Path) -> None:
-    """Long module names like ``inventory_adjustments`` must keep ``service.py`` under 100 chars."""
-    ruff = shutil.which("ruff") or str(Path(sys.executable).parent / "ruff")
+def test_scaffolded_long_module_name_passes_ruff_and_ty(tmp_path: Path) -> None:
+    """Long module names pass Ruff formatting and ``ty`` type-checking on ``service.py``."""
+    bin_dir = Path(sys.executable).parent
+    ruff = shutil.which("ruff") or str(bin_dir / "ruff")
+    ty = shutil.which("ty") or str(bin_dir / "ty")
     dest = create_module(tmp_path / "inventory_adjustments", name="inventory_adjustments")
     service_py = dest / "inventory_adjustments" / "web" / "service.py"
     fmt = subprocess.run(
@@ -128,3 +130,19 @@ def test_scaffolded_long_module_name_passes_ruff_format(tmp_path: Path) -> None:
         check=False,
     )
     assert fmt.returncode == 0, f"`ruff format --check` failed:\n{fmt.stdout}\n{fmt.stderr}"
+    typecheck = subprocess.run(
+        [
+            ty,
+            "check",
+            "--python",
+            sys.executable,
+            "--extra-search-path",
+            str(dest),
+            str(service_py),
+        ],
+        cwd=dest,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert typecheck.returncode == 0, f"`ty check` failed:\n{typecheck.stdout}\n{typecheck.stderr}"

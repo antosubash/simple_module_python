@@ -139,7 +139,7 @@ def test_sync_js_deps_isolates_nested_verify_host_from_parent_workspace(
 
 
 @pytest.mark.parametrize(
-    ("workspaces", "rel", "expected"),
+    ("workspaces", "rel", "expect_workspace"),
     [
         (["host/client_app", "modules/*"], "host/client_app", True),
         (["host/client_app", "modules/*"], "modules/orders", True),
@@ -153,23 +153,33 @@ def test_sync_js_deps_isolates_nested_verify_host_from_parent_workspace(
         ),
         (["{host,apps}/client_app"], "host/client_app", True),
         (["{host,apps}/client_app"], "other/client_app", False),
+        (["@(host|apps)/client_app"], "host/client_app", True),
+        (["@(host|apps)/client_app"], "other/client_app", False),
+        (["!(ignored)/client_app"], "host/client_app", True),
+        (["!(ignored)/client_app"], "ignored/client_app", False),
         (["packages/*", "!packages/ignored"], "packages/ui", True),
         (["packages/*", "!packages/ignored"], "packages/ignored", False),
         ({"packages": ["apps/**"]}, "apps/web/client_app", True),
         (["./host/client_app/"], "host/client_app", True),
     ],
 )
-def test_is_workspace_member_matches_npm_patterns(
-    tmp_path: Path, workspaces: object, rel: str, expected: bool
+def test_resolve_npm_install_context_matches_npm_patterns(
+    tmp_path: Path, workspaces: object, rel: str, expect_workspace: bool
 ) -> None:
     import json
 
-    from simple_module_hosting.frontend._npm_workspaces import is_workspace_member
+    from simple_module_hosting.frontend._npm_workspaces import resolve_npm_install_context
 
     (tmp_path / "package.json").write_text(json.dumps({"workspaces": workspaces}), encoding="utf-8")
     target = tmp_path / rel
     target.mkdir(parents=True, exist_ok=True)
-    assert is_workspace_member(tmp_path, target) is expected
+    cwd, args = resolve_npm_install_context(tmp_path, target)
+    if expect_workspace:
+        assert cwd == tmp_path.resolve()
+        assert args == ["--workspace", rel]
+    else:
+        assert cwd == target.resolve()
+        assert args == ["--workspaces=false"]
 
 
 @pytest.mark.parametrize(
@@ -177,6 +187,7 @@ def test_is_workspace_member_matches_npm_patterns(
     [
         ('["modules/**"]', "modules/orders/.smpy/verify-host/client_app", False),
         ('["{host,apps}/client_app"]', "host/client_app", True),
+        ('["@(host|apps)/client_app"]', "host/client_app", True),
     ],
 )
 def test_sync_js_deps_handles_recursive_dotfiles_and_brace_patterns(

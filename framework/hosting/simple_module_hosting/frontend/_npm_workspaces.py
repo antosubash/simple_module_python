@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import fnmatch
 import json
+import re
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -55,8 +56,97 @@ def _expand_braces(pattern: str) -> list[str]:
     return expanded
 
 
+def _find_matching_paren(pat: str, open_idx: int) -> int:
+    depth = 1
+    idx = open_idx + 1
+    while idx < len(pat):
+        ch = pat[idx]
+        if ch == "\\" and idx + 1 < len(pat):
+            idx += 2
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return idx
+        idx += 1
+    return -1
+
+
+def _split_top_level_pipes(body: str) -> list[str]:
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    idx = 0
+    while idx < len(body):
+        ch = body[idx]
+        if ch == "\\" and idx + 1 < len(body):
+            idx += 2
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif ch == "|" and depth == 0:
+            parts.append(body[start:idx])
+            start = idx + 1
+        idx += 1
+    parts.append(body[start:])
+    return parts
+
+
+def _segment_to_regex(pat: str) -> str:
+    """Translate one npm/minimatch segment (including extglobs) into regex source."""
+    out: list[str] = []
+    idx = 0
+    while idx < len(pat):
+        ch = pat[idx]
+        if ch == "\\" and idx + 1 < len(pat):
+            out.append(re.escape(pat[idx + 1]))
+            idx += 2
+            continue
+        if ch in "?*+@!" and idx + 1 < len(pat) and pat[idx + 1] == "(":
+            close_idx = _find_matching_paren(pat, idx + 1)
+            if close_idx != -1:
+                alts = "|".join(
+                    _segment_to_regex(p) for p in _split_top_level_pipes(pat[idx + 2 : close_idx])
+                )
+                if ch == "!":
+                    tail = _segment_to_regex(pat[close_idx + 1 :])
+                    out.append(f"(?!(?:{alts})(?:{tail})\\Z).*{tail}")
+                    return "".join(out)
+                quant = "" if ch == "@" else ch
+                out.append(f"(?:{alts}){quant}")
+                idx = close_idx + 1
+                continue
+        if ch == "*":
+            out.append(".*")
+        elif ch == "?":
+            out.append(".")
+        elif ch == "[":
+            end = pat.find("]", idx + 1)
+            if end != -1:
+                inner = pat[idx + 1 : end]
+                if inner.startswith(("!", "^")):
+                    inner = "^" + inner[1:]
+                out.append(f"[{inner}]")
+                idx = end + 1
+                continue
+            out.append(r"\[")
+        else:
+            out.append(re.escape(ch))
+        idx += 1
+    return "".join(out)
+
+
+@lru_cache(maxsize=256)
+def _compile_segment(pat: str) -> re.Pattern[str]:
+    return re.compile(f"\\A{_segment_to_regex(pat)}\\Z", re.DOTALL)
+
+
 def _match_segments(pat_parts: list[str], path_parts: list[str]) -> bool:
-    """Match workspace glob segments following npm dotfile/glob semantics."""
+    """Match workspace glob segments following npm dotfile/glob/extglob semantics."""
     if not pat_parts and not path_parts:
         return True
     if not pat_parts:
@@ -71,7 +161,7 @@ def _match_segments(pat_parts: list[str], path_parts: list[str]) -> bool:
         return False
     if path_parts[0].startswith(".") and not pat_parts[0].startswith("."):
         return False
-    return fnmatch.fnmatchcase(path_parts[0], pat_parts[0]) and _match_segments(
+    return bool(_compile_segment(pat_parts[0]).match(path_parts[0])) and _match_segments(
         pat_parts[1:], path_parts[1:]
     )
 
@@ -86,7 +176,7 @@ def _matches_workspace_patterns(raw: object, rel: str) -> bool:
         if not isinstance(entry, str) or not entry.strip():
             continue
         pat = entry.strip()
-        negated = pat.startswith("!")
+        negated = pat.startswith("!") and not pat.startswith("!(")
         pat = pat[1:].strip() if negated else pat
         for expanded in _expand_braces(pat):
             candidate = expanded[2:] if expanded.startswith("./") else expanded
@@ -94,18 +184,6 @@ def _matches_workspace_patterns(raw: object, rel: str) -> bool:
             if candidate and _match_segments(candidate.split("/"), rel_parts):
                 matched = not negated
     return matched
-
-
-def is_workspace_member(repo_root: Path, client_app: Path) -> bool:
-    """True when ``client_app`` matches a declared workspace entry in ``repo_root/package.json``."""
-    has_ws, raw = _read_workspaces_field(repo_root)
-    if not has_ws:
-        return False
-    try:
-        rel = client_app.resolve().relative_to(repo_root.resolve()).as_posix()
-    except ValueError:
-        return False
-    return _matches_workspace_patterns(raw, rel)
 
 
 def resolve_npm_install_context(repo_root: Path, client_app: Path) -> tuple[Path, list[str]]:
