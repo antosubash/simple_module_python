@@ -124,3 +124,26 @@ async def test_discard_store_misses_and_noops() -> None:
     await mem.put_entry("too-big", str(MAX_SAFE_COUNTER + 1), ttl=60)
     with pytest.raises(OverflowError):
         await mem.increment("too-big", -1)
+
+
+async def test_union_type_order_preserved_in_codec_and_memo() -> None:
+    from typing import Annotated
+
+    from pydantic import Field
+    from simple_module_core.cache._codec import decode_value
+    from simple_module_core.cache.manager import CacheManager
+    from simple_module_core.runtime.memo import request_memo_scope
+
+    # JSON string "1" coerces to int under int|float and float under float|int.
+    assert type(decode_value('"1"', as_type=int | float)) is int
+    assert type(decode_value('"1"', as_type=float | int)) is float
+    assert decode_value("5", as_type=Annotated[int, Field(gt=0)]) == 5
+
+    mgr = CacheManager.in_memory()
+    await mgr.platform().put("u", "1", 60)
+    with request_memo_scope():
+        memo = mgr.platform().memo()
+        v_int = await memo.get("u", as_type=int | float)
+        v_float = await memo.get("u", as_type=float | int)
+        assert type(v_int) is int and v_int == 1
+        assert type(v_float) is float and v_float == 1.0

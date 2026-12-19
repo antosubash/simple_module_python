@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from simple_module_core.cache._codec import decode_value, encode_value
+from simple_module_core.cache._codec import decode_value, encode_value, type_cache_key
 from simple_module_core.cache._keys import build_full_key
 from simple_module_core.cache._types import CacheStore, Duration, StoredEntry, coerce_seconds
 from simple_module_core.eventing.invalidation import Invalidation, InvalidationBus
@@ -97,7 +97,7 @@ def update_memo_entry(
     if expected_gen is not None and _gen_token(ns, full_key) != expected_gen:
         return
     _bump_memo_gen(ns, full_key)
-    decoded_map = {} if decoded is _UNSET else {as_type: decoded}
+    decoded_map = {} if decoded is _UNSET else {type_cache_key(as_type): decoded}
     ns[full_key] = MemoSlot(entry=entry, decoded=decoded_map)
 
 
@@ -134,9 +134,10 @@ async def get_value_with_memo(
         if slot.entry is None:
             return default
         if slot.entry.is_fresh(slot.entry.effective_now(utcnow())):
-            if as_type not in slot.decoded:
-                slot.decoded[as_type] = decode_value(slot.entry.raw, as_type=as_type)
-            return slot.decoded[as_type]
+            tkey = type_cache_key(as_type)
+            if tkey not in slot.decoded:
+                slot.decoded[tkey] = decode_value(slot.entry.raw, as_type=as_type)
+            return slot.decoded[tkey]
         ns.pop(full_key, None)
     gen_before = _gen_token(ns, full_key) if ns is not None else None
     entry = await store.get_entry(full_key)
@@ -146,7 +147,7 @@ async def get_value_with_memo(
         return default
     value = decode_value(entry.raw, as_type=as_type)
     if ns is not None and _gen_token(ns, full_key) == gen_before:
-        ns[full_key] = MemoSlot(entry=entry, decoded={as_type: value})
+        ns[full_key] = MemoSlot(entry=entry, decoded={type_cache_key(as_type): value})
     return value
 
 

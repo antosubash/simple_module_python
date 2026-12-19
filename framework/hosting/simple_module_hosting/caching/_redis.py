@@ -249,7 +249,7 @@ class RedisCacheStore:
         return entry is not None and entry.is_alive(entry.effective_now(utcnow()))
 
     def _prefix_pattern(self, prefix: str | None) -> str:
-        return f"{self._key_prefix}{'' if prefix is None else _codec.escape_glob(prefix)}*"
+        return f"{_codec.escape_glob(self._key_prefix + ('' if prefix is None else prefix))}*"
 
     def _check_forget_status(self, res: Any, cut_ep: int) -> tuple[bool, bool]:
         with self._state_lock:

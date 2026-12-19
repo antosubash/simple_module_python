@@ -57,7 +57,7 @@ to fail closed with `MissingTenantError` without importing `simple_module_db`.
 
 ### 3. Core cache area (`framework/core/simple_module_core/cache/`)
 
-- `_types.py`: `CacheStore` protocol, `StoredEntry(raw, expires_at, stale_until)`,
+- `_types.py`: `CacheStore` protocol, `StoredEntry(raw, expires_at, stale_until, observed_at, observed_mono, write_stamp)`,
   `Scope = Literal["tenant", "platform"]`, `CacheError`, `CacheDecodeError`,
   `CacheUnavailableError`.
 - `_codec.py`: JSON + Pydantic `TypeAdapter` codec (primitives, dicts/lists,
@@ -68,7 +68,7 @@ to fail closed with `MissingTenantError` without importing `simple_module_db`.
   `CacheStore` method.
 - `_discard.py`: `DiscardCacheStore` (misses on reads, no-ops on writes/deletes).
 - `_failover.py`: `FailoverCacheStore` tries stores in order on
-  `CacheUnavailableError`, `ConnectionError`, or `TimeoutError`, applying a 5 s
+  `CacheUnavailableError`, `ConnectionError`, `TimeoutError`, or `OSError`, applying a 5 s
   monotonic backoff per failed store and rate-limited warning logs (60 s interval).
   Locks always use the process lease backend directly and never fail over.
 - `_swr.py`: `flexible(key, fresh, grace, factory)` validates `0 < fresh < grace`:
@@ -109,7 +109,7 @@ to fail closed with `MissingTenantError` without importing `simple_module_db`.
 - `DbCacheStore` in `framework/db/simple_module_db/engine/cache.py` (with dialect
   SQL helpers in `_cache_sql.py`) stores entries in `sm_cache` (`key` PK
   `VARCHAR(512)`, `value` `TEXT`, `expires_at` indexed `AwareDateTime`,
-  `stale_until` nullable indexed `AwareDateTime`).
+  `stale_until` nullable indexed `AwareDateTime`, `written_at` nullable `BIGINT`).
 - Uses non-blocking `AUTOCOMMIT` reads on pooled engines, independent write transactions on PostgreSQL/file SQLite (and an isolated private `:memory:` SQLite engine when given an in-memory `StaticPool` engine), case-sensitive prefix flushes, `INSERT ... ON CONFLICT DO NOTHING` + `FOR UPDATE` counter initialization, and backend clock observation (`observed_at`).
 - Maps transport/busy/outage errors to `CacheUnavailableError`, while letting
   `ProgrammingError` / missing-table errors propagate so first-run `/setup` is never masked.
@@ -122,7 +122,7 @@ to fail closed with `MissingTenantError` without importing `simple_module_db`.
 ### 5. Hosting, Redis store, scheduling, and worker bootstrap
 
 - `RedisCacheStore` in `framework/hosting/simple_module_hosting/caching/` lazy-imports
-  `redis.asyncio`, disables transparent command retries (`retry_attempts=0`), stores JSON envelopes `{"v": raw, "e": expires_ms, "s": stale_ms_or_null}`
+  `redis.asyncio`, disables transparent command retries (`retry_attempts=0`), stores JSON envelopes `{"v": raw, "e": expires_ms, "s": stale_ms_or_null, "ep": epoch, "g": gen, "wt": seq}` (with optional `ep`/`g`/`wt` recovery stamp fields)
   under prefix `sm:cache:`, uses Lua scripts for atomic `get`, `mget`, `add`, `pull`, `increment` (53-bit signed range),
   `increment_or_add`, and `touch`, scans/deletes by prefix on `flush()` (never
   `FLUSHDB`), and shares `RedisClientPool` (`locking._redis_pool`) with `RedisLeaseBackend` for

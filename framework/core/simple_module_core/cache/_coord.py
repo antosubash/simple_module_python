@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import os
 import threading
+import weakref
 from collections import deque
 from collections.abc import AsyncGenerator, Sequence
 from concurrent.futures import Future
@@ -171,6 +172,40 @@ class InvalidationTracker:
                 slot.epoch += 1
 
 
+class LoopCoordination:
+    """Thread-safe per-(pid, running-loop) SingleFlight + SWR state with weak loop cleanup."""
+
+    def __init__(self) -> None:
+        self._pid = os.getpid()
+        self._lock = threading.Lock()
+        self._loops: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, dict[str, tuple[Any, set[str]]]
+        ] = weakref.WeakKeyDictionary()
+        register_fork_reset(self)
+
+    def _reset_forked(self) -> None:
+        self._pid = os.getpid()
+        self._lock = threading.Lock()
+        self._loops = weakref.WeakKeyDictionary()
+
+    def get(self, target: str = "") -> tuple[Any, set[str]]:
+        if os.getpid() != self._pid:
+            self._reset_forked()
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            by_target = self._loops.get(loop)
+            if by_target is None:
+                by_target = {}
+                self._loops[loop] = by_target
+            pair = by_target.get(target)
+            if pair is None:
+                from simple_module_core.runtime.singleflight import SingleFlight
+
+                pair = (SingleFlight(), set())
+                by_target[target] = pair
+            return pair
+
+
 @dataclass
 class RepoRuntime:
     """Shared coordination, invalidation epoch, and memo wiring across cloned repo views."""
@@ -181,7 +216,7 @@ class RepoRuntime:
     memo_ns: object = field(default=None)
     memo_targets: tuple[object, ...] = field(default=())
     coord_fn: Any = None
-    _loop_state: dict[tuple[int, int], tuple[Any, set[str]]] = field(default_factory=dict)
+    _coord: LoopCoordination = field(default_factory=LoopCoordination)
     _local_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
 
     def __post_init__(self) -> None:
@@ -191,16 +226,7 @@ class RepoRuntime:
             self.memo_targets = (self.memo_ns,)
 
     def coordination(self) -> tuple[Any, set[str]]:
-        if self.coord_fn is not None:
-            return self.coord_fn()
-        from simple_module_core.runtime.singleflight import SingleFlight
-
-        key = (os.getpid(), id(asyncio.get_running_loop()))
-        pair = self._loop_state.get(key)
-        if pair is None:
-            pair = (SingleFlight(), set())
-            self._loop_state[key] = pair
-        return pair
+        return self.coord_fn() if self.coord_fn is not None else self._coord.get()
 
     def spawn_task(self, task: asyncio.Task[Any]) -> None:
         if self.task_tracker is not None:

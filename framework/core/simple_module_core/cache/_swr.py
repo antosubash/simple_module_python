@@ -13,6 +13,7 @@ from simple_module_core.cache._codec import decode_value, encode_validated
 from simple_module_core.cache._coord import InvalidationTracker, RepoRuntime
 from simple_module_core.cache._keys import lease_name_for_cache
 from simple_module_core.cache._memo import invalidate_memo_keys
+from simple_module_core.cache._remember import fill_with_epoch_retry
 from simple_module_core.cache._types import (
     DEFAULT_LOCK_TTL,
     CacheDecodeError,
@@ -178,30 +179,15 @@ async def flexible_get(
         return cached
 
     async with single_flight.hold(full_key):
-        for attempt in range(MAX_FILL_ATTEMPTS):
-            started_epoch = tracker.begin(full_key)
-            try:
-                hit, cached = await _try_get()
-                if hit:
-                    return cached
-                if (
-                    not tracker.is_valid(full_key, started_epoch)
-                    and attempt + 1 < MAX_FILL_ATTEMPTS
-                ):
-                    continue
-                value = await invoke_factory(factory)
-                validated, raw = encode_validated(value, as_type=as_type)
-                async with tracker.publish_guard(full_key):
-                    if tracker.is_valid(full_key, started_epoch):
-                        await store.put_entry(full_key, raw, fresh_s, stale_ttl=grace_s)
-                        tracker.bump_key(full_key)
-                        invalidate_memo_keys(runtime.memo_targets, full_key)
-                        return validated
-                if attempt + 1 >= MAX_FILL_ATTEMPTS:
-                    return validated
-            finally:
-                tracker.end(full_key)
-    raise AssertionError("unreachable")  # pragma: no cover
+        return await fill_with_epoch_retry(
+            runtime=runtime,
+            full_key=full_key,
+            ttl_s=fresh_s,
+            stale_ttl_s=grace_s,
+            read_existing=_try_get,
+            factory=factory,
+            as_type=as_type,
+        )
 
 
 __all__ = ["flexible_get"]

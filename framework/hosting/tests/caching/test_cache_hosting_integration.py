@@ -185,3 +185,14 @@ async def test_process_bound_invalidation_tracks_later_configure_cache() -> None
         assert await real_mgr.platform().get("k") is None
     finally:
         configure_cache(None)
+
+
+async def test_build_cache_manager_database_url_memory_sqlite_roundtrip() -> None:
+    from simple_module_hosting.caching.builder import build_cache_manager
+
+    mgr = build_cache_manager(store="database", database_url="sqlite+aiosqlite:///:memory:")
+    try:
+        await mgr.default().platform().put("mem", {"ok": True}, ttl=30)
+        assert await mgr.default().platform().get("mem") == {"ok": True}
+    finally:
+        await mgr.aclose()

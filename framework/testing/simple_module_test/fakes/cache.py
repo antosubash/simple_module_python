@@ -21,6 +21,9 @@ class _RecordingMemoryStore(MemoryCacheStore):
         self.writes: list[str] = []
         self.forgets: list[str] = []
 
+    async def peek_entry(self, key: str) -> StoredEntry | None:
+        return await super().get_entry(key)
+
     async def get_entry(self, key: str) -> StoredEntry | None:
         entry = await super().get_entry(key)
         if entry is not None and entry.is_fresh(utcnow()):
@@ -99,30 +102,34 @@ class FakeCache:
     def forgets(self) -> list[str]:
         return list(self._store.forgets)
 
-    def _matches(self, recorded: Sequence[str], key: str, full_key: str) -> bool:
-        return full_key in recorded or key in recorded
+    def _matches(self, recorded: Sequence[str], full_key: str) -> bool:
+        return full_key in recorded
+
+    async def _contains(self, key: str) -> bool:
+        entry = await self._store.peek_entry(self.repo._full_key(key))
+        return entry is not None and entry.is_fresh(utcnow())
 
     async def assert_has(self, key: str) -> None:
-        assert await self.repo.has(key), f"Expected cache to contain key {key!r}"
+        assert await self._contains(key), f"Expected cache to contain key {key!r}"
 
     async def assert_missing(self, key: str) -> None:
-        assert not await self.repo.has(key), f"Expected cache NOT to contain key {key!r}"
+        assert not await self._contains(key), f"Expected cache NOT to contain key {key!r}"
 
     def assert_hit(self, key: str) -> None:
         full_key = self.repo._full_key(key)
-        assert self._matches(self._store.hits, key, full_key), (
+        assert self._matches(self._store.hits, full_key), (
             f"Expected cache hit for {key!r}; hits={self._store.hits!r}"
         )
 
     def assert_miss(self, key: str) -> None:
         full_key = self.repo._full_key(key)
-        assert self._matches(self._store.misses, key, full_key), (
+        assert self._matches(self._store.misses, full_key), (
             f"Expected cache miss for {key!r}; misses={self._store.misses!r}"
         )
 
     def assert_put(self, key: str) -> None:
         full_key = self.repo._full_key(key)
-        assert self._matches(self._store.writes, key, full_key), (
+        assert self._matches(self._store.writes, full_key), (
             f"Expected cache write for {key!r}; writes={self._store.writes!r}"
         )
 

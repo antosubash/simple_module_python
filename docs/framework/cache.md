@@ -26,7 +26,7 @@ else `memory` (avoiding SQLite `StaticPool` shared connections and
 - **`MemoryCacheStore`** — single-process dict using `utcnow()`, compatible with `TestClock`.
 - **`DbCacheStore`** — framework-owned `sm_cache` table (migration `2d56bf03cf48`, branch `cache`). Uses non-blocking `AUTOCOMMIT` reads on pooled engines, independent write transactions on PostgreSQL/file SQLite (and an isolated private `:memory:` SQLite engine with lazy schema setup when constructed directly on an in-memory `StaticPool` engine so caller transactions are never committed or rolled back), case-sensitive prefix flushes, throttled opportunistic pruning on writes, and backend clock observation (`observed_at`) so host-vs-DB clock skew does not affect freshness (switching to `utcnow()` automatically when `TestClock` is active).
 - **`RedisCacheStore`** — lazy-imports `redis.asyncio`, disables automatic command replay (`retry_attempts=0`) so non-idempotent mutations (`add`, `pull`, `increment`) never double-execute on dropped responses, stores JSON envelopes under `sm:cache:` with Lua scripts using Redis `TIME`, uses `SCAN`+`DEL` for `flush()` (never `FLUSHDB`), and shares `RedisClientPool` for per-loop/forked shutdown.
-- **`FailoverCacheStore`** — tries configured stores in order on `CacheUnavailableError`, `ConnectionError`, or `TimeoutError` with a short backoff and rate-limited warnings, broadcasts `forget`/`flush`/`prune` across all members, and replays missed invalidations when a degraded member recovers. Locks never fail over.
+- **`FailoverCacheStore`** — tries configured stores in order on `CacheUnavailableError`, `ConnectionError`, `TimeoutError`, or `OSError` with a short backoff and rate-limited warnings, broadcasts `forget`/`flush`/`prune` across all members, and replays missed invalidations when a degraded member recovers. Locks never fail over.
 - **`DiscardCacheStore`** — always misses on reads and no-ops on writes.
 
 ## Accessing the cache
@@ -146,7 +146,9 @@ uv run smpy cache prune [--store NAME] [--app SPEC] [--json]
 
 By default `clear` flushes only the current application's namespace (`p:` + `t:`
 when `SM_CACHE_PREFIX=""`, or `a:<encoded_prefix>:` when set); `--all` clears
-every entry in the store, and `--prefix` rejects empty strings.
+every entry in the store; and `--prefix` matches directly against raw encoded
+storage keys, bypassing application scoping (for example
+`--prefix a:myapp:t:default:`), while rejecting empty strings.
 
 ## Testing with `fake_cache`
 

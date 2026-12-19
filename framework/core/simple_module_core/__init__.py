@@ -24,6 +24,7 @@ from simple_module_core.cache._types import (
     CacheError,
     CacheStore,
     CacheUnavailableError,
+    StoredEntry,
 )
 from simple_module_core.cache.manager import (
     CacheManager,
@@ -195,6 +196,7 @@ __all__ = [
     "SetupRegistry",
     "SetupStep",
     "SpaMount",
+    "StoredEntry",
     "TenantIsolationError",
     "TenantRole",
     "Translator",

@@ -115,7 +115,13 @@ def clear_cache(
     store: _StoreOption = None,
     prefix: Annotated[
         str | None,
-        typer.Option("--prefix", help="Delete only entries starting with this key prefix."),
+        typer.Option(
+            "--prefix",
+            help=(
+                "Delete entries matching a raw storage key prefix, bypassing app scoping "
+                "(e.g. a:myapp:t:default:)."
+            ),
+        ),
     ] = None,
     clear_all: Annotated[
         bool,

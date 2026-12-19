@@ -164,3 +164,18 @@ def test_cross_loop_publish_guard_coordinates_with_put_many_forget_and_flush() -
         assert not tracker._active
 
     asyncio.run(verify())
+
+
+def test_loop_coordination_weakly_releases_closed_event_loops() -> None:
+    import gc
+
+    from simple_module_core.cache.manager import CacheManager
+
+    mgr = CacheManager.in_memory()
+
+    async def touch_loop() -> None:
+        mgr._coordination_for("default")
+
+    asyncio.run(touch_loop())
+    gc.collect()
+    assert len(mgr._coord._loops) == 0

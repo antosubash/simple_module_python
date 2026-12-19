@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import threading
+from collections import OrderedDict
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from functools import lru_cache
-from typing import Any
+from typing import Any, get_args, get_origin
 from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
@@ -18,9 +19,56 @@ from simple_module_core.cache._types import (
 )
 
 
-@lru_cache(maxsize=256)
+class _IdentityTypeKey:
+    """Hashable identity wrapper for unhashable type annotations (e.g. Annotated metadata)."""
+
+    __slots__ = ("tp",)
+
+    def __init__(self, tp: Any) -> None:
+        self.tp = tp
+
+    def __hash__(self) -> int:
+        return id(self.tp)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _IdentityTypeKey) and self.tp is other.tp
+
+
+def type_cache_key(tp: Any) -> Any:
+    """Return an order-preserving, hashable cache key for *tp*."""
+    origin = get_origin(tp)
+    if origin is None:
+        key: Any = (type(tp), tp) if isinstance(tp, (bool, int, float, str)) else tp
+    else:
+        key = (origin, tuple(type_cache_key(arg) for arg in get_args(tp)))
+    try:
+        hash(key)
+    except TypeError:
+        return _IdentityTypeKey(tp)
+    return key
+
+
+_ADAPTER_LOCK = threading.Lock()
+_ADAPTER_CACHE: OrderedDict[Any, TypeAdapter[Any]] = OrderedDict()
+
+
 def _adapter(tp: Any) -> TypeAdapter[Any]:
-    return TypeAdapter(tp)
+    key = type_cache_key(tp)
+    with _ADAPTER_LOCK:
+        cached = _ADAPTER_CACHE.get(key)
+        if cached is not None:
+            _ADAPTER_CACHE.move_to_end(key)
+            return cached
+    adapter = TypeAdapter(tp)
+    with _ADAPTER_LOCK:
+        existing = _ADAPTER_CACHE.get(key)
+        if existing is not None:
+            _ADAPTER_CACHE.move_to_end(key)
+            return existing
+        _ADAPTER_CACHE[key] = adapter
+        if len(_ADAPTER_CACHE) > 256:
+            _ADAPTER_CACHE.popitem(last=False)
+    return adapter
 
 
 def _json_default(value: Any) -> Any:

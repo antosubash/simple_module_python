@@ -109,3 +109,24 @@ def test_redis_lua_scripts_include_ascii_and_range_stamp_validation() -> None:
         _redis_codec.decode_envelope(
             json.dumps({"v": '"x"', "e": 9999999999999, "ep": "1", "g": False, "wt": "8"})
         )
+
+
+async def test_redis_flush_escapes_glob_chars_in_custom_key_prefix() -> None:
+    fake = _TinyRedis()
+    store = RedisCacheStore("redis://unused/0", factory=lambda: fake, key_prefix="app:[v1]*:")
+    assert store._prefix_pattern("p:") == r"app:\[v1\]\*:p:*"
+    fake.data[r"app:[v1]*:p:a"] = "1"
+    fake.data["app:v1x:p:b"] = "2"
+
+    async def scan(cursor: int = 0, match: str = "*", count: int = 100):
+        del cursor, count
+        assert match == r"app:\[v1\]\*:*"
+        return 0, ["app:[v1]*:p:a"]
+
+    async def delete(*keys: str) -> int:
+        return sum(1 for k in keys if fake.data.pop(k, None) is not None)
+
+    fake.scan = scan  # type: ignore[attr-defined]
+    fake.delete = delete  # type: ignore[attr-defined]
+    assert await store.flush() == 1
+    assert "app:v1x:p:b" in fake.data

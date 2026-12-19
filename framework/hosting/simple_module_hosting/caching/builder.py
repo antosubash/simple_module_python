@@ -29,10 +29,17 @@ def _redis_installed() -> bool:
 
 
 def _build_engine_from_url(database_url: str) -> AsyncEngine:
-    from simple_module_db.engine.session import init_db
+    from simple_module_db.engine.session import _sqlite_url_flags, init_db
 
-    # Pool-less engine so Celery workers crossing event loops never reuse stale connections.
-    return init_db(database_url, poolclass=NullPool).engine
+    is_file, _, _ = _sqlite_url_flags(database_url)
+    is_memory_sqlite = detect_provider(database_url) == DatabaseProvider.SQLITE and not is_file
+    # Pool-less engine so Celery workers crossing event loops never reuse stale connections
+    # (except in-memory SQLite, which loses schema/data across NullPool connections).
+    return (
+        init_db(database_url).engine
+        if is_memory_sqlite
+        else init_db(database_url, poolclass=NullPool).engine
+    )
 
 
 def _supports_auto_db(*, engine: AsyncEngine | None, database_url: str | None) -> bool:

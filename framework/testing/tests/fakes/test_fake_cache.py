@@ -12,15 +12,19 @@ async def test_fake_cache_fixture_records_and_respects_clock(fake_cache: FakeCac
 
     assert await fake_cache.repo.get("k") is None
     fake_cache.assert_miss("k")
+    misses_before = len(fake_cache.misses)
 
     await fake_cache.repo.put("k", {"n": 1}, ttl=10)
     fake_cache.assert_put("k")
     await fake_cache.assert_has("k")
+    assert fake_cache.hits == []
+    assert len(fake_cache.misses) == misses_before
     assert await fake_cache.repo.get("k") == {"n": 1}
     fake_cache.assert_hit("k")
 
     clock.advance(seconds=11)
     await fake_cache.assert_missing("k")
+    assert len(fake_cache.misses) == misses_before
     await fake_cache.repo.forget("k")
     assert fake_cache.forgets
     await fake_cache.drain()

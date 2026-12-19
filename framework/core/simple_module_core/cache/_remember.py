@@ -26,6 +26,44 @@ from simple_module_core.runtime.leases import lease
 from simple_module_core.runtime.singleflight import MAX_FILL_ATTEMPTS
 
 
+async def fill_with_epoch_retry(
+    *,
+    runtime: RepoRuntime,
+    full_key: str,
+    ttl_s: float,
+    stale_ttl_s: float | None = None,
+    read_existing: Callable[[], Awaitable[tuple[bool, Any]]],
+    factory: Callable[[], Awaitable[Any] | Any],
+    as_type: Any = None,
+) -> Any:
+    """Compute, validate, and store *full_key* unless invalidated mid-fill, retrying on races."""
+    store, tracker = runtime.store, runtime.tracker
+    for attempt in range(MAX_FILL_ATTEMPTS):
+        started_epoch = tracker.begin(full_key)
+        try:
+            hit, cached = await read_existing()
+            if hit:
+                return cached
+            if not tracker.is_valid(full_key, started_epoch) and attempt + 1 < MAX_FILL_ATTEMPTS:
+                continue
+            value = await invoke_factory(factory)
+            validated, raw = encode_validated(value, as_type=as_type)
+            async with tracker.publish_guard(full_key):
+                if tracker.is_valid(full_key, started_epoch):
+                    if stale_ttl_s is None:
+                        await store.put_entry(full_key, raw, ttl_s)
+                    else:
+                        await store.put_entry(full_key, raw, ttl_s, stale_ttl=stale_ttl_s)
+                    tracker.bump_key(full_key)
+                    invalidate_memo_keys(runtime.memo_targets, full_key)
+                    return validated
+            if attempt + 1 >= MAX_FILL_ATTEMPTS:
+                return validated
+        finally:
+            tracker.end(full_key)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
 async def remember_value(
     *,
     runtime: RepoRuntime,
@@ -40,13 +78,10 @@ async def remember_value(
     read_entry: Callable[[str], Awaitable[StoredEntry | None]],
 ) -> Any:
     """Return a cached value or compute, validate, and store it unless invalidated mid-fill."""
-    store, tracker, memo_ns = runtime.store, runtime.tracker, runtime.memo_ns
+    store, memo_ns = runtime.store, runtime.memo_ns
     single_flight, _ = runtime.coordination()
     ttl_s = coerce_seconds(ttl)
     lock_s = coerce_seconds(lock_ttl, name="lock_ttl")
-
-    def invalidate_memo(fk: str) -> None:
-        invalidate_memo_keys(runtime.memo_targets, fk)
 
     async def _try_get(*, bypass_memo: bool) -> tuple[bool, Any]:
         gen_before = memo_gen_token(memo_ns, full_key) if (bypass_memo and memoized) else None
@@ -68,7 +103,7 @@ async def remember_value(
                 )
             return True, decoded
         except CacheDecodeError:
-            invalidate_memo(full_key)
+            invalidate_memo_keys(runtime.memo_targets, full_key)
             return False, None
 
     hit, cached = await _try_get(bypass_memo=False)
@@ -76,30 +111,14 @@ async def remember_value(
         return cached
 
     async def _compute() -> Any:
-        for attempt in range(MAX_FILL_ATTEMPTS):
-            started_epoch = tracker.begin(full_key)
-            try:
-                hit_inner, cached_inner = await _try_get(bypass_memo=True)
-                if hit_inner:
-                    return cached_inner
-                if (
-                    not tracker.is_valid(full_key, started_epoch)
-                    and attempt + 1 < MAX_FILL_ATTEMPTS
-                ):
-                    continue
-                value = await invoke_factory(factory)
-                validated, raw = encode_validated(value, as_type=as_type)
-                async with tracker.publish_guard(full_key):
-                    if tracker.is_valid(full_key, started_epoch):
-                        await store.put_entry(full_key, raw, ttl_s)
-                        tracker.bump_key(full_key)
-                        invalidate_memo(full_key)
-                        return validated
-                if attempt + 1 >= MAX_FILL_ATTEMPTS:
-                    return validated
-            finally:
-                tracker.end(full_key)
-        raise AssertionError("unreachable")  # pragma: no cover
+        return await fill_with_epoch_retry(
+            runtime=runtime,
+            full_key=full_key,
+            ttl_s=ttl_s,
+            read_existing=lambda: _try_get(bypass_memo=True),
+            factory=factory,
+            as_type=as_type,
+        )
 
     async def _guarded() -> Any:
         if not lock:
@@ -113,4 +132,4 @@ async def remember_value(
     return await _guarded()
 
 
-__all__ = ["remember_value"]
+__all__ = ["fill_with_epoch_retry", "remember_value"]

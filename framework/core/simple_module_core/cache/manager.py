@@ -12,6 +12,7 @@ from typing import Any
 
 from simple_module_core.access.tenancy import DEFAULT_TENANT_ID, TenancyMode
 from simple_module_core.cache._coord import (
+    LoopCoordination,
     RepoRuntime,
     drain_tracked_tasks,
 )
@@ -21,7 +22,6 @@ from simple_module_core.cache._memo import invalidate_memo_prefixes
 from simple_module_core.cache._memory import MemoryCacheStore
 from simple_module_core.cache._types import CacheStore
 from simple_module_core.cache.repository import CacheRepository
-from simple_module_core.runtime.singleflight import SingleFlight
 
 logger = logging.getLogger(__name__)
 _MANAGERS: set[weakref.ref[CacheManager]] = set()
@@ -50,7 +50,7 @@ class CacheManager:
         self.default_tenant_id = default_tenant_id
         self._pid = os.getpid()
         self._coord_lock = threading.Lock()
-        self._loop_coord: dict[tuple[str, int, int], tuple[SingleFlight, set[str]]] = {}
+        self._coord = LoopCoordination()
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._repos: dict[str, CacheRepository] = {}
         self._memo_links, self._store_trackers, self._synced_stores = build_store_links(
@@ -83,15 +83,9 @@ class CacheManager:
         if os.getpid() != self._pid:
             self._reset_forked()
 
-    def _coordination_for(self, target: str) -> tuple[SingleFlight, set[str]]:
+    def _coordination_for(self, target: str) -> tuple[Any, set[str]]:
         self._ensure_pid()
-        key = (target, os.getpid(), id(asyncio.get_running_loop()))
-        with self._coord_lock:
-            pair = self._loop_coord.get(key)
-            if pair is None:
-                pair = (SingleFlight(), set())
-                self._loop_coord[key] = pair
-            return pair
+        return self._coord.get(target)
 
     def _track_task(self, task: asyncio.Task[Any]) -> None:
         self._ensure_pid()
@@ -112,7 +106,7 @@ class CacheManager:
     def _reset_forked(self) -> None:
         self._pid = os.getpid()
         self._coord_lock = threading.Lock()
-        self._loop_coord.clear()
+        self._coord._reset_forked()
         self._bg_tasks.clear()
         for store in self._stores.values():
             reset = getattr(store, "_reset_forked", None)
