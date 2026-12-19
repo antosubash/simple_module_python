@@ -16,9 +16,9 @@ uv run smpy --version   # or -V
 
 | Command | What |
 |---|---|
-| `uv run smpy new <name>` | Scaffold a new app at `./<name>`. Interactive by default; pass `--yes` for defaults, `--preset minimal\|standard\|full`, `--with mod1,mod2` for extras, `--db sqlite\|postgres`, `--tenancy`, `--flat` (no `modules/` dir), `--no-cli` (omit `cli/` and `api_tokens`), `--cli-name <name>`. |
+| `smpy new <name>` | Scaffold a new app at `./<name>`. Interactive by default; pass `--yes` for defaults, `--preset minimal\|standard\|full`, `--with mod1,mod2` for extras, `--db sqlite\|postgres`, `--tenancy`, `--flat` (no `modules/` dir), `--no-cli` (omit `cli/` and `api_tokens`), `--cli-name <name>`. |
 | `uv run smpy create-module <name>` | Scaffold a module at `./simple_module_<name>` (or `--dest <path>`). Inside an app workspace, also wire it into the host, sync dependencies and generate frontend files. |
-| `uv run smpy create-host <name>` | Scaffold just a host project (no sample module). Useful when you want a minimal shell that consumes published modules. |
+| `smpy create-host <name>` | Scaffold just a host project (no sample module). Useful when you want a minimal shell that consumes published modules. |
 
 ### Installing modules
 
@@ -107,7 +107,7 @@ uv run smpy users create-admin --email admin@example.com
 
 ## Scaffolded-app Makefile
 
-`uv run smpy new` defaults to a **workspace** layout: the app root owns the uv and npm workspaces and the Makefile; the host lives in `host/`, with its frontend in `host/client_app/` and local modules under `modules/`. `uv run smpy new --flat` and `uv run smpy create-host` use a **flat** layout: the host is at the app root and its frontend is in `client_app/`.
+`smpy new` defaults to a **workspace** layout: the app root owns the uv and npm workspaces and the Makefile; the host lives in `host/`, with its frontend in `host/client_app/` and local modules under `modules/`. `smpy new --flat` and `smpy create-host` use a **flat** layout: the host is at the app root and its frontend is in `client_app/`.
 
 Run `make` from the app root in either layout. The current templates use `uv run smpy gen` for generation and `uv run smpy dev` to run API and Vite together:
 
@@ -148,7 +148,7 @@ The remaining targets have the same purpose in both layouts:
 | `make ci-cli-schema-fresh` | Re-export the bundled CLI schema and fail if its checksum changed (used in CI). |
 | `make kill` | Print stop guidance: Ctrl-C in the `uv run smpy dev` terminal, or send SIGTERM to its supervisor PID. No processes are searched for or killed by port/name. |
 
-If you included `background_tasks` in `uv run smpy new`, the scaffold appends `worker`, `beat`, and `worker-docker` targets that wrap the Celery commands — read your `Makefile` to see the exact invocations.
+If you included `background_tasks` in `smpy new`, the scaffold appends `worker`, `beat`, and `worker-docker` targets that wrap the Celery commands — read your `Makefile` to see the exact invocations.
 
 ## Routine ops without a target
 

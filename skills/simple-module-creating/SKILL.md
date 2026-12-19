@@ -34,7 +34,7 @@ module catalogs without rewriting installed npm packages. For a **standalone pub
 package** (its own repo, with CI + PyPI `publish.yml`), use
 `uv run smpy create-module orders`; pass `--standalone` to force the `.github/`
 workflows, then `uv sync` (or `pip install -e ./orders`) to install it into the
-host. Inside a `uv run smpy new` app, `uv run smpy create-module orders --dest modules/orders`
+host. Inside a `smpy new` app, `uv run smpy create-module orders --dest modules/orders`
 wires the workspace member into its host, syncs Python/npm dependencies and runs
 `uv run smpy gen`. Its next step is `uv run smpy migrations new orders -m "init"`,
 then `make migrate` and a dev restart; do not sync from inside the module.
