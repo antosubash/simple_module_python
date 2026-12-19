@@ -22,7 +22,7 @@ in the revision. Existing revisions are not rewritten (#813).
 ## Why centralized?
 
 - **Dependency ordering is global.** If `invoices` depends on `orders_order.id`, their migrations must order correctly. One shared Alembic history, with `down_revision` links between modules, enforces this.
-- **Autogenerate sees everything.** `host/migrations/env.py` delegates to `run_migrations(context)`, which calls `build_module_metadata()` to union every installed module's `MetaData`. Autogenerate diffs the DB against that union and writes one migration covering all changes.
+- **Autogenerate can run unscoped or per module.** `host/migrations/env.py` delegates to `run_migrations(context)`, which calls `build_module_metadata()` to union every installed module's `MetaData`. Unscoped `alembic revision --autogenerate` diffs the DB against that full union, while `smpy migrations new <module>` sets `SM_MIGRATION_TARGET_MODULE` so `run_migrations` scopes `include_object` to that module's tables when it owns any.
 - **Operators run one command.** `make migrate` is the only target. No "did you also run `orders/migrate`?" footgun.
 
 ## Module data upgrades in consuming hosts (#711)

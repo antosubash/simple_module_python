@@ -93,7 +93,12 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import en from "../orders/locales/en.json";
 
-configureI18n({ locale: "en", messages: { en: { orders: en } } });
+configureI18n({
+  locale: "en",
+  messages: {
+    "orders.browse.empty_title": en.browse.empty_title,
+  },
+});
 vi.mock("@inertiajs/react", () => ({
   Head: () => null,
   Link: ({ href, children }: { href: string; children: React.ReactNode }) => (

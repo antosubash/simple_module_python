@@ -81,9 +81,11 @@ make migrate
 ```
 
 `uv run smpy migrations new orders` selects `orders@head` when the label exists,
-or creates the module's first labelled root. Review the generated revision before
-applying it. Autogenerate compares every installed module's metadata; check for
-unrelated changes. A branch label does not isolate rollbacks: see
+or creates the module's first labelled root (adding `--depends-on <dep>@head`
+for existing `depends_on` branches). When the target module owns tables,
+autogenerate scopes `include_object` to that module's tables; otherwise it
+compares all installed metadata. Review the generated revision before applying
+it. A branch label does not isolate rollbacks: see
 [Removing one module's schema](/database/migrations#removing-one-modules-schema).
 
 ## 7. Hit the module
@@ -92,7 +94,7 @@ Restart `make dev` (modules are discovered at start-up). The reload `make dev` d
 
 ```bash
 curl -i http://localhost:8000/api/orders/
-# → 401 {"detail":"Not authenticated"}
+# → 401 {"detail":"Authentication required"}
 ```
 
 The scaffold guards every route with the module's `orders.*` permissions, so an anonymous request is refused. Sign in as the admin and visit `http://localhost:8000/orders/` — you see the `Browse` page with an empty list and a "Create" button. The sidebar menu now includes an **Orders** entry (registered via `register_menu_items`).

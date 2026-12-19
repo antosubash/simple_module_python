@@ -54,7 +54,7 @@ class Order(Base, AuditMixin, SoftDeleteMixin, table=True):  # ty: ignore[unsupp
 - Do **not** put `from __future__ import annotations` in `models.py` when declaring SQLModel `Relationship` fields with string forward references (`list["OrderLine"]`) — stringified annotations prevent SQLAlchemy from resolving the target class during mapper configuration.
 - `# ty: ignore[unsupported-base]` silences ty's false positive on the dynamic `Base` returned by `create_module_base(...)`.
 - `AuditMixin` adds `created_at`, `updated_at`, `created_by`, `updated_by` — populated automatically from the request user.
-- `SoftDeleteMixin` (optional — not included in the initial `create-module` scaffold; add it alongside `AuditMixin` when you want soft deletes, and generate/apply a follow-up migration if you already migrated in Quickstart) replaces `DELETE` with `is_deleted=true`. `SELECT` queries filter them out by default; pass `execution_options(include_deleted=True)` to bypass.
+- `SoftDeleteMixin` (optional — not included in the initial `create-module` scaffold; add it alongside `AuditMixin` when you want soft deletes. If you already migrated in Quickstart, generate a follow-up migration and add `server_default=sa.false()` — or backfill existing rows before enforcing `NOT NULL` — on the non-nullable `is_deleted` column) replaces `DELETE` with `is_deleted=true`. `SELECT` queries filter them out by default; pass `execution_options(include_deleted=True)` to bypass.
 - `__tablename__` must be prefixed with the module name (`TABLE_ORDER = "orders_order"` in `orders/core/constants.py`) so it doesn't collide with other modules' tables — every module shares the host's single schema on both Postgres and SQLite.
 
 ## 3. Update the DTOs
@@ -130,7 +130,7 @@ uv run smpy migrations new orders -m "add orders tables"
 
 Open `host/migrations/versions/XXXX_add_orders_tables.py` and eyeball it (the CLI resolves the host config and keeps the app root as its working directory):
 
-- It should create the `orders_order` table.
+- On an initial migration it creates the `orders_order` table; on a follow-up migration (for example after adding `SoftDeleteMixin` to a populated table) verify any new `NOT NULL` columns such as `is_deleted` carry `server_default=sa.false()` or an explicit backfill.
 - The command creates a first root labelled `orders` (`down_revision = None`, automatically adding `--depends-on` for any existing branch labels named in `ModuleMeta.depends_on`), or selects `orders@head` for later revisions. It also scopes autogenerate to the target module's tables when that module owns tables (for CLI versions with `SM_MIGRATION_TARGET_MODULE` scoping). The label does not isolate rollbacks when revisions share ancestors or dependent branches: `alembic downgrade orders@base` unwinds `orders` along with any dependent revisions and shared ancestry beneath it. See [Removing one module's schema](/database/migrations#removing-one-modules-schema).
 
 Apply:
@@ -294,7 +294,7 @@ class OrdersModule(ModuleBase):
 The scaffold creates both `orders/web/endpoints/api.py` (REST JSON API under `/api/orders`) and `orders/web/endpoints/views.py` (Inertia pages and form actions under `/orders`), using trailing slashes (`"/"`) on collection routes and `HTTPException(status_code=404, ...)` when a service returns `None`:
 
 ```python
-# modules/orders/orders/web/endpoints/api.py
+# modules/orders/orders/web/endpoints/api.py (excerpt — keep the scaffold's PUT /{item_id} and DELETE /{item_id} handlers too)
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
