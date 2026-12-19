@@ -8,7 +8,7 @@ import os
 import threading
 import weakref
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from simple_module_core.access.tenancy import DEFAULT_TENANT_ID, TenancyMode
 from simple_module_core.cache._coord import (
@@ -22,6 +22,9 @@ from simple_module_core.cache._memo import invalidate_memo_prefixes
 from simple_module_core.cache._memory import MemoryCacheStore
 from simple_module_core.cache._types import CacheStore
 from simple_module_core.cache.repository import CacheRepository
+
+if TYPE_CHECKING:
+    from simple_module_core.runtime.singleflight import SingleFlight
 
 logger = logging.getLogger(__name__)
 _MANAGERS: set[weakref.ref[CacheManager]] = set()
@@ -83,7 +86,7 @@ class CacheManager:
         if os.getpid() != self._pid:
             self._reset_forked()
 
-    def _coordination_for(self, target: str) -> tuple[Any, set[str]]:
+    def _coordination_for(self, target: str) -> tuple[SingleFlight, set[str]]:
         self._ensure_pid()
         return self._coord.get(target)
 

@@ -11,13 +11,16 @@ from collections import deque
 from collections.abc import AsyncGenerator, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from simple_module_core.cache._coord_locks import (
     CrossLoopLock,
     await_cross_loop_future,
     register_fork_reset,
 )
+
+if TYPE_CHECKING:
+    from simple_module_core.runtime.singleflight import SingleFlight
 
 
 @dataclass(slots=True)
@@ -179,7 +182,7 @@ class LoopCoordination:
         self._pid = os.getpid()
         self._lock = threading.Lock()
         self._loops: weakref.WeakKeyDictionary[
-            asyncio.AbstractEventLoop, dict[str, tuple[Any, set[str]]]
+            asyncio.AbstractEventLoop, dict[str, tuple[SingleFlight, set[str]]]
         ] = weakref.WeakKeyDictionary()
         register_fork_reset(self)
 
@@ -188,7 +191,7 @@ class LoopCoordination:
         self._lock = threading.Lock()
         self._loops = weakref.WeakKeyDictionary()
 
-    def get(self, target: str = "") -> tuple[Any, set[str]]:
+    def get(self, target: str = "") -> tuple[SingleFlight, set[str]]:
         if os.getpid() != self._pid:
             self._reset_forked()
         loop = asyncio.get_running_loop()
@@ -225,7 +228,7 @@ class RepoRuntime:
         if not self.memo_targets:
             self.memo_targets = (self.memo_ns,)
 
-    def coordination(self) -> tuple[Any, set[str]]:
+    def coordination(self) -> tuple[SingleFlight, set[str]]:
         return self.coord_fn() if self.coord_fn is not None else self._coord.get()
 
     def spawn_task(self, task: asyncio.Task[Any]) -> None:

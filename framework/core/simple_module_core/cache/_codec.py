@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from collections import OrderedDict
 from datetime import date, datetime, time, timedelta
@@ -12,6 +13,7 @@ from uuid import UUID
 
 from pydantic import TypeAdapter, ValidationError
 
+from simple_module_core.cache._coord_locks import register_fork_reset
 from simple_module_core.cache._types import (
     MAX_SAFE_COUNTER,
     MIN_SAFE_COUNTER,
@@ -35,12 +37,12 @@ class _IdentityTypeKey:
 
 
 def type_cache_key(tp: Any) -> Any:
-    """Return an order-preserving, hashable cache key for *tp*."""
+    """Return an order- and alias-preserving, hashable cache key for *tp*."""
     origin = get_origin(tp)
     if origin is None:
         key: Any = (type(tp), tp) if isinstance(tp, (bool, int, float, str)) else tp
     else:
-        key = (origin, tuple(type_cache_key(arg) for arg in get_args(tp)))
+        key = (type(tp), origin, tuple(type_cache_key(arg) for arg in get_args(tp)))
     try:
         hash(key)
     except TypeError:
@@ -48,27 +50,49 @@ def type_cache_key(tp: Any) -> Any:
     return key
 
 
-_ADAPTER_LOCK = threading.Lock()
-_ADAPTER_CACHE: OrderedDict[Any, TypeAdapter[Any]] = OrderedDict()
+class _AdapterCache:
+    """Fork-safe bounded cache of Pydantic ``TypeAdapter`` instances."""
+
+    def __init__(self, maxsize: int = 256) -> None:
+        self._maxsize = maxsize
+        self._pid = os.getpid()
+        self._lock = threading.Lock()
+        self._cache: OrderedDict[Any, TypeAdapter[Any]] = OrderedDict()
+        register_fork_reset(self)
+
+    def _reset_forked(self) -> None:
+        self._pid = os.getpid()
+        self._lock = threading.Lock()
+        self._cache = OrderedDict()
+
+    def get(self, tp: Any) -> TypeAdapter[Any]:
+        if os.getpid() != self._pid:
+            self._reset_forked()
+        key = type_cache_key(tp)
+        with self._lock:
+            cached = self._cache.get(key)
+            if cached is not None:
+                self._cache.move_to_end(key)
+                return cached
+        adapter = TypeAdapter(tp)
+        if os.getpid() != self._pid:
+            self._reset_forked()
+        with self._lock:
+            existing = self._cache.get(key)
+            if existing is not None:
+                self._cache.move_to_end(key)
+                return existing
+            self._cache[key] = adapter
+            if len(self._cache) > self._maxsize:
+                self._cache.popitem(last=False)
+        return adapter
+
+
+_ADAPTER_CACHE = _AdapterCache()
 
 
 def _adapter(tp: Any) -> TypeAdapter[Any]:
-    key = type_cache_key(tp)
-    with _ADAPTER_LOCK:
-        cached = _ADAPTER_CACHE.get(key)
-        if cached is not None:
-            _ADAPTER_CACHE.move_to_end(key)
-            return cached
-    adapter = TypeAdapter(tp)
-    with _ADAPTER_LOCK:
-        existing = _ADAPTER_CACHE.get(key)
-        if existing is not None:
-            _ADAPTER_CACHE.move_to_end(key)
-            return existing
-        _ADAPTER_CACHE[key] = adapter
-        if len(_ADAPTER_CACHE) > 256:
-            _ADAPTER_CACHE.popitem(last=False)
-    return adapter
+    return _ADAPTER_CACHE.get(tp)
 
 
 def _json_default(value: Any) -> Any:

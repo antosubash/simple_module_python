@@ -17,7 +17,7 @@ from simple_module_core.runtime.schedule import ScheduleContext, ScheduledJob
 from simple_module_db.engine.cache import DbCacheStore
 from simple_module_db.engine.provider import DatabaseProvider, detect_provider
 from sqlalchemy.ext.asyncio import AsyncEngine
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import NullPool, StaticPool
 
 from simple_module_hosting.caching._redis import RedisCacheStore
 
@@ -34,12 +34,9 @@ def _build_engine_from_url(database_url: str) -> AsyncEngine:
     is_file, _, _ = _sqlite_url_flags(database_url)
     is_memory_sqlite = detect_provider(database_url) == DatabaseProvider.SQLITE and not is_file
     # Pool-less engine so Celery workers crossing event loops never reuse stale connections
-    # (except in-memory SQLite, which loses schema/data across NullPool connections).
-    return (
-        init_db(database_url).engine
-        if is_memory_sqlite
-        else init_db(database_url, poolclass=NullPool).engine
-    )
+    # (except in-memory SQLite, which keeps shared state only under StaticPool).
+    pool_cls = StaticPool if is_memory_sqlite else NullPool
+    return init_db(database_url, poolclass=pool_cls).engine
 
 
 def _supports_auto_db(*, engine: AsyncEngine | None, database_url: str | None) -> bool:

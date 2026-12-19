@@ -187,10 +187,17 @@ async def test_process_bound_invalidation_tracks_later_configure_cache() -> None
         configure_cache(None)
 
 
-async def test_build_cache_manager_database_url_memory_sqlite_roundtrip() -> None:
+@pytest.mark.parametrize(
+    "database_url",
+    [
+        "sqlite+aiosqlite:///:memory:",
+        "sqlite+aiosqlite:///file::memory:?cache=shared&uri=true",
+    ],
+)
+async def test_build_cache_manager_database_url_memory_sqlite_roundtrip(database_url: str) -> None:
     from simple_module_hosting.caching.builder import build_cache_manager
 
-    mgr = build_cache_manager(store="database", database_url="sqlite+aiosqlite:///:memory:")
+    mgr = build_cache_manager(store="database", database_url=database_url)
     try:
         await mgr.default().platform().put("mem", {"ok": True}, ttl=30)
         assert await mgr.default().platform().get("mem") == {"ok": True}
