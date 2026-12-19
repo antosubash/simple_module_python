@@ -118,3 +118,14 @@ async def test_postgres_backoff_cutoff_under_delayed_stamp_quarantines_ambiguous
     assert await mgr1.default().platform().get("delay") is None
     await mgr2.default().platform().put("delay", "after-recovery", 60)
     assert await mgr1.default().platform().get("delay") == "after-recovery"
+
+
+@pytest.mark.postgres
+async def test_postgres_many_entries_handles_over_32767_keys(db_state) -> None:
+    async with db_state.engine.begin() as conn:
+        await conn.run_sync(lambda sync: CacheRow.__table__.create(sync, checkfirst=True))
+    pg = DbCacheStore(db_state.engine, prune_interval=None)
+    await pg.put_entry("p:present", '"ok"', ttl=60)
+    keys = ["p:present"] + [f"p:miss:{i}" for i in range(33_000)]
+    res = await pg.many_entries(keys)
+    assert list(res) == ["p:present"] and res["p:present"].raw == '"ok"'

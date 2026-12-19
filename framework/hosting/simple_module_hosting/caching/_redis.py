@@ -57,8 +57,8 @@ class RedisCacheStore:
     def _is_after_or_equal_locked(self, entry_stamp: int | None, watermark: int) -> bool:
         if entry_stamp is None:
             return False
-        e_ep, e_g, e_s = _scripts.unpack_stamp(entry_stamp)
-        w_ep, w_g, w_s = _scripts.unpack_stamp(watermark)
+        e_ep, e_g, e_s = _codec.unpack_stamp(entry_stamp)
+        w_ep, w_g, w_s = _codec.unpack_stamp(watermark)
         if e_ep == w_ep:
             return (e_g, e_s) >= (w_g, w_s)
         e_rank, w_rank = self._epoch_order.get(e_ep), self._epoch_order.get(w_ep)
@@ -72,9 +72,7 @@ class RedisCacheStore:
         self, ep: Any, gen: Any, wt: Any, *, raise_on_fail: bool = False
     ) -> int:
         ep_int = int(_codec.decode_text(ep))
-        stamp = _scripts.pack_stamp(
-            ep_int, int(_codec.decode_text(gen)), int(_codec.decode_text(wt))
-        )
+        stamp = _codec.pack_stamp(ep_int, int(_codec.decode_text(gen)), int(_codec.decode_text(wt)))
         while True:
             with self._state_lock:
                 if self._active_ep is None:
@@ -111,7 +109,7 @@ class RedisCacheStore:
                 lambda r: r.eval(_scripts._SEQ_NEXT, 2, self._seq_key, self._seq_key)
             )
             stamp = await self._record_parts(res[0], res[1], res[2], raise_on_fail=True)
-            ep = _scripts.unpack_stamp(stamp)[0]
+            ep = _codec.unpack_stamp(stamp)[0]
             with self._state_lock:
                 if ep in self._epoch_order:
                     return stamp
@@ -119,12 +117,12 @@ class RedisCacheStore:
 
     @staticmethod
     def same_epoch(a: int, b: int) -> bool:
-        return _scripts.unpack_stamp(a)[0] == _scripts.unpack_stamp(b)[0]
+        return _codec.unpack_stamp(a)[0] == _codec.unpack_stamp(b)[0]
 
     def backoff_write_stamp(self, last_stamp: int | None, elapsed_us: int) -> int | None:
         """Advance past the last observed Redis write without overtaking newer writes."""
         del elapsed_us
-        return None if last_stamp is None else _scripts.next_backoff_stamp(last_stamp)
+        return None if last_stamp is None else _codec.next_backoff_stamp(last_stamp)
 
     def is_stamp_after_or_equal(self, entry_stamp: int | None, watermark: int) -> bool:
         with self._state_lock:
@@ -133,7 +131,7 @@ class RedisCacheStore:
     async def refresh_epoch_for_stamp(self, entry_stamp: int | None) -> None:
         if entry_stamp is None:
             return
-        ep, _, _ = _scripts.unpack_stamp(entry_stamp)
+        ep, _, _ = _codec.unpack_stamp(entry_stamp)
         with self._state_lock:
             unknown = ep not in self._epoch_order and ep not in self._checked_epochs
         if unknown:
@@ -258,7 +256,7 @@ class RedisCacheStore:
             return _codec.check_forget_status(res, cut_ep, self._epoch_order)
 
     async def forget_if_stale_checked(self, key: str, before_stamp: int) -> tuple[bool, bool]:
-        cut_ep, cut_gen, cut_seq = _scripts.unpack_stamp(before_stamp)
+        cut_ep, cut_gen, cut_seq = _codec.unpack_stamp(before_stamp)
         res = await self._call(
             lambda r: r.eval(
                 _scripts._FORGET_BEFORE_CHECKED, 1, self._rkey(key), str(cut_ep), cut_gen, cut_seq

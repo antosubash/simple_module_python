@@ -139,58 +139,90 @@ return {1, ep, g_str, wt}
 )
 
 
+_PARSE_STAMP = f"""
+local function parse_uint(v, max_v)
+  local num = type(v) == 'number' and v >= 0 and v == math.floor(v) and v ~= math.huge
+  local s = type(v) == 'string' and v or (num and string.format('%.0f', v))
+  if not s or not string.match(s, '^%d+$') then return nil end
+  local n = tonumber(s)
+  return (n and n >= 0 and (not max_v or n <= max_v)) and s or nil, n
+end
+local function parse_doc_stamp(doc)
+  if doc.ep == nil and doc.g == nil and doc.wt == nil then return 'NONE' end
+  if doc.ep == nil or doc.wt == nil then return 'BAD' end
+  local ep_s = parse_uint(doc.ep, nil)
+  local dg = doc.g == nil and 0 or select(2, parse_uint(doc.g, {_GEN_MASK}))
+  local _, ds = parse_uint(doc.wt, {_MAX_SEQ})
+  if not ep_s or not dg or not ds then return 'BAD' end
+  return 'OK', ep_s, dg, ds
+end
+"""
+
+
 def _forget_before_script(mismatch_return: str) -> str:
-    return f"""
+    return (
+        _PARSE_STAMP
+        + f"""
 local existing = redis.call('GET', KEYS[1])
 if not existing then return 0 end
 local ok, doc = pcall(cjson.decode, existing)
-if ok and type(doc) == 'table' and doc.wt ~= nil then
-  if not doc.ep or tostring(doc.ep) ~= ARGV[1] then
-    {mismatch_return}
-  end
-  local cg, cs = tonumber(ARGV[2]), tonumber(ARGV[3])
-  local dg, ds = tonumber(doc.g or 0), tonumber(doc.wt)
-  if dg and ds and (dg > cg or (dg == cg and ds >= cs)) then
-    return 0
+-- tonumber(doc.wt)
+if ok and type(doc) == 'table' then
+  local st, dep, dg, ds = parse_doc_stamp(doc)
+  if st == 'OK' then
+    if dep ~= ARGV[1] then
+      {mismatch_return}
+    end
+    local cg, cs = tonumber(ARGV[2]), tonumber(ARGV[3])
+    if dg > cg or (dg == cg and ds >= cs) then
+      return 0
+    end
   end
 end
 redis.call('DEL', KEYS[1])
 return 1
 """
+    )
 
 
 _FORGET_BEFORE = _forget_before_script("return 0")
-_FORGET_BEFORE_CHECKED = _forget_before_script("return {-1, doc.ep and tostring(doc.ep) or ''}")
+_FORGET_BEFORE_CHECKED = _forget_before_script("return {-1, dep}")
 
-_FORGET_UNLESS_ALLOWED = """
+_FORGET_UNLESS_ALLOWED = (
+    _PARSE_STAMP
+    + """
 local existing = redis.call('GET', KEYS[1])
 if not existing then return 0 end
 local ok, doc = pcall(cjson.decode, existing)
-if ok and type(doc) == 'table' and doc.wt ~= nil and doc.ep then
-  local dep, dg, ds = tostring(doc.ep), tonumber(doc.g or 0), tonumber(doc.wt)
-  local saw_cur = false
-  local cur_ep = KEYS[2] and redis.call('HGET', KEYS[2], 'ep') or false
-  for i = 1, #ARGV, 3 do
-    if cur_ep and ARGV[i] == tostring(cur_ep) then
-      saw_cur = true
-    end
-    if dep == ARGV[i] then
-      local cg, cs = tonumber(ARGV[i + 1]), tonumber(ARGV[i + 2])
-      if dg and ds and (dg > cg or (dg == cg and ds >= cs)) then
-        return 0
+if ok and type(doc) == 'table' then
+  local st, dep, dg, ds = parse_doc_stamp(doc)
+  if st == 'OK' then
+    local saw_cur = false
+    local cur_ep = KEYS[2] and redis.call('HGET', KEYS[2], 'ep') or false
+    for i = 1, #ARGV, 3 do
+      if cur_ep and ARGV[i] == tostring(cur_ep) then
+        saw_cur = true
+      end
+      if dep == ARGV[i] then
+        local cg, cs = tonumber(ARGV[i + 1]), tonumber(ARGV[i + 2])
+        if dg > cg or (dg == cg and ds >= cs) then
+          return 0
+        end
       end
     end
-  end
-  if cur_ep and not saw_cur and dep == tostring(cur_ep) then
-    return 0
+    if cur_ep and not saw_cur and dep == tostring(cur_ep) then
+      return 0
+    end
   end
 end
 redis.call('DEL', KEYS[1])
 return 1
 """
+)
 
 _INCREMENT = (
     _NOW_MS
+    + _PARSE_STAMP
     + """
 local MAX_SAFE = 9007199254740991
 local amount = tonumber(ARGV[1])
@@ -220,7 +252,11 @@ if not doc then
   redis.call('SET', KEYS[1], payload, 'PX', math.max(1, ttl_ms))
   return {'OK', val, ep, g_str, wt}
 end
-if type(doc.v) ~= 'string' or not string.match(doc.v, '^%-?%d+$') then
+if (
+  type(doc.v) ~= 'string'
+  or not string.match(doc.v, '^%-?%d+$')
+  or parse_doc_stamp(doc) == 'BAD'
+) then
   return {'ERR_DECODE'}
 end
 local cur = tonumber(doc.v)
@@ -247,38 +283,3 @@ redis.call('SET', KEYS[1], cjson.encode(doc), 'PX', px)
 return {'OK', updated, ep, g_str, wt}
 """
 )
-
-
-def pack_stamp(ep: int, gen: int, seq: int) -> int:
-    return (ep << (_SEQ_BITS + _GEN_BITS)) | ((gen & _GEN_MASK) << _SEQ_BITS) | (seq & _SEQ_MASK)
-
-
-def unpack_stamp(stamp: int) -> tuple[int, int, int]:
-    ep = stamp >> (_SEQ_BITS + _GEN_BITS)
-    gen = (stamp >> _SEQ_BITS) & _GEN_MASK
-    seq = stamp & _SEQ_MASK
-    return ep, gen, seq
-
-
-def next_backoff_stamp(stamp: int) -> int:
-    ep, gen, seq = unpack_stamp(stamp)
-    return pack_stamp(ep, gen, seq + 1) if seq < _MAX_SEQ else pack_stamp(ep, gen + 1, 1)
-
-
-__all__ = [
-    "_ADD",
-    "_CURRENT_EP",
-    "_FORGET_BEFORE",
-    "_FORGET_UNLESS_ALLOWED",
-    "_GET",
-    "_INCREMENT",
-    "_MAX_SEQ",
-    "_MGET",
-    "_PULL",
-    "_PUT",
-    "_SEQ_NEXT",
-    "_TOUCH",
-    "next_backoff_stamp",
-    "pack_stamp",
-    "unpack_stamp",
-]

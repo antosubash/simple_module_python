@@ -77,7 +77,7 @@ def check_counter_range(value: int) -> int:
         raise TypeError(f"Counter value must be an int, got {type(value).__name__}")
     if value < MIN_SAFE_COUNTER or value > MAX_SAFE_COUNTER:
         raise OverflowError(
-            f"Cache counter value {value} exceeds exact 53-bit signed range "
+            f"Cache counter value ({value.bit_length()} bits) exceeds exact 53-bit signed range "
             f"[{MIN_SAFE_COUNTER}, {MAX_SAFE_COUNTER}]"
         )
     return value

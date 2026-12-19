@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import datetime
 from typing import Any, Final
 
-from sqlalchemy import event, func, or_
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from simple_module_core.cache._types import StoredEntry
+from sqlalchemy import event, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool, StaticPool
 
 from simple_module_db.engine.session import _sqlite_url_flags
@@ -74,4 +77,31 @@ def stale_stamp_pred(table: Any, before_stamp: int) -> Any:
     return or_(table.c.written_at.is_(None), table.c.written_at < before_stamp)
 
 
-__all__ = ["is_in_memory_sqlite", "prefix_pred", "resolve_cache_engine", "stale_stamp_pred"]
+async def fetch_many_rows(
+    conn: AsyncConnection,
+    table: Any,
+    keys: Sequence[str],
+    now: datetime,
+    mono: float | None,
+    *,
+    alive_filter_fn: Any,
+    row_to_entry_fn: Any,
+) -> dict[str, StoredEntry]:
+    out: dict[str, StoredEntry] = {}
+    for idx in range(0, len(keys), 5000):
+        chunk = list(keys[idx : idx + 5000])
+        stmt = select(
+            table.c.key, table.c.value, table.c.expires_at, table.c.stale_until, table.c.written_at
+        ).where(table.c.key.in_(chunk), alive_filter_fn(table, now))
+        for row in (await conn.execute(stmt)).all():
+            out[row.key] = row_to_entry_fn(row, observed_at=now, observed_mono=mono)
+    return out
+
+
+__all__ = [
+    "fetch_many_rows",
+    "is_in_memory_sqlite",
+    "prefix_pred",
+    "resolve_cache_engine",
+    "stale_stamp_pred",
+]

@@ -62,6 +62,8 @@ def test_codec_roundtrips_json_types_and_rejects_mismatch() -> None:
         encode_validated("not-an-int", as_type=int)
     with pytest.raises(OverflowError):
         check_counter_range(MAX_SAFE_COUNTER + 1)
+    with pytest.raises(OverflowError):
+        check_counter_range(10**5000)
     deep_json = ("[" * 10000) + "1" + ("]" * 10000)
     with pytest.raises(CacheDecodeError):
         decode_value(deep_json)

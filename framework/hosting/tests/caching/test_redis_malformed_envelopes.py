@@ -83,3 +83,18 @@ async def test_redis_forget_deletes_corrupt_entry_and_broadcasts_to_secondary() 
     assert await fo.forget("p:k") is True
     assert "sm:cache:p:k" not in fake.data
     assert await mem.get_entry("p:k") is None
+
+
+def test_redis_lua_scripts_include_ascii_and_range_stamp_validation() -> None:
+    from simple_module_hosting.caching import _redis_scripts
+
+    for script in (
+        _redis_scripts._FORGET_BEFORE,
+        _redis_scripts._FORGET_BEFORE_CHECKED,
+        _redis_scripts._FORGET_UNLESS_ALLOWED,
+        _redis_scripts._INCREMENT,
+    ):
+        assert "parse_doc_stamp" in script
+        assert "^%d+$" in script
+        assert str(_MAX_SEQ) in script
+    assert "parse_doc_stamp(doc) == 'BAD'" in _redis_scripts._INCREMENT

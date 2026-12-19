@@ -178,13 +178,15 @@ class DbCacheStore:
         if not keys:
             return {}
         async with self._tx() as (conn, now, mono):
-            stmt = select(
-                _T.c.key, _T.c.value, _T.c.expires_at, _T.c.stale_until, _T.c.written_at
-            ).where(_T.c.key.in_(list(keys)), _sql.alive_filter(_T, now))
-            rows = (await conn.execute(stmt)).all()
-            return {
-                row.key: _sql.row_to_entry(row, observed_at=now, observed_mono=mono) for row in rows
-            }
+            return await _eng.fetch_many_rows(
+                conn,
+                _T,
+                keys,
+                now,
+                mono,
+                alive_filter_fn=_sql.alive_filter,
+                row_to_entry_fn=_sql.row_to_entry,
+            )
 
     async def put_many_entries(self, items: Mapping[str, str], ttl: float) -> None:
         if not items:

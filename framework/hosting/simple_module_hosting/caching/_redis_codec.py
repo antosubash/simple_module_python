@@ -95,7 +95,7 @@ def decode_envelope(
             0 if g_raw is None else g_raw, field="g", max_value=_scripts._GEN_MASK
         )
         wt = _parse_stamp_int(wt_raw, field="wt", max_value=_scripts._MAX_SEQ)
-        write_stamp = _scripts.pack_stamp(ep, gen, wt)
+        write_stamp = pack_stamp(ep, gen, wt)
     return StoredEntry(
         raw=doc["v"],
         expires_at=expires_at,
@@ -195,7 +195,7 @@ async def scan_forget_checked(
     before_stamp: int,
     check_fn: Any,
 ) -> tuple[int, bool]:
-    cut_ep, cut_gen, cut_seq = _scripts.unpack_stamp(before_stamp)
+    cut_ep, cut_gen, cut_seq = unpack_stamp(before_stamp)
     unresolved = False
 
     async def _on_batch(r: Any, batch: Sequence[Any]) -> int:
@@ -217,7 +217,7 @@ def build_allowed_args(
     args: list[str | int] = []
     min_rank: int | None = None
     for wm in watermarks:
-        w_ep, w_g, w_s = _scripts.unpack_stamp(wm)
+        w_ep, w_g, w_s = unpack_stamp(wm)
         args.extend((str(w_ep), w_g, w_s))
         if (r := epoch_order.get(w_ep)) is not None:
             min_rank = r if min_rank is None else max(min_rank, r)
@@ -226,6 +226,26 @@ def build_allowed_args(
             if rank > min_rank:
                 args.extend((str(ep), 0, 0))
     return args
+
+
+def pack_stamp(ep: int, gen: int, seq: int) -> int:
+    s_bits, g_bits = _scripts._SEQ_BITS, _scripts._GEN_BITS
+    return (
+        (ep << (s_bits + g_bits))
+        | ((gen & _scripts._GEN_MASK) << s_bits)
+        | (seq & _scripts._SEQ_MASK)
+    )
+
+
+def unpack_stamp(stamp: int) -> tuple[int, int, int]:
+    ep = stamp >> (_scripts._SEQ_BITS + _scripts._GEN_BITS)
+    gen = (stamp >> _scripts._SEQ_BITS) & _scripts._GEN_MASK
+    return ep, gen, stamp & _scripts._SEQ_MASK
+
+
+def next_backoff_stamp(stamp: int) -> int:
+    ep, gen, seq = unpack_stamp(stamp)
+    return pack_stamp(ep, gen, seq + 1) if seq < _scripts._MAX_SEQ else pack_stamp(ep, gen + 1, 1)
 
 
 __all__ = [
@@ -238,8 +258,11 @@ __all__ = [
     "escape_glob",
     "fetch_many_entries",
     "ms",
+    "next_backoff_stamp",
+    "pack_stamp",
     "redis_unavailable_types",
     "scan_delete",
     "scan_forget_checked",
     "ts_from_ms",
+    "unpack_stamp",
 ]
