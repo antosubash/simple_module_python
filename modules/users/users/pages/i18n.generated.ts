@@ -68,6 +68,7 @@ export const keys = {
       roles_not_held: 'users.admin_errors.roles_not_held',
     },
     audit: {
+      role: 'users.audit.role',
       user: 'users.audit.user',
     },
     common: {
@@ -730,6 +731,7 @@ type ModuleTranslationResources = {
   readonly 'users.admin_errors.not_found': '';
   readonly 'users.admin_errors.own_account': '';
   readonly 'users.admin_errors.roles_not_held': '';
+  readonly 'users.audit.role': '';
   readonly 'users.audit.user': '';
   readonly 'users.common.back_to_sign_in': '';
   readonly 'users.common.back_to_users': '';

@@ -194,3 +194,34 @@ class TestForModel:
         link = AuditLink.for_model(Widget, url_template="")
         assert link.entity_type == "Widget"
         assert link.table_name == "widgets_widget"
+
+
+class TestAttachUrlTemplate:
+    def test_attaches_url_to_existing_unlinked_entry(self) -> None:
+        reg = AuditLinkRegistry()
+        reg.register(AuditLink(entity_type="Role", url_template="", table_name="users_role"))
+
+        reg.attach_url_template("Role", "/admin/permissions/roles/{id}/edit")
+
+        link = reg.get("Role")
+        assert link is not None
+        assert link.url_for("abc") == "/admin/permissions/roles/abc/edit"
+        assert link.table_name == "users_role"
+
+    def test_noop_when_entity_type_is_unregistered(self) -> None:
+        reg = AuditLinkRegistry()
+        reg.attach_url_template("Role", "/admin/permissions/roles/{id}/edit")
+        assert reg.get("Role") is None
+
+    def test_rejects_conflicting_url_template(self) -> None:
+        reg = AuditLinkRegistry()
+        reg.register(AuditLink(entity_type="Role", url_template="/a/{id}"))
+        reg.attach_url_template("Role", "/a/{id}")
+        with pytest.raises(ValueError, match="Two modules claim audit links"):
+            reg.attach_url_template("Role", "/b/{id}")
+
+    def test_rejects_template_without_id_placeholder(self) -> None:
+        reg = AuditLinkRegistry()
+        reg.register(AuditLink(entity_type="Role", url_template=""))
+        with pytest.raises(ValueError, match="contains no"):
+            reg.attach_url_template("Role", "/admin/permissions/roles")

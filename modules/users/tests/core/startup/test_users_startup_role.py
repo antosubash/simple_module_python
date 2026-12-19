@@ -81,3 +81,60 @@ async def test_startup_ensures_signup_role_without_overwriting_existing_role(
                 .all()
             )
             assert assigned == ["user"]
+
+
+async def test_startup_and_bootstrap_role_seeding_suppresses_audit(tmp_path):
+    """Boot-seeded system Role rows stay out of the audit log; user/role writes stay audited."""
+    from users.core.bootstrap import create_admin, ensure_user_role
+    from users.demo import DemoAccount, reconcile_demo_user
+
+    recorded: list[object] = []
+    app = create_app(
+        Settings(
+            database_url=f"sqlite+aiosqlite:///{tmp_path}/startup-role-audit.db",
+            environment="testing",
+            secret_key="test-secret-key",
+            multi_tenant=False,
+            redis_url=None,
+            modules_enabled=["Auth", "Users"],
+        )
+    )
+    await _setup_app_db(app)
+    app.state.sm.db.audit_callback = lambda _session, batch: recorded.extend(batch)
+
+    # Startup seeds the default `user` role silently.
+    async with app.router.lifespan_context(app):
+        assert [r for r in recorded if r.entity_type == "Role"] == []
+
+        # Re-calling ensure_user_role and creating the first admin suppresses the
+        # built-in `admin` Role backfill while still auditing User and UserRole.
+        recorded.clear()
+        async with app.state.sm.db.session_factory() as db:
+            await ensure_user_role(db)
+            await create_admin(db, email="first@example.com", password="StrongPass1!")
+        types = [r.entity_type for r in recorded]
+        assert "Role" not in types
+        assert "User" in types
+        assert "UserRole" in types
+
+        # Demo reconciliation seeding a missing built-in Role also suppresses Role audit noise.
+        recorded.clear()
+        async with app.state.sm.db.session_factory() as db:
+            await db.delete(await db.get(Role, USER_ROLE_ID))
+            await db.commit()
+        recorded.clear()
+        async with app.state.sm.db.session_factory() as db:
+            await reconcile_demo_user(
+                db, DemoAccount(role="user", email="demo@example.com", password="", full_name="D")
+            )
+        demo_types = [r.entity_type for r in recorded]
+        assert "Role" not in demo_types
+        assert "User" in demo_types
+        assert "UserRole" in demo_types
+
+        # Explicit operator Role creation remains audited.
+        recorded.clear()
+        async with app.state.sm.db.session_factory() as db:
+            db.add(Role(name="auditor", description="Audit viewer"))
+            await db.commit()
+        assert [r.entity_type for r in recorded] == ["Role"]

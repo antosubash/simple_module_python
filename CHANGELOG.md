@@ -51,6 +51,8 @@ All notable changes to this project are documented in this file. The format is b
 - Users / Branding / Settings: associate the login `remember` checkbox with `#remember-label` and an enlarged label hit target, add `aria-label` to `ImageDropzones` file inputs, stack `LoginCopyField` inputs vertically so the tagline input gets full row width, and make the active module / managed-module / empty-state heading the single `<h1>` in `ModulesEdit` (#1466, `UI-05`).
 - UI: add `"box"` to `NavIcon` (`ICON_MAP`) (#1466, `UI-06`).
 - API tokens: hide `TokenPagination` when on the first page with no more results (`offset === 0 && !has_more`) and omit it on `/admin/api-tokens/` when `tenant_required` is true (#1466, `UI-07`).
+- UI: scope dark sidebar surface tokens (`--background`, `--foreground`, `--primary`, `--primary-foreground`, `--secondary*`, `--muted*`, `--accent*`, `--border`, `--color-border`, `--input`, `--ring`, `--color-primary-text*`, and `text-app-sidebar-text`) on `MobileBar`'s `topbar.actions` container so light-mode `Button` variants, links, and icons maintain crisp light-on-dark contrast without leaking into portaled popovers (#1466, `NEW-05`).
+- Users / Permissions / Audit log: suppress audit capture for boot- and bootstrap-seeded built-in `Role` rows (`ensure_user_role`, `ensure_admin_role`, demo `_role_row`), register a batched `Role` `AuditLink` label resolver in `UsersModule` (`users_role` → role name), and attach `/admin/permissions/roles/{id}/edit` via `AuditLinkRegistry.attach_url_template` in `PermissionsModule` so `Role` audit rows display clickable role names instead of raw truncated UUIDs (#1466, `NEW-09`).
 
 ## [0.0.54] — 2026-12-14
 

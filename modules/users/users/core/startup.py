@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from simple_module_db import suppress_audit
 from sqlalchemy.exc import IntegrityError
 
 if TYPE_CHECKING:
@@ -65,7 +66,8 @@ async def run_startup(module: UsersModule, app: FastAPI) -> None:
     # or explicit provisioning; ordinary startup must preserve operator changes.
     try:
         async with app.state.sm.db.session_factory.begin() as db:
-            await ensure_user_role(db)
+            with suppress_audit(db):
+                await ensure_user_role(db)
     except IntegrityError:
         # Another worker may have inserted the role during startup.
         logger.debug("users.startup.role_seed_raced", extra={"role_seed": "ensure_user_role"})

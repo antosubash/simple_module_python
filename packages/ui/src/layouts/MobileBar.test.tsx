@@ -32,6 +32,7 @@ import {
   PageHeadingProvider,
   useReportPageHeading,
 } from '../components/page-heading';
+import { Button } from '../components/ui/button';
 import { ExtensionRegistry, ExtensionsProvider, slots } from '../extensions';
 import { MobileBar } from './MobileBar';
 import { DEFAULT_SIDEBAR_THEME } from './sidebar-theme';
@@ -167,7 +168,7 @@ describe('MobileBar', () => {
       registry.registerSlot(slots.topbarActions, {
         id: 'mod_b.late',
         order: 20,
-        component: ({ surface }) => <button type="button">{`late:${surface}`}</button>,
+        component: ({ surface }) => <Button variant="ghost">{`late:${surface}`}</Button>,
       });
       registry.registerSlot(slots.topbarActions, {
         id: 'mod_a.early',
@@ -187,6 +188,17 @@ describe('MobileBar', () => {
       const avatar = screen.getByText('AR');
       expect(early.compareDocumentPosition(late) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(late.compareDocumentPosition(avatar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(late.parentElement).toHaveClass(
+        'text-app-sidebar-text',
+        '[--background:var(--color-app-sidebar)]',
+        '[--foreground:var(--color-app-sidebar-text)]',
+        '[--accent:var(--color-app-sidebar-hover)]',
+        '[--accent-foreground:var(--color-app-sidebar-text)]',
+        '[--border:var(--color-dark-border)]',
+        '[--color-border:var(--color-dark-border)]',
+        '[--primary:var(--color-primary-400)]',
+        '[--primary-foreground:var(--color-app-sidebar)]',
+      );
     });
   });
 

@@ -2273,6 +2273,7 @@ export const keys = {
       roles_not_held: 'users.admin_errors.roles_not_held',
     },
     audit: {
+      role: 'users.audit.role',
       user: 'users.audit.user',
     },
     common: {

@@ -104,6 +104,7 @@ class PermissionsModule(ModuleBase):
                 label_resolver=_resolve_role_permission_labels,
             )
         )
+        registry.attach_url_template("Role", "/admin/permissions/roles/{id}/edit")
 
     def register_permissions(self, registry: PermissionRegistry) -> None:
         from permissions.grants.principal import direct_grants_for

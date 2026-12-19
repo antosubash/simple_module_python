@@ -25,13 +25,22 @@ from users.models import OAuthAccount, Role, User, UserRole
 
 _LABEL = "User"
 _LABEL_KEY = "users.audit.user"
+_ROLE_LABEL = "Role"
+_ROLE_LABEL_KEY = "users.audit.role"
 
 _DIRECTORY = UsersDirectory()
 
 
 def linked_user_audit_links() -> list[AuditLink]:
-    """Declare ownership even for join rows that have no individual screen."""
+    """Declare ownership for user-adjacent rows (roles, OAuth, role assignments)."""
     return [
+        AuditLink.for_model(
+            Role,
+            url_template="",
+            label=_ROLE_LABEL,
+            label_key=_ROLE_LABEL_KEY,
+            label_resolver=resolve_role_labels,
+        ),
         AuditLink.for_model(OAuthAccount, url_template="", user_id_field="user_id"),
         AuditLink.for_model(
             UserRole,
@@ -41,6 +50,21 @@ def linked_user_audit_links() -> list[AuditLink]:
             label_permission=Permissions.MANAGE,
         ),
     ]
+
+
+async def resolve_role_labels(db: Any, ids: list[str]) -> dict[str, str]:
+    """Map role id -> role name for every id that still resolves."""
+    parsed: dict[uuid.UUID, list[str]] = {}
+    for raw in ids:
+        try:
+            uid = uuid.UUID(raw)
+        except (ValueError, AttributeError, TypeError):
+            continue
+        parsed.setdefault(uid, []).append(raw)
+    if not parsed:
+        return {}
+    rows = (await db.execute(select(Role.id, Role.name).where(Role.id.in_(parsed)))).all()
+    return {raw: name for role_id, name in rows for raw in parsed[role_id]}
 
 
 async def resolve_user_role_labels(db: Any, ids: list[str]) -> dict[str, str]:

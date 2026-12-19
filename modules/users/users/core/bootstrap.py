@@ -10,6 +10,7 @@ import sqlalchemy as sa
 from fastapi import FastAPI
 from fastapi_users.password import PasswordHelper
 from simple_module_core.settings.dotenv import parse_dotenv
+from simple_module_db import suppress_audit
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
@@ -148,11 +149,13 @@ async def ensure_admin_role(db: AsyncSession) -> Role:
         ).scalar_one_or_none()
     if admin_role is None:
         # Schema-only installs do not run the host role seed migration.
+        await db.flush()
         admin_role = Role(
             id=ADMIN_ROLE_ID, name=ADMIN_ROLE_NAME, description=ADMIN_ROLE_DESCRIPTION
         )
-        db.add(admin_role)
-        await db.flush()
+        with suppress_audit(db):
+            db.add(admin_role)
+            await db.flush()
 
     return admin_role
 
@@ -172,9 +175,11 @@ async def ensure_user_role(db: AsyncSession) -> Role:
             await db.execute(select(Role).where(col(Role.id) == USER_ROLE_ID))
         ).scalar_one_or_none()
     if user_role is None:
-        user_role = Role(id=USER_ROLE_ID, name=USER_ROLE_NAME, description=USER_ROLE_DESCRIPTION)
-        db.add(user_role)
         await db.flush()
+        user_role = Role(id=USER_ROLE_ID, name=USER_ROLE_NAME, description=USER_ROLE_DESCRIPTION)
+        with suppress_audit(db):
+            db.add(user_role)
+            await db.flush()
     return user_role
 
 

@@ -1596,6 +1596,7 @@ export default {
     'users.admin_errors.not_found': '',
     'users.admin_errors.own_account': '',
     'users.admin_errors.roles_not_held': '',
+    'users.audit.role': '',
     'users.audit.user': '',
     'users.common.back_to_sign_in': '',
     'users.common.back_to_users': '',

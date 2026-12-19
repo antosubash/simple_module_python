@@ -178,3 +178,33 @@ class TestOtherModuleLabels:
         assert entity["display"] == "admin · settings.create"
         assert entity["table_name"] == "permissions_role_permission"
         assert entity["composite_pk"] is True
+
+    async def test_a_role_is_named_by_its_role_name_and_links_to_permissions(
+        self, app, authenticated_client: httpx.AsyncClient
+    ) -> None:
+        from users.models import Role
+
+        async with app.state.sm.db.session_factory() as session:
+            role = Role(name="auditor", description="Audit viewer")
+            session.add(role)
+            await session.commit()
+            role_id = str(role.id)
+        await _seed_entry(app, entity_type="Role", entity_id=role_id)
+
+        entity = _entity(await _browse(authenticated_client), role_id)
+
+        assert entity["display"] == "auditor"
+        assert entity["table_name"] == "users_role"
+        assert entity["url"] == f"/admin/permissions/roles/{role_id}/edit"
+        assert entity["composite_pk"] is False
+
+    async def test_a_deleted_role_falls_back_to_its_id(
+        self, app, authenticated_client: httpx.AsyncClient
+    ) -> None:
+        gone = str(uuid.uuid4())
+        await _seed_entry(app, entity_type="Role", entity_id=gone)
+
+        entity = _entity(await _browse(authenticated_client), gone)
+
+        assert entity["display"] == gone
+        assert entity["table_name"] == "users_role"

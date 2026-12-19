@@ -27,6 +27,31 @@ interface MobileBarProps {
 // have room to meet it without the row growing.
 const TAP = 'min-h-11 min-w-11';
 
+// MobileBar always paints on the near-black sidebar surface (`bg-app-sidebar`),
+// even in light mode. Scope the semantic surface tokens on the right-hand slot
+// container so `topbar.actions` contributions (ghost/outline/secondary/link/
+// primary Buttons, links, icons) keep light-on-dark contrast without leaking
+// into portaled popovers or losing custom brand hues.
+const MOBILE_BAR_ACTIONS_SURFACE = [
+  'text-app-sidebar-text',
+  '[--background:var(--color-app-sidebar)]',
+  '[--foreground:var(--color-app-sidebar-text)]',
+  '[--primary:var(--color-primary-400)]',
+  '[--primary-foreground:var(--color-app-sidebar)]',
+  '[--secondary:var(--color-app-sidebar-hover)]',
+  '[--secondary-foreground:var(--color-app-sidebar-text)]',
+  '[--muted:var(--color-app-sidebar-hover)]',
+  '[--muted-foreground:var(--color-app-sidebar-text-muted)]',
+  '[--accent:var(--color-app-sidebar-hover)]',
+  '[--accent-foreground:var(--color-app-sidebar-text)]',
+  '[--border:var(--color-dark-border)]',
+  '[--color-border:var(--color-dark-border)]',
+  '[--input:var(--color-dark-border)]',
+  '[--ring:var(--color-app-sidebar-text)]',
+  '[--color-primary-text:var(--color-primary-300)]',
+  '[--color-primary-text-hover:var(--color-primary-200)]',
+].join(' ');
+
 function ActionSlot({ action }: { action: PageMobileAction }) {
   const className = `${TAP} inline-flex items-center justify-center rounded-lg px-2 text-[13.5px] font-medium text-primary-300 transition-colors hover:text-white ${SIDEBAR_ICON_FOCUS}`;
   if (action.href) {
@@ -111,7 +136,7 @@ export function MobileBar({
         {chrome?.title ?? appName}
       </span>
 
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      <div className={`ml-auto flex shrink-0 items-center gap-2 ${MOBILE_BAR_ACTIONS_SURFACE}`}>
         {settledUrl === currentUrl && !action && isDesktop === false && (
           <Slot name={slots.topbarActions} props={{ surface: 'mobile' }} />
         )}

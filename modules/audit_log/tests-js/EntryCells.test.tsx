@@ -1,7 +1,19 @@
 import '@testing-library/jest-dom/vitest';
 import { configureI18n } from '@simple-module-py/i18n';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@inertiajs/react', () => ({
+  Link: ({
+    href,
+    children,
+    ...rest
+  }: { href: string; children: React.ReactNode } & Record<string, unknown>) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 
 configureI18n({ locale: 'en', messages: {} });
 
@@ -95,5 +107,31 @@ describe('EntityCell', () => {
     expect(screen.getByText('Legacy widget')).toBeInTheDocument();
     expect(screen.getByText('(legacy,…')).toBeInTheDocument();
     expect(screen.getByRole('button')).toBeInTheDocument();
+  });
+
+  it('renders a resolved Role as a link with UUID title and omits CopyableId', () => {
+    const roleId = '00000000-0000-0000-0000-000000000001';
+    render(
+      <EntityCell
+        entry={entry({
+          entity_type: 'Role',
+          entity_id: roleId,
+          entity: {
+            url: `/admin/permissions/roles/${roleId}/edit`,
+            label: 'Role',
+            display: 'admin',
+            table_name: 'users_role',
+            composite_pk: false,
+          },
+        })}
+      />,
+    );
+
+    const link = screen.getByRole('link', { name: 'admin' });
+    expect(link).toHaveAttribute('href', `/admin/permissions/roles/${roleId}/edit`);
+    expect(link).toHaveAttribute('title', roleId);
+    expect(screen.getByText('users_role')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText('00000000…')).not.toBeInTheDocument();
   });
 });

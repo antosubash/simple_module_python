@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI
 from fastapi_users.password import PasswordHelper
+from simple_module_db import suppress_audit
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
@@ -134,9 +135,11 @@ async def _role_row(db: AsyncSession, name: str) -> Role:
     role_id, description = _ROLE_SEEDS[name]
     role = (await db.execute(select(Role).where(col(Role.id) == role_id))).scalar_one_or_none()
     if role is None:
-        role = Role(id=role_id, name=name, description=description)
-        db.add(role)
         await db.flush()
+        role = Role(id=role_id, name=name, description=description)
+        with suppress_audit(db):
+            db.add(role)
+            await db.flush()
     return role
 
 
