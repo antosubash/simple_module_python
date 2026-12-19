@@ -185,13 +185,11 @@ def audit_statement(execute_state: ORMExecuteState) -> Any:
     if cls is None or getattr(cls, "__audit_exclude__", False) is True:
         return None
     policy = engine_policy(session)
-    if execute_state.execution_options.get(AUDIT_OPTION, True) is False:
+    opted_out = execute_state.execution_options.get(AUDIT_OPTION, True) is False
+    if opted_out or is_audit_suppressed(session):
         if _refuses_unaudited(policy) and _plans_a_record(execute_state, cls):
-            raise UnauditedWriteError(
-                f"Unaudited {AUDIT_OPTION}=False write to audited model {cls.__name__}"
-            )
-        return None
-    if is_audit_suppressed(session):
+            reason = f"Unaudited {AUDIT_OPTION}=False" if opted_out else "Audit-suppressed bulk"
+            raise UnauditedWriteError(f"{reason} write to audited model {cls.__name__}")
         return None
     callback = getattr(policy, "audit_callback", None)
     if callback is None:

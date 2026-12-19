@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from _audit_models import AuditBase, AuditTestItem
-from simple_module_db.auditing import is_audit_suppressed, suppress_audit
+from _audit_models import AuditTestItem
+from simple_module_db import is_audit_suppressed, suppress_audit
 from simple_module_db.auditing.audit import AuditRecord
 from simple_module_db.auditing.bulk_audit import UnauditedWriteError
-from simple_module_db.engine.session import init_db
-from simple_module_db.models.listeners import register_listeners
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,32 +43,32 @@ async def test_suppress_audit_resets_counter_on_exception(audit_session: AsyncSe
     assert not is_audit_suppressed(audit_session)
 
 
-async def test_suppress_audit_skips_bulk_dml_and_preserves_strict_opt_out_refusal() -> None:
-    records: list[AuditRecord] = []
-    db_state = init_db("sqlite+aiosqlite:///:memory:")
-    db_state.audit_callback = lambda session, recs: records.extend(recs)
-    try:
-        register_listeners(db_state)
-        async with db_state.engine.begin() as conn:
-            await conn.run_sync(AuditBase.metadata.create_all)
-        async with db_state.session_factory() as session:
-            session.add(AuditTestItem(name="initial", value=1))
-            await session.flush()
-            records.clear()
+async def test_suppress_audit_skips_bulk_dml_and_preserves_strict_refusal(audited) -> None:
+    state, session, recorder = audited
 
-            with suppress_audit(session):
-                await session.execute(update(AuditTestItem).values(name="suppressed"))
-            assert records == []
+    with suppress_audit(session):
+        await session.execute(
+            update(AuditTestItem).where(AuditTestItem.value == 0).values(name="suppressed")
+        )
+    assert recorder.records == []
 
-            await session.execute(update(AuditTestItem).values(name="audited"))
-            assert len(records) == 1
+    await session.execute(
+        update(AuditTestItem).where(AuditTestItem.value == 0).values(name="audited")
+    )
+    assert len(recorder.records) == 1
 
-            db_state.refuse_unaudited_dml = lambda: True
-            with suppress_audit(session), pytest.raises(UnauditedWriteError):
-                await session.execute(
-                    update(AuditTestItem).values(name="rejected").execution_options(sm_audit=False)
-                )
-            current = (await session.execute(select(AuditTestItem.name))).scalar_one()
-            assert current == "audited"
-    finally:
-        await db_state.engine.dispose()
+    state.refuse_unaudited_dml = lambda: True
+    for stmt in (
+        update(AuditTestItem).where(AuditTestItem.value == 0).values(name="rejected-suppressed"),
+        update(AuditTestItem)
+        .where(AuditTestItem.value == 0)
+        .values(name="rejected-opt-out")
+        .execution_options(sm_audit=False),
+    ):
+        with suppress_audit(session), pytest.raises(UnauditedWriteError):
+            await session.execute(stmt)
+
+    current = (
+        await session.execute(select(AuditTestItem.name).where(AuditTestItem.value == 0))
+    ).scalar_one()
+    assert current == "audited"

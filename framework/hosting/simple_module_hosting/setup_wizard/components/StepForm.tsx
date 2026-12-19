@@ -3,7 +3,7 @@ import { Button } from '@simple-module-py/ui/components/ui/button';
 import { Input } from '@simple-module-py/ui/components/ui/input';
 import { Label } from '@simple-module-py/ui/components/ui/label';
 import { type ApiResult, apiFetch } from '@simple-module-py/ui/lib/api';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 /** One input of a step's form — `SetupField` on the server. */
 export interface StepField {
@@ -51,6 +51,10 @@ function splitErrors(
   fallback: string,
 ): { fieldErrors: Record<string, string>; formError: string | null } {
   const mappedFields: Record<string, string> = {};
+  for (const [name, msg] of Object.entries(result.fieldErrors)) {
+    if (fieldNames.has(name)) mappedFields[name] = msg;
+  }
+
   const bodyDetail = (result.error as { detail?: unknown } | null)?.detail;
   if (result.status === 422 && Array.isArray(bodyDetail)) {
     const formParts: string[] = [];
@@ -59,11 +63,7 @@ function splitErrors(
       if (typeof msg !== 'string' || !msg) continue;
       const locField = item?.loc?.[item.loc.length - 1];
       const fieldKey = locField !== undefined ? String(locField) : null;
-      if (fieldKey && fieldNames.has(fieldKey)) {
-        if (!mappedFields[fieldKey]) mappedFields[fieldKey] = msg;
-      } else {
-        formParts.push(msg);
-      }
+      if (!fieldKey || !fieldNames.has(fieldKey)) formParts.push(msg);
     }
     const hasFieldErrors = Object.keys(mappedFields).length > 0;
     return {
@@ -72,11 +72,8 @@ function splitErrors(
     };
   }
 
-  for (const [name, msg] of Object.entries(result.fieldErrors)) {
-    if (fieldNames.has(name)) mappedFields[name] = msg;
-  }
   return {
-    fieldErrors: mappedFields,
+    fieldErrors: {},
     formError: errorMessage(result.error, fallback),
   };
 }
@@ -104,6 +101,16 @@ export function StepForm({
   const [error, setError] = useState<string | null>(initialError ?? null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState(false);
+  const focusFirstError = useRef(false);
+
+  useEffect(() => {
+    if (!focusFirstError.current) return;
+    focusFirstError.current = false;
+    const firstInvalid = action.fields.find((f) => fieldErrors[f.name]);
+    if (firstInvalid) {
+      document.getElementById(`setup-${stepId}-${firstInvalid.name}`)?.focus();
+    }
+  }, [fieldErrors, action.fields, stepId]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -132,12 +139,9 @@ export function StepForm({
     if (!result.ok) {
       const fieldNames = new Set(action.fields.map((f) => f.name));
       const split = splitErrors(result, fieldNames, t(keys.hosting.setup.request_failed));
+      focusFirstError.current = Object.keys(split.fieldErrors).length > 0;
       setFieldErrors(split.fieldErrors);
       setError(split.formError);
-      const firstInvalid = action.fields.find((f) => split.fieldErrors[f.name]);
-      if (firstInvalid) {
-        document.getElementById(`setup-${stepId}-${firstInvalid.name}`)?.focus();
-      }
     } else {
       setDone(true);
       const body = result.data as { redirect?: string } | undefined;
@@ -159,6 +163,7 @@ export function StepForm({
               id={id}
               name={field.name}
               type={field.type}
+              disabled={busy}
               required={field.required}
               minLength={field.minLength ?? undefined}
               autoComplete={field.autocomplete || undefined}

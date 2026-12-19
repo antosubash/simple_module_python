@@ -39,6 +39,7 @@ class TestEntityLink:
             "label": "User",
             "display": "a91",
             "table_name": "users_user",
+            "composite_pk": False,
         }
 
     def test_a_resolved_name_titles_the_cell(self):
@@ -95,6 +96,19 @@ class TestEntityLink:
             )
         )
         assert entity_link(reg, "User", "a91", lambda k: k)["label"] == "User"
+
+    def test_marks_composite_pk_models(self):
+        from sqlmodel import Field, SQLModel
+
+        class JoinRow(SQLModel, table=True):
+            __tablename__ = "audit_test_join_row"
+            a: str = Field(primary_key=True)
+            b: str = Field(primary_key=True)
+
+        reg = AuditLinkRegistry()
+        reg.register(AuditLink.for_model(JoinRow, url_template="", label="Join"))
+        assert entity_link(reg, "JoinRow", "('x', 'y')")["composite_pk"] is True
+        assert entity_link(reg, "User", "a91")["composite_pk"] is False
 
 
 class TestActorLink:

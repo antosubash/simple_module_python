@@ -19,6 +19,7 @@ function entry(overrides: Partial<AuditEntryRef> = {}): AuditEntryRef {
       label: 'Role permission',
       display: 'admin · settings.create',
       table_name: 'permissions_role_permission',
+      composite_pk: true,
     },
     ...overrides,
   };
@@ -44,6 +45,7 @@ describe('EntityCell', () => {
             label: 'Role permission',
             display: "('admin', 'settings.create')",
             table_name: 'permissions_role_permission',
+            composite_pk: true,
           },
         })}
       />,
@@ -73,24 +75,25 @@ describe('EntityCell', () => {
     expect(screen.getByRole('button')).toBeInTheDocument();
   });
 
-  it('keeps CopyableId for a parenthesized scalar primary key', () => {
+  it('keeps CopyableId for a parenthesized scalar primary key even with commas', () => {
     render(
       <EntityCell
         entry={entry({
           entity_type: 'Widget',
-          entity_id: '(legacy)',
+          entity_id: '(legacy, archived)',
           entity: {
             url: null,
             label: 'Widget',
             display: 'Legacy widget',
             table_name: 'widgets_widget',
+            composite_pk: false,
           },
         })}
       />,
     );
 
     expect(screen.getByText('Legacy widget')).toBeInTheDocument();
-    expect(screen.getByText('(legacy)')).toBeInTheDocument();
+    expect(screen.getByText('(legacy,…')).toBeInTheDocument();
     expect(screen.getByRole('button')).toBeInTheDocument();
   });
 });

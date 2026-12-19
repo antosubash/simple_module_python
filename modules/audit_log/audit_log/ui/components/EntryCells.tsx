@@ -11,6 +11,8 @@ export interface EntityRef {
   display: string;
   /** `__tablename__`, shown as the muted tag beside the name. */
   table_name: string;
+  /** True when the audited model uses a multi-column primary key. */
+  composite_pk?: boolean;
 }
 
 export interface AuditEntryRef {
@@ -48,10 +50,7 @@ export function EntityCell({ entry }: { entry: AuditEntryRef }) {
   const url = entry.entity?.url ?? null;
   const tableName = entry.entity?.table_name || entry.entity_type;
   const named = display !== entry.entity_id;
-  const isCompositePk =
-    entry.entity_id.startsWith('(') &&
-    entry.entity_id.endsWith(')') &&
-    entry.entity_id.includes(',');
+  const isCompositePk = Boolean(entry.entity?.composite_pk);
 
   return (
     <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">

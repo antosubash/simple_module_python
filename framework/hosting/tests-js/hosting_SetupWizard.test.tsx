@@ -154,23 +154,53 @@ describe('StepForm', () => {
     expect(screen.getByLabelText('Note')).toHaveAttribute('aria-invalid', 'false');
   });
 
-  it('focuses the first invalid input when a 422 maps solely to fields', async () => {
+  it('focuses the first invalid input after accessible errors render and uses last-wins for repeated fields', async () => {
     stub(422, {
       detail: [
-        {
-          loc: ['body', 'email'],
-          msg: 'value is not a valid email address',
-          type: 'value_error',
-        },
+        { loc: ['body', 'email'], msg: 'first error', type: 'value_error' },
+        { loc: ['body', 'email'], msg: 'final error', type: 'value_error' },
       ],
     });
+    render(<StepForm stepId="s" action={action} csrfToken="t" />);
+    const emailInput = screen.getByLabelText('Email');
+    let invalidOnFocus: string | null = null;
+    let errorOnFocus: string | null = null;
+    emailInput.addEventListener('focus', () => {
+      invalidOnFocus = emailInput.getAttribute('aria-invalid');
+      errorOnFocus = document.getElementById('setup-s-email-error')?.textContent ?? null;
+    });
+
+    fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
+
+    await waitFor(() => expect(emailInput).toHaveFocus());
+    expect(invalidOnFocus).toBe('true');
+    expect(errorOnFocus).toBe('final error');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('disables inputs while submission is in flight', async () => {
+    let resolveFetch!: (value: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFetch = resolve;
+          }),
+      ),
+    );
     render(<StepForm stepId="s" action={action} csrfToken="t" />);
     fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
 
     const emailInput = screen.getByLabelText('Email');
-    await waitFor(() => expect(emailInput).toHaveFocus());
-    expect(emailInput).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(emailInput).toBeDisabled());
+    resolveFetch(
+      new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    await waitFor(() => expect(emailInput).toBeEnabled());
   });
 
   it('falls back to a translated line when the body has no detail or empty 422 details', async () => {

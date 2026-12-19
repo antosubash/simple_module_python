@@ -155,7 +155,7 @@ DB-backed via `register_module_settings`; pydantic defaults seed at boot. Edited
 | `favicon_file_id` | `""` | UUID of the favicon; `""` ⇒ no custom favicon. |
 | `banner_message` | `""` | Site-wide announcement text (≤ 500 chars); `""` ⇒ no banner. |
 | `banner_severity` | `"info"` | One of `info`, `warning`, `danger`. Unknown values normalise to `info`. |
-| `footer_links` | `[]` | Up to 6 `{label, href}` links shown in the site footer; `[]` ⇒ show the framework's own links. |
+| `footer_links` | `[]` | Up to 6 `{label, href}` links shown in the site footer; `[]` ⇒ omit footer navigation links. |
 | `login_heading` | `""` | Optional login split-aside heading (≤ 120 chars, no control characters); `""` ⇒ login page uses its default i18n copy. |
 | `login_tagline` | `""` | Optional login split-aside tagline (≤ 300 chars, no control characters); `""` ⇒ login page uses its default i18n copy. |
 

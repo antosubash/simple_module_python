@@ -29,10 +29,10 @@ export function previewInk(accent: string): string {
 const MAX_NAV_ROWS = 4;
 const PREVIEW_YEAR = new Date().getFullYear();
 
-export function previewFooterLinks(brand: PreviewBrand): FooterLink[] {
-  // Same rule as BrandingFooter: an empty list renders no links rather than
-  // substituting framework links.
-  return brand.footerLinks;
+export function formatFooterLinks(brand: PreviewBrand): string | null {
+  return brand.footerLinks.length > 0
+    ? brand.footerLinks.map((link) => link.label).join(' · ')
+    : null;
 }
 
 /**
@@ -72,15 +72,13 @@ function BrandBadge({ brand, size }: { brand: PreviewBrand; size: string }) {
 }
 
 function FooterStrip({ brand }: { brand: PreviewBrand }) {
-  const links = previewFooterLinks(brand);
+  const formattedLinks = formatFooterLinks(brand);
   return (
     <div className="flex items-center justify-between gap-2 border-t border-border bg-card px-2.5 py-1 text-[8px] text-muted-foreground">
       <span className="truncate">
         {brand.footerText.trim() || `© ${PREVIEW_YEAR} ${brand.appName}`}
       </span>
-      {links.length > 0 && (
-        <span className="truncate">{links.map((link) => link.label).join(' · ')}</span>
-      )}
+      {formattedLinks && <span className="truncate">{formattedLinks}</span>}
     </div>
   );
 }
