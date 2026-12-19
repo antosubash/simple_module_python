@@ -5,6 +5,7 @@ import type { TokenFormProps } from '../types';
 
 export function TokenPagination({ limit, offset, has_more }: TokenFormProps['pagination']) {
   const { t } = useT();
+  if (offset === 0 && !has_more) return null;
   function visit(nextOffset: number) {
     router.get(window.location.pathname, { limit, offset: nextOffset }, { preserveState: true });
   }

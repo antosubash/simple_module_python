@@ -100,10 +100,15 @@ export function LoginForm({
         <div className="flex items-center gap-2.5 pt-1">
           <Checkbox
             id="remember"
+            aria-labelledby="remember-label"
             checked={remember}
             onCheckedChange={(next) => onRememberChange(next === true)}
           />
-          <Label htmlFor="remember" className="text-[13.5px] font-normal text-foreground">
+          <Label
+            id="remember-label"
+            htmlFor="remember"
+            className="min-h-11 cursor-pointer py-2 text-[13.5px] font-normal text-foreground"
+          >
             {t(keys.users.login.remember_me, { days: rememberDays })}
           </Label>
         </div>

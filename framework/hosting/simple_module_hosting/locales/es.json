@@ -6,7 +6,11 @@
       "heading": "Conexiones",
       "description": "Comprobando los servicios de los que depende esta instalación.",
       "retest": "Probar de nuevo",
-      "testing": "Probando…"
+      "testing": "Probando…",
+      "names": {
+        "database": "Base de datos",
+        "redis": "Redis"
+      }
     },
     "migrations": {
       "apply": "Aplicar migraciones",

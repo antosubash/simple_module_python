@@ -19,6 +19,7 @@ vi.mock('@inertiajs/react', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+import { router } from '@inertiajs/react';
 import { toast } from 'sonner';
 import Admin from '../api_tokens/pages/Admin';
 import { sent, stubFetch, token } from './fixtures';
@@ -121,5 +122,33 @@ describe('api_tokens Admin', () => {
     fireEvent.click(screen.getByRole('button', { name: keys.api_tokens.list.revoke }));
     fireEvent.click(await screen.findByRole('button', { name: keys.api_tokens.revoke.confirm }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(keys.api_tokens.toasts.failed));
+  });
+
+  it('hides pagination when on the first page with no more tokens or when tenant_required is true', () => {
+    const { rerender } = render(<Admin {...state.props} />);
+    expect(screen.queryByRole('button', { name: keys.ui.pagination.previous })).toBeNull();
+    expect(screen.queryByRole('button', { name: keys.ui.pagination.next })).toBeNull();
+
+    setProps({ tenant_required: true, pagination: { limit: 10, offset: 10, has_more: true } });
+    rerender(<Admin {...state.props} />);
+    expect(screen.queryByRole('button', { name: keys.ui.pagination.previous })).toBeNull();
+    expect(screen.queryByRole('button', { name: keys.ui.pagination.next })).toBeNull();
+
+    setProps({ tenant_required: false, pagination: { limit: 10, offset: 0, has_more: true } });
+    rerender(<Admin {...state.props} />);
+    expect(screen.getByRole('button', { name: keys.ui.pagination.previous })).toBeDisabled();
+    expect(screen.getByRole('button', { name: keys.ui.pagination.next })).toBeEnabled();
+
+    setProps({ tenant_required: false, pagination: { limit: 10, offset: 10, has_more: false } });
+    rerender(<Admin {...state.props} />);
+    const prev = screen.getByRole('button', { name: keys.ui.pagination.previous });
+    expect(prev).toBeEnabled();
+    expect(screen.getByRole('button', { name: keys.ui.pagination.next })).toBeDisabled();
+    fireEvent.click(prev);
+    expect(vi.mocked(router.get)).toHaveBeenLastCalledWith(
+      window.location.pathname,
+      { limit: 10, offset: 0 },
+      { preserveState: true },
+    );
   });
 });

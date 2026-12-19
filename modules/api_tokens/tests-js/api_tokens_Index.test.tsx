@@ -214,5 +214,23 @@ describe('api_tokens Index', () => {
     });
     render(<Index {...state.props} />);
     expect(screen.getByRole('button', { name: ra.button })).toBeEnabled();
+    expect(screen.getByRole('button', { name: keys.ui.pagination.previous })).toBeDisabled();
+    expect(screen.getByRole('button', { name: keys.ui.pagination.next })).toBeEnabled();
+  });
+
+  it('hides pagination when on the first page with no more tokens', () => {
+    render(<Index {...state.props} />);
+    expect(screen.queryByRole('button', { name: keys.ui.pagination.previous })).toBeNull();
+    expect(screen.queryByRole('button', { name: keys.ui.pagination.next })).toBeNull();
+  });
+
+  it('keeps pagination visible on the last page so users can navigate back', () => {
+    setProps({
+      tokens: [token()],
+      pagination: { limit: 10, offset: 10, has_more: false },
+    });
+    render(<Index {...state.props} />);
+    expect(screen.getByRole('button', { name: keys.ui.pagination.previous })).toBeEnabled();
+    expect(screen.getByRole('button', { name: keys.ui.pagination.next })).toBeDisabled();
   });
 });

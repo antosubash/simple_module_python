@@ -188,8 +188,8 @@ def get_user_directory(app: Any) -> UserDirectory:
     return directory if directory is not None else _NULL_DIRECTORY
 
 
-def parse_user_ids(ids: Collection[str]) -> dict[uuid.UUID, list[str]]:
-    """Map each id that parses as a uuid to every caller spelling of it.
+def parse_uuid_ids(ids: Collection[str]) -> dict[uuid.UUID, list[str]]:
+    """Map each id that parses as a uuid to every unique caller spelling of it.
 
     Implementations key their answer by the caller's strings, so an uppercase
     or unhyphenated id still finds its row, and two spellings of one id each
@@ -205,6 +205,11 @@ def parse_user_ids(ids: Collection[str]) -> dict[uuid.UUID, list[str]]:
         if raw not in keys:
             keys.append(raw)
     return parsed
+
+
+def parse_user_ids(ids: Collection[str]) -> dict[uuid.UUID, list[str]]:
+    """Alias of :func:`parse_uuid_ids` preserved for user-directory callers."""
+    return parse_uuid_ids(ids)
 
 
 def chunked[T](items: Sequence[T], size: int = GET_MANY_CHUNK) -> Iterator[Sequence[T]]:

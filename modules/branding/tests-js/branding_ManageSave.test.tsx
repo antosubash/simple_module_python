@@ -18,6 +18,8 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { toast } from 'sonner';
 import Manage from '../branding/pages/Manage';
+import { BrandingPreview, type PreviewBrand } from '../branding/ui/components/BrandingPreview';
+import { SignInPreview } from '../branding/ui/components/PreviewSurfaces';
 
 function props() {
   return {
@@ -114,5 +116,97 @@ describe('branding Manage publish', () => {
     expect(publishBtn).toBeEnabled();
     expect(input).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('gives each ImageDropzones file input an accessible label and stacks LoginCopyField', () => {
+    render(<Manage {...props()} />);
+    for (const labelKey of [
+      keys.branding.manage.logo_label,
+      keys.branding.manage.logo_dark_label,
+      keys.branding.manage.favicon_label,
+    ]) {
+      const fileInput = document.querySelector(`input[type="file"][aria-label="${labelKey}"]`);
+      expect(fileInput).toBeInTheDocument();
+    }
+
+    const headingInput = screen.getByLabelText(keys.branding.manage.login_heading_label);
+    const taglineInput = screen.getByLabelText(keys.branding.manage.login_tagline_label);
+    const stack = headingInput.closest('.space-y-3');
+    expect(stack).toBeInTheDocument();
+    expect(stack).toContainElement(taglineInput);
+    expect(stack).not.toHaveClass('sm:grid-cols-2');
+  });
+
+  it('omits framework footer links in previews when footerLinks is empty', () => {
+    const baseBrand: PreviewBrand = {
+      appName: 'Acme',
+      accent: '#2563eb',
+      logoUrl: null,
+      logoDarkUrl: null,
+      bannerMessage: '',
+      footerText: '',
+      footerLinks: [],
+      menuLabels: [],
+    };
+    const { rerender } = render(
+      <>
+        <BrandingPreview brand={baseBrand} />
+        <SignInPreview brand={baseBrand} />
+      </>,
+    );
+    expect(screen.queryByText(/Docs · Changelog · GitHub/)).not.toBeInTheDocument();
+
+    const withLinks: PreviewBrand = {
+      ...baseBrand,
+      footerLinks: [{ label: 'Status', href: '/status' }],
+    };
+    rerender(
+      <>
+        <BrandingPreview brand={withLinks} />
+        <SignInPreview brand={withLinks} />
+      </>,
+    );
+    // Only the app preview renders footer links; the live login screen omits them.
+    expect(screen.getAllByText('Status')).toHaveLength(1);
+
+    rerender(
+      <>
+        <BrandingPreview brand={baseBrand} />
+        <SignInPreview brand={baseBrand} />
+      </>,
+    );
+    expect(screen.queryByText('Status')).not.toBeInTheDocument();
+  });
+
+  it('caps FooterField at MAX_FOOTER_LINKS (6) and re-enables Add after removing one', () => {
+    const sixLinks = Array.from({ length: 6 }, (_, i) => ({
+      label: `Link ${i + 1}`,
+      href: `/l/${i + 1}`,
+    }));
+    const p = props();
+    render(<Manage {...p} branding={{ ...p.branding, footerLinks: sixLinks.slice(0, 5) }} />);
+
+    const addBtn = () =>
+      screen.getByRole('button', { name: keys.branding.manage.footer_links_add });
+    expect(addBtn()).toBeEnabled();
+    fireEvent.click(addBtn());
+    fireEvent.change(screen.getByLabelText(keys.branding.manage.footer_link_label_label), {
+      target: { value: 'Link 6' },
+    });
+    fireEvent.change(screen.getByLabelText(keys.branding.manage.footer_link_href_label), {
+      target: { value: '/l/6' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: keys.branding.manage.footer_link_add_confirm }),
+    );
+
+    expect(screen.getByText('Link 6 · /l/6')).toBeInTheDocument();
+    expect(addBtn()).toBeDisabled();
+
+    const removeButtons = screen.getAllByRole('button', {
+      name: keys.branding.manage.remove_button,
+    });
+    fireEvent.click(removeButtons[0]);
+    expect(addBtn()).toBeEnabled();
   });
 });

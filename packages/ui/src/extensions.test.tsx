@@ -152,13 +152,16 @@ it('adds module icons, preserves built-ins and warns for unknown names', () => {
     <ExtensionsProvider registry={registry}>
       <NavIcon name="custom" className="size-6" />
       <NavIcon name="home" />
+      <NavIcon name="box" />
       <NavIcon name="unknown" />
       <NavIcon name="toString" />
     </ExtensionsProvider>,
   );
   expect(screen.getByTitle('custom icon').parentElement).toHaveClass('size-6');
-  expect(view.container.querySelectorAll('svg')).toHaveLength(2);
+  expect(view.container.querySelectorAll('svg')).toHaveLength(3);
   expect(screen.queryByText('replaced home')).not.toBeInTheDocument();
   expect(view.container.querySelectorAll('span[aria-hidden="true"]')).toHaveLength(2);
+  expect(warn).toHaveBeenCalledTimes(2);
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('unknown'));
+  expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('box'));
 });

@@ -12,7 +12,13 @@ import createClient, { type Client, type ClientOptions, type Middleware } from '
 import { type ApiResult, failure, NETWORK_FAILURE, readBody, success } from './api-result';
 import { currentCsrfToken } from './csrf-token';
 
-export { type ApiResult, apiResult, type FieldErrors, NETWORK_FAILURE } from './api-result';
+export {
+  type ApiResult,
+  apiResult,
+  type FieldErrors,
+  NETWORK_FAILURE,
+  partitionValidationErrors,
+} from './api-result';
 export { currentCsrfToken, setCsrfToken } from './csrf-token';
 
 const CSRF_HEADER = 'X-CSRF-Token';

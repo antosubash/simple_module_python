@@ -38,7 +38,7 @@ export interface BrandLink {
   href: string;
 }
 
-/** Links rendered on the right of the application + marketing footers. */
+/** Optional framework link preset that hosts can pass explicitly to `BrandingFooter`. */
 export const BRAND_FOOTER_LINKS: BrandLink[] = [
   { label: 'Docs', href: `${BRAND_REPO_URL}#readme` },
   { label: 'Changelog', href: `${BRAND_REPO_URL}/releases` },

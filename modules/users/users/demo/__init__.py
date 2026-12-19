@@ -33,6 +33,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
+from users.core.bootstrap import ensure_builtin_role
 from users.core.constants import (
     ADMIN_ROLE_DESCRIPTION,
     ADMIN_ROLE_ID,
@@ -122,22 +123,9 @@ def resolve_demo_account(settings: UsersSettings | None, role: str) -> DemoAccou
 
 
 async def _role_row(db: AsyncSession, name: str) -> Role:
-    """The Role row for ``name``, created from its seed constants if absent.
-
-    Same shape as ``users.core.bootstrap``: the seed migration normally inserts
-    both, so this only fires for tests built with ``create_all`` and for
-    databases downgraded past the seed revision.
-    """
-    role = (await db.execute(select(Role).where(col(Role.name) == name))).scalar_one_or_none()
-    if role is not None:
-        return role
+    """The Role row for ``name``, created from its seed constants if absent."""
     role_id, description = _ROLE_SEEDS[name]
-    role = (await db.execute(select(Role).where(col(Role.id) == role_id))).scalar_one_or_none()
-    if role is None:
-        role = Role(id=role_id, name=name, description=description)
-        db.add(role)
-        await db.flush()
-    return role
+    return await ensure_builtin_role(db, role_id=role_id, name=name, description=description)
 
 
 async def _sync_role(db: AsyncSession, user: User, role_name: str) -> None:

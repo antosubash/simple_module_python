@@ -25,7 +25,7 @@ export type ApiResult<T> =
       data: null;
       /** The server's `detail` when it is a string (a message or a stable code). */
       detail: string | null;
-      /** 422 validation errors: the last `loc` element → `msg`. */
+      /** 422 validation errors: the last `loc` element → last nonblank `msg`. */
       fieldErrors: FieldErrors;
       /** The parsed error body, for codes that carry more than `detail`. */
       error: unknown;
@@ -34,15 +34,48 @@ export type ApiResult<T> =
 /** `status` of a request that never reached the server. */
 export const NETWORK_FAILURE = 0;
 
-function fieldErrorsOf(status: number, body: unknown): FieldErrors {
+function setField(out: FieldErrors, key: string, msg: string) {
+  Object.defineProperty(out, key, {
+    value: msg,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+function parseValidationDetail(
+  status: number,
+  body: unknown,
+  fieldNames?: Set<string>,
+): { fieldErrors: FieldErrors; formMessages: string[] } | null {
   const detail = (body as { detail?: unknown } | null)?.detail;
-  if (status !== 422 || !Array.isArray(detail)) return {};
-  const out: FieldErrors = {};
+  if (status !== 422 || !Array.isArray(detail)) return null;
+  const fieldErrors: FieldErrors = {};
+  const formMessages: string[] = [];
   for (const item of detail as { loc?: unknown[]; msg?: unknown }[]) {
-    const field = item?.loc?.[item.loc.length - 1];
-    if (field !== undefined && typeof item.msg === 'string') out[String(field)] = item.msg;
+    const msg = typeof item === 'string' ? item : item?.msg;
+    if (typeof msg !== 'string' || !msg.trim()) continue;
+    const locField = item?.loc?.[item.loc.length - 1];
+    const fieldKey = locField !== undefined ? String(locField) : null;
+    if (fieldKey && (!fieldNames || fieldNames.has(fieldKey))) {
+      setField(fieldErrors, fieldKey, msg);
+    } else {
+      formMessages.push(msg);
+    }
   }
-  return out;
+  return { fieldErrors, formMessages };
+}
+
+/**
+ * Partition an API error's 422 validation detail array into matching
+ * `fieldErrors` (last nonblank message per field) and unmatched form-level
+ * messages, or `null` when the response is not a 422 detail array.
+ */
+export function partitionValidationErrors(
+  result: Pick<ApiResult<unknown>, 'status' | 'error'>,
+  fieldNames: Set<string>,
+): { fieldErrors: FieldErrors; formMessages: string[] } | null {
+  return parseValidationDetail(result.status, result.error, fieldNames);
 }
 
 export function success<T>(status: number, data: T, headers = new Headers()): ApiResult<T> {
@@ -57,7 +90,7 @@ export function failure<T>(status: number, body: unknown, headers = new Headers(
     headers,
     data: null,
     detail: typeof detail === 'string' ? detail : null,
-    fieldErrors: fieldErrorsOf(status, body),
+    fieldErrors: parseValidationDetail(status, body)?.fieldErrors ?? {},
     error: body ?? null,
   };
 }

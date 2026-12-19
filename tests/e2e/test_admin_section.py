@@ -159,8 +159,9 @@ def test_admin_shell_landmarks_and_mobile_drawer(authenticated_page: Page) -> No
     page = authenticated_page
     page.goto("/admin/settings/")
     expect(page.get_by_role("main")).to_have_count(1)
-    for name in ("Section navigation", "Breadcrumb", "Footer links", "Settings modules"):
+    for name in ("Section navigation", "Breadcrumb", "Settings modules"):
         expect(page.get_by_role("navigation", name=name)).to_have_count(1)
+    expect(page.get_by_role("navigation", name="Footer links")).to_have_count(0)
 
     page.set_viewport_size({"width": 375, "height": 812})
     opener = page.get_by_role("button", name="Open sidebar")

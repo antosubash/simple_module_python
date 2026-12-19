@@ -64,6 +64,8 @@ interface FilterBarProps {
   entity_types: EntityTypeOption[];
   /** Tenant ids that have entries; the screen is platform-wide. */
   tenant_ids: string[];
+  /** Whether multi-tenant mode is enabled; single-tenant installs hide tenant controls. */
+  multi_tenant?: boolean;
   /** Filter value that selects entries with no tenant (platform actions). */
   platform_tenant_value: string;
   onChange: (next: FilterState) => void;
@@ -84,7 +86,7 @@ function Field({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={htmlFor} className="text-xs text-muted-foreground">
+      <label id={`${htmlFor}-label`} htmlFor={htmlFor} className="text-xs text-muted-foreground">
         {label}
       </label>
       {children}
@@ -96,6 +98,7 @@ export function FilterBar({
   state,
   entity_types,
   tenant_ids,
+  multi_tenant = true,
   platform_tenant_value,
   onChange,
   onSubmit,
@@ -103,11 +106,14 @@ export function FilterBar({
 }: FilterBarProps) {
   const { t } = useT();
   const set = (patch: Partial<FilterState>) => onChange({ ...state, ...patch });
+  const gridCols = multi_tenant
+    ? 'lg:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto]'
+    : 'lg:grid-cols-[1fr_1fr_1fr_1fr_auto]';
 
   return (
     <Card className="mb-4 p-4">
       <form
-        className="grid items-end gap-3.5 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto]"
+        className={`grid items-end gap-3.5 sm:grid-cols-2 ${gridCols}`}
         onSubmit={(e) => {
           e.preventDefault();
           onSubmit();
@@ -115,7 +121,11 @@ export function FilterBar({
       >
         <Field htmlFor="audit-entity-type" label={t(keys.audit_log.filters.entity_type_label)}>
           <Select value={state.entityType} onValueChange={(v) => set({ entityType: v })}>
-            <SelectTrigger id="audit-entity-type" className="w-full max-lg:min-h-11">
+            <SelectTrigger
+              id="audit-entity-type"
+              aria-labelledby="audit-entity-type-label"
+              className="w-full max-lg:min-h-11"
+            >
               <SelectValue placeholder={t(keys.audit_log.filters.entity_type_all)} />
             </SelectTrigger>
             <SelectContent>
@@ -131,7 +141,11 @@ export function FilterBar({
 
         <Field htmlFor="audit-action" label={t(keys.audit_log.filters.action_label)}>
           <Select value={state.action} onValueChange={(v) => set({ action: v })}>
-            <SelectTrigger id="audit-action" className="w-full max-lg:min-h-11">
+            <SelectTrigger
+              id="audit-action"
+              aria-labelledby="audit-action-label"
+              className="w-full max-lg:min-h-11"
+            >
               <SelectValue placeholder={t(keys.audit_log.filters.action_all)} />
             </SelectTrigger>
             <SelectContent>
@@ -145,24 +159,30 @@ export function FilterBar({
           </Select>
         </Field>
 
-        <Field htmlFor="audit-tenant" label={t(keys.audit_log.filters.tenant_label)}>
-          <Select value={state.tenantId} onValueChange={(v) => set({ tenantId: v })}>
-            <SelectTrigger id="audit-tenant" className="w-full max-lg:min-h-11">
-              <SelectValue placeholder={t(keys.audit_log.filters.tenant_all)} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>{t(keys.audit_log.filters.tenant_all)}</SelectItem>
-              <SelectItem value={platform_tenant_value}>
-                {t(keys.audit_log.filters.tenant_platform)}
-              </SelectItem>
-              {tenant_ids.map((id) => (
-                <SelectItem key={id} value={id}>
-                  {id}
+        {multi_tenant && (
+          <Field htmlFor="audit-tenant" label={t(keys.audit_log.filters.tenant_label)}>
+            <Select value={state.tenantId} onValueChange={(v) => set({ tenantId: v })}>
+              <SelectTrigger
+                id="audit-tenant"
+                aria-labelledby="audit-tenant-label"
+                className="w-full max-lg:min-h-11"
+              >
+                <SelectValue placeholder={t(keys.audit_log.filters.tenant_all)} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>{t(keys.audit_log.filters.tenant_all)}</SelectItem>
+                <SelectItem value={platform_tenant_value}>
+                  {t(keys.audit_log.filters.tenant_platform)}
                 </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
+                {tenant_ids.map((id) => (
+                  <SelectItem key={id} value={id}>
+                    {id}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
 
         <Field htmlFor="audit-user-id" label={t(keys.audit_log.filters.user_label)}>
           <Input

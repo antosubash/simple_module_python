@@ -25,7 +25,7 @@ and readers without that permission see the id instead.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 LabelResolver = Callable[[Any, list[str]], Awaitable[dict[str, str]]]
@@ -150,8 +150,8 @@ class AuditLink:
         )
 
     def url_for(self, entity_id: str) -> str | None:
-        """The row's page, or ``None`` when this kind of row has no screen."""
-        if not self.url_template:
+        """The row's page, or ``None`` for unlinked types or bulk ``"*"`` summaries."""
+        if not self.url_template or entity_id == "*":
             return None
         return self.url_template.replace(_ID_PLACEHOLDER, entity_id)
 
@@ -174,6 +174,23 @@ class AuditLinkRegistry:
                 f"{existing.url_template!r} and {link.url_template!r}"
             )
         self._links[link.entity_type] = link
+
+    def attach_url_template(self, entity_type: str, url_template: str) -> None:
+        """Attach a screen URL to an already-registered unlinked entity type.
+
+        Lets a module that owns the UI screen (e.g. ``permissions`` editing a
+        ``Role`` owned by ``users``) supply the route without importing the
+        owner's model or creating a phantom link when that owner is absent.
+        """
+        existing = self._links.get(entity_type)
+        if existing is None:
+            return
+        if existing.url_template and existing.url_template != url_template:
+            raise ValueError(
+                f"Two modules claim audit links for {entity_type!r}: "
+                f"{existing.url_template!r} and {url_template!r}"
+            )
+        self._links[entity_type] = replace(existing, url_template=url_template)
 
     def get(self, entity_type: str) -> AuditLink | None:
         return self._links.get(entity_type)
