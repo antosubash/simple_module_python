@@ -194,7 +194,7 @@ uv run smpy host gen-pages                              # uses ./client_app
 uv run smpy host gen-pages --host-dir=apps/web/client_app
 ```
 
-`smpy new` runs this at scaffold time; you only need to call it manually after adding/renaming `.tsx` files mid-session, or after `pip install`-ing a new module that ships pages.
+`make install`, `uv run smpy gen`, and `uv run smpy dev` generate this manifest automatically; you only need to call `gen-pages` manually after adding/renaming `.tsx` files mid-session, or after `pip install`-ing a new module that ships pages.
 
 ## `uv run smpy host typecheck`
 
@@ -264,14 +264,14 @@ Only operations a personal access token may call (`x-sm-token`) exist as command
 ## Pitfalls
 
 - **Wrong `--with` values.** `smpy new --with auth,file_storage` validates against the 17 catalog keys and resolves transitive dependencies. `smpy create-host --with auth,file_storage` lowercases each value verbatim into `simple_module_<name>` (without inserting underscores — `FileStorage` becomes the nonexistent `simple_module_filestorage`) and pins it to the CLI's lockstep framework version. Use `uv run smpy add <spec>` for third-party or local packages.
-- **Ran `smpy new` inside an existing project.** The default `--dest ./<name>` creates a sibling directory. If the directory already exists and is non-empty, the command errors out — pass `--dest` explicitly to disambiguate.
+- **Ran `smpy new` inside an existing project.** The default `--dest ./<name>` creates a child directory of the current working directory. If that target already contains files outside the safe preserved set (`.git`, `README.md`, `LICENSE`, etc.), the command errors out — pass `--dest` explicitly to disambiguate.
 - **Ran `uv run smpy host gen-pages` from outside the host directory.** Defaults to `./client_app`; pass `--host-dir` from elsewhere.
 - **Forgot `uv run smpy host sync-js-deps` after `pip install`-ing a module with pages.** Vite resolves module imports against `client_app/node_modules`; the new module's JS deps won't land until you sync.
 - **Ran `uv sync` inside a module of a `smpy new` app.** That syncs the module's own project and uninstalls the app's other packages from the shared venv. Run `make install` (`uv sync --all-packages`) at the app root instead; a plain `uv sync` at the root also works, since the root depends on the host.
 - **`uv run smpy` warns that the app uses another framework version, or `uv run smpy doctor` says the CLI is not installed in the project's venv.** The app CLI is missing; run `uv sync --all-packages` so the app's own CLI is installed, then `uv run smpy …`.
 - **Editing `locales/*.json` doesn't reload `make dev`** in an app made before 0.0.47: add `--reload-include '*locales/*.json'` to the `uvicorn` line of `dev-api`.
 - **A module added while `make dev` runs logs "installed but … cannot be imported in this process".** The reload keeps the import path the server started with; restart `make dev`.
-- **Calling `uv run smpy users create-admin` before migrations have run.** The users tables don't exist yet; the command will error. Run `alembic upgrade heads` first (or use `smpy new` which does it for you when `--no-install` isn't set).
+- **Calling `uv run smpy users create-admin` before migrations have run.** The users tables don't exist yet; the command will error. Run `make migrate` first (which works in both workspace and `--flat` layouts; for a fresh `--no-install` scaffold without an initial revision, run `make install`, `uv run smpy migrations new initial -m "initial schema"`, then `make migrate` — `smpy new` runs this for you when `--no-install` isn't set).
 - **Passing a third-party or non-catalog module name to `smpy new --with`.** `smpy new --with` validates against the 17 first-party catalog keys and errors on unknown names. To add a third-party or local module, scaffold first and run `uv run smpy add <spec>` inside the app.
 - **Port 5050 already taken when starting a scaffolded app.** Use `uv run smpy dev`: it selects a free Vite port automatically. Pin with `--vite-port 5310` only when needed; change the API with `--port 8010`.
 - **`uv run smpy update` "did nothing" for a workspace dep.** Deps sourced from a `[tool.uv.sources]` workspace/path/URL entry are intentionally skipped (their version isn't on PyPI) — they show up in the output as `skipped`, not updated. Git refs update separately; the command also installs and generates.

@@ -207,7 +207,7 @@ Chrome height is published as the `--app-chrome-h` CSS custom property. A full-h
 | `fill` | Grow the shell to fill viewport height on `lg` (`min-h-[calc(100vh-var(--app-chrome-h))]`) so an inner surface can use `lg:flex-1`. |
 | `section` | The sidebar section URL this page belongs to — see below. |
 
-`section` is only needed when a page's own path sits **outside** the sidebar section URL it belongs to; otherwise the section is matched from the URL prefix and setting it is redundant. For example, if a detail or sub-feature page lives under `/admin/roles/{id}` (or another module's route prefix) while logically belonging under `/admin/permissions/`, passing `section="/admin/permissions/"` highlights that sidebar entry and attaches it as the parent breadcrumb.
+`section` is a fallback for pages whose own URL matches **no** visible sidebar entry (when the URL already matches a visible entry, the URL match takes precedence and `section` is ignored). For example, if a detail or sub-feature page lives at an unmounted path like `/admin/roles/{id}` while logically belonging under `/admin/permissions/`, passing `section="/admin/permissions/"` highlights that sidebar entry and attaches it as the parent breadcrumb.
 
 It is resolved against the **visible** menu, so a page never offers a parent crumb the viewer would be refused at. Leave it unset for a page reachable by people who may not have the parent entry at all — Profile is deliberately section-less for that reason.
 

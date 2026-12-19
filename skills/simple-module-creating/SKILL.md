@@ -36,8 +36,8 @@ package** (its own repo, with CI + PyPI `publish.yml`), use
 workflows, then `uv sync` (or `pip install -e ./orders`) to install it into the
 host. Inside a workspace `smpy new` app, `uv run smpy create-module orders --dest modules/orders`
 wires the workspace member into its host, syncs Python/npm dependencies and runs
-`uv run smpy gen`. (In a `--flat` app, scaffold the module and install it with
-`uv run smpy add ./modules/orders` and `make install`.) Its next step is `uv run smpy migrations new orders -m "init"`,
+`uv run smpy gen`. (In a `--flat` app, run `uv run smpy create-module orders --dest modules/orders`
+and install it with `uv run smpy add ./modules/orders` and `make install`.) Its next step is `uv run smpy migrations new orders -m "init"`,
 then `make migrate` and a dev restart; do not sync from inside the module.
 
 Settings are omitted by default. Add `--with-settings` to `uv run smpy create-module`
