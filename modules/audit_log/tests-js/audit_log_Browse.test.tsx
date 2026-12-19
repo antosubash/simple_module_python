@@ -37,6 +37,26 @@ const props: ComponentProps<typeof Browse> = {
   },
 };
 
+const sampleEntry: ComponentProps<typeof Browse>['items'][number] = {
+  id: 'audit-1',
+  entity_type: 'Note',
+  entity_id: 'note-1',
+  action: 'created',
+  changes: [],
+  user_id: 'user-1',
+  actor: 'Alice',
+  actor_url: null,
+  entity: {
+    display: 'Meeting notes',
+    url: null,
+    label: 'Note',
+    table_name: 'notes_note',
+  },
+  correlation_id: null,
+  tenant_id: 'acme',
+  created_at: '2026-10-01T12:00:00Z',
+};
+
 describe('audit_log Browse', () => {
   it('shows the target chip and preserves it through Apply and export, then clears it', () => {
     render(
@@ -69,33 +89,7 @@ describe('audit_log Browse', () => {
   });
 
   it('mounts a populated entry with its resolved actor and resource', () => {
-    render(
-      <Browse
-        {...props}
-        total={1}
-        items={[
-          {
-            id: 'audit-1',
-            entity_type: 'Note',
-            entity_id: 'note-1',
-            action: 'created',
-            changes: [],
-            user_id: 'user-1',
-            actor: 'Alice',
-            actor_url: null,
-            entity: {
-              display: 'Meeting notes',
-              url: null,
-              label: 'Note',
-              table_name: 'notes_note',
-            },
-            correlation_id: null,
-            tenant_id: 'acme',
-            created_at: '2026-10-01T12:00:00Z',
-          },
-        ]}
-      />,
-    );
+    render(<Browse {...props} total={1} items={[sampleEntry]} />);
     expect(screen.getByText('Alice')).toBeInTheDocument();
     expect(screen.getByText('Meeting notes')).toBeInTheDocument();
     expect(screen.getByRole('table')).toBeInTheDocument();
@@ -118,34 +112,7 @@ describe('audit_log Browse', () => {
   });
 
   it('hides the tenant filter and tenant column when multi_tenant is false', () => {
-    render(
-      <Browse
-        {...props}
-        multi_tenant={false}
-        total={1}
-        items={[
-          {
-            id: 'audit-1',
-            entity_type: 'Note',
-            entity_id: 'note-1',
-            action: 'created',
-            changes: [],
-            user_id: 'user-1',
-            actor: 'Alice',
-            actor_url: null,
-            entity: {
-              display: 'Meeting notes',
-              url: null,
-              label: 'Note',
-              table_name: 'notes_note',
-            },
-            correlation_id: null,
-            tenant_id: 'acme',
-            created_at: '2026-10-01T12:00:00Z',
-          },
-        ]}
-      />,
-    );
+    render(<Browse {...props} multi_tenant={false} total={1} items={[sampleEntry]} />);
     expect(
       screen.queryByRole('combobox', { name: keys.audit_log.filters.tenant_label }),
     ).not.toBeInTheDocument();

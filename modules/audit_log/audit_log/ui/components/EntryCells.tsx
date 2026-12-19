@@ -40,9 +40,8 @@ function short(id: string): string {
  *
  * Where the row has a link the id rides along as the cell's title — the link
  * itself carries it, so following it is how you get there. Where nothing
- * claims the table there is no link, and the id is the only handle the reader
- * has for querying it elsewhere, so it stays visible and copyable rather than
- * hidden behind a hover.
+ * claims the table there is no link, and the id stays visible and copyable
+ * unless a composite primary key already has a human-readable display name.
  */
 export function EntityCell({ entry }: { entry: AuditEntryRef }) {
   const display = entry.entity?.display || entry.entity_id;

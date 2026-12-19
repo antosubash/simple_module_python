@@ -142,13 +142,21 @@ describe('MobileBar', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it('renders topbar.actions contributions in order with mobile surface', () => {
+  function withMobileViewport(run: () => void) {
     vi.stubGlobal('matchMedia', () => ({
       matches: false,
       addEventListener: () => {},
       removeEventListener: () => {},
     }));
     try {
+      run();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it('renders topbar.actions contributions in order with mobile surface', () => {
+    withMobileViewport(() => {
       const registry = new ExtensionRegistry();
       registry.registerSlot(slots.topbarActions, {
         id: 'mod_b.late',
@@ -173,18 +181,11 @@ describe('MobileBar', () => {
       const avatar = screen.getByText('AR');
       expect(early.compareDocumentPosition(late) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(late.compareDocumentPosition(avatar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    });
   });
 
   it('suppresses topbar.actions on mobile when the page declares a mobileAction', () => {
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
-    try {
+    withMobileViewport(() => {
       const registry = new ExtensionRegistry();
       registry.registerSlot(slots.topbarActions, {
         id: 'mod.action',
@@ -208,8 +209,6 @@ describe('MobileBar', () => {
         '/admin/users/add',
       );
       expect(screen.queryByRole('button', { name: 'Extra action' })).not.toBeInTheDocument();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    });
   });
 });

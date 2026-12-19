@@ -1,20 +1,9 @@
 import '@testing-library/jest-dom/vitest';
 import { configureI18n } from '@simple-module-py/i18n';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 configureI18n({ locale: 'en', messages: {} });
-vi.mock('@inertiajs/react', () => ({
-  Link: ({
-    href,
-    children,
-    ...rest
-  }: { href: string; children: React.ReactNode } & Record<string, unknown>) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
 
 import { type AuditEntryRef, EntityCell } from '../audit_log/ui/components/EntryCells';
 

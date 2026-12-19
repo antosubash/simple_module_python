@@ -2,7 +2,7 @@ import { keys, useT } from '@simple-module-py/i18n';
 import { Button } from '@simple-module-py/ui/components/ui/button';
 import { Input } from '@simple-module-py/ui/components/ui/input';
 import { Label } from '@simple-module-py/ui/components/ui/label';
-import { apiFetch } from '@simple-module-py/ui/lib/api';
+import { type ApiResult, apiFetch } from '@simple-module-py/ui/lib/api';
 import { useState } from 'react';
 
 /** One input of a step's form — `SetupField` on the server. */
@@ -46,11 +46,7 @@ export function errorMessage(body: unknown, fallback: string): string {
 }
 
 function splitErrors(
-  result: {
-    status: number;
-    fieldErrors: Record<string, string>;
-    error: unknown;
-  },
+  result: Pick<ApiResult<unknown>, 'status' | 'fieldErrors' | 'error'>,
   fieldNames: Set<string>,
   fallback: string,
 ): { fieldErrors: Record<string, string>; formError: string | null } {

@@ -43,7 +43,6 @@ async def test_suppress_audit_skips_capture_while_other_writes_stay_audited(
             assert is_audit_suppressed(audit_session)
             audit_session.add(AuditTestItem(name="seeded", value=1))
             await audit_session.flush()
-        # Still suppressed until the outermost block exits.
         assert is_audit_suppressed(audit_session)
         audit_session.add(AuditTestItem(name="seeded-outer", value=2))
         await audit_session.flush()
