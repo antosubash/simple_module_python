@@ -140,6 +140,14 @@ def test_allowlist_keeps_installed_catalogs_and_dependency_graph(project, monkey
     # Exercise the installer too, faking only the npm subprocess.
     monkeypatch.setattr(gen_cmd, "_sync_deps", original_sync_deps)
     monkeypatch.setattr(host_cli.shutil, "which", lambda _: "npm")
+    monkeypatch.setattr(
+        "simple_module_hosting.frontend._npm_workspaces.resolve_npm_install_context",
+        lambda _client, *, repo_root=None, npm=None: (
+            (root.resolve(), ["--workspace", "host/client_app"])
+            if (root / "package.json").read_text().find("workspaces") != -1
+            else (client.resolve(), [])
+        ),
+    )
     commands = []
     monkeypatch.setattr(
         host_cli.subprocess,

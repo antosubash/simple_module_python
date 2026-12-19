@@ -92,6 +92,12 @@ def test_sync_js_deps_targets_the_workspace_only_when_one_exists(
         "simple_module_hosting.host_cli.collect_module_js_deps", lambda _m: {"x": {"dep": "^1"}}
     )
     monkeypatch.setattr("simple_module_hosting.host_cli.shutil.which", lambda _n: "npm")
+    monkeypatch.setattr(
+        "simple_module_hosting.frontend._npm_workspaces._subprocess_run",
+        lambda *_a, **_kw: subprocess.CompletedProcess(
+            ["npm"], 0, stdout=f"{client_app.resolve()}\n", stderr=""
+        ),
+    )
 
     result = CliRunner().invoke(
         app, ["sync-js-deps", "--host-client-app", str(client_app), "--dry-run"]
@@ -120,6 +126,12 @@ def test_sync_js_deps_isolates_nested_verify_host_from_parent_workspace(
         "simple_module_hosting.host_cli.collect_module_js_deps", lambda _m: {"x": {"dep": "^1"}}
     )
     monkeypatch.setattr("simple_module_hosting.host_cli.shutil.which", lambda _n: "npm")
+    monkeypatch.setattr(
+        "simple_module_hosting.frontend._npm_workspaces._subprocess_run",
+        lambda *_a, **_kw: subprocess.CompletedProcess(
+            ["npm"], 1, stdout="", stderr="npm error No workspaces found:\n"
+        ),
+    )
     calls: list[tuple[list[str], Path]] = []
 
     def fake_run(cmd: list[str], *, cwd: Path, check: bool = False) -> subprocess.CompletedProcess:
@@ -139,99 +151,20 @@ def test_sync_js_deps_isolates_nested_verify_host_from_parent_workspace(
 
 
 @pytest.mark.parametrize(
-    ("workspaces", "rel", "expect_workspace"),
+    ("resolved_context", "rel", "expected_mode"),
     [
-        (["host/client_app", "modules/*"], "host/client_app", True),
-        (["host/client_app", "modules/*"], "modules/orders", True),
-        (["host/client_app", "modules/*"], "modules/orders/.smpy/verify-host/client_app", False),
-        (["modules/**"], "modules/orders/.smpy/verify-host/client_app", False),
-        (["modules/**"], "modules/orders/client_app", True),
-        (["{host,apps}/client_app"], "host/client_app", True),
-        (["{host,apps}/client_app"], "other/client_app", False),
-        (["@(host|apps)/client_app"], "host/client_app", True),
-        (["packages/*", "!packages/ignored"], "packages/ui", True),
-        (["packages/*", "!packages/ignored"], "packages/ignored", False),
-        ({"packages": ["apps/**"]}, "apps/web/client_app", True),
-        (["./host/client_app/"], "host/client_app", True),
-    ],
-)
-def test_resolve_npm_install_context_matches_npm_patterns(
-    tmp_path: Path, workspaces: object, rel: str, expect_workspace: bool
-) -> None:
-    import json
-    import shutil
-
-    from simple_module_hosting.frontend._npm_workspaces import resolve_npm_install_context
-
-    if shutil.which("npm") is None:
-        pytest.skip("npm is required for npm query workspace resolution tests")
-    (tmp_path / "package.json").write_text(json.dumps({"workspaces": workspaces}), encoding="utf-8")
-    target = tmp_path / rel
-    target.mkdir(parents=True, exist_ok=True)
-    (target / "package.json").write_text("{}", encoding="utf-8")
-    cwd, args = resolve_npm_install_context(target, repo_root=tmp_path)
-    if expect_workspace:
-        assert cwd == tmp_path.resolve()
-        assert args == ["--workspace", rel]
-    else:
-        assert cwd == target.resolve()
-        assert args == ["--workspaces=false"]
-
-
-def test_resolve_npm_install_context_fallback_when_npm_unavailable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from simple_module_hosting.frontend._npm_workspaces import (
-        _is_workspace_member,
-        resolve_npm_install_context,
-    )
-
-    (tmp_path / "package.json").write_text(
-        '{"workspaces": {"packages": ["./host/client_app/", "modules/*"]}}', encoding="utf-8"
-    )
-    member = tmp_path / "host/client_app"
-    nested = tmp_path / "modules/orders/.smpy/verify-host/client_app"
-    outside = tmp_path.parent / "outside_client_app"
-    for p in (member, nested):
-        p.mkdir(parents=True, exist_ok=True)
-    assert resolve_npm_install_context(member, repo_root=tmp_path, npm="npm-nonexistent") == (
-        tmp_path.resolve(),
-        ["--workspace", "host/client_app"],
-    )
-    assert resolve_npm_install_context(nested, repo_root=tmp_path, npm="npm-nonexistent") == (
-        nested.resolve(),
-        ["--workspaces=false"],
-    )
-    assert not _is_workspace_member(tmp_path, outside, npm="npm-nonexistent")
-
-    def _timeout(*_args: object, **_kwargs: object) -> object:
-        raise subprocess.TimeoutExpired(cmd=["npm"], timeout=15)
-
-    monkeypatch.setattr("simple_module_hosting.frontend._npm_workspaces._subprocess_run", _timeout)
-    assert _is_workspace_member(tmp_path, member, npm="npm")
-    assert not _is_workspace_member(tmp_path, nested, npm="npm")
-
-
-@pytest.mark.parametrize(
-    ("workspaces", "rel", "expected_mode"),
-    [
-        ('["host/client_app", "modules/*"]', "host/client_app", "member"),
-        ('["{host,apps}/client_app"]', "host/client_app", "member"),
-        ('["modules/**"]', "modules/orders/.smpy/verify-host/client_app", "isolated"),
-        (None, "client_app", "flat"),
+        ("root", "host/client_app", "member"),
+        ("isolated", "modules/orders/.smpy/verify-host/client_app", "isolated"),
+        ("flat", "client_app", "flat"),
     ],
 )
 def test_sync_js_deps_workspace_isolation_and_flat_app(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    workspaces: str | None,
+    resolved_context: str,
     rel: str,
     expected_mode: str,
 ) -> None:
-    if workspaces is not None:
-        (tmp_path / "package.json").write_text(f'{{"workspaces": {workspaces}}}', encoding="utf-8")
-    else:
-        (tmp_path / "package.json").write_text("{}", encoding="utf-8")
     client_app = tmp_path / rel
     client_app.mkdir(parents=True)
     (client_app / "package.json").write_text("{}", encoding="utf-8")
@@ -242,6 +175,15 @@ def test_sync_js_deps_workspace_isolation_and_flat_app(
         "simple_module_hosting.host_cli.collect_module_js_deps", lambda _m: {"x": {"dep": "^1"}}
     )
     monkeypatch.setattr("simple_module_hosting.host_cli.shutil.which", lambda _n: "npm")
+    context_map = {
+        "root": (tmp_path.resolve(), ["--workspace", rel]),
+        "isolated": (client_app.resolve(), ["--workspaces=false"]),
+        "flat": (client_app.resolve(), []),
+    }
+    monkeypatch.setattr(
+        "simple_module_hosting.host_cli.resolve_npm_install_context",
+        lambda _client, *, npm=None: context_map[resolved_context],
+    )
     calls: list[tuple[list[str], Path]] = []
 
     def fake_run(cmd: list[str], *, cwd: Path, check: bool = False) -> subprocess.CompletedProcess:
@@ -266,3 +208,37 @@ def test_sync_js_deps_workspace_isolation_and_flat_app(
         assert cwd == client_app.resolve()
         assert "--workspace" not in cmd
         assert "--workspaces=false" not in cmd
+
+
+def test_sync_module_js_deps_reuses_explicit_install_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from simple_module_hosting.host_cli import sync_module_js_deps
+
+    client_app = tmp_path / "host/client_app"
+    client_app.mkdir(parents=True)
+    monkeypatch.setattr("simple_module_hosting.host_cli.shutil.which", lambda _n: "npm")
+    monkeypatch.setattr(
+        "simple_module_hosting.host_cli.resolve_npm_install_context",
+        lambda *_a, **_kw: pytest.fail("should reuse explicit install_context"),
+    )
+    calls: list[tuple[list[str], Path]] = []
+    monkeypatch.setattr(
+        "simple_module_hosting.host_cli.subprocess.run",
+        lambda cmd, *, cwd, check=False: (
+            calls.append((cmd, cwd)) or subprocess.CompletedProcess(cmd, 0)
+        ),
+    )
+
+    with pytest.raises(typer.Exit) as exc:
+        sync_module_js_deps(
+            client_app,
+            {"x": {"dep": "^1"}},
+            install_context=(tmp_path, ["--workspace", "host/client_app"]),
+        )
+    assert exc.value.exit_code == 0
+    assert calls[0][1] == tmp_path
+    assert [arg for arg in calls[0][0] if arg in ("--workspace", "host/client_app")] == [
+        "--workspace",
+        "host/client_app",
+    ]

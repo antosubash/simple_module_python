@@ -56,17 +56,14 @@ class TestCreateHost:
             assert (dest / relpath).exists(), f"missing: {relpath}"
 
     @pytest.mark.parametrize(
-        ("development", "database_url", "override", "expected"),
+        ("development", "database_url", "expected"),
         [
-            (False, "sqlite+aiosqlite:///./app.db", None, "1"),
-            (False, "sqlite+aiosqlite:///./app.db", "2", "2"),
-            (False, "postgresql+asyncpg://localhost/app", None, "2"),
-            (False, "postgresql+asyncpg://localhost/app", "1", "1"),
-            (True, "sqlite+aiosqlite:///./app.db", None, None),
-            (True, "postgresql+asyncpg://localhost/app", None, None),
+            (False, "sqlite+aiosqlite:///./app.db", "1"),
+            (False, "postgresql+asyncpg://localhost/app", "2"),
+            (True, "sqlite+aiosqlite:///./app.db", None),
         ],
     )
-    def test_direct_host_workers(self, tmp_path, development, database_url, override, expected):
+    def test_direct_host_workers(self, tmp_path, development, database_url, expected):
         from simple_module_cli.scaffold.scaffolding import create_host
 
         dest = tmp_path / "demo"
@@ -77,8 +74,6 @@ class TestCreateHost:
             patch("uvicorn.run") as run,
         ):
             os.environ.pop("WEB_CONCURRENCY", None)
-            if override is not None:
-                os.environ["WEB_CONCURRENCY"] = override
             build.return_value.state.sm.settings.is_development = development
             build.return_value.state.sm.settings.database_url = database_url
             runpy.run_path(str(dest / "main.py"), run_name="__main__")

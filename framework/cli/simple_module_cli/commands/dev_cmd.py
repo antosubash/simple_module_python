@@ -86,6 +86,7 @@ def run_dev(root: Path, *, port: int = 8000, vite_port: int | None = None) -> in
 
     root = root.resolve()
     client = client_app_dir(root)
+    explicit_public_url = "SM_PUBLIC_BASE_URL" in os.environ
     load_dotenv_into_environ(root / ".env")
     run_generation(root)
     check_port(port)
@@ -96,6 +97,12 @@ def run_dev(root: Path, *, port: int = 8000, vite_port: int | None = None) -> in
         "SM_DEV_SUPERVISED": "1",
         "SM_VITE_DEV_URL": f"http://localhost:{selected}",
     }
+    if (
+        port != 8000
+        and not explicit_public_url
+        and env.get("SM_PUBLIC_BASE_URL", "").rstrip("/") == "http://localhost:8000"
+    ):
+        env["SM_PUBLIC_BASE_URL"] = f"http://localhost:{port}"
     npm = shutil.which("npm")
     if npm is None:
         raise ValueError("npm not found on PATH; install Node.js first")

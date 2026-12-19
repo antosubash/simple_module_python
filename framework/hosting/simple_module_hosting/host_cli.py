@@ -186,7 +186,11 @@ def sync_js_deps(
 
 
 def sync_module_js_deps(
-    host_client_app: Path, by_module: dict[str, dict[str, str]], *, dry_run: bool = False
+    host_client_app: Path,
+    by_module: dict[str, dict[str, str]],
+    *,
+    dry_run: bool = False,
+    install_context: tuple[Path, list[str]] | None = None,
 ) -> None:
     """Install exactly the collected graph used by the generation fingerprint."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -214,7 +218,14 @@ def sync_module_js_deps(
         typer.echo("ERROR: npm not found on PATH.", err=True)
         raise typer.Exit(code=1)
 
-    cwd, target = resolve_npm_install_context(host_client_app, npm=npm)
+    if install_context is None:
+        try:
+            cwd, target = resolve_npm_install_context(host_client_app, npm=npm)
+        except RuntimeError as exc:
+            typer.echo(f"ERROR: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+    else:
+        cwd, target = install_context
 
     cmd = [
         npm,

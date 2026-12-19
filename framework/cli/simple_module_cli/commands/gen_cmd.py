@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.resources
+from contextvars import ContextVar
 from pathlib import Path
 
 import typer
@@ -28,11 +29,16 @@ def _settings_and_modules():
     return settings, discover_modules(strict=True)
 
 
+_INSTALL_CONTEXT: ContextVar[tuple[Path, list[str]] | None] = ContextVar(
+    "_INSTALL_CONTEXT", default=None
+)
+
+
 def _sync_deps(client: Path, deps: dict[str, dict[str, str]]) -> None:
     from simple_module_hosting.host_cli import sync_module_js_deps
 
     try:
-        sync_module_js_deps(client, deps)
+        sync_module_js_deps(client, deps, install_context=_INSTALL_CONTEXT.get())
     except typer.Exit as exc:
         if exc.exit_code:
             raise
@@ -163,18 +169,32 @@ def run_generation(project_root: Path | None = None) -> list[str]:
 
     deps = collect_module_js_deps(installed)
     npm_repo_root = repo_root_from_client_app(client)
-    npm_root, _ = resolve_npm_install_context(client, repo_root=npm_repo_root)
+    if deps:
+        install_ctx = resolve_npm_install_context(client, repo_root=npm_repo_root)
+        npm_root = install_ctx[0]
+        manifests = [
+            npm_repo_root / "package.json",
+            client / "package.json",
+            npm_root / "package-lock.json",
+        ]
+    else:
+        install_ctx = None
+        npm_root = client
+        manifests = [npm_repo_root / "package.json", client / "package.json"]
     dep_files = [
         base / "node_modules" / dep / "package.json"
         for block in deps.values()
         for dep in block
         for base in {npm_root, client}
     ]
-    manifests = [
-        npm_repo_root / "package.json",
-        client / "package.json",
-        npm_root / "package-lock.json",
-    ]
+
+    def sync_deps_step() -> None:
+        token = _INSTALL_CONTEXT.set(install_ctx)
+        try:
+            _sync_deps(client, deps)
+        finally:
+            _INSTALL_CONTEXT.reset(token)
+
     add_step(
         "deps",
         lambda: {
@@ -189,7 +209,7 @@ def run_generation(project_root: Path | None = None) -> list[str]:
             ),
         },
         dep_files,
-        lambda: _sync_deps(client, deps),
+        sync_deps_step,
     )
 
     targets = module_targets(modules, root, [])

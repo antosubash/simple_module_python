@@ -1,6 +1,6 @@
 """SimpleModule Host — entry point."""
 
-from simple_module_hosting.boot.host import build_host_app
+from simple_module_hosting.boot.host import build_host_app, configure_default_workers
 
 from host.routes import HOST_ROUTERS
 
@@ -31,14 +31,9 @@ app.state.sm.menu_registry.add_many(
 mount_e2e_inertia_if_development(app, app.state.sm.settings)
 
 if __name__ == "__main__":
-    import os
-
     import uvicorn
 
-    if not app.state.sm.settings.is_development:
-        db_url = str(getattr(app.state.sm.settings, "database_url", "") or "").lower()
-        default_workers = "1" if db_url.startswith("sqlite") else "2"
-        os.environ.setdefault("WEB_CONCURRENCY", default_workers)
+    configure_default_workers(app)
     uvicorn.run(
         "host.main:app",
         host="0.0.0.0",
