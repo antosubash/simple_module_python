@@ -144,41 +144,27 @@ class FailoverCacheStore:
         if (idx := self._member_idx(member)) is not None:
             await self._replay_pending(idx, member)
 
-    async def _filter_member_entry(
-        self, member: CacheStore, key: str, entry: StoredEntry | None
-    ) -> StoredEntry | None:
-        if (idx := self._member_idx(member)) is None:
-            return entry
-        return await self._quarantine.filter_entry_async(idx, member, key, entry)
-
-    async def _filter_member_many(
-        self, member: CacheStore, entries: dict[str, StoredEntry]
-    ) -> dict[str, StoredEntry]:
-        if (idx := self._member_idx(member)) is None:
-            return entries
-        return await self._quarantine.filter_many_async(idx, member, entries)
-
-    async def _purge_member_quarantine(self, member: CacheStore, keys: Sequence[str]) -> None:
-        if (idx := self._member_idx(member)) is not None:
-            await self._quarantine.purge_before_mutation(idx, member, keys)
-
-    def _clear_member_keys(self, member: CacheStore, keys: Sequence[str]) -> None:
-        if (idx := self._member_idx(member)) is not None:
-            for key in keys:
-                self._quarantine.clear_key(idx, key)
-
     async def _call(
         self,
         op: Callable[[CacheStore], Awaitable[_T]],
         *,
         mutate_keys: Sequence[str] = (),
         mark_if: Callable[[_T], bool] | None = None,
-        post_filter: Callable[[int, CacheStore, Any], Any] | None = None,
+        post_filter: Callable[[int, CacheStore, Any, dict[str, tuple[int, ...]]], Any]
+        | None = None,
         purge_quarantine: bool = False,
         clear_quarantine: bool = False,
+        read_keys: Sequence[str] = (),
     ) -> _T:
         return await _link.call_members(
-            self, op, mutate_keys, mark_if, post_filter, purge_quarantine, clear_quarantine
+            self,
+            op,
+            mutate_keys,
+            mark_if,
+            post_filter,
+            purge_quarantine,
+            clear_quarantine,
+            read_keys,
         )
 
     def _record_failure(self, idx: int, store: CacheStore, exc: Exception) -> None:
@@ -187,7 +173,10 @@ class FailoverCacheStore:
     async def get_entry(self, key: str) -> StoredEntry | None:
         return await self._call(
             lambda s: s.get_entry(key),
-            post_filter=lambda idx, s, e: self._quarantine.filter_entry_async(idx, s, key, e),
+            read_keys=(key,),
+            post_filter=lambda idx, s, e, cap: self._quarantine.filter_entry_async(
+                idx, s, key, e, cap.get(key, ())
+            ),
         )
 
     async def put_entry(
@@ -212,7 +201,9 @@ class FailoverCacheStore:
 
     async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
         return await self._call(
-            lambda s: s.many_entries(keys), post_filter=self._quarantine.filter_many_async
+            lambda s: s.many_entries(keys),
+            read_keys=keys,
+            post_filter=self._quarantine.filter_many_async,
         )
 
     async def put_many_entries(self, items: Mapping[str, str], ttl: float) -> None:
@@ -223,10 +214,15 @@ class FailoverCacheStore:
         )
 
     async def _safe_pull_filter(
-        self, idx: int, store: CacheStore, key: str, entry: StoredEntry | None
+        self,
+        idx: int,
+        store: CacheStore,
+        key: str,
+        entry: StoredEntry | None,
+        captured: Sequence[int] = (),
     ) -> StoredEntry | None:
         try:
-            return await self._quarantine.filter_entry_async(idx, store, key, entry)
+            return await self._quarantine.filter_entry_async(idx, store, key, entry, captured)
         except _TRANSIENT_ERRORS:
             return None
 
@@ -235,7 +231,10 @@ class FailoverCacheStore:
             lambda s: s.pull_entry(key),
             mutate_keys=(key,),
             mark_if=lambda r: r is not None,
-            post_filter=lambda idx, s, e: self._safe_pull_filter(idx, s, key, e),
+            read_keys=(key,),
+            post_filter=lambda idx, s, e, cap: self._safe_pull_filter(
+                idx, s, key, e, cap.get(key, ())
+            ),
         )
 
     async def touch(self, key: str, ttl: float) -> bool:

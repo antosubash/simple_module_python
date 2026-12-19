@@ -150,7 +150,10 @@ def check_forget_status(res: Any, cut_ep: int, epoch_order: Mapping[int, int]) -
             return (code > 0), False
         raw_ep = decode_text(res[1]) if len(res) > 1 and res[1] else ""
         if raw_ep:
-            d_rank = epoch_order.get(int(raw_ep))
+            try:
+                d_rank = epoch_order.get(int(raw_ep))
+            except ValueError:
+                return False, True
             w_rank = epoch_order.get(cut_ep)
             if d_rank is not None and w_rank is not None and d_rank > w_rank:
                 return False, False

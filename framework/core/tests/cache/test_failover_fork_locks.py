@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import dataclasses
 import os
 import select
 import signal
 import threading
+import time
 
 import pytest
 from simple_module_core.cache._coord import CrossLoopLock, InvalidationTracker
@@ -43,17 +45,16 @@ def _run_fork_with_held_lock(lock: threading.Lock | threading.RLock, child_fn) -
             os._exit(1)
     release.set()
     t.join(timeout=2.0)
-    if hasattr(os, "pidfd_open"):
-        pidfd = os.pidfd_open(pid)
-        try:
-            ready, _, _ = select.select([pidfd], [], [], 3.0)
-        finally:
-            os.close(pidfd)
-        if not ready:
+    deadline = time.monotonic() + 3.0
+    while True:
+        waited, status = os.waitpid(pid, os.WNOHANG)
+        if waited == pid:
+            break
+        if time.monotonic() >= deadline:
             os.kill(pid, signal.SIGKILL)
             os.waitpid(pid, 0)
             pytest.fail("Forked child deadlocked holding parent lock")
-    _, status = os.waitpid(pid, 0)
+        select.select([], [], [], 0.01)
     assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
 
 
@@ -162,9 +163,9 @@ def test_quarantine_concurrent_reads_and_mutations_no_keyerror() -> None:
     t2_interleaved = threading.Event()
     gate_lock = threading.Lock()
     first_claimed = False
-    orig_get = prim.get_entry
+    orig_replay = fo._replay_pending
 
-    async def tracked_get(key: str):
+    async def tracked_replay(idx: int, store: object) -> None:
         nonlocal first_claimed
         claim_first = False
         with gate_lock:
@@ -173,7 +174,7 @@ def test_quarantine_concurrent_reads_and_mutations_no_keyerror() -> None:
                 claim_first = True
         if not claim_first:
             t2_ready.set()
-        return await orig_get(key)
+        await orig_replay(idx, store)  # type: ignore[arg-type]
 
     def _check(entry_stamp: int | None, watermark: int) -> bool:
         if not in_check.is_set():
@@ -183,7 +184,7 @@ def test_quarantine_concurrent_reads_and_mutations_no_keyerror() -> None:
             t2_interleaved.set()
         return True
 
-    prim.get_entry = tracked_get  # type: ignore[method-assign]
+    fo._replay_pending = tracked_replay  # type: ignore[method-assign]
     prim.is_stamp_after_or_equal = _check  # type: ignore[attr-defined]
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         f1 = pool.submit(asyncio.run, fo.get_entry("t:1:k"))
@@ -195,3 +196,38 @@ def test_quarantine_concurrent_reads_and_mutations_no_keyerror() -> None:
         for fut in (f1, f2):
             entry = fut.result(timeout=5.0)
             assert entry is not None and entry.raw == '"fresh"'
+
+
+async def test_concurrent_clear_during_single_and_batch_reads_blocks_stale_entries() -> None:
+    prim, sec = MemoryCacheStore(), MemoryCacheStore()
+    fo = FailoverCacheStore([prim, sec])
+    await prim.put_entry("p:k", '"stale"', 60)
+    stale_k = dataclasses.replace(await prim.get_entry("p:k"), write_stamp=1)  # type: ignore[arg-type]
+    fo._quarantine.mark_key(0, prim, "p:k", 10, cap=1000)
+    orig_get = prim.get_entry
+
+    async def clear_during_get(key: str):
+        entry = await orig_get(key)
+        fo._quarantine.clear_key(0, key)
+        return stale_k if key == "p:k" else entry
+
+    prim.get_entry = clear_during_get  # type: ignore[method-assign]
+    assert await fo.get_entry("p:k") is None
+
+    # Batch read: concurrent clear during first entry's epoch refresh still blocks second entry.
+    await prim.put_entry("p:a", '"a"', 60)
+    await prim.put_entry("p:b", '"b"', 60)
+    fo._quarantine.mark_key(0, prim, "p:a", 10, cap=1000)
+    fo._quarantine.mark_key(0, prim, "p:b", 10, cap=1000)
+    orig_many = prim.many_entries
+
+    async def seeded_many(keys):
+        res = await orig_many(keys)
+        return {k: dataclasses.replace(v, write_stamp=5) for k, v in res.items()}
+
+    async def refresh_clears_b(_stamp: int | None) -> None:
+        fo._quarantine.clear_key(0, "p:b")
+
+    prim.many_entries = seeded_many  # type: ignore[method-assign]
+    prim.refresh_epoch_for_stamp = refresh_clears_b  # type: ignore[attr-defined]
+    assert await fo.many_entries(["p:a", "p:b"]) == {}

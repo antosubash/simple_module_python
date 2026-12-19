@@ -214,7 +214,7 @@ async def test_destructive_pull_refresh_failure_does_not_consume_secondary() -> 
     fo = FailoverCacheStore([prim, sec])
     fo._quarantine.mark_key(0, prim, "p:k", 10, cap=1000)
 
-    async def boom_filter(_idx: int, _store: object, _key: str, _entry: StoredEntry | None):
+    async def boom_filter(*_args: object) -> StoredEntry | None:
         raise CacheUnavailableError("refresh down")
 
     fo._quarantine.filter_entry_async = boom_filter  # type: ignore[method-assign]

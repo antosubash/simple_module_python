@@ -235,6 +235,10 @@ async def test_redis_forget_if_stale_preserves_newer_writes() -> None:
     assert await store.flush_if_stale(prefix="t:1:", before_stamp=later) == 1
     assert await store.get_entry("t:1:v") is None
 
+    fake.data["sm:cache:t:1:badep"] = json.dumps({"v": '"x"', "wt": "1", "ep": "bad-ep"})
+    assert await store.forget_if_stale_checked("t:1:badep", later) == (False, True)
+    assert await store.flush_if_stale_checked(prefix="t:1:", before_stamp=later) == (0, True)
+
 
 async def test_redis_skewed_clocks_and_decimal_string_precision(clock) -> None:
     from simple_module_core.cache._failover import FailoverCacheStore
@@ -254,8 +258,8 @@ async def test_redis_skewed_clocks_and_decimal_string_precision(clock) -> None:
     clock.freeze("2026-06-01T11:59:00+00:00")
     fo1 = FailoverCacheStore([p1, redis_sec])
     mgr1 = CacheManager({"default": fo1})
-    await mgr1.default().platform().put("stale", "from-p1", 60)
-    await mgr1.default().platform().put("k", "from-p1", 60)
+    for k, v in (("stale", "from-p1"), ("k", "from-p1")):
+        await mgr1.default().platform().put(k, v, 60)
 
     clock.freeze("2026-06-01T12:01:00+00:00")
     mgr2 = CacheManager({"default": redis_sec})

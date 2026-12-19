@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from simple_module_core.cache._keys import scope_prefix_of
 from simple_module_core.cache._types import StoredEntry
@@ -210,6 +210,10 @@ class QuarantineState:
                 blocked = True
         return blocked
 
+    def snapshot_many(self, idx: int, keys: Sequence[str]) -> dict[str, tuple[int, ...]]:
+        with self._lock:
+            return {k: tuple(wm) for k in keys if (wm := self._matching_watermarks_locked(idx, k))}
+
     def is_blocked(self, idx: int, store: object, key: str, entry: StoredEntry | None) -> bool:
         if entry is None:
             return False
@@ -222,30 +226,40 @@ class QuarantineState:
         return None if self.is_blocked(idx, store, key, entry) else entry
 
     async def filter_entry_async(
-        self, idx: int, store: object, key: str, entry: StoredEntry | None
+        self,
+        idx: int,
+        store: object,
+        key: str,
+        entry: StoredEntry | None,
+        captured: Sequence[int] = (),
     ) -> StoredEntry | None:
         if entry is None:
             return None
         with self._lock:
-            if not self._is_blocked_locked(idx, store, key, entry):
+            cap_bad = any(not self._allows(store, entry.write_stamp, wm) for wm in captured)
+            if not (cap_bad or self._is_blocked_locked(idx, store, key, entry)):
                 return entry
-            captured = self._matching_watermarks_locked(idx, key)
+            all_wm = (*captured, *self._matching_watermarks_locked(idx, key))
         refresh = getattr(store, "refresh_epoch_for_stamp", None)
         if callable(refresh):
             await refresh(entry.write_stamp)
             with self._lock:
-                if any(not self._allows(store, entry.write_stamp, wm) for wm in captured):
+                if any(not self._allows(store, entry.write_stamp, wm) for wm in all_wm):
                     return None
-                if not self._is_blocked_locked(idx, store, key, entry):
-                    return entry
+                return None if self._is_blocked_locked(idx, store, key, entry) else entry
         return None
 
     async def filter_many_async(
-        self, idx: int, store: object, entries: dict[str, StoredEntry]
+        self,
+        idx: int,
+        store: object,
+        entries: dict[str, StoredEntry],
+        captured: Mapping[str, Sequence[int]] | None = None,
     ) -> dict[str, StoredEntry]:
         out: dict[str, StoredEntry] = {}
+        cap = captured or {}
         for k, entry in entries.items():
-            filtered = await self.filter_entry_async(idx, store, k, entry)
+            filtered = await self.filter_entry_async(idx, store, k, entry, cap.get(k, ()))
             if filtered is not None:
                 out[k] = filtered
         return out

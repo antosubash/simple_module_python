@@ -11,15 +11,10 @@ from simple_module_core.cache._types import CacheStore, StoredEntry
 
 
 class _FailoverSyncParent(Protocol):
+    _quarantine: _q.QuarantineState
+
+    def _member_idx(self, member: CacheStore) -> int | None: ...
     async def sync_member(self, member: CacheStore) -> None: ...
-    async def _filter_member_entry(
-        self, member: CacheStore, key: str, entry: StoredEntry | None
-    ) -> StoredEntry | None: ...
-    async def _filter_member_many(
-        self, member: CacheStore, entries: dict[str, StoredEntry]
-    ) -> dict[str, StoredEntry]: ...
-    async def _purge_member_quarantine(self, member: CacheStore, keys: Sequence[str]) -> None: ...
-    def _clear_member_keys(self, member: CacheStore, keys: Sequence[str]) -> None: ...
 
 
 class FailoverMemberStore:
@@ -37,16 +32,34 @@ class FailoverMemberStore:
     async def _purge(self, keys: Sequence[str]) -> None:
         for failover in self._failovers:
             await failover.sync_member(self._inner)
-            await failover._purge_member_quarantine(self._inner, keys)
+            if (idx := failover._member_idx(self._inner)) is not None:
+                await failover._quarantine.purge_before_mutation(idx, self._inner, keys)
 
     def _clear_keys(self, keys: Sequence[str]) -> None:
         for failover in self._failovers:
-            failover._clear_member_keys(self._inner, keys)
+            if (idx := failover._member_idx(self._inner)) is not None:
+                for key in keys:
+                    failover._quarantine.clear_key(idx, key)
+
+    async def _sync_and_snapshot(
+        self, keys: Sequence[str]
+    ) -> list[tuple[_FailoverSyncParent, int | None, dict[str, tuple[int, ...]]]]:
+        out: list[tuple[_FailoverSyncParent, int | None, dict[str, tuple[int, ...]]]] = []
+        for failover in self._failovers:
+            await failover.sync_member(self._inner)
+            idx = failover._member_idx(self._inner)
+            snap = {} if idx is None else failover._quarantine.snapshot_many(idx, keys)
+            out.append((failover, idx, snap))
+        return out
 
     async def get_entry(self, key: str) -> StoredEntry | None:
-        entry: StoredEntry | None = await self._run(lambda s: s.get_entry(key))
-        for failover in self._failovers:
-            entry = await failover._filter_member_entry(self._inner, key, entry)
+        snaps = await self._sync_and_snapshot((key,))
+        entry: StoredEntry | None = await self._inner.get_entry(key)
+        for failover, idx, snap in snaps:
+            if idx is not None:
+                entry = await failover._quarantine.filter_entry_async(
+                    idx, self._inner, key, entry, snap.get(key, ())
+                )
         return entry
 
     async def put_entry(
@@ -65,9 +78,11 @@ class FailoverMemberStore:
         return ok
 
     async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
-        res: dict[str, StoredEntry] = await self._run(lambda s: s.many_entries(keys))
-        for failover in self._failovers:
-            res = await failover._filter_member_many(self._inner, res)
+        snaps = await self._sync_and_snapshot(keys)
+        res: dict[str, StoredEntry] = await self._inner.many_entries(keys)
+        for failover, idx, snap in snaps:
+            if idx is not None:
+                res = await failover._quarantine.filter_many_async(idx, self._inner, res, snap)
         return res
 
     async def put_many_entries(self, items: Mapping[str, str], ttl: float) -> None:
@@ -75,9 +90,13 @@ class FailoverMemberStore:
         self._clear_keys(tuple(items.keys()))
 
     async def pull_entry(self, key: str) -> StoredEntry | None:
-        entry: StoredEntry | None = await self._run(lambda s: s.pull_entry(key))
-        for failover in self._failovers:
-            entry = await failover._filter_member_entry(self._inner, key, entry)
+        snaps = await self._sync_and_snapshot((key,))
+        entry: StoredEntry | None = await self._inner.pull_entry(key)
+        for failover, idx, snap in snaps:
+            if idx is not None:
+                entry = await failover._quarantine.filter_entry_async(
+                    idx, self._inner, key, entry, snap.get(key, ())
+                )
         return entry
 
     async def touch(self, key: str, ttl: float) -> bool:

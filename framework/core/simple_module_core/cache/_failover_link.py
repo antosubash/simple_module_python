@@ -180,7 +180,7 @@ def record_member_failure(owner: Any, idx: int, store: CacheStore, exc: Exceptio
 async def try_member(
     owner: Any, idx: int, store: CacheStore, op: Callable[[CacheStore], Awaitable[Any]], *spec: Any
 ) -> tuple[tuple[Any] | None, Exception | None]:
-    mutate_keys, mark_if, post_filter, purge_q, clear_q = spec
+    mutate_keys, mark_if, post_filter, purge_q, clear_q, read_keys = spec
     stamps, failed, uncertain = (
         await reserve_store_stamps(owner, idx, owner._transient_errors)
         if mutate_keys
@@ -190,9 +190,10 @@ async def try_member(
         await owner._replay_pending(idx, store)
         if purge_q and mutate_keys:
             await owner._quarantine.purge_before_mutation(idx, store, mutate_keys)
+        captured = owner._quarantine.snapshot_many(idx, read_keys) if read_keys else {}
         result = await op(store)
         if post_filter is not None:
-            result = await post_filter(idx, store, result)
+            result = await post_filter(idx, store, result, captured)
     except owner._transient_errors as exc:
         owner._record_failure(idx, store, exc)
         return None, exc
