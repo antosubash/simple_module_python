@@ -225,3 +225,7 @@ class TestAttachUrlTemplate:
         reg.register(AuditLink(entity_type="Role", url_template=""))
         with pytest.raises(ValueError, match="contains no"):
             reg.attach_url_template("Role", "/admin/permissions/roles")
+
+    def test_url_for_returns_none_for_bulk_wildcard_summary(self) -> None:
+        link = AuditLink(entity_type="Role", url_template="/admin/permissions/roles/{id}/edit")
+        assert link.url_for("*") is None

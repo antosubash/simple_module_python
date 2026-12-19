@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { compile } from '@tailwindcss/node';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
+import { MOBILE_BAR_ACTIONS_SURFACE } from '../layouts/MobileBar';
 import { deriveBrandRamp } from '../lib/color';
 
 const ROOT = resolve(__dirname, '../../../..');
@@ -95,7 +96,7 @@ it('keeps dark muted text at AA contrast on the page, cards and muted surfaces (
 });
 
 // Read the compiled theme, so these checks cover the values Tailwind emits.
-async function themeTokens(selector: string, brand?: string) {
+async function themeTokens(selector: string, brand?: string, extraClasses: string[] = []) {
   const base = join(ROOT, 'packages/ui/src/styles');
   const compiler = await compile(readFileSync(join(base, 'globals.css'), 'utf8'), {
     base,
@@ -103,7 +104,14 @@ async function themeTokens(selector: string, brand?: string) {
   });
   const values = new Map<string, string>();
   postcss
-    .parse(compiler.build(['bg-primary', 'text-primary-text', 'text-primary-text-hover']))
+    .parse(
+      compiler.build([
+        'bg-primary',
+        'text-primary-text',
+        'text-primary-text-hover',
+        ...extraClasses,
+      ]),
+    )
     .walkRules((rule) => {
       if (
         !rule.selector
@@ -189,4 +197,28 @@ it('keeps dark primary text at AA on settings surfaces, including selected rows 
       4.5,
     );
   }
+});
+
+it('keeps MobileBar scoped topbar.actions text and input contrast at WCAG thresholds (#1466)', async () => {
+  const base = await themeTokens(':root', undefined, MOBILE_BAR_ACTIONS_SURFACE.split(' '));
+  const scoped = new Map<string, number>();
+  for (const token of MOBILE_BAR_ACTIONS_SURFACE.split(' ')) {
+    const match = token.match(/^\[(--[\w-]+):var\((--[\w-]+)\)\]$/);
+    if (!match) continue;
+    const lum = base.get(match[2]);
+    expect(lum, `missing base token ${match[2]} for ${match[1]}`).toBeDefined();
+    scoped.set(match[1], lum as number);
+  }
+  const bg = scoped.get('--background') as number;
+  expect(ratio(scoped.get('--foreground') as number, bg)).toBeGreaterThanOrEqual(4.5);
+  expect(ratio(scoped.get('--muted-foreground') as number, bg)).toBeGreaterThanOrEqual(4.5);
+  expect(
+    ratio(scoped.get('--accent-foreground') as number, scoped.get('--accent') as number),
+  ).toBeGreaterThanOrEqual(4.5);
+  expect(
+    ratio(scoped.get('--primary-foreground') as number, scoped.get('--primary') as number),
+  ).toBeGreaterThanOrEqual(4.5);
+  expect(ratio(scoped.get('--color-primary-text') as number, bg)).toBeGreaterThanOrEqual(4.5);
+  // WCAG 1.4.11 non-text contrast for form control boundaries on bg-app-sidebar.
+  expect(ratio(scoped.get('--input') as number, bg)).toBeGreaterThanOrEqual(3.0);
 });

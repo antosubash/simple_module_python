@@ -163,7 +163,7 @@ remains a platform screen; `target_user_id` grants no additional access.
 |---|---|---|
 | `GET /admin/audit-log/` | `AuditLog/Browse` | `audit_log.view` |
 
-The browse route takes the same filter set as the API, except in single-tenant mode (`TenancyMode.SINGLE`), where it omits the *Tenant* filter dropdown and table column and ignores any `tenant_id` query parameter (direct JSON and CSV endpoints continue accepting `tenant_id`). It additionally returns the list of distinct `entity_type` values seen so far, to populate the filter dropdown. Pagination params are sanitised rather than validated — a bad `page` / `page_size` falls back to the default instead of erroring.
+The browse route takes the same filter set as the API, except in single-tenant mode (`TenancyMode.SINGLE`), where it omits the *Tenant* filter dropdown and table column and ignores any `tenant_id` query parameter (direct JSON and CSV endpoints continue accepting `tenant_id`). It additionally returns the list of distinct `entity_type` values seen so far, to populate the filter dropdown. Pagination params are sanitised rather than validated — non-integer `page` / `page_size` values fall back to the defaults (`1` / `50`) instead of erroring, and out-of-range integers are clamped (`page >= 1`, `1 <= page_size <= 200`).
 
 ## Public contracts
 

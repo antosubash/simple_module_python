@@ -130,6 +130,7 @@ describe('EntityCell', () => {
     const link = screen.getByRole('link', { name: 'admin' });
     expect(link).toHaveAttribute('href', `/admin/permissions/roles/${roleId}/edit`);
     expect(link).toHaveAttribute('title', roleId);
+    expect(link).toHaveClass('text-primary-text');
     expect(screen.getByText('users_role')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByText('00000000…')).not.toBeInTheDocument();

@@ -37,8 +37,8 @@ interface FooterFieldProps {
  * the one being added shows fields — and it can't be added blank, which is
  * what the old "add an empty row" affordance produced.
  *
- * Blank text and an empty list both mean "show the framework's own", so
- * clearing either reads as a reset rather than an empty footer.
+ * Blank text keeps the framework's default copyright line, while an empty link
+ * list hides the footer links nav.
  */
 export function FooterField({ text, onTextChange, links, onChange, disabled }: FooterFieldProps) {
   const { t } = useT();

@@ -208,3 +208,29 @@ class TestOtherModuleLabels:
 
         assert entity["display"] == gone
         assert entity["table_name"] == "users_role"
+
+    async def test_a_bulk_role_summary_has_no_edit_link(
+        self, app, authenticated_client: httpx.AsyncClient
+    ) -> None:
+        await _seed_entry(app, entity_type="Role", entity_id="*")
+
+        entity = _entity(await _browse(authenticated_client), "*")
+
+        assert entity["display"] == "*"
+        assert entity["url"] is None
+
+    async def test_role_label_resolver_handles_uuid_spellings_duplicates_and_malformed_ids(
+        self, app
+    ) -> None:
+        from users.core.audit import resolve_role_labels
+        from users.models import Role
+
+        async with app.state.sm.db.session_factory() as session:
+            role = Role(name="reviewer", description="Reviews changes")
+            session.add(role)
+            await session.commit()
+            upper = str(role.id).upper()
+            compact = role.id.hex
+            labels = await resolve_role_labels(session, [upper, upper, compact, "not-a-uuid", "*"])
+
+        assert labels == {upper: "reviewer", compact: "reviewer"}

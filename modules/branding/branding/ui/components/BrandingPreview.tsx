@@ -29,7 +29,7 @@ export function previewInk(accent: string): string {
 const MAX_NAV_ROWS = 4;
 const PREVIEW_YEAR = new Date().getFullYear();
 
-export function formatFooterLinks(brand: PreviewBrand): string | null {
+function formatFooterLinks(brand: PreviewBrand): string | null {
   return brand.footerLinks.length > 0
     ? brand.footerLinks.map((link) => link.label).join(' · ')
     : null;

@@ -166,7 +166,8 @@ describe('branding Manage publish', () => {
         <SignInPreview brand={withLinks} />
       </>,
     );
-    expect(screen.getAllByText('Status')).toHaveLength(2);
+    // Only the app preview renders footer links; the live login screen omits them.
+    expect(screen.getAllByText('Status')).toHaveLength(1);
 
     rerender(
       <>
@@ -175,5 +176,37 @@ describe('branding Manage publish', () => {
       </>,
     );
     expect(screen.queryByText('Status')).not.toBeInTheDocument();
+  });
+
+  it('caps FooterField at MAX_FOOTER_LINKS (6) and re-enables Add after removing one', () => {
+    const sixLinks = Array.from({ length: 6 }, (_, i) => ({
+      label: `Link ${i + 1}`,
+      href: `/l/${i + 1}`,
+    }));
+    const p = props();
+    render(<Manage {...p} branding={{ ...p.branding, footerLinks: sixLinks.slice(0, 5) }} />);
+
+    const addBtn = () =>
+      screen.getByRole('button', { name: keys.branding.manage.footer_links_add });
+    expect(addBtn()).toBeEnabled();
+    fireEvent.click(addBtn());
+    fireEvent.change(screen.getByLabelText(keys.branding.manage.footer_link_label_label), {
+      target: { value: 'Link 6' },
+    });
+    fireEvent.change(screen.getByLabelText(keys.branding.manage.footer_link_href_label), {
+      target: { value: '/l/6' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: keys.branding.manage.footer_link_add_confirm }),
+    );
+
+    expect(screen.getByText('Link 6 · /l/6')).toBeInTheDocument();
+    expect(addBtn()).toBeDisabled();
+
+    const removeButtons = screen.getAllByRole('button', {
+      name: keys.branding.manage.remove_button,
+    });
+    fireEvent.click(removeButtons[0]);
+    expect(addBtn()).toBeEnabled();
   });
 });

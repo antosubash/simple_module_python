@@ -57,7 +57,7 @@ export function EntityCell({ entry }: { entry: AuditEntryRef }) {
       {url ? (
         <Link
           href={url}
-          className="text-sm break-words text-primary-700 hover:underline"
+          className="text-sm break-words text-primary-text hover:underline"
           title={entry.entity_id}
         >
           {display}
@@ -95,7 +95,7 @@ export function ActorCell({ entry }: { entry: AuditEntryRef }) {
     return (
       <Link
         href={entry.actor_url}
-        className="text-primary-700 hover:underline"
+        className="text-primary-text hover:underline"
         title={entry.user_id}
       >
         {entry.actor}

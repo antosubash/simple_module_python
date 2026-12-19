@@ -34,6 +34,13 @@ class TestSettings:
         assert [link.label for link in settings.footer_links] == ["Docs", "Contact", "About"]
         assert settings.footer_links[2].href == "/about"
 
+    def test_max_links_boundary_is_accepted(self) -> None:
+        at_limit = [{"label": f"L{i}", "href": f"/x/{i}"} for i in range(MAX_FOOTER_LINKS)]
+
+        settings = BrandingSettings(footer_links=at_limit)
+
+        assert len(settings.footer_links) == MAX_FOOTER_LINKS
+
     def test_too_many_links_are_rejected(self) -> None:
         too_many = [{"label": f"L{i}", "href": "/x"} for i in range(MAX_FOOTER_LINKS + 1)]
 

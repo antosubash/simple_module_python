@@ -32,8 +32,6 @@ import {
   PageHeadingProvider,
   useReportPageHeading,
 } from '../components/page-heading';
-import { Button } from '../components/ui/button';
-import { ExtensionRegistry, ExtensionsProvider, slots } from '../extensions';
 import { MobileBar } from './MobileBar';
 import { DEFAULT_SIDEBAR_THEME } from './sidebar-theme';
 
@@ -59,12 +57,6 @@ function bar(extra: Partial<React.ComponentProps<typeof MobileBar>> = {}) {
       {...extra}
     />
   );
-}
-
-const spyMounted = vi.fn();
-function SpyAction() {
-  spyMounted();
-  return <button type="button">Extra action</button>;
 }
 
 describe('MobileBar', () => {
@@ -147,154 +139,5 @@ describe('MobileBar', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
     expect(onClick).toHaveBeenCalledTimes(1);
-  });
-
-  function withMobileViewport(run: () => void) {
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
-    try {
-      run();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  }
-
-  it('renders topbar.actions contributions in order with mobile surface', () => {
-    withMobileViewport(() => {
-      const registry = new ExtensionRegistry();
-      registry.registerSlot(slots.topbarActions, {
-        id: 'mod_b.late',
-        order: 20,
-        component: ({ surface }) => <Button variant="ghost">{`late:${surface}`}</Button>,
-      });
-      registry.registerSlot(slots.topbarActions, {
-        id: 'mod_a.early',
-        order: 5,
-        component: ({ surface }) => <button type="button">{`early:${surface}`}</button>,
-      });
-      render(
-        <ExtensionsProvider registry={registry}>
-          <PageHeadingProvider>
-            <Page heading={{ title: 'Dashboard' }} />
-            {bar()}
-          </PageHeadingProvider>
-        </ExtensionsProvider>,
-      );
-      const early = screen.getByRole('button', { name: 'early:mobile' });
-      const late = screen.getByRole('button', { name: 'late:mobile' });
-      const avatar = screen.getByText('AR');
-      expect(early.compareDocumentPosition(late) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(late.compareDocumentPosition(avatar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(late.parentElement).toHaveClass(
-        'text-app-sidebar-text',
-        '[--background:var(--color-app-sidebar)]',
-        '[--foreground:var(--color-app-sidebar-text)]',
-        '[--accent:var(--color-app-sidebar-hover)]',
-        '[--accent-foreground:var(--color-app-sidebar-text)]',
-        '[--border:var(--color-dark-border)]',
-        '[--color-border:var(--color-dark-border)]',
-        '[--primary:var(--color-primary-400)]',
-        '[--primary-foreground:var(--color-app-sidebar)]',
-      );
-    });
-  });
-
-  it('suppresses topbar.actions on mobile when the page declares a mobileAction', () => {
-    withMobileViewport(() => {
-      const registry = new ExtensionRegistry();
-      registry.registerSlot(slots.topbarActions, {
-        id: 'mod.action',
-        component: () => <button type="button">Extra action</button>,
-      });
-      render(
-        <ExtensionsProvider registry={registry}>
-          <PageHeadingProvider>
-            <Page
-              heading={{
-                title: 'Users',
-                mobileAction: { label: '+ Add', href: '/admin/users/add' },
-              }}
-            />
-            {bar()}
-          </PageHeadingProvider>
-        </ExtensionsProvider>,
-      );
-      expect(screen.getByRole('link', { name: '+ Add' })).toHaveAttribute(
-        'href',
-        '/admin/users/add',
-      );
-      expect(screen.queryByRole('button', { name: 'Extra action' })).not.toBeInTheDocument();
-    });
-  });
-
-  it('does not transiently mount topbar.actions before a page with mobileAction registers', () => {
-    withMobileViewport(() => {
-      spyMounted.mockClear();
-      const registry = new ExtensionRegistry();
-      registry.registerSlot(slots.topbarActions, {
-        id: 'mod.spy',
-        component: SpyAction,
-      });
-      const { rerender } = render(
-        <ExtensionsProvider registry={registry}>
-          <PageHeadingProvider>
-            <Page
-              heading={{
-                title: 'Users',
-                mobileAction: { label: '+ Add', href: '/admin/users/add' },
-              }}
-            />
-            {bar()}
-          </PageHeadingProvider>
-        </ExtensionsProvider>,
-      );
-      expect(spyMounted).not.toHaveBeenCalled();
-
-      URL = '/admin/dashboard';
-      rerender(
-        <ExtensionsProvider registry={registry}>
-          <PageHeadingProvider>
-            <Page heading={{ title: 'Dashboard' }} />
-            {bar({ currentUrl: '/admin/dashboard' })}
-          </PageHeadingProvider>
-        </ExtensionsProvider>,
-      );
-      expect(spyMounted).toHaveBeenCalledTimes(1);
-
-      URL = '/admin/users/';
-      rerender(
-        <ExtensionsProvider registry={registry}>
-          <PageHeadingProvider>
-            <Page
-              heading={{
-                title: 'Users',
-                mobileAction: { label: '+ Add', href: '/admin/users/add' },
-              }}
-            />
-            {bar({ currentUrl: '/admin/users/' })}
-          </PageHeadingProvider>
-        </ExtensionsProvider>,
-      );
-      expect(spyMounted).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it('mounts topbar.actions on pages that never report a heading', () => {
-    withMobileViewport(() => {
-      const registry = new ExtensionRegistry();
-      registry.registerSlot(slots.topbarActions, {
-        id: 'mod.plain',
-        component: ({ surface }) => <button type="button">{`plain:${surface}`}</button>,
-      });
-      render(
-        <ExtensionsProvider registry={registry}>
-          <PageHeadingProvider>{bar()}</PageHeadingProvider>
-        </ExtensionsProvider>,
-      );
-      expect(screen.getByRole('button', { name: 'plain:mobile' })).toBeInTheDocument();
-    });
   });
 });

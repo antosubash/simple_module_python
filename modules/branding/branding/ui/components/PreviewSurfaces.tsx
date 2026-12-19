@@ -1,5 +1,5 @@
 import { keys, useT } from '@simple-module-py/i18n';
-import { formatFooterLinks, type PreviewBrand, previewInk } from './BrandingPreview';
+import { type PreviewBrand, previewInk } from './BrandingPreview';
 
 function Logo({ brand }: { brand: PreviewBrand }) {
   return brand.logoUrl ? (
@@ -22,11 +22,10 @@ function Logo({ brand }: { brand: PreviewBrand }) {
  */
 export function SignInPreview({ brand }: { brand: PreviewBrand }) {
   const { t } = useT();
-  const formattedLinks = formatFooterLinks(brand);
   return (
-    // No `flex-1`: this frame is a small card and a login footer, and
-    // stretching it to the form column's height left a 300px empty band under
-    // them. The App tab fills, because its content is a whole screen.
+    // No `flex-1`: this frame is a small card, and stretching it to the form
+    // column's height left a 300px empty band under it. The App tab fills,
+    // because its content is a whole screen.
     <div className="flex min-h-52 flex-col items-center justify-center gap-3 rounded-[10px] border border-border bg-background p-4">
       <div className="w-full max-w-56 rounded-lg border border-border bg-card p-3.5">
         <div className="flex items-center gap-2">
@@ -45,7 +44,6 @@ export function SignInPreview({ brand }: { brand: PreviewBrand }) {
           {t(keys.branding.manage.preview_signin_action)}
         </div>
       </div>
-      {formattedLinks && <div className="text-[8px] text-muted-foreground">{formattedLinks}</div>}
     </div>
   );
 }

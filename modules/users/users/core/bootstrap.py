@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import uuid
 from dataclasses import dataclass
 
 import sqlalchemy as sa
@@ -136,28 +137,30 @@ async def create_admin(
     return CreateAdminResult(user=existing, created=False)
 
 
-async def ensure_admin_role(db: AsyncSession) -> Role:
-    """Return the administrator role, preserving an existing name or seed ID."""
+async def ensure_builtin_role(
+    db: AsyncSession, *, role_id: uuid.UUID, name: str, description: str
+) -> Role:
+    """Return a built-in role by name or seed UUID, creating it without audit noise."""
     # Look up by name first (works on both Postgres and SQLite regardless of UUID
     # storage format), then fall back to id-based lookup in case name was changed.
-    admin_role = (
-        await db.execute(select(Role).where(col(Role.name) == ADMIN_ROLE_NAME))
-    ).scalar_one_or_none()
-    if admin_role is None:
-        admin_role = (
-            await db.execute(select(Role).where(col(Role.id) == ADMIN_ROLE_ID))
-        ).scalar_one_or_none()
-    if admin_role is None:
-        # Schema-only installs do not run the host role seed migration.
+    role = (await db.execute(select(Role).where(col(Role.name) == name))).scalar_one_or_none()
+    if role is None:
+        role = (await db.execute(select(Role).where(col(Role.id) == role_id))).scalar_one_or_none()
+    if role is None:
+        # Flush prior writes first so suppression only covers the seed insert.
         await db.flush()
-        admin_role = Role(
-            id=ADMIN_ROLE_ID, name=ADMIN_ROLE_NAME, description=ADMIN_ROLE_DESCRIPTION
-        )
+        role = Role(id=role_id, name=name, description=description)
         with suppress_audit(db):
-            db.add(admin_role)
+            db.add(role)
             await db.flush()
+    return role
 
-    return admin_role
+
+async def ensure_admin_role(db: AsyncSession) -> Role:
+    """Return the administrator role, preserving an existing name or seed ID."""
+    return await ensure_builtin_role(
+        db, role_id=ADMIN_ROLE_ID, name=ADMIN_ROLE_NAME, description=ADMIN_ROLE_DESCRIPTION
+    )
 
 
 async def ensure_user_role(db: AsyncSession) -> Role:
@@ -167,20 +170,9 @@ async def ensure_user_role(db: AsyncSession) -> Role:
     the host's data migration ``b5018b617142``. Bootstrap callers can also use
     this before startup has run.
     """
-    user_role = (
-        await db.execute(select(Role).where(col(Role.name) == USER_ROLE_NAME))
-    ).scalar_one_or_none()
-    if user_role is None:
-        user_role = (
-            await db.execute(select(Role).where(col(Role.id) == USER_ROLE_ID))
-        ).scalar_one_or_none()
-    if user_role is None:
-        await db.flush()
-        user_role = Role(id=USER_ROLE_ID, name=USER_ROLE_NAME, description=USER_ROLE_DESCRIPTION)
-        with suppress_audit(db):
-            db.add(user_role)
-            await db.flush()
-    return user_role
+    return await ensure_builtin_role(
+        db, role_id=USER_ROLE_ID, name=USER_ROLE_NAME, description=USER_ROLE_DESCRIPTION
+    )
 
 
 async def create_standard_user(

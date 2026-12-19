@@ -30,9 +30,9 @@ const TAP = 'min-h-11 min-w-11';
 // MobileBar always paints on the near-black sidebar surface (`bg-app-sidebar`),
 // even in light mode. Scope the semantic surface tokens on the right-hand slot
 // container so `topbar.actions` contributions (ghost/outline/secondary/link/
-// primary Buttons, links, icons) keep light-on-dark contrast without leaking
-// into portaled popovers or losing custom brand hues.
-const MOBILE_BAR_ACTIONS_SURFACE = [
+// primary Buttons, links, icons, inputs) keep light-on-dark contrast without
+// leaking into portaled popovers or losing custom brand hues.
+export const MOBILE_BAR_ACTIONS_SURFACE = [
   'text-app-sidebar-text',
   '[--background:var(--color-app-sidebar)]',
   '[--foreground:var(--color-app-sidebar-text)]',
@@ -46,7 +46,7 @@ const MOBILE_BAR_ACTIONS_SURFACE = [
   '[--accent-foreground:var(--color-app-sidebar-text)]',
   '[--border:var(--color-dark-border)]',
   '[--color-border:var(--color-dark-border)]',
-  '[--input:var(--color-dark-border)]',
+  '[--input:var(--color-dark-border-hover)]',
   '[--ring:var(--color-app-sidebar-text)]',
   '[--color-primary-text:var(--color-primary-300)]',
   '[--color-primary-text-hover:var(--color-primary-200)]',
@@ -94,10 +94,14 @@ export function MobileBar({
   const isDesktop = useIsDesktop();
   const chrome = usePageChrome(currentUrl);
   const action = chrome?.mobileAction;
-  const [settledUrl, setSettledUrl] = useState<string | null>(null);
+  const [settled, setSettled] = useState<{ url: string; hadAction: boolean } | null>(null);
+  const showTopbarActions =
+    !action &&
+    isDesktop === false &&
+    (settled?.url === currentUrl || chrome !== null || settled?.hadAction === false);
   useEffect(() => {
-    setSettledUrl(currentUrl);
-  }, [currentUrl]);
+    setSettled({ url: currentUrl, hadAction: Boolean(action) });
+  }, [currentUrl, action]);
 
   return (
     <div
@@ -137,9 +141,7 @@ export function MobileBar({
       </span>
 
       <div className={`ml-auto flex shrink-0 items-center gap-2 ${MOBILE_BAR_ACTIONS_SURFACE}`}>
-        {settledUrl === currentUrl && !action && isDesktop === false && (
-          <Slot name={slots.topbarActions} props={{ surface: 'mobile' }} />
-        )}
+        {showTopbarActions && <Slot name={slots.topbarActions} props={{ surface: 'mobile' }} />}
         {action ? (
           <ActionSlot action={action} />
         ) : (

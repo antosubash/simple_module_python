@@ -150,8 +150,8 @@ class AuditLink:
         )
 
     def url_for(self, entity_id: str) -> str | None:
-        """The row's page, or ``None`` when this kind of row has no screen."""
-        if not self.url_template:
+        """The row's page, or ``None`` for unlinked types or bulk ``"*"`` summaries."""
+        if not self.url_template or entity_id == "*":
             return None
         return self.url_template.replace(_ID_PLACEHOLDER, entity_id)
 

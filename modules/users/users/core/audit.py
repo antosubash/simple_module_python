@@ -14,7 +14,12 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from simple_module_core.access.user_directory import resolve_user_labels as _labels_via
+from simple_module_core.access.user_directory import (
+    parse_uuid_ids,
+)
+from simple_module_core.access.user_directory import (
+    resolve_user_labels as _labels_via,
+)
 from simple_module_core.web.audit_links import AuditLink
 from simple_module_db.auditing.audit import parse_uuid_pk
 from sqlalchemy import select
@@ -54,13 +59,7 @@ def linked_user_audit_links() -> list[AuditLink]:
 
 async def resolve_role_labels(db: Any, ids: list[str]) -> dict[str, str]:
     """Map role id -> role name for every id that still resolves."""
-    parsed: dict[uuid.UUID, list[str]] = {}
-    for raw in ids:
-        try:
-            uid = uuid.UUID(raw)
-        except (ValueError, AttributeError, TypeError):
-            continue
-        parsed.setdefault(uid, []).append(raw)
+    parsed = parse_uuid_ids(ids)
     if not parsed:
         return {}
     rows = (await db.execute(select(Role.id, Role.name).where(Role.id.in_(parsed)))).all()
