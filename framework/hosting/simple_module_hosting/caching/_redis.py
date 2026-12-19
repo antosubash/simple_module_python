@@ -39,20 +39,26 @@ _MGET_CHUNK = 500
 class RedisCacheStore:
     """Shared cache backed by Redis JSON envelopes under ``sm:cache:``."""
 
+    uncertain_backoff_stamps = True
+
     def __init__(self, url: str, *, factory: Any = None, key_prefix: str = _KEY_PREFIX) -> None:
         self._key_prefix = key_prefix
         self._seq_key = f"__sm_seq_v2__:{key_prefix}"
         self._pool = RedisClientPool(url, factory=factory, socket_timeout=1.0, retry_attempts=0)
         self._last_write: tuple[int, int] | None = None
+        self._epoch_order: dict[int, int] = {}
+        self._checked_epochs: set[int] = set()
 
     def _rkey(self, key: str) -> str:
         return f"{self._key_prefix}{key}"
 
     def _record_parts(self, ep: Any, gen: Any, wt: Any) -> int:
-        stamp = _scripts.pack_stamp(
-            int(_decode_text(ep)), int(_decode_text(gen)), int(_decode_text(wt))
-        )
-        self._last_write = (stamp, time.monotonic_ns() // 1000)
+        ep_int = int(_decode_text(ep))
+        if ep_int not in self._epoch_order:
+            self._epoch_order[ep_int] = len(self._epoch_order) + 1
+        stamp = _scripts.pack_stamp(ep_int, int(_decode_text(gen)), int(_decode_text(wt)))
+        if self._last_write is None or self.is_stamp_after_or_equal(stamp, self._last_write[0]):
+            self._last_write = (stamp, time.monotonic_ns() // 1000)
         return stamp
 
     def last_write_stamp_info(self) -> tuple[int, int] | None:
@@ -70,13 +76,44 @@ class RedisCacheStore:
         del elapsed_us
         return None if last_stamp is None else _scripts.next_backoff_stamp(last_stamp)
 
-    @staticmethod
-    def is_stamp_after_or_equal(entry_stamp: int | None, watermark: int) -> bool:
+    def is_stamp_after_or_equal(self, entry_stamp: int | None, watermark: int) -> bool:
         if entry_stamp is None:
             return False
         e_ep, e_g, e_s = _scripts.unpack_stamp(entry_stamp)
         w_ep, w_g, w_s = _scripts.unpack_stamp(watermark)
-        return e_ep == w_ep and (e_g, e_s) >= (w_g, w_s)
+        if e_ep == w_ep:
+            return (e_g, e_s) >= (w_g, w_s)
+        e_rank, w_rank = self._epoch_order.get(e_ep), self._epoch_order.get(w_ep)
+        return e_rank is not None and w_rank is not None and e_rank > w_rank
+
+    async def refresh_epoch_for_stamp(self, entry_stamp: int | None) -> None:
+        if entry_stamp is None:
+            return
+        ep, _, _ = _scripts.unpack_stamp(entry_stamp)
+        if ep not in self._epoch_order and ep not in self._checked_epochs:
+            self._checked_epochs.add(ep)
+            await self.acquire_write_stamp()
+
+    async def forget_unless_allowed(self, key: str, watermarks: Sequence[int]) -> bool:
+        args: list[str | int] = []
+        min_rank: int | None = None
+        for wm in watermarks:
+            w_ep, w_g, w_s = _scripts.unpack_stamp(wm)
+            args.extend((str(w_ep), w_g, w_s))
+            if (r := self._epoch_order.get(w_ep)) is not None:
+                min_rank = r if min_rank is None else max(min_rank, r)
+        if min_rank is not None:
+            for ep, rank in self._epoch_order.items():
+                if rank > min_rank:
+                    args.extend((str(ep), 0, 0))
+        if not args:
+            return await self.forget(key)
+        res = await self._call(
+            lambda r: r.eval(
+                _scripts._FORGET_UNLESS_ALLOWED, 2, self._rkey(key), self._seq_key, *args
+            )
+        )
+        return bool(int(res))
 
     async def _call(self, fn: Any) -> Any:
         try:

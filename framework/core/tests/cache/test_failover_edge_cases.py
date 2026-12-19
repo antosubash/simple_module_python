@@ -115,6 +115,74 @@ async def test_same_scope_compaction_preserves_independent_write_and_quarantines
     assert await mgr1.for_tenant("A").get("k500") is None
 
 
+async def test_repeated_uniform_compactions_preserve_inter_batch_independent_writes() -> None:
+    now = 100.0
+    p1 = _FlakyStore(fail=False)
+    sec = _FlakyStore(fail=False)
+    fo = FailoverCacheStore([p1, sec], backoff=5.0, clock=lambda: now)
+    mgr1 = CacheManager({"default": fo})
+    mgr2 = CacheManager({"default": sec})
+
+    # Batch 1: uniform stamp=10 compaction; mgr2 writes fresh=15; Batch 2 at stamp=20.
+    sec.fail = True
+    orig_peek = sec.peek_write_stamp
+    fixed = 10
+    sec.peek_write_stamp = lambda: fixed  # type: ignore[method-assign]
+    for i in range(1001):
+        await mgr1.for_tenant("A").forget(f"b1_{i}")
+    sec.peek_write_stamp = orig_peek  # type: ignore[method-assign]
+
+    sec.fail = False
+    while (await sec.acquire_write_stamp()) < 14:
+        pass
+    await mgr2.for_tenant("A").put("b1_0", "fresh-mid", 60)
+
+    sec.fail = True
+    fixed = 20
+    sec.peek_write_stamp = lambda: fixed  # type: ignore[method-assign]
+    for i in range(1001):
+        await mgr1.for_tenant("A").forget(f"b2_{i}")
+    sec.peek_write_stamp = orig_peek  # type: ignore[method-assign]
+
+    sec.fail = False
+    p1.fail = True
+    now += 6.0
+    assert await mgr2.for_tenant("A").get("b1_0") == "fresh-mid"
+
+
+async def test_quarantined_pull_and_named_member_quarantine_and_watermark_order() -> None:
+    now = 100.0
+    prim = _FlakyStore(fail=False)
+    sec = MemoryCacheStore()
+    await prim.put_entry("p:k", '"stale"', 60)
+    await prim.put_entry("p:cnt", "100", 60)
+
+    # Cold-start outage triggers quarantine without deleting underlying rows.
+    prim.fail = True
+    fo = FailoverCacheStore([prim, sec], backoff=5.0, clock=lambda: now)
+    mgr = CacheManager({"default": fo, "primary": prim, "secondary": sec})
+    await mgr.default().platform().forget("k")
+    await mgr.default().platform().forget("cnt")
+
+    # Secondary gets fresh value; prim recovers. Quarantined pull returns None & keeps sec intact.
+    await sec.put_entry("p:k", '"valid-fallback"', 60)
+    prim.fail = False
+    now += 6.0
+    assert await fo.pull_entry("p:k") is None
+    assert (await sec.get_entry("p:k")).raw == '"valid-fallback"'  # type: ignore[union-attr]
+
+    # Named member reads & counters also honor parent quarantine!
+    assert await mgr.store("primary").platform().get("k") is None
+    assert await mgr.store("primary").platform().increment_or_add("cnt", 1, ttl=60) == 1
+
+    # Out-of-order completion must not regress _last_stamps[0].
+    from simple_module_core.cache._failover_link import _record_last_stamp
+
+    _record_last_stamp(fo, 0, prim, 50, 1000)
+    _record_last_stamp(fo, 0, prim, 40, 2000)
+    assert fo._last_stamps[0] == 50
+
+
 def test_fork_during_interrupted_snapshot_transfer_preserves_work() -> None:
     if not hasattr(os, "fork"):
         pytest.skip("os.fork not available")
@@ -132,10 +200,11 @@ def test_fork_during_interrupted_snapshot_transfer_preserves_work() -> None:
 
     class _PauseOnClear(dict):
         def clear(self) -> None:
+            # Pause AFTER clearing so ONLY the published snapshot preserves work across fork.
+            super().clear()
             if os.getpid() == parent_pid:
                 entered.set()
                 release.wait(timeout=5.0)
-            super().clear()
 
     fo._pending_forgets[1] = _PauseOnClear({"p:stale": (stamp, False)})
     t = threading.Thread(

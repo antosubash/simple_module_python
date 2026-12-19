@@ -58,8 +58,8 @@ def compact_stale_keys_locked(
     pending_forgets.clear()
     for scope in sorted(scope_bounds):
         lo, hi, rq = scope_bounds[scope]
-        spec: FlushSpec = (lo, None, False) if (lo == hi and not rq) else (lo, hi, rq)
-        _merge_flush_locked(pending_flushes, flush_cutoffs, scope, spec)
+        # Keep q_cut=hi on compacted scopes so repeated compactions preserve min deletion cutoff.
+        _merge_flush_locked(pending_flushes, flush_cutoffs, scope, (lo, hi, rq))
 
 
 def mark_stale_keys(
@@ -69,9 +69,10 @@ def mark_stale_keys(
     keys: Sequence[str],
     stamp: int | None,
     *,
+    uncertain: bool = False,
     compact: bool,
 ) -> None:
-    spec: KeySpec = (stamp, stamp is None)
+    spec: KeySpec = (stamp, stamp is None or uncertain)
     for key in keys:
         pending_forgets[key] = merge_key_spec(pending_forgets.get(key), spec)
     if compact and len(pending_forgets) > _MAX_PENDING_KEYS:
@@ -84,8 +85,10 @@ def mark_stale_flush(
     flush_cutoffs: dict[str | None, FlushSpec],
     prefix: str | None,
     stamp: int | None,
+    *,
+    uncertain: bool = False,
 ) -> None:
-    spec: FlushSpec = (stamp, None, stamp is None)
+    spec: FlushSpec = (stamp, None, stamp is None or uncertain)
     _merge_flush_locked(pending_flushes, flush_cutoffs, prefix, spec)
     if prefix is not None:
         return

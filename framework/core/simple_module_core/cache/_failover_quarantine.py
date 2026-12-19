@@ -126,23 +126,51 @@ class QuarantineState:
     ) -> StoredEntry | None:
         return None if self.is_blocked(idx, store, key, entry) else entry
 
-    def filter_many(
+    async def filter_entry_async(
+        self, idx: int, store: object, key: str, entry: StoredEntry | None
+    ) -> StoredEntry | None:
+        if entry is not None and self.is_blocked(idx, store, key, entry):
+            refresh = getattr(store, "refresh_epoch_for_stamp", None)
+            if callable(refresh):
+                await refresh(entry.write_stamp)
+                if not self.is_blocked(idx, store, key, entry):
+                    return entry
+            return None
+        return entry
+
+    async def filter_many_async(
         self, idx: int, store: object, entries: dict[str, StoredEntry]
     ) -> dict[str, StoredEntry]:
-        return {k: e for k, e in entries.items() if not self.is_blocked(idx, store, k, e)}
+        out: dict[str, StoredEntry] = {}
+        for k, entry in entries.items():
+            filtered = await self.filter_entry_async(idx, store, k, entry)
+            if filtered is not None:
+                out[k] = filtered
+        return out
 
     async def purge_before_mutation(self, idx: int, store: object, keys: Sequence[str]) -> None:
-        """Evict any stale quarantined row below watermark before read-modify-write ops."""
+        """Evict any stale quarantined row before conditional read-modify-write ops."""
+        forget_unless = getattr(store, "forget_unless_allowed", None)
         forget_stale = getattr(store, "forget_if_stale", None)
-        if not callable(forget_stale):
+        if not callable(forget_unless) and not callable(forget_stale):
             return
         for key in keys:
-            cutoff: int | None = self._keys[idx].get(key)
+            watermarks: list[int] = []
+            if (kw := self._keys[idx].get(key)) is not None:
+                watermarks.append(kw)
             for prefix, pw in self._prefixes[idx].items():
                 if prefix is None or key.startswith(prefix):
-                    cutoff = self._stricter(store, cutoff, pw)
-            if cutoff is not None:
-                await forget_stale(key, cutoff)
+                    watermarks.append(pw)
+            if not watermarks:
+                continue
+            if callable(forget_unless):
+                await forget_unless(key, watermarks)
+            elif callable(forget_stale):
+                strict: int | None = None
+                for wm in watermarks:
+                    strict = self._stricter(store, strict, wm)
+                assert strict is not None
+                await forget_stale(key, strict)
 
 
 __all__ = [

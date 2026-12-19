@@ -1,0 +1,149 @@
+"""Named failover member store proxy applying parent replay and quarantine."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from typing import Any, Protocol
+
+from simple_module_core.cache._coord import InvalidationTracker
+from simple_module_core.cache._types import CacheStore, StoredEntry
+
+
+class _FailoverSyncParent(Protocol):
+    async def sync_member(self, member: CacheStore) -> None: ...
+    async def _filter_member_entry(
+        self, member: CacheStore, key: str, entry: StoredEntry | None
+    ) -> StoredEntry | None: ...
+    async def _filter_member_many(
+        self, member: CacheStore, entries: dict[str, StoredEntry]
+    ) -> dict[str, StoredEntry]: ...
+    async def _purge_member_quarantine(self, member: CacheStore, keys: Sequence[str]) -> None: ...
+    def _clear_member_keys(self, member: CacheStore, keys: Sequence[str]) -> None: ...
+
+
+class FailoverMemberStore:
+    """Wraps a named failover member so direct ops respect parent replay and quarantine."""
+
+    def __init__(self, inner: CacheStore, failovers: Sequence[_FailoverSyncParent]) -> None:
+        self._inner = inner
+        self._failovers = tuple(failovers)
+
+    async def _run(self, fn: Callable[[CacheStore], Awaitable[Any]]) -> Any:
+        for failover in self._failovers:
+            await failover.sync_member(self._inner)
+        return await fn(self._inner)
+
+    async def _purge(self, keys: Sequence[str]) -> None:
+        for failover in self._failovers:
+            await failover.sync_member(self._inner)
+            await failover._purge_member_quarantine(self._inner, keys)
+
+    def _clear_keys(self, keys: Sequence[str]) -> None:
+        for failover in self._failovers:
+            failover._clear_member_keys(self._inner, keys)
+
+    async def get_entry(self, key: str) -> StoredEntry | None:
+        entry: StoredEntry | None = await self._run(lambda s: s.get_entry(key))
+        for failover in self._failovers:
+            entry = await failover._filter_member_entry(self._inner, key, entry)
+        return entry
+
+    async def put_entry(
+        self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
+    ) -> None:
+        await self._run(lambda s: s.put_entry(key, raw, ttl, stale_ttl=stale_ttl))
+        self._clear_keys((key,))
+
+    async def add_entry(
+        self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
+    ) -> bool:
+        await self._purge((key,))
+        ok = bool(await self._inner.add_entry(key, raw, ttl, stale_ttl=stale_ttl))
+        if ok:
+            self._clear_keys((key,))
+        return ok
+
+    async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
+        res: dict[str, StoredEntry] = await self._run(lambda s: s.many_entries(keys))
+        for failover in self._failovers:
+            res = await failover._filter_member_many(self._inner, res)
+        return res
+
+    async def put_many_entries(self, items: Mapping[str, str], ttl: float) -> None:
+        await self._run(lambda s: s.put_many_entries(items, ttl))
+        self._clear_keys(tuple(items.keys()))
+
+    async def pull_entry(self, key: str) -> StoredEntry | None:
+        entry: StoredEntry | None = await self._run(lambda s: s.pull_entry(key))
+        for failover in self._failovers:
+            entry = await failover._filter_member_entry(self._inner, key, entry)
+        return entry
+
+    async def touch(self, key: str, ttl: float) -> bool:
+        await self._purge((key,))
+        return bool(await self._inner.touch(key, ttl))
+
+    async def increment(self, key: str, amount: int = 1) -> int | None:
+        await self._purge((key,))
+        return await self._inner.increment(key, amount)
+
+    async def increment_or_add(self, key: str, amount: int = 1, *, ttl: float) -> int:
+        await self._purge((key,))
+        val = int(await self._inner.increment_or_add(key, amount, ttl=ttl))
+        self._clear_keys((key,))
+        return val
+
+    async def forget(self, key: str) -> bool:
+        ok = bool(await self._run(lambda s: s.forget(key)))
+        self._clear_keys((key,))
+        return ok
+
+    async def flush(self, *, prefix: str | None = None) -> int:
+        return int(await self._run(lambda s: s.flush(prefix=prefix)))
+
+    async def prune(self) -> int:
+        return int(await self._run(lambda s: s.prune()))
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def build_store_links(
+    stores: Mapping[str, Any],
+) -> tuple[dict[int, tuple[object, ...]], dict[int, InvalidationTracker], dict[int, Any]]:
+    ns_by_id = {id(s): ("sm_cache", id(s)) for s in stores.values()}
+    links: dict[int, set[object]] = {sid: {ns} for sid, ns in ns_by_id.items()}
+    trackers: dict[int, InvalidationTracker] = {
+        id(s): InvalidationTracker() for s in stores.values()
+    }
+    parents_by_member: dict[int, list[Any]] = {}
+    for store in stores.values():
+        members = getattr(store, "stores", ())
+        if not members:
+            continue
+        parent_ns = ns_by_id[id(store)]
+        shared_tracker = trackers[id(store)]
+        for member in members:
+            if id(member) in links:
+                links[id(store)].add(ns_by_id[id(member)])
+                links[id(member)].add(parent_ns)
+                trackers[id(member)] = shared_tracker
+                parents = parents_by_member.setdefault(id(member), [])
+                if store not in parents:
+                    parents.append(store)
+    resolved_links = {sid: tuple(targets) for sid, targets in links.items()}
+    for store in stores.values():
+        bind = getattr(store, "bind_memo_targets", None)
+        if callable(bind):
+            bind(resolved_links[id(store)])
+    synced = {
+        sid: FailoverMemberStore(next(s for s in stores.values() if id(s) == sid), parents)
+        for sid, parents in parents_by_member.items()
+    }
+    return resolved_links, trackers, synced
+
+
+__all__ = ["FailoverMemberStore", "build_store_links"]

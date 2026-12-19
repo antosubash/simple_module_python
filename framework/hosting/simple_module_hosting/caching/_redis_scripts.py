@@ -154,6 +154,33 @@ redis.call('DEL', KEYS[1])
 return 1
 """
 
+_FORGET_UNLESS_ALLOWED = """
+local existing = redis.call('GET', KEYS[1])
+if not existing then return 0 end
+local ok, doc = pcall(cjson.decode, existing)
+if ok and type(doc) == 'table' and doc.wt ~= nil and doc.ep then
+  local dep, dg, ds = tostring(doc.ep), tonumber(doc.g or 0), tonumber(doc.wt)
+  local saw_cur = false
+  local cur_ep = KEYS[2] and redis.call('HGET', KEYS[2], 'ep') or false
+  for i = 1, #ARGV, 3 do
+    if cur_ep and ARGV[i] == tostring(cur_ep) then
+      saw_cur = true
+    end
+    if dep == ARGV[i] then
+      local cg, cs = tonumber(ARGV[i + 1]), tonumber(ARGV[i + 2])
+      if dg and ds and (dg > cg or (dg == cg and ds >= cs)) then
+        return 0
+      end
+    end
+  end
+  if cur_ep and not saw_cur and dep == tostring(cur_ep) then
+    return 0
+  end
+end
+redis.call('DEL', KEYS[1])
+return 1
+"""
+
 _INCREMENT = (
     _NOW_MS
     + """
@@ -233,6 +260,7 @@ def next_backoff_stamp(stamp: int) -> int:
 __all__ = [
     "_ADD",
     "_FORGET_BEFORE",
+    "_FORGET_UNLESS_ALLOWED",
     "_GET",
     "_INCREMENT",
     "_MAX_SEQ",

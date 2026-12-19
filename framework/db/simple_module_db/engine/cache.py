@@ -76,6 +76,8 @@ class DbCacheStore:
         self._sqlite_guard = CrossLoopLock() if self._sqlite else None
 
     def _record_write(self, stamp: int) -> None:
+        if self._last_write is not None and stamp < self._last_write[0]:
+            return
         self._last_write = (stamp, time.monotonic_ns() // 1000)
 
     def last_write_stamp_info(self) -> tuple[int, int] | None:

@@ -95,13 +95,17 @@ async def test_postgres_backoff_cutoff_under_delayed_stamp_preserves_newer_write
         _sql.db_write_stamp = orig_stamp  # type: ignore[assignment]
 
     orig_acq = pg.acquire_write_stamp
+    orig_forget = pg.forget
 
-    async def down_acq():
+    async def down(*_a, **_kw):
         raise CacheUnavailableError("pg down")
 
-    pg.acquire_write_stamp = down_acq  # type: ignore[method-assign]
+    pg.acquire_write_stamp = down  # type: ignore[method-assign]
+    pg.forget = down  # type: ignore[method-assign]
     await fo.forget("p:delay")
+    assert len(fo._pending_forgets[0]) == 1
     pg.acquire_write_stamp = orig_acq  # type: ignore[method-assign]
+    pg.forget = orig_forget  # type: ignore[method-assign]
 
     # Advance DB time slightly before independent mgr2 writes after the invalidation.
     async with db_state.engine.begin() as conn:
