@@ -87,7 +87,7 @@ make dev
 
 The scaffolded Makefile delegates to `uv run smpy dev`, which generates frontend artifacts before starting both servers:
 
-- `uvicorn` on `:8000` (the FastAPI + Inertia app; `smpy dev` launches `host.main:app` from the app root in the default workspace layout and `main:app` in `--flat` apps, while `make dev-api` runs `cd host && uv run uvicorn main:app ...` in a workspace or `uv run uvicorn main:app ...` in `--flat`)
+- `uvicorn` on `:8000` (the FastAPI + Inertia app; `smpy dev` launches `host.main:app` from the app root in the default workspace layout and `main:app` in `--flat` apps, while `make dev-api` runs Uvicorn from `host/` in a workspace or the app root in `--flat` — current scaffolds route `make dev-api` through `exec_dev_api`, which also adjusts `SM_PUBLIC_BASE_URL` for non-default ports)
 - `vite` on the first free port starting at `:5050` (the frontend dev server with HMR)
 
 Hit `http://localhost:8000`. You should see the landing page. Use `uv run smpy dev --port 8010` for a second app; add `--vite-port 5201` only when you need a fixed Vite port. Ctrl-C or SIGTERM cleans up both owned process groups, including reload workers. A child exiting also stops its sibling. Python is the dotenv reader; exported variables win over file values, and the selected Vite URL is passed to both children.

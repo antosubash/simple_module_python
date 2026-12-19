@@ -24,7 +24,7 @@ The server identifies a page by a **key**: `"<ModuleName>/<PageName>"`.
 # In an endpoint
 return await inertia.render(
     "Orders/Browse",
-    props={"orders": [...]},
+    props={"items": [...]},
 )
 ```
 
@@ -118,7 +118,7 @@ Shared layouts live in `packages/ui/src/layouts/`. Use them via JSX composition:
 ```tsx
 import { AuthenticatedLayout, PageShell } from "@simple-module-py/ui";
 
-export default function Browse({ orders }) {
+export default function Browse({ items }: { items: OrderOut[] }) {
   return (
     <AuthenticatedLayout>
       <PageShell title="Orders">
@@ -263,15 +263,22 @@ The host generates module typecheck configs unless a module supplies a `tsconfig
 
 ## Testing pages
 
-In the framework repository, React tests use Vitest + Testing Library, configured in the repo-root `vitest.config.mts` + `vitest.setup.ts` and run via `npm test` (`make test-js`). (Scaffolded apps run `npm run test --if-present` as a no-op until you install `vitest` and add a `"test"` script to `package.json`.) A minimal page test:
+In the framework repository, React tests use Vitest + Testing Library, configured in the repo-root `vitest.config.mts` + `vitest.setup.ts` and run via `npm test` (`make test-js`). Module frontend tests live under `modules/<name>/tests-js/` — see [JS / TSX tests](/testing/overview#js-tsx-tests) for the full project discovery matrix and scaffolded-app setup. A minimal module page test:
 
 ```tsx
 // modules/orders/tests-js/orders_Browse.test.tsx
+import { configureI18n } from "@simple-module-py/i18n";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@simple-module-py/i18n", () => ({
-  useT: () => ({ t: (k: string) => k }),
+configureI18n({ locale: "en", messages: {} });
+vi.mock("@inertiajs/react", () => ({
+  Head: () => null,
+  Link: ({ href, children }: { href: string; children: React.ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
+  router: { reload: vi.fn() },
+  usePage: () => ({ props: {} }),
 }));
 
 import Browse from "../orders/pages/Browse";
@@ -284,4 +291,4 @@ describe("orders Browse", () => {
 });
 ```
 
-The `jsdom` project in `vitest.config.mts` includes tests under `packages/**/*.test.{ts,tsx}`, `framework/hosting/tests-js/**/*.test.{ts,tsx}`, `host/client_app/**/*.test.{ts,tsx}`, and `modules/**/tests-js/**/*.test.{ts,tsx}` (and the `node` project covers `scripts/**/*.test.mts`, `packages/vite-plugin/**/*.test.ts`, and `packages/i18n/**/*.test.ts`), so module frontend tests belong under `modules/<name>/tests-js/`. For components that read shared props (`useT`, `usePage`), mock the source module with `vi.mock("@simple-module-py/i18n", ...)` / `vi.mock("@inertiajs/react", ...)` — see `packages/ui/src/components/LocaleSwitcher.test.tsx`.
+For components that read shared props (`useT`, `usePage`), configure i18n or mock the source module (`vi.mock("@simple-module-py/i18n", ...)` / `vi.mock("@inertiajs/react", ...)`) — see `packages/ui/src/components/LocaleSwitcher.test.tsx` and `modules/sharing/tests-js/sharing_Admin.test.tsx`.

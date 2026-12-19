@@ -114,7 +114,7 @@ Run `make` from the app root in either layout. The current templates use `uv run
 | Command | Flat layout | Workspace layout |
 |---|---|---|
 | `make install` | `uv sync`, `cd client_app && npm install`, then `make gen`. | `uv sync --all-packages`, root `npm install`, then `make gen`. |
-| `make dev-api` | `uv run uvicorn main:app --reload --reload-include '*locales/*.json' --port $(API_PORT)`. | Runs uvicorn from `host/`, also watching `.` and `../modules` with `--reload-dir`. |
+| `make dev-api` | Runs `uvicorn main:app --reload ...` from the app root (via `exec_dev_api` in current scaffolds, updating `SM_PUBLIC_BASE_URL` for custom `API_PORT`). | Runs `uvicorn main:app --reload ...` from `host/`, watching `.` and `../modules` (via `exec_dev_api` in current scaffolds). |
 | `make dev-ui` | `cd client_app && npm run dev`. | Root `npm run dev`, which delegates to the `host/client_app` npm workspace. |
 | `make test-js` | `cd client_app && npm run test --if-present`. | Root `npm run test --if-present` (no-op until you add a `test` script such as `vitest`). |
 | `make typecheck-js` | `uv run smpy host typecheck --host-dir=client_app`. | `uv run --project host smpy host typecheck --host-dir=host/client_app`. |

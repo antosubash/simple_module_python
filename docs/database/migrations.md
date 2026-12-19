@@ -348,7 +348,7 @@ make migration LABEL=orders msg="add orders tables"
 uv run smpy migrations new orders -m "add orders tables"
 ```
 
-In this framework repository, `make migration LABEL=<branch> msg="..."` runs `alembic -c host/alembic.ini revision --autogenerate -m "..." --head <branch>@head` directly from the repo root (unscoped across all installed metadata). In a scaffolded app, `make migration LABEL=<module> msg="..."` delegates to `smpy migrations new`, which creates a first branch root when needed (with `--depends-on` for existing `depends_on` branches) and sets `SM_MIGRATION_TARGET_MODULE` so autogenerate scopes to that module's tables when its `Base` defines tables. The resulting file lands in the configured `version_locations` directory (`host/migrations/versions/` in workspace hosts, or `migrations/versions/` in flat hosts).
+In this framework repository, `make migration LABEL=<branch> msg="..."` runs `alembic -c host/alembic.ini revision --autogenerate -m "..." --head <branch>@head` directly from the repo root (unscoped across all installed metadata). In a scaffolded app, `make migration LABEL=<module> msg="..."` delegates to `smpy migrations new`, which creates a first branch root when needed (with `--depends-on` for existing `depends_on` branches) and sets `SM_MIGRATION_TARGET_MODULE` so autogenerate scopes to that module's tables when its `Base` defines tables, falling back to all installed metadata when the target owns none. The resulting file lands in the configured `version_locations` directory (`host/migrations/versions/` in workspace hosts, or `migrations/versions/` in flat hosts).
 
 A `post_write_hooks` entry in `host/alembic.ini` (this repo's and every scaffolded app's) runs the project's ruff on each new revision: `ruff check --select I --fix`, then `ruff format`. A fresh revision therefore passes `make lint`. Only the import rules are fixed, so an empty handwritten revision keeps its `sa` and `op` imports. Ruff must be installed in the venv Alembic runs from: every scaffold puts it in the default `dev` dependency group (the workspace root's, or the host's for `smpy create-host`). Without it Alembic writes the file and then fails with `Could not find module ruff`; run `uv add --dev ruff`. An app scaffolded before 0.0.45 can copy the `[post_write_hooks]` block from a new `smpy new` app's `host/alembic.ini`, provided its Alembic is 1.16.3 or newer, the first release with the `module` hook runner (#896).
 
@@ -390,7 +390,7 @@ When you create a module's initial revision via `uv run smpy migrations new <lab
 revision = "..."
 down_revision = None  # root revision created with --head base (or parent rev if branched from one)
 branch_labels = ("orders",)  # ← smpy migrations new sets this automatically
-depends_on = None  # or ("<dep>@head",) when ModuleMeta.depends_on targets an existing branch
+depends_on = None  # or "<dep_revision_id>" (CLI --depends-on <dep>@head resolves to the concrete revision ID)
 ```
 
 The marker names the revision so you can target it (for example `alembic upgrade orders@head`); later `orders` revisions do not need it. It does not isolate the module on rollback when revisions share ancestors or have dependent descendants: `downgrade orders@base` unwinds `orders` down through any shared `down_revision` chain to `base` along with any revisions that depend on it.

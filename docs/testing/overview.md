@@ -87,16 +87,33 @@ Run all: `npm test` (or `npx vitest run`). Watch: `npx vitest`. Single file: `np
 Use `@testing-library/react`'s `render` and query helpers:
 
 ```tsx
+// modules/orders/tests-js/orders_Browse.test.tsx
+import { configureI18n } from "@simple-module-py/i18n";
 import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import en from "../orders/locales/en.json";
+
+configureI18n({ locale: "en", messages: { en: { orders: en } } });
+vi.mock("@inertiajs/react", () => ({
+  Head: () => null,
+  Link: ({ href, children }: { href: string; children: React.ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
+  router: { reload: vi.fn() },
+  usePage: () => ({ props: {} }),
+}));
+
 import Browse from "../orders/pages/Browse";
 
-it("shows the empty state", () => {
-  render(<Browse items={[]} />);
-  expect(screen.getByText(/no orders yet/i)).toBeInTheDocument();
+describe("orders Browse", () => {
+  it("shows the empty state", () => {
+    render(<Browse items={[]} />);
+    expect(screen.getByText(/no orders yet/i)).toBeInTheDocument();
+  });
 });
 ```
 
-For components that depend on `useT` / `usePage`, mock the source module with `vi.mock("@simple-module-py/i18n", ...)` / `vi.mock("@inertiajs/react", ...)` — see `packages/ui/src/components/LocaleSwitcher.test.tsx`.
+For components that depend on `useT` / `usePage`, initialize i18n with `configureI18n(...)` or mock the source module with `vi.mock("@simple-module-py/i18n", ...)` / `vi.mock("@inertiajs/react", ...)` — see `packages/ui/src/components/LocaleSwitcher.test.tsx` and `modules/sharing/tests-js/sharing_Admin.test.tsx`.
 
 ## Flaky-test checklist
 

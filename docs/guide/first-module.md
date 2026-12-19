@@ -2,7 +2,7 @@
 
 A stage-by-stage walk-through: from `uv run smpy create-module` to a working Orders module with validated DTOs, a migration, a menu entry, typed API calls, and tests.
 
-Assumes you have an app on disk created by `smpy new` (through [Quickstart](/guide/quickstart) step 4). If you already ran Quickstart steps 5–6 and scaffolded `modules/orders`, inspect the existing files below and skip re-running `smpy create-module` and the initial migration.
+Assumes you have an app on disk created by `smpy new` (through [Quickstart](/guide/quickstart) step 4). If you already ran Quickstart steps 5–6 and scaffolded `modules/orders`, inspect the existing files below, skip re-running `smpy create-module`, and only run a follow-up migration if you change `models.py` (such as adding `SoftDeleteMixin`).
 
 ## 1. Scaffold
 
@@ -54,7 +54,7 @@ class Order(Base, AuditMixin, SoftDeleteMixin, table=True):  # ty: ignore[unsupp
 - Do **not** put `from __future__ import annotations` in `models.py` when declaring SQLModel `Relationship` fields with string forward references (`list["OrderLine"]`) — stringified annotations prevent SQLAlchemy from resolving the target class during mapper configuration.
 - `# ty: ignore[unsupported-base]` silences ty's false positive on the dynamic `Base` returned by `create_module_base(...)`.
 - `AuditMixin` adds `created_at`, `updated_at`, `created_by`, `updated_by` — populated automatically from the request user.
-- `SoftDeleteMixin` (optional; add it alongside `AuditMixin` when you want soft deletes) replaces `DELETE` with `is_deleted=true`. `SELECT` queries filter them out by default; pass `execution_options(include_deleted=True)` to bypass.
+- `SoftDeleteMixin` (optional — not included in the initial `create-module` scaffold; add it alongside `AuditMixin` when you want soft deletes, and generate/apply a follow-up migration if you already migrated in Quickstart) replaces `DELETE` with `is_deleted=true`. `SELECT` queries filter them out by default; pass `execution_options(include_deleted=True)` to bypass.
 - `__tablename__` must be prefixed with the module name (`TABLE_ORDER = "orders_order"` in `orders/core/constants.py`) so it doesn't collide with other modules' tables — every module shares the host's single schema on both Postgres and SQLite.
 
 ## 3. Update the DTOs

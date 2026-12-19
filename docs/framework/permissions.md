@@ -380,7 +380,7 @@ async def test_create_requires_permission(app, client):
     from users.core.bootstrap import create_standard_user
 
     # Create a non-admin user without `orders.create` in the app's own database
-    # (`db_session` uses a separate in-memory SQLite database).
+    # (under the default in-memory SQLite setup, `db_session` uses a separate DB).
     async with app.state.sm.db.session_factory() as session:
         await create_standard_user(session, email="u@e.com", password="x" * 12)
     # Sign in via the local-auth API to get the session cookie.

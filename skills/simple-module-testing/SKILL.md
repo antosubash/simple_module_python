@@ -89,7 +89,7 @@ uv run pytest modules/orders/tests/web/crud/test_orders_crud.py::test_creates_or
 npx vitest run packages/ui/src/components/StatCard.test.tsx
 ```
 
-`make test` runs `test-py` then `test-js`. `make test-py` (`uv run pytest`) runs Python tests; `make test-js` runs `npm test` (`vitest run --passWithNoTests`) in the framework repository and `npm run test --if-present` in scaffolded apps (a no-op until you install `vitest` and add a `"test"` script to `package.json`). In the framework repository, Vitest's `jsdom` project (`vitest.config.mts`) includes `packages/**/*.test.{ts,tsx}`, `framework/hosting/tests-js/**/*.test.{ts,tsx}`, `host/client_app/**/*.test.{ts,tsx}`, and `modules/**/tests-js/**/*.test.{ts,tsx}` (while the `node` project covers `scripts/**/*.test.mts`, `packages/vite-plugin/**/*.test.ts`, and `packages/i18n/**/*.test.ts`), so module frontend tests go in `modules/<name>/tests-js/`.
+`make test` runs `test-py` then `test-js`. `make test-py` (`uv run pytest`) runs Python tests; `make test-js` runs `npm test` (`vitest run --passWithNoTests`) in the framework repository and `npm run test --if-present` in scaffolded apps (a no-op until you install `vitest` and add a `"test"` script to `package.json`). In the framework repository, place module frontend tests under `modules/<name>/tests-js/` (or next to sources under `packages/**` and `host/client_app/**` — see `vitest.config.mts`).
 
 ## E2E tests (Playwright)
 

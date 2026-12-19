@@ -160,7 +160,8 @@ The admin has `*` permission (via `DEFAULT_ROLE_PERMISSIONS["admin"]`), so it by
 async def test_non_admin_denied(app, client):
     from users.core.bootstrap import create_standard_user
 
-    # Seed into the app's own database (`db_session` uses a separate DB).
+    # Seed into the app's own database (under the default in-memory SQLite setup,
+    # `db_session` uses a separate DB from `app` and `client`).
     async with app.state.sm.db.session_factory() as session:
         await create_standard_user(session, email="u@e.com", password="x" * 12)
 
