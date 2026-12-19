@@ -58,9 +58,13 @@ make migrate
 
 `migrations new` resolves the host's Alembic config in either layout. It uses
 `--head orders@head` when that label exists, or creates a first root with
-`--head base --branch-label orders`. Autogenerate compares all installed metadata;
-review the revision for unrelated schema drift. Applying uses `upgrade heads`.
-A branch label is a named Alembic target; it does not isolate rollbacks.
+`--head base --branch-label orders` (adding `--depends-on <dep>@head` for any
+installed `depends_on` modules that already have branch labels). Autogenerate
+scopes `include_object` to `orders`'s tables when that module owns tables,
+falling back to all installed metadata when the target owns none (e.g. an
+unlabelled bootstrap). Review the generated revision anyway before applying with
+`upgrade heads`. A branch label is a named Alembic target; it does not isolate
+rollbacks.
 
 
 Run these from inside a module package directory:
@@ -129,8 +133,8 @@ The remaining targets have the same purpose in both layouts:
 | `make test` | Runs `make test-py` then `make test-js`. |
 | `make test-py` | Runs `uv run pytest`. |
 | `make test-js` | Runs `npm run test --if-present` (`cd client_app && …` in flat layout). No-op until you add a `test` script (e.g. `vitest`) to `package.json`. |
-| `make lint` | Runs `uv run ruff format --check .`, `uv run ruff check .`, `uv run ty check`, and calls `make typecheck-js` whenever `node_modules/.bin/tsc` is installed. |
-| `make typecheck-js` | Type-checks the host and installed modules via `smpy host typecheck` (honouring generated and optional module `tsconfig.json` files). |
+| `make lint` | Runs `uv run ruff format --check .`, `uv run ruff check .`, `uv run ty check`, and calls `make typecheck-js` whenever `node_modules/.bin/tsc` is installed (new/updated scaffolds; earlier scaffolds run Python checks only). |
+| `make typecheck-js` | Type-checks the host and installed modules via `smpy host typecheck` (honouring generated and optional module `tsconfig.json` files; added to new scaffolds post-`v0.0.54`). |
 | `make migrate` | Apply all branch heads using the layout-specific command above. Idempotent. |
 | `make migration` | Generate a module revision: `make migration LABEL=orders msg="describe the change"` (forwards to `uv run smpy migrations new "$(LABEL)" -m "$(msg)"`). |
 | `make build` | `uv run smpy gen`, then `cd client_app && npm run build` (root `npm run build` in a workspace). Produces the production frontend bundle. |
@@ -152,7 +156,7 @@ The scaffolded Makefile intentionally doesn't wrap one-off things. Run them dire
 
 | Need | Command |
 |---|---|
-| Downgrade one revision | `uv run alembic downgrade -1` (workspace: `uv run --project host alembic -c host/alembic.ini downgrade -1`) |
+| Downgrade one revision on a branch | `uv run alembic downgrade <module>@-1` (workspace: `uv run --project host alembic -c host/alembic.ini downgrade <module>@-1`; omit `<module>@` only when there is a single head) |
 | Remove one module's schema | See [Removing one module's schema](/database/migrations#removing-one-modules-schema); `<module>@base` rolls back the whole chain beneath it |
 | Single Python test | `uv run pytest path/to/test_file.py::test_name` |
 | Type-check JS | `make typecheck-js` (runs `smpy host typecheck`; `npx tsc --noEmit` also works per workspace after install) |

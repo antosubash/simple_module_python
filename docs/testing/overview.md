@@ -74,23 +74,24 @@ There's no enforced coverage percentage, but:
 
 ## JS / TSX tests
 
-Vitest + Testing Library, configured in the repo-root `vitest.config.ts` and `vitest.setup.ts`. The config's `include` globs cover `packages/**` and `host/client_app/**`, so tests live next to the source there:
+In the framework repository, Vitest + Testing Library are configured in the repo-root `vitest.config.mts` and `vitest.setup.ts`. The `jsdom` project includes `packages/**/*.test.{ts,tsx}`, `framework/hosting/tests-js/**/*.test.{ts,tsx}`, `host/client_app/**/*.test.{ts,tsx}`, and `modules/**/tests-js/**/*.test.{ts,tsx}` (while the `node` project covers `scripts/**/*.test.mts`, `packages/vite-plugin/**/*.test.ts`, and `packages/i18n/**/*.test.ts`), so module frontend tests live under `modules/<name>/tests-js/`:
 
 ```text
 packages/ui/src/components/StatCard.test.tsx
 host/client_app/<something>.test.tsx
+modules/orders/tests-js/orders_Browse.test.tsx
 ```
 
-Run all: `npm test` (or `npx vitest run`). Watch: `npx vitest`. Single file: `npx vitest run path/to/StatCard.test.tsx`.
+Run all: `npm test` (or `npx vitest run`). Watch: `npx vitest`. Single file: `npx vitest run path/to/StatCard.test.tsx`. (Scaffolded apps run `npm run test --if-present` from `make test-js` as a no-op until you install `vitest` and add a `"test"` script.)
 
 Use `@testing-library/react`'s `render` and query helpers:
 
 ```tsx
 import { render, screen } from "@testing-library/react";
-import Browse from "../Browse";
+import Browse from "../orders/pages/Browse";
 
 it("shows the empty state", () => {
-  render(<Browse orders={[]} />);
+  render(<Browse items={[]} />);
   expect(screen.getByText(/no orders yet/i)).toBeInTheDocument();
 });
 ```

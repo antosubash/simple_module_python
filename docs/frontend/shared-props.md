@@ -29,7 +29,8 @@ interface SharedProps {
   i18n?: I18nSharedProps;
 }
 
-// Every Inertia response carries an `i18n` block (read via usePage().props.i18n):
+// Full Inertia page responses carry an `i18n` block (read via usePage().props.i18n);
+// partial reloads using `only` / `except` can omit excluded shared props while the client retains them:
 interface I18nSharedProps {   // SharedProps['i18n']
   locale: string;
   audience?: 'public' | 'full';
@@ -158,22 +159,35 @@ Labels are passed through as `item.label` — the module supplies the display st
 
 ## Toasts
 
-There is no `flash` shared prop. Pages fire toasts directly from their own typed API calls (`apiResult(api.POST(...))` from `@simple-module-py/ui/lib/api` and `pages/api.generated.ts`) or Inertia view-route submissions (`useForm().post(...)`), using `sonner` and `t(keys.<ns>.…)` (never `router.post("/api/…")`, which triggers `SM018`):
+There is no `flash` shared prop. Pages fire toasts inside event handlers from their own typed API calls (`apiResult(api.POST(...))` from `@simple-module-py/ui/lib/api` and `pages/api.generated.ts`) or Inertia view-route submissions (`useForm().post(...)`), using `sonner` and `t(keys.<ns>.…)` (never `router.post("/api/…")`, which triggers `SM018`):
 
 ```tsx
 import { useT } from "@simple-module-py/i18n";
 import { apiResult } from "@simple-module-py/ui/lib/api";
 import { toast } from "sonner";
-import { api } from "./api.generated";
+import { api, type components } from "./api.generated";
 import { keys } from "./i18n.generated";
 
-const { t } = useT();
+type OrderCreate = components["schemas"]["OrderCreate"];
 
-const result = await apiResult(api.POST("/api/orders/", { body: data }));
-if (result.ok) {
-  toast.success(t(keys.orders.create.success));
-} else {
-  toast.error(t(keys.orders.create.failed));
+export function CreateOrderAction({ data }: { data: OrderCreate }) {
+  const { t } = useT();
+
+  async function handleCreate() {
+    const result = await apiResult(api.POST("/api/orders/", { body: data }));
+    if (result.ok) {
+      // Add `create.success` and `create.failed` to `locales/en.json` and run `uv run smpy gen`.
+      toast.success(t(keys.orders.create.success));
+    } else {
+      toast.error(result.detail ?? t(keys.orders.create.failed));
+    }
+  }
+
+  return (
+    <button type="button" onClick={handleCreate}>
+      {t(keys.orders.create.submit_button)}
+    </button>
+  );
 }
 ```
 
@@ -226,7 +240,7 @@ class BillingModule(ModuleBase):
         register_inertia_shared_provider(app, provider)
 ```
 
-It runs once when shared props are resolved, and its returned dict is merged after the built-in props (`auth`, `menus`, `menuGroups`, `i18n`, `csrfToken`, `nativePrefixes`, plus `homeUrl` and `branding` if not yet set). Reserved keys and keys already supplied by an earlier provider cannot be overwritten; provider failures are logged and skipped.
+It runs once when shared props are resolved, and its returned dict is merged after the initial built-in props (`auth`, `menus`, `menuGroups`, `i18n`, `nativePrefixes`, and `csrfToken` when authenticated). Ordinary providers cannot overwrite keys already populated by built-ins or earlier providers; provider failures are logged and skipped. Hosting fills default `homeUrl` and `branding` values *after* normal providers run if no provider supplied them, so a provider may supply those two keys.
 
 Avoid top-level key collisions with page-level props as well: Inertia merges a view endpoint's `inertia.render(page, props)` dict over shared props on the same top-level key. If a shared provider uses a generic key such as `"invoices"` or `"notifications"` (for example with `MenuItem.badge_prop`), a page returning `{"invoices": [...]}` overwrites the shared object on that page and hides the badge. Use a dedicated, module-namespaced shared key such as `billingBadge.unpaidInvoices` instead.
 

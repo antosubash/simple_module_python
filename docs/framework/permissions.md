@@ -376,18 +376,20 @@ export default function OrdersToolbar() {
 The `authenticated_client` fixture from the `simple_module_test` plugin seeds an admin user (who has `*`). For tests that need a less-privileged user, build one from the `users` module fixtures or flip the principal temporarily:
 
 ```python
-async def test_create_requires_permission(client, db_session):
+async def test_create_requires_permission(app, client):
     from users.core.bootstrap import create_standard_user
 
-    # Create a non-admin user without `orders.create`.
-    await create_standard_user(db_session, email="u@e.com", password="x" * 12)
+    # Create a non-admin user without `orders.create` in the app's own database
+    # (`db_session` uses a separate in-memory SQLite database).
+    async with app.state.sm.db.session_factory() as session:
+        await create_standard_user(session, email="u@e.com", password="x" * 12)
     # Sign in via the local-auth API to get the session cookie.
     r = await client.post(
         "/api/users/auth/login", data={"username": "u@e.com", "password": "x" * 12}
     )
     assert r.status_code in (200, 204)
 
-    r = await client.post("/api/orders/", json={...})
+    r = await client.post("/api/orders/", json={"name": "Widget"})
     assert r.status_code == 403
 ```
 

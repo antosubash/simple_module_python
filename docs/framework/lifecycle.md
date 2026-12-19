@@ -30,7 +30,7 @@ register_principal_builder  (all modules, after database initialization)
 register_exception_handlers
 register_middleware
 register_routes
-register_admin_routes       (only when meta.admin is set)
+register_admin_routes       (only when meta.admin_view_prefix is non-empty; populated by meta.admin)
 -- framework routes, static/SPA mounts, host routers
 register_fallback_routes    (all modules, in dependency order)
 -- customize(app)           (host callback; finish outer middleware afterwards)

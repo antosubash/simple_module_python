@@ -72,18 +72,19 @@ import { keys } from "./i18n.generated";
 type OrderOut = components["schemas"]["OrderOut"];
 
 interface BrowseProps {
-  orders: OrderOut[];
+  items: OrderOut[];
 }
 
-export default function Browse({ orders }: BrowseProps) {
+export default function Browse({ items }: BrowseProps) {
   const { t } = useT();
   return (
     <>
       <SectionTitle>{t(keys.orders.browse.title)}</SectionTitle>
       <ul>
-        {orders.map((o) => (
+        {items.map((o) => (
           <li key={o.id}>
-            {o.name} — {o.is_active ? t(keys.orders.status.active) : t(keys.orders.status.inactive)}
+            {o.name}
+            {o.description ? ` — ${o.description}` : ""}
           </li>
         ))}
       </ul>
@@ -228,7 +229,7 @@ import { AuthenticatedLayout } from "@simple-module-py/ui/layouts/AuthenticatedL
 import { Button } from "../../../../packages/ui/src/components/ui/button";
 ```
 
-The package's `exports` map and generated tsconfig `paths` resolve `@simple-module-py/ui/*` at build time.
+The package's `exports` map resolves `@simple-module-py/ui/*` in built hosts and tests (the framework repository also maps workspace sources in its root `tsconfig`), while `smpy host typecheck` supplies `#host/*` mappings in generated module tsconfigs.
 
 ### `@simple-module-py/ui` component reference
 
@@ -262,16 +263,24 @@ The host generates module typecheck configs unless a module supplies a `tsconfig
 
 ## Testing pages
 
-React tests use Vitest + Testing Library, configured in the repo-root `vitest.config.mts` + `vitest.setup.ts` and run via `npm test`. A minimal page test:
+In the framework repository, React tests use Vitest + Testing Library, configured in the repo-root `vitest.config.mts` + `vitest.setup.ts` and run via `npm test` (`make test-js`). (Scaffolded apps run `npm run test --if-present` as a no-op until you install `vitest` and add a `"test"` script to `package.json`.) A minimal page test:
 
 ```tsx
-// packages/ui/src/components/StatCard.test.tsx
+// modules/orders/tests-js/orders_Browse.test.tsx
 import { render, screen } from "@testing-library/react";
-import Browse from "./Browse";
+import { describe, expect, it, vi } from "vitest";
 
-it("renders orders", () => {
-  render(<Browse orders={[{ id: 1, name: "Widget", is_active: true }]} />);
-  expect(screen.getByText(/Widget/)).toBeInTheDocument();
+vi.mock("@simple-module-py/i18n", () => ({
+  useT: () => ({ t: (k: string) => k }),
+}));
+
+import Browse from "../orders/pages/Browse";
+
+describe("orders Browse", () => {
+  it("renders orders", () => {
+    render(<Browse items={[{ id: 1, name: "Widget", is_active: true }]} />);
+    expect(screen.getByText(/Widget/)).toBeInTheDocument();
+  });
 });
 ```
 

@@ -74,7 +74,7 @@ class OrderLine(Base, table=True):
     order: "Order" = Relationship(back_populates="lines")
 ```
 
-For cross-module foreign keys, use the `contracts/` schema of the target module to know the expected column shape — but remember migrations are centralized (one linear Alembic history under `host/migrations/`), so the target table's migration must come first. Cross-module FKs also complicate module uninstall; prefer application-level references where possible.
+For cross-module foreign keys, use the `contracts/` schema of the target module to know the expected column shape — migrations live centrally under `host/migrations/` (with `depends_on` ordering between module branches), so the target table's migration must come before the referencing module's migration. Cross-module FKs also complicate module uninstall; prefer application-level references where possible.
 
 ## DTOs (schemas)
 
@@ -151,11 +151,15 @@ SQLModel `Relationship` is the usual pattern:
 
 ```python
 class Order(Base, table=True):  # ty: ignore[unsupported-base]
+    __tablename__ = "orders_order"
+
     id: int | None = Field(default=None, primary_key=True)
     lines: list["OrderLine"] = Relationship(back_populates="order")
 
 
 class OrderLine(Base, table=True):  # ty: ignore[unsupported-base]
+    __tablename__ = "orders_order_line"
+
     id: int | None = Field(default=None, primary_key=True)
     order_id: int = Field(foreign_key="orders_order.id")
     order: Order = Relationship(back_populates="lines")

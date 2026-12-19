@@ -2,7 +2,7 @@
 
 A stage-by-stage walk-through: from `uv run smpy create-module` to a working Orders module with validated DTOs, a migration, a menu entry, typed API calls, and tests.
 
-Assumes you've completed the [Quickstart](/guide/quickstart) and have an app on disk created by `smpy new`.
+Assumes you have an app on disk created by `smpy new` (through [Quickstart](/guide/quickstart) step 4). If you already ran Quickstart steps 5–6 and scaffolded `modules/orders`, inspect the existing files below and skip re-running `smpy create-module` and the initial migration.
 
 ## 1. Scaffold
 
@@ -73,7 +73,7 @@ from orders.core.constants import DESCRIPTION_MAX_LENGTH, NAME_MAX_LENGTH
 
 
 class OrderOut(SQLModel):
-    model_config = ConfigDict(from_attributes=True)  # ty: ignore[invalid-assignment]
+    model_config = ConfigDict(from_attributes=True)
 
     id: int
     name: str
@@ -131,7 +131,7 @@ uv run smpy migrations new orders -m "add orders tables"
 Open `host/migrations/versions/XXXX_add_orders_tables.py` and eyeball it (the CLI resolves the host config and keeps the app root as its working directory):
 
 - It should create the `orders_order` table.
-- The command creates a first root labelled `orders` (automatically adding `--depends-on` for any existing branch labels named in `ModuleMeta.depends_on`), or selects `orders@head` for later revisions. It also scopes autogenerate to the target module's tables when that module owns tables. The label does not isolate the module: `alembic downgrade orders@base` rolls back the whole chain beneath it, other modules included. See [Removing one module's schema](/database/migrations#removing-one-modules-schema).
+- The command creates a first root labelled `orders` (`down_revision = None`, automatically adding `--depends-on` for any existing branch labels named in `ModuleMeta.depends_on`), or selects `orders@head` for later revisions. It also scopes autogenerate to the target module's tables when that module owns tables (for CLI versions with `SM_MIGRATION_TARGET_MODULE` scoping). The label does not isolate rollbacks when revisions share ancestors or dependent branches: `alembic downgrade orders@base` unwinds `orders` along with any dependent revisions and shared ancestry beneath it. See [Removing one module's schema](/database/migrations#removing-one-modules-schema).
 
 Apply:
 
@@ -141,7 +141,7 @@ make migrate
 
 ## 5. Wire up service + endpoints
 
-The scaffold already generated working CRUD in `modules/orders/orders/web/service.py`. It uses SQLAlchemy's `AsyncSession.execute(select(...))` (never `.exec()`), `exclude_unset=True` on updates, returns `None` / `False` when a row is missing (never an uncaught `KeyError`), and flushes deletes so soft-delete filters hide deleted rows immediately in the same session:
+The scaffold generates working CRUD in `modules/orders/orders/web/service.py`. Current templates use SQLAlchemy's `AsyncSession.execute(select(...))` (never `.exec()`), `exclude_unset=True` on updates, return `None` / `False` when a row is missing (never an uncaught `KeyError`), and call `await self.db.flush()` after deletes so soft-delete filters hide deleted rows immediately in the same session:
 
 ```python
 # modules/orders/orders/web/service.py
@@ -347,7 +347,7 @@ async def create_item(
     return await service.create(data)
 ```
 
-In `orders/web/endpoints/views.py`, Inertia form POST routes declare `Depends(api_equivalent(...))` from `simple_module_hosting.auth.api_equivalent` alongside `RequiresPermission(...)` so OpenAPI / CLI tooling knows which `/api/orders/...` endpoint performs the equivalent action:
+In `orders/web/endpoints/views.py`, Inertia form POST routes declare `Depends(api_equivalent(...))` from `simple_module_hosting.auth.api_equivalent` alongside `RequiresPermission(...)` as a parity-test contract declaring which token-capable `/api/orders/...` operation performs the equivalent action (you still implement the JSON API route separately):
 
 ```python
 # modules/orders/orders/web/endpoints/views.py (excerpt)
@@ -552,7 +552,7 @@ uv run pytest modules/orders/tests/ -v
 
 ## 10. Verify end-to-end
 
-Restart `make dev` and visit `http://localhost:8000/orders/`. The framework runs the full diagnostics suite at boot — any `SM0XX` errors will appear in the dev log (and in production, will fail boot before the server starts serving). If you see an `SM003` or `SM004`, the Inertia key in `views.py` doesn't match the file you created in `pages/` — see [Pages & discovery](/frontend/pages) and the full list of [diagnostic codes](/reference/diagnostic-codes).
+Restart `make dev` and visit `http://localhost:8000/orders/`. Development boot and `make doctor` run the `SM0xx` diagnostics suite (`ERROR`-level diagnostics stop dev boot and `make doctor`, while warnings print to stderr). Production skips the full static suite and enforces strict module discovery, auth-provider selection (`SM020`), migrations (`SM010`), SPA prefix overlap (`SM032`), and data compatibility errors (`SM033`). If you see an `SM003` or `SM004` warning, the Inertia key in `views.py` doesn't match the file you created in `pages/` — see [Pages & discovery](/frontend/pages) and the full list of [diagnostic codes](/reference/diagnostic-codes).
 
 ## Next steps
 

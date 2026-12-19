@@ -341,10 +341,14 @@ an ancestor has expired; inactive users' rows wait until their next login.
 ### Create a migration
 
 ```bash
-make migration msg="add orders tables"
+# Framework repository (raw Alembic on an existing branch; requires LABEL)
+make migration LABEL=orders msg="add orders tables"
+
+# Scaffolded app (auto-selects <module>@head or creates a labelled root)
+uv run smpy migrations new orders -m "add orders tables"
 ```
 
-This runs `alembic -c host/alembic.ini revision --autogenerate` from the repo root. The resulting file lands in `host/migrations/versions/XXXX_add_orders_tables.py`.
+In this framework repository, `make migration LABEL=<branch> msg="..."` runs `alembic -c host/alembic.ini revision --autogenerate -m "..." --head <branch>@head` directly from the repo root (unscoped across all installed metadata). In a scaffolded app, `make migration LABEL=<module> msg="..."` delegates to `smpy migrations new`, which creates a first branch root when needed (with `--depends-on` for existing `depends_on` branches) and sets `SM_MIGRATION_TARGET_MODULE` so autogenerate scopes to that module's tables when its `Base` defines tables. The resulting file lands in the configured `version_locations` directory (`host/migrations/versions/` in workspace hosts, or `migrations/versions/` in flat hosts).
 
 A `post_write_hooks` entry in `host/alembic.ini` (this repo's and every scaffolded app's) runs the project's ruff on each new revision: `ruff check --select I --fix`, then `ruff format`. A fresh revision therefore passes `make lint`. Only the import rules are fixed, so an empty handwritten revision keeps its `sa` and `op` imports. Ruff must be installed in the venv Alembic runs from: every scaffold puts it in the default `dev` dependency group (the workspace root's, or the host's for `smpy create-host`). Without it Alembic writes the file and then fails with `Could not find module ruff`; run `uv add --dev ruff`. An app scaffolded before 0.0.45 can copy the `[post_write_hooks]` block from a new `smpy new` app's `host/alembic.ini`, provided its Alembic is 1.16.3 or newer, the first release with the `module` hook runner (#896).
 
@@ -378,18 +382,18 @@ Do **not** use `downgrade orders@base` to roll back just the orders module. The 
 
 ## First migration of a new module
 
-When you create a module's initial revision via `uv run smpy migrations new <label> -m "..."` (or `make migration LABEL=<label> msg="..."`), the CLI automatically passes `--head base --branch-label <label>` (plus `--depends-on <dep>@head` for any existing branch labels declared in `ModuleMeta.depends_on`) so `branch_labels` is populated for you. If you invoke `alembic revision --autogenerate` directly without `smpy migrations new`, add the label marker by hand:
+When you create a module's initial revision via `uv run smpy migrations new <label> -m "..."` (or a scaffolded app's `make migration LABEL=<label> msg="..."`; the framework repo's `make migration` requires an existing `<label>@head` branch), the CLI passes `--head base --branch-label <label>` (plus `--depends-on <dep>@head` for any existing branch labels declared in `ModuleMeta.depends_on`) so `branch_labels` is populated for you. If you invoke `alembic revision --autogenerate` directly without `smpy migrations new`, add the label marker by hand:
 
 ```python
 # host/migrations/versions/XXXX_add_orders_tables.py
 
 revision = "..."
-down_revision = "..."
+down_revision = None  # root revision created with --head base (or parent rev if branched from one)
 branch_labels = ("orders",)  # ← smpy migrations new sets this automatically
-depends_on = None
+depends_on = None  # or ("<dep>@head",) when ModuleMeta.depends_on targets an existing branch
 ```
 
-The marker names the revision so you can target it (for example `alembic upgrade orders@head`); later `orders` revisions do not need it. It does not turn the module into an independent branch, and it is inherited by every revision stacked on top of it, so put it on the module's own first revision and not on a revision that other modules build on.
+The marker names the revision so you can target it (for example `alembic upgrade orders@head`); later `orders` revisions do not need it. It does not isolate the module on rollback when revisions share ancestors or have dependent descendants: `downgrade orders@base` unwinds `orders` down through any shared `down_revision` chain to `base` along with any revisions that depend on it.
 
 ## Alembic environment setup
 
@@ -445,7 +449,7 @@ Fires as a warning when a database at every head lacks a table a module's `model
 - You renamed a table but the old migration still references the old name.
 - You used `__abstract__ = True` somewhere it shouldn't be.
 
-`make doctor` and the dev-mode boot log print the offending table names; while the database is behind head the check is skipped, since the table may be in a pending revision. Resolution: run `make migration msg="..."`, review, `make migrate`.
+`make doctor` and the dev-mode boot log print the offending table names; while the database is behind head the check is skipped, since the table may be in a pending revision. Resolution: run `uv run smpy migrations new <module> -m "..."` (or `make migration LABEL=<module> msg="..."`), review, `make migrate`.
 
 ## Cross-module foreign keys
 

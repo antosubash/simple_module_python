@@ -150,9 +150,11 @@ registry.add(
 ```
 
 Avoid generic top-level shared keys such as `"invoices"`, `"notifications"`, or
-any reserved shared key (`auth`, `menus`, `menuGroups`, `i18n`, `csrfToken`,
-`nativePrefixes`, `homeUrl`, `branding`): ordinary shared-props providers cannot
-overwrite reserved keys, and any view endpoint returning `inertia.render(..., {"invoices": ...})`
+framework-populated / fallback keys (`auth`, `menus`, `menuGroups`, `i18n`,
+`csrfToken`, `nativePrefixes`, `homeUrl`, `branding`): ordinary shared-props
+providers cannot overwrite keys already populated by built-ins or earlier
+providers (and hosting fills `homeUrl` and `branding` defaults after providers
+if unset), while any view endpoint returning `inertia.render(..., {"invoices": ...})`
 merges its page-level props over shared props on the same top-level key,
 overwriting the shared badge object on that page.
 
