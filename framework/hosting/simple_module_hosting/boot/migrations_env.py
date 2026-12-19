@@ -12,10 +12,7 @@ from simple_module_core import ModuleBase
 from simple_module_core.modules.discovery import (
     SM_MIGRATION_TARGET_MODULE_ENV,
     discover_modules,
-    get_module_package_name,
-    module_package_labels,
     resolve_target_module,
-    to_snake_case,
 )
 from simple_module_db import (
     build_module_metadata,
@@ -25,25 +22,13 @@ from simple_module_db import (
     make_process_revision_directives,
     render_item,
 )
+from simple_module_db.schema._metadata import select_module_bases
 from sqlalchemy import MetaData, engine_from_config, pool
 from sqlalchemy.engine import make_url
 
 from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
 
 logger = logging.getLogger("alembic.env")
-
-
-def _tables_for_names(
-    bases: Sequence,
-    names: set[str],
-    target_tables: set[str],
-) -> set[str]:
-    return {
-        table.name
-        for base in bases
-        if getattr(base, "__module_name__", None) in names
-        for table in base.metadata.tables.values()
-    } & target_tables
 
 
 def _scoped_table_names(
@@ -58,37 +43,18 @@ def _scoped_table_names(
     if mod is None:
         return None
     target_tables = {table.name for table in target_metadata.tables.values()}
-    pkg = get_module_package_name(mod)
-    table_names = _tables_for_names(all_module_bases, {pkg}, target_tables)
-    if table_names:
-        return table_names
-
-    other_pkg_labels = {
-        other_label
-        for other in modules
-        if other is not mod
-        for other_label in module_package_labels(other)[1]
-    }
-    other_meta_labels = {to_snake_case(other.meta.name) for other in modules if other is not mod}
-    tiers = (
-        (pkg.replace(".", "_"), other_pkg_labels),
-        (to_snake_case(mod.meta.name), other_pkg_labels | other_meta_labels),
+    matched_bases = select_module_bases(
+        mod,
+        all_module_bases,
+        modules,
+        table_filter=target_tables,
+        raise_on_collision=True,
+        verify_meta_alias_owner=False,
     )
-    collision: str | None = None
-    for alias, owned_by_other in tiers:
-        table_names = _tables_for_names(all_module_bases, {alias}, target_tables)
-        if alias in owned_by_other:
-            if table_names and collision is None:
-                collision = alias
-            continue
-        if table_names:
-            return table_names
-    if collision is not None:
-        raise ValueError(
-            f"Ambiguous migration table ownership for {target_label!r}: "
-            f"alias {collision!r} collides with another installed module"
-        )
-    return None
+    table_names = {
+        table.name for base in matched_bases for table in base.metadata.tables.values()
+    } & target_tables
+    return table_names or None
 
 
 def run_migrations(context) -> None:

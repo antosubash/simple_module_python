@@ -8,73 +8,29 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from simple_module_core import ModuleBase
-from simple_module_core.modules.discovery import (
-    get_module_package_name,
-    module_package_labels,
-    to_snake_case,
-)
+from simple_module_core.modules.discovery import get_module_package_name
 from sqlalchemy import MetaData, Table
 from sqlalchemy.exc import NoReferencedColumnError
 
 from simple_module_db.models.base import all_module_bases
+from simple_module_db.schema._base_ownership import (
+    participating_bases,
+)
+from simple_module_db.schema._base_ownership import (
+    select_module_bases as select_module_bases,
+)
 
 logger = logging.getLogger(__name__)
 
-
-def _participating_bases(
-    modules: Sequence[ModuleBase],
-    target_bases: Sequence[Any],
-) -> set[Any]:
-    """Match framework-owned bases and enabled modules' bases with tiered precedence."""
-    from simple_module_db.engine.leases import LEASE_METADATA_NAME
-    from simple_module_db.queries.stored_settings import SETTINGS_METADATA_NAME
-
-    by_name: dict[str, list[Any]] = {}
-    for base in target_bases:
-        mod_name = getattr(base, "__module_name__", None)
-        if mod_name is not None:
-            by_name.setdefault(mod_name.lower(), []).append(base)
-
-    selected: set[Any] = set()
-    for fw_name in (LEASE_METADATA_NAME, SETTINGS_METADATA_NAME):
-        selected.update(by_name.get(fw_name.lower(), ()))
-
-    for mod in modules:
-        pkg, _ = module_package_labels(mod)
-        pkg_l = pkg.lower()
-        exact = by_name.get(pkg_l)
-        if exact:
-            selected.update(exact)
-            continue
-
-        other_pkg_labels = {
-            lbl.lower()
-            for other in modules
-            if other is not mod
-            for lbl in module_package_labels(other)[1]
-        }
-        other_meta_labels = {
-            to_snake_case(other.meta.name).lower() for other in modules if other is not mod
-        }
-        tiers = (
-            (pkg.replace(".", "_").lower(), other_pkg_labels),
-            (to_snake_case(mod.meta.name).lower(), other_pkg_labels | other_meta_labels),
-        )
-        for alias, owned_by_other in tiers:
-            if alias in owned_by_other:
-                continue
-            matched = by_name.get(alias)
-            if matched:
-                selected.update(matched)
-                break
-    return selected
+_ORIG_COLSPEC_ATTR = "_sm_original_colspec"
+_TARGET_TABLEKEY_ATTR = "_sm_target_tablekey"
 
 
 def _build_target_tables(
     target_bases: Sequence[Any],
     strict_bases: set[Any] | None,
-) -> dict[str, Table]:
-    """Build table lookup giving participating bases precedence over unrelated bases."""
+) -> tuple[dict[str, Table], dict[str, Table]]:
+    """Return ``(strict_tables, fallback_tables)`` with duplicate strict detection."""
     if strict_bases is None:
         ordered_other: Sequence[Any] = ()
         ordered_strict: Sequence[Any] = target_bases
@@ -82,20 +38,26 @@ def _build_target_tables(
         ordered_other = [base for base in target_bases if base not in strict_bases]
         ordered_strict = [base for base in target_bases if base in strict_bases]
 
-    tables_by_key: dict[str, Table] = {
+    fallback_tables: dict[str, Table] = {
         key: candidate for base in ordered_other for key, candidate in base.metadata.tables.items()
     }
-    strict_owners: dict[str, Table] = {}
+    strict_tables: dict[str, Table] = {}
     for base in ordered_strict:
         for key, candidate in base.metadata.tables.items():
-            existing = strict_owners.get(key)
+            existing = strict_tables.get(key)
             if existing is not None and existing is not candidate:
                 raise ValueError(
                     f"Ambiguous target table '{key}' defined by multiple participating module bases"
                 )
-            strict_owners[key] = candidate
-            tables_by_key[key] = candidate
-    return tables_by_key
+            strict_tables[key] = candidate
+    return strict_tables, fallback_tables
+
+
+def _reset_managed_fk(fk: Any, orig_colspec: str) -> None:
+    fk._colspec = orig_colspec
+    fk._table_column = None
+    fk.__dict__.pop("column", None)
+    fk.__dict__.pop("_column_tokens", None)
 
 
 def import_module_models(
@@ -126,6 +88,56 @@ def import_module_models(
             logger.debug("No models submodule for module '%s' (pkg=%s)", mod.meta.name, pkg)
 
 
+def _bind_cross_module_fk(
+    fk: Any,
+    orig_colspec: str,
+    table: Table,
+    *,
+    is_strict: bool,
+    strict_tables: dict[str, Table],
+    fallback_tables: dict[str, Table],
+) -> None:
+    """Bind or rebind a single cross-module FK against current target tables."""
+    if isinstance(fk._colspec, str):
+        _parenttable, tablekey, _colname = fk._resolve_col_tokens()
+    else:
+        tablekey = getattr(fk, _TARGET_TABLEKEY_ATTR, None)
+        if tablekey is None:
+            return
+
+    if tablekey in strict_tables:
+        target_table = strict_tables[tablekey]
+        target_is_strict = True
+    elif tablekey in fallback_tables:
+        target_table = fallback_tables[tablekey]
+        target_is_strict = False
+    else:
+        return
+
+    if not isinstance(fk._colspec, str):
+        if fk._table_column is not None and fk._table_column.table is target_table:
+            return
+        _reset_managed_fk(fk, orig_colspec)
+
+    try:
+        fk._set_remote_table(target_table)
+        col = fk.column
+    except NoReferencedColumnError:
+        if is_strict and target_is_strict:
+            raise
+        logger.warning(
+            "Skipping unresolved foreign key '%s' on table '%s' (missing column on '%s')",
+            orig_colspec,
+            table.name,
+            target_table.name,
+        )
+        return
+    setattr(fk, _ORIG_COLSPEC_ATTR, orig_colspec)
+    setattr(fk, _TARGET_TABLEKEY_ATTR, tablekey)
+    fk._colspec = col
+    fk._table_column = col
+
+
 def resolve_cross_module_foreign_keys(
     bases: Iterable[Any] | None = None,
     *,
@@ -138,58 +150,53 @@ def resolve_cross_module_foreign_keys(
     ``Column`` in the owning module's ``MetaData``. Binding the resolved column
     keeps each ``base.metadata.tables`` restricted to that module's tables.
 
-    When ``modules`` is given (and ``bases`` is not), participating bases take
-    precedence over unrelated/disabled bases in ``all_module_bases``, and
-    ``NoReferencedColumnError`` on non-participating bases is logged and skipped
-    without mutating the FK while participating bases still raise loudly.
+    Resolver-managed FKs retain their original string specification so a later
+    app enabling a different target table rebinds cleanly. When ``modules`` is
+    given (and ``bases`` is not), participating bases take precedence over
+    unrelated/disabled bases, and ``NoReferencedColumnError`` on non-participating
+    sources or fallback targets is logged and skipped without mutating the FK.
     """
     target_bases = list(all_module_bases) if bases is None else list(bases)
     strict_bases = (
-        _participating_bases(modules, target_bases)
+        participating_bases(modules, target_bases)
         if bases is None and modules is not None
         else None
     )
-    tables_by_key: dict[str, Table] | None = None
+    table_maps: tuple[dict[str, Table], dict[str, Table]] | None = None
     for base in target_bases:
         is_strict = strict_bases is None or base in strict_bases
         for table in base.metadata.tables.values():
             for fk in table.foreign_keys:
-                if not isinstance(fk._colspec, str):
+                orig_colspec: str | None = (
+                    fk._colspec
+                    if isinstance(fk._colspec, str)
+                    else getattr(fk, _ORIG_COLSPEC_ATTR, None)
+                )
+                if orig_colspec is None:
                     continue
-                try:
-                    if fk._resolve_column(raiseerr=False) is not None:
+                if isinstance(fk._colspec, str):
+                    try:
+                        if fk._resolve_column(raiseerr=False) is not None:
+                            continue
+                    except NoReferencedColumnError:
+                        if is_strict:
+                            raise
+                        logger.warning(
+                            "Skipping invalid foreign key '%s' on non-participating table '%s'",
+                            orig_colspec,
+                            table.name,
+                        )
                         continue
-                except NoReferencedColumnError:
-                    if is_strict:
-                        raise
-                    logger.warning(
-                        "Skipping invalid foreign key '%s' on non-participating table '%s'",
-                        fk._colspec,
-                        table.name,
-                    )
-                    continue
-                if tables_by_key is None:
-                    tables_by_key = _build_target_tables(target_bases, strict_bases)
-                _parenttable, tablekey, _colname = fk._resolve_col_tokens()
-                target_table = tables_by_key.get(tablekey)
-                if target_table is None:
-                    continue
-                try:
-                    fk._set_remote_table(target_table)
-                    col = fk.column
-                except NoReferencedColumnError:
-                    if is_strict:
-                        raise
-                    logger.warning(
-                        "Skipping unresolved foreign key '%s' on non-participating table '%s' "
-                        "(missing column on '%s')",
-                        fk._colspec,
-                        table.name,
-                        target_table.name,
-                    )
-                    continue
-                fk._colspec = col
-                fk._table_column = col
+                if table_maps is None:
+                    table_maps = _build_target_tables(target_bases, strict_bases)
+                _bind_cross_module_fk(
+                    fk,
+                    orig_colspec,
+                    table,
+                    is_strict=is_strict,
+                    strict_tables=table_maps[0],
+                    fallback_tables=table_maps[1],
+                )
 
 
 def schema_fk_snapshot() -> tuple[tuple[int, tuple[tuple[int, int], ...]], ...]:
@@ -209,7 +216,7 @@ def resolve_foreign_keys_if_changed(
     if getattr(state, "_fk_resolution_snapshot", None) == snapshot:
         return False
     resolve_cross_module_foreign_keys(modules=modules)
-    state._fk_resolution_snapshot = schema_fk_snapshot()
+    state._fk_resolution_snapshot = snapshot
     return True
 
 

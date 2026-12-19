@@ -153,7 +153,9 @@ async def test_disabled_module_invalid_fks_and_name_collisions(
     db_state = init_db("sqlite+aiosqlite:///:memory:")
 
     class _DisabledBillingMod(ModuleBase):
-        meta = ModuleMeta(name="Billing", route_prefix="/api/n1db", view_prefix="/n1db")
+        meta = ModuleMeta(name="LegacyBilling", route_prefix="/api/n1db", view_prefix="/n1db")
+
+    _DisabledBillingMod.__module__ = "billing.module"
 
     class _LocalBadMod(ModuleBase):
         meta = ModuleMeta(name="New01LocalBad", route_prefix="/api/n1lb", view_prefix="/n1lb")
@@ -190,7 +192,9 @@ async def test_disabled_module_invalid_fks_and_name_collisions(
             resolve_cross_module_foreign_keys((local_bad_base,))
 
         monkeypatch.setattr(
-            app_builder, "discover_modules", lambda **kwargs: [_DisabledBillingMod()]
+            app_builder,
+            "discover_modules",
+            lambda **kwargs: [vendor_cls(), _DisabledBillingMod()],
         )
         with pytest.raises(NoReferencedColumnError):
             app_builder.create_app(boot_settings, database=db_state)

@@ -39,5 +39,5 @@ def build_test_app(
         wire_module_routes(app, instance)
     for instance in ordered:
         wire_fallback_routes(app, instance)
-    prepare_module_models(ordered, state=app.state)
+    prepare_module_models(ordered)
     return app
