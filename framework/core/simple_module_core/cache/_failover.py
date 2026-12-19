@@ -94,7 +94,23 @@ class FailoverCacheStore:
                     self._pending_forgets[idx].clear()
 
             if wait_future is not None:
-                await asyncio.wrap_future(wait_future)
+                loop = asyncio.get_running_loop()
+                done_ev = asyncio.Event()
+
+                def _notify(
+                    _f: Future[None],
+                    lp: asyncio.AbstractEventLoop = loop,
+                    ev: asyncio.Event = done_ev,
+                ) -> None:
+                    if not lp.is_closed():
+                        lp.call_soon_threadsafe(ev.set)
+
+                wait_future.add_done_callback(_notify)
+                await done_ev.wait()
+                if not wait_future.cancelled():
+                    exc = wait_future.exception()
+                    if exc is not None:
+                        raise exc
                 continue
 
             assert owner_future is not None
@@ -114,6 +130,13 @@ class FailoverCacheStore:
                         with self._state_lock:
                             self._pending_forgets[idx].update(keys[i:])
                         raise
+            except asyncio.CancelledError:
+                with self._state_lock:
+                    if self._active_replays[idx] is owner_future:
+                        self._active_replays[idx] = None
+                if not owner_future.done():
+                    owner_future.set_result(None)
+                raise
             except BaseException as exc:
                 with self._state_lock:
                     if self._active_replays[idx] is owner_future:

@@ -10,10 +10,10 @@ from typing import Any, Final
 
 from simple_module_core.cache._types import CacheUnavailableError, StoredEntry
 from simple_module_core.runtime.datetimes import Clock, aware, is_clock_overridden, utcnow
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import event, func, or_, select, text
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
 
 from simple_module_db.engine.leases import _is_unavailable_error
 
@@ -145,12 +145,17 @@ def resolve_cache_engine(
             "sqlite+aiosqlite:///:memory:", connect_args={"check_same_thread": False}
         )
         return isolated, True, True
-    connect_args = (
-        {"check_same_thread": False}
-        if getattr(getattr(engine, "dialect", None), "name", None) == "sqlite"
-        else {}
-    )
-    return create_async_engine(engine.url, connect_args=connect_args), True, False
+    sync_engine = getattr(engine, "sync_engine", None)
+    pool = getattr(sync_engine, "pool", None)
+    creator = getattr(pool, "_creator", None)
+    kwargs: dict[str, Any] = {"poolclass": NullPool}
+    if creator is not None:
+        kwargs["creator"] = creator
+    cloned = create_async_engine(engine.url, **kwargs)
+    if pool is not None:
+        for fn in getattr(getattr(pool.dispatch, "connect", None), "listeners", ()):
+            event.listen(cloned.sync_engine, "connect", fn)
+    return cloned, True, False
 
 
 __all__ = [

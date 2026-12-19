@@ -70,3 +70,29 @@ async def test_unstarted_swr_cancellation_releases_epoch_and_inflight() -> None:
     assert await repo.flexible("swr", 10, 30, lambda: "v3") == "v1"
     await mgr.drain_background()
     assert await repo.get("swr") == "v3"
+
+
+async def test_put_many_and_flush_do_not_deadlock() -> None:
+    store = MemoryCacheStore()
+    mgr = CacheManager({"default": store})
+    repo = mgr.platform()
+
+    gate = asyncio.Event()
+    started = asyncio.Event()
+    orig_put = store.put_entry
+
+    async def slow_a(key: str, raw: str, ttl: float, *, stale_ttl=None) -> None:
+        if key == "p:a":
+            started.set()
+            await gate.wait()
+        await orig_put(key, raw, ttl, stale_ttl=stale_ttl)
+
+    store.put_entry = slow_a  # type: ignore[method-assign]
+    t_a = asyncio.create_task(repo.put("a", 1, 60))
+    await started.wait()
+    t_many = asyncio.create_task(repo.put_many({"a": 2, "b": 3}, 60))
+    await asyncio.sleep(0)
+    t_flush = asyncio.create_task(repo.flush())
+    await asyncio.sleep(0)
+    gate.set()
+    await asyncio.wait_for(asyncio.gather(t_a, t_many, t_flush), timeout=2.0)

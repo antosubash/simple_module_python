@@ -160,13 +160,22 @@ async def test_db_cache_sqlite_case_flush_static_pool_autocommit_and_skewed_cloc
     finally:
         await engine.dispose()
 
-    # File-backed StaticPool shares the configured database across stores.
+    # File-backed StaticPool preserves connect listeners/creator while staying
+    # isolated from active caller transactions on the original StaticPool engine.
+    from sqlalchemy import event
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import StaticPool
 
     sp_engine = create_async_engine(
         f"sqlite+aiosqlite:///{tmp_path / 'sp.db'}", poolclass=StaticPool
     )
+
+    @event.listens_for(sp_engine.sync_engine, "connect")
+    def _set_busy(dbapi_conn, _rec) -> None:
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA busy_timeout = 2345")
+        cur.close()
+
     async with sp_engine.begin() as conn:
         await conn.run_sync(lambda sync: CacheRow.__table__.create(sync))
     s1, s2 = (
@@ -174,6 +183,8 @@ async def test_db_cache_sqlite_case_flush_static_pool_autocommit_and_skewed_cloc
         DbCacheStore(sp_engine, prune_interval=None),
     )
     try:
+        async with s1._engine.connect() as clone_conn:
+            assert (await clone_conn.execute(text("PRAGMA busy_timeout"))).scalar_one() == 2345
         with pytest.raises(RuntimeError, match="abort-sp"):
             async with sp_engine.begin() as caller:
                 await caller.execute(

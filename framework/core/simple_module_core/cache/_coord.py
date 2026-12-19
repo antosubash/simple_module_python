@@ -61,48 +61,48 @@ class InvalidationTracker:
                 if prefix is None or full_key.startswith(prefix):
                     slot.epoch += 1
 
-    def _acquire_key_lock(self, gkey: tuple[int, int, str]) -> asyncio.Lock:
-        with self._lock:
-            entry = self._guards.get(gkey)
-            lock, count = (asyncio.Lock(), 0) if entry is None else entry
-            self._guards[gkey] = (lock, count + 1)
-            return lock
-
-    def _release_key_lock(self, gkey: tuple[int, int, str]) -> None:
-        with self._lock:
-            cur_lock, cur_count = self._guards[gkey]
-            if cur_count <= 1:
-                del self._guards[gkey]
-            else:
-                self._guards[gkey] = (cur_lock, cur_count - 1)
-
     @contextlib.asynccontextmanager
     async def publish_guard(self, full_key: str) -> AsyncGenerator[None]:
+        async with self.publish_many_guard((full_key,)):
+            yield
+
+    @contextlib.asynccontextmanager
+    async def publish_many_guard(self, full_keys: Sequence[str]) -> AsyncGenerator[None]:
         pid, lid = os.getpid(), id(asyncio.get_running_loop())
+        ordered = sorted(set(full_keys))
         while True:
             with self._lock:
                 blocking = [
                     ev
                     for pfx, ev in self._flushes.get((pid, lid), ())
-                    if pfx is None or full_key.startswith(pfx)
+                    if pfx is None or any(fk.startswith(pfx) for fk in ordered)
                 ]
-            if not blocking:
-                break
+                if not blocking:
+                    locks = [(fk, self._acquire_key_lock_locked((pid, lid, fk))) for fk in ordered]
+                    break
             await asyncio.gather(*(ev.wait() for ev in blocking))
-        gkey = (pid, lid, full_key)
-        lock = self._acquire_key_lock(gkey)
         try:
-            async with lock:
+            async with contextlib.AsyncExitStack() as stack:
+                for _fk, lock in locks:
+                    await stack.enter_async_context(lock)
                 yield
         finally:
-            self._release_key_lock(gkey)
+            with self._lock:
+                for fk, _lock in locks:
+                    self._release_key_lock_locked((pid, lid, fk))
 
-    @contextlib.asynccontextmanager
-    async def publish_many_guard(self, full_keys: Sequence[str]) -> AsyncGenerator[None]:
-        async with contextlib.AsyncExitStack() as stack:
-            for fk in sorted(set(full_keys)):
-                await stack.enter_async_context(self.publish_guard(fk))
-            yield
+    def _acquire_key_lock_locked(self, gkey: tuple[int, int, str]) -> asyncio.Lock:
+        entry = self._guards.get(gkey)
+        lock, count = (asyncio.Lock(), 0) if entry is None else entry
+        self._guards[gkey] = (lock, count + 1)
+        return lock
+
+    def _release_key_lock_locked(self, gkey: tuple[int, int, str]) -> None:
+        cur_lock, cur_count = self._guards[gkey]
+        if cur_count <= 1:
+            del self._guards[gkey]
+        else:
+            self._guards[gkey] = (cur_lock, cur_count - 1)
 
     @contextlib.asynccontextmanager
     async def flush_guard(self, prefix: str | None) -> AsyncGenerator[None]:
