@@ -221,12 +221,18 @@ def bind_cache_invalidation(
 ) -> Callable[[Invalidation], Awaitable[None]]:
     async def _handler(invalidation: Invalidation) -> None:
         target_repo = resolve_live_repo(repo)
-        if target_repo._scope == "tenant" and target_repo._tenant_id is None:
+        if target_repo._scope == "tenant":
             tid = tenant_fn(invalidation) if tenant_fn is not None else invalidation.tenant_id
-            if tenant_fn is not None and tid is None:
-                return
-            if tid is not None:
-                target_repo = target_repo.for_tenant(tid)
+            if target_repo._tenant_id is not None:
+                if (tid is not None and tid != target_repo._tenant_id) or (
+                    tenant_fn is not None and tid is None
+                ):
+                    return
+            else:
+                if tenant_fn is not None and tid is None:
+                    return
+                if tid is not None:
+                    target_repo = target_repo.for_tenant(tid)
         if key_fn is not None:
             target = key_fn(invalidation)
             if target is not None:

@@ -76,8 +76,8 @@ _STAMP_LOCK = threading.Lock()
 _LAST_WRITE_STAMP = 0
 
 
-def next_write_stamp() -> int:
-    """Return a strictly monotonic UTC-microsecond write stamp across threads and processes."""
+def next_local_stamp() -> int:
+    """Return a strictly monotonic UTC-microsecond stamp within the current process only."""
     global _LAST_WRITE_STAMP
     with _STAMP_LOCK:
         now_us = time.time_ns() // 1000
@@ -156,5 +156,5 @@ __all__ = [
     "StoredEntry",
     "coerce_seconds",
     "invoke_factory",
-    "next_write_stamp",
+    "next_local_stamp",
 ]

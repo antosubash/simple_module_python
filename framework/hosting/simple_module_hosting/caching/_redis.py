@@ -14,7 +14,6 @@ from simple_module_core.cache._types import (
     CacheDecodeError,
     CacheUnavailableError,
     StoredEntry,
-    next_write_stamp,
 )
 from simple_module_core.runtime.datetimes import utcnow
 
@@ -104,10 +103,15 @@ class RedisCacheStore:
 
     def __init__(self, url: str, *, factory: Any = None, key_prefix: str = _KEY_PREFIX) -> None:
         self._key_prefix = key_prefix
+        self._seq_key = f"__sm_seq__:{key_prefix}"
         self._pool = RedisClientPool(url, factory=factory, socket_timeout=1.0, retry_attempts=0)
 
     def _rkey(self, key: str) -> str:
         return f"{self._key_prefix}{key}"
+
+    async def acquire_write_stamp(self) -> int:
+        """Reserve the next monotonic write stamp from Redis's shared sequence counter."""
+        return int(await self._call(lambda r: r.incr(self._seq_key)))
 
     async def _call(self, fn: Any) -> Any:
         try:
@@ -126,18 +130,20 @@ class RedisCacheStore:
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> None:
         stale_ms = _ms(stale_ttl) if stale_ttl is not None else 0
-        stamp = next_write_stamp()
         await self._call(
-            lambda r: r.eval(_scripts._PUT, 1, self._rkey(key), raw, _ms(ttl), stale_ms, stamp)
+            lambda r: r.eval(
+                _scripts._PUT, 2, self._rkey(key), self._seq_key, raw, _ms(ttl), stale_ms
+            )
         )
 
     async def add_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> bool:
         stale_ms = _ms(stale_ttl) if stale_ttl is not None else 0
-        stamp = next_write_stamp()
         res = await self._call(
-            lambda r: r.eval(_scripts._ADD, 1, self._rkey(key), raw, _ms(ttl), stale_ms, stamp)
+            lambda r: r.eval(
+                _scripts._ADD, 2, self._rkey(key), self._seq_key, raw, _ms(ttl), stale_ms
+            )
         )
         return bool(int(res))
 
@@ -164,9 +170,8 @@ class RedisCacheStore:
 
         async def _op(r: Any) -> None:
             pipe = r.pipeline(transaction=True)
-            stamp = next_write_stamp()
             for key, raw in items.items():
-                pipe.eval(_scripts._PUT, 1, self._rkey(key), raw, ttl_ms, 0, stamp)
+                pipe.eval(_scripts._PUT, 2, self._rkey(key), self._seq_key, raw, ttl_ms, 0)
             await pipe.execute()
 
         await self._call(_op)
@@ -181,17 +186,15 @@ class RedisCacheStore:
         )
 
     async def touch(self, key: str, ttl: float) -> bool:
-        stamp = next_write_stamp()
         res = await self._call(
-            lambda r: r.eval(_scripts._TOUCH, 1, self._rkey(key), _ms(ttl), stamp)
+            lambda r: r.eval(_scripts._TOUCH, 2, self._rkey(key), self._seq_key, _ms(ttl))
         )
         return bool(int(res))
 
     async def _run_increment(self, key: str, amount: int, ttl_ms: int) -> int | None:
         check_counter_range(amount)
-        stamp = next_write_stamp()
         res = await self._call(
-            lambda r: r.eval(_scripts._INCREMENT, 1, self._rkey(key), amount, ttl_ms, stamp)
+            lambda r: r.eval(_scripts._INCREMENT, 2, self._rkey(key), self._seq_key, amount, ttl_ms)
         )
         status = _decode_text(res[0])
         if status == "NIL":

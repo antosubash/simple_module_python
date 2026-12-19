@@ -5,14 +5,12 @@ from __future__ import annotations
 _NOW_MS = """
 local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
-local now_us = tonumber(t[1]) * 1000000 + tonumber(t[2])
 """
 
 _WRITE_ENTRY = """
 local ttl_ms = tonumber(ARGV[2])
 local stale_ms = tonumber(ARGV[3])
-local wt = tonumber(ARGV[4]) or 0
-if now_us > wt then wt = now_us end
+local wt = string.format('%.0f', redis.call('INCR', KEYS[2]))
 local e = now + ttl_ms
 local s = cjson.null
 local px = ttl_ms
@@ -88,9 +86,7 @@ if doc.s and doc.s ~= cjson.null and tonumber(doc.s) then
   end
   if s > limit then limit = s end
 end
-local wt = tonumber(ARGV[2]) or 0
-if now_us > wt then wt = now_us end
-doc.wt = wt
+doc.wt = string.format('%.0f', redis.call('INCR', KEYS[2]))
 local px = math.max(1, limit - now)
 redis.call('SET', KEYS[1], cjson.encode(doc), 'PX', px)
 return 1
@@ -101,8 +97,11 @@ _FORGET_BEFORE = """
 local existing = redis.call('GET', KEYS[1])
 if not existing then return 0 end
 local ok, doc = pcall(cjson.decode, existing)
-if ok and type(doc) == 'table' and doc.wt and tonumber(doc.wt) >= tonumber(ARGV[1]) then
-  return 0
+if ok and type(doc) == 'table' and doc.wt ~= nil then
+  local wt = tonumber(doc.wt)
+  if wt and wt >= tonumber(ARGV[1]) then
+    return 0
+  end
 end
 redis.call('DEL', KEYS[1])
 return 1
@@ -130,8 +129,7 @@ if not doc then
     return {'NIL'}
   end
   local val = string.format('%.0f', amount)
-  local wt = tonumber(ARGV[3]) or 0
-  if now_us > wt then wt = now_us end
+  local wt = string.format('%.0f', redis.call('INCR', KEYS[2]))
   local payload = cjson.encode({v = val, e = now + ttl_ms, s = cjson.null, wt = wt})
   redis.call('SET', KEYS[1], payload, 'PX', math.max(1, ttl_ms))
   return {'OK', val}
@@ -148,9 +146,7 @@ if (amount > 0 and cur > MAX_SAFE - amount) or (amount < 0 and cur < -MAX_SAFE -
 end
 local updated = string.format('%.0f', cur + amount)
 doc.v = updated
-local wt = tonumber(ARGV[3]) or 0
-if now_us > wt then wt = now_us end
-doc.wt = wt
+doc.wt = string.format('%.0f', redis.call('INCR', KEYS[2]))
 local limit = tonumber(doc.e)
 if doc.s and doc.s ~= cjson.null and tonumber(doc.s) and tonumber(doc.s) > limit then
   limit = tonumber(doc.s)

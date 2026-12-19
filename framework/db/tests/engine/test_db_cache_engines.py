@@ -166,20 +166,18 @@ def test_cross_loop_sqlite_counters_preserve_all_increments() -> None:
 
 
 async def test_db_cache_version_aware_forget_if_stale(tmp_path: Path) -> None:
-    from simple_module_core.cache._types import next_write_stamp
-
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'ver.db'}")
     async with engine.begin() as conn:
         await conn.run_sync(lambda sync: CacheRow.__table__.create(sync))
     store = DbCacheStore(engine, prune_interval=None)
     try:
         await store.put_entry("k", '"old"', ttl=60)
-        cutoff = next_write_stamp()
+        cutoff = await store.acquire_write_stamp()
         await store.put_entry("k", '"newer"', ttl=60)
         assert await store.forget_if_stale("k", cutoff) is False
         assert (await store.get_entry("k")).raw == '"newer"'  # type: ignore[union-attr]
 
-        later = next_write_stamp()
+        later = await store.acquire_write_stamp()
         assert await store.forget_if_stale("k", later) is True
         assert await store.get_entry("k") is None
     finally:
@@ -222,3 +220,24 @@ async def test_postgres_touch_rechecks_post_lock_expiration(db_state, clock) -> 
     await holder
     assert await touch_task is False
     assert await store.get_entry("lock:touch") is None
+
+
+@pytest.mark.postgres
+async def test_postgres_add_entry_concurrent_prune_succeeds(db_state, clock) -> None:
+    from simple_module_db.engine.cache import _T
+    from sqlalchemy import delete
+
+    clock.freeze("2026-06-01T12:00:00+00:00")
+    async with db_state.engine.begin() as conn:
+        await conn.run_sync(lambda sync: CacheRow.__table__.create(sync, checkfirst=True))
+    store = DbCacheStore(db_state.engine, prune_interval=None)
+    await store.flush()
+    await store.put_entry("race:add", '"expired"', ttl=5)
+    clock.advance(seconds=10)
+
+    # Even if another transaction deletes the expired row concurrently, add_entry still succeeds.
+    async with db_state.engine.begin() as conn:
+        await conn.execute(delete(_T).where(_T.c.key == "race:add"))
+    assert await store.add_entry("race:add", '"winner"', ttl=60) is True
+    assert (await store.get_entry("race:add")).raw == '"winner"'  # type: ignore[union-attr]
+    assert await store.add_entry("race:add", '"loser"', ttl=60) is False

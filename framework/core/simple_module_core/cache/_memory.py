@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import threading
 from collections.abc import Mapping, Sequence
@@ -9,7 +10,7 @@ from dataclasses import replace
 from datetime import timedelta
 
 from simple_module_core.cache._codec import check_counter_range, parse_counter
-from simple_module_core.cache._types import StoredEntry, next_write_stamp
+from simple_module_core.cache._types import StoredEntry
 from simple_module_core.runtime.datetimes import utcnow
 
 
@@ -20,6 +21,12 @@ class MemoryCacheStore:
         self._lock = threading.RLock()
         self._entries: dict[str, StoredEntry] = {}
         self._stamps: dict[str, int] = {}
+        self._seq = itertools.count(1)
+
+    async def acquire_write_stamp(self) -> int:
+        """Reserve the next monotonic write stamp in this store's local sequence."""
+        with self._lock:
+            return next(self._seq)
 
     async def get_entry(self, key: str) -> StoredEntry | None:
         now = utcnow()
@@ -39,8 +46,8 @@ class MemoryCacheStore:
         now = utcnow()
         expires_at = now + timedelta(seconds=ttl)
         stale_until = now + timedelta(seconds=stale_ttl) if stale_ttl is not None else None
-        stamp = next_write_stamp()
         with self._lock:
+            stamp = next(self._seq)
             self._entries[key] = StoredEntry(
                 raw=raw, expires_at=expires_at, stale_until=stale_until
             )
@@ -59,7 +66,7 @@ class MemoryCacheStore:
             self._entries[key] = StoredEntry(
                 raw=raw, expires_at=expires_at, stale_until=stale_until
             )
-            self._stamps[key] = next_write_stamp()
+            self._stamps[key] = next(self._seq)
             return True
 
     async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
@@ -82,7 +89,7 @@ class MemoryCacheStore:
             return
         expires_at = utcnow() + timedelta(seconds=ttl)
         with self._lock:
-            stamp = next_write_stamp()
+            stamp = next(self._seq)
             for key, raw in items.items():
                 self._entries[key] = StoredEntry(raw=raw, expires_at=expires_at)
                 self._stamps[key] = stamp
@@ -112,7 +119,7 @@ class MemoryCacheStore:
             self._entries[key] = StoredEntry(
                 raw=entry.raw, expires_at=new_expires, stale_until=new_stale
             )
-            self._stamps[key] = next_write_stamp()
+            self._stamps[key] = next(self._seq)
             return True
 
     async def increment(self, key: str, amount: int = 1) -> int | None:
@@ -127,7 +134,7 @@ class MemoryCacheStore:
                 return None
             updated = check_counter_range(parse_counter(entry.raw) + amount)
             self._entries[key] = replace(entry, raw=json.dumps(updated))
-            self._stamps[key] = next_write_stamp()
+            self._stamps[key] = next(self._seq)
             return updated
 
     async def increment_or_add(self, key: str, amount: int = 1, *, ttl: float) -> int:
@@ -138,11 +145,11 @@ class MemoryCacheStore:
             if entry is None or not entry.is_fresh(now):
                 expires_at = now + timedelta(seconds=ttl)
                 self._entries[key] = StoredEntry(raw=json.dumps(amount), expires_at=expires_at)
-                self._stamps[key] = next_write_stamp()
+                self._stamps[key] = next(self._seq)
                 return amount
             updated = check_counter_range(parse_counter(entry.raw) + amount)
             self._entries[key] = replace(entry, raw=json.dumps(updated))
-            self._stamps[key] = next_write_stamp()
+            self._stamps[key] = next(self._seq)
             return updated
 
     async def forget(self, key: str) -> bool:

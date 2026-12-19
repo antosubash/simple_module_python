@@ -40,20 +40,27 @@ def _redis_glob_to_regex(pattern: str) -> re.Pattern[str]:
 
 
 class _FakeRedis:
-    def __init__(self) -> None:
+    def __init__(self, *, time_offset_ms: int = 0) -> None:
         self.data: dict[str, str | bytes] = {}
+        self.seqs: dict[str, int] = {}
         self.calls: list[tuple[str, ...]] = []
         self.fail: Exception | None = None
+        self.time_offset_ms = time_offset_ms
 
     def _check(self) -> None:
         if self.fail is not None:
             raise self.fail
 
+    async def incr(self, key: str) -> int:
+        self._check()
+        self.seqs[key] = self.seqs.get(key, 0) + 1
+        return self.seqs[key]
+
     async def eval(self, script: str, numkeys: int, *args):
         self._check()
         keys = args[:numkeys]
         argv = args[numkeys:]
-        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        now_ms = int(datetime.now(UTC).timestamp() * 1000) + self.time_offset_ms
         self.calls.append((keys[0], str(numkeys)))
         if "redis.call('MGET'" in script:
             return [now_ms, [self.data.get(k) for k in keys]]
@@ -78,22 +85,24 @@ class _FakeRedis:
             amount = int(argv[0])
             if abs(amount) > MAX_SAFE_COUNTER:
                 return [b"ERR_OVERFLOW"]
+            wt = str(await self.incr(keys[1]))
             if raw is not None:
                 doc = json.loads(raw)
                 cur = int(doc["v"])
                 if abs(cur) > MAX_SAFE_COUNTER or abs(cur + amount) > MAX_SAFE_COUNTER:
                     return [b"ERR_OVERFLOW"]
                 doc["v"] = str(cur + amount)
-                doc["wt"] = int(argv[2])
+                doc["wt"] = wt
                 self.data[key] = json.dumps(doc)
                 return [b"OK", doc["v"].encode()]
             self.data[key] = json.dumps(
-                {"v": str(amount), "e": now_ms + int(argv[1]), "s": None, "wt": int(argv[2])}
+                {"v": str(amount), "e": now_ms + int(argv[1]), "s": None, "wt": wt}
             )
             return [b"OK", str(amount).encode()]
         if "cjson.encode({v = ARGV[1]" in script:
+            wt = str(await self.incr(keys[1]))
             self.data[key] = json.dumps(
-                {"v": argv[0], "e": now_ms + int(argv[1]), "s": None, "wt": int(argv[3])}
+                {"v": argv[0], "e": now_ms + int(argv[1]), "s": None, "wt": wt}
             )
             return 1
         return 1
@@ -183,16 +192,48 @@ async def test_redis_cache_store_live_roundtrip(redis_server) -> None:
 
 
 async def test_redis_forget_if_stale_preserves_newer_writes() -> None:
-    from simple_module_core.cache._types import next_write_stamp
-
     fake = _FakeRedis()
     store = RedisCacheStore("redis://unused/0", factory=lambda: fake)
     await store.put_entry("t:1:v", '"old"', ttl=60)
-    cutoff = next_write_stamp()
+    cutoff = await store.acquire_write_stamp()
     await store.put_entry("t:1:v", '"newer"', ttl=60)
     assert await store.forget_if_stale("t:1:v", cutoff) is False
     assert (await store.get_entry("t:1:v")).raw == '"newer"'  # type: ignore[union-attr]
 
-    later = next_write_stamp()
+    later = await store.acquire_write_stamp()
     assert await store.flush_if_stale(prefix="t:1:", before_stamp=later) == 1
     assert await store.get_entry("t:1:v") is None
+
+
+async def test_redis_skewed_clocks_and_decimal_string_precision(clock) -> None:
+    from simple_module_core.cache._failover import FailoverCacheStore
+    from simple_module_core.cache._memory import MemoryCacheStore
+    from simple_module_core.cache.manager import CacheManager
+
+    # Simulate Redis server clock +600s ahead AND 16-digit sequence counter.
+    fake = _FakeRedis(time_offset_ms=600_000)
+    redis_sec = RedisCacheStore("redis://unused/0", factory=lambda: fake)
+    fake.seqs[redis_sec._seq_key] = 1_790_000_000_000_000
+
+    p1 = MemoryCacheStore()
+    await redis_sec.put_entry("p:stale", '"old"', ttl=60)
+    await redis_sec.put_entry("p:k", '"old-k"', ttl=60)
+    assert isinstance(json.loads(fake.data["sm:cache:p:k"])["wt"], str)
+
+    clock.freeze("2026-06-01T11:59:00+00:00")
+    fo1 = FailoverCacheStore([p1, redis_sec])
+    mgr1 = CacheManager({"default": fo1})
+    await mgr1.default().platform().put("stale", "from-p1", 60)
+    await mgr1.default().platform().put("k", "from-p1", 60)
+
+    clock.freeze("2026-06-01T12:01:00+00:00")
+    mgr2 = CacheManager({"default": redis_sec})
+    await mgr2.default().platform().put("k", "newer-p2", 60)
+
+    # Simulate primary failure -> replay removes stale entry and keeps genuinely newer write.
+    async def fail_get(_key: str):
+        raise CacheUnavailableError("down")
+
+    p1.get_entry = fail_get  # type: ignore[method-assign]
+    assert await fo1.get_entry("p:stale") is None
+    assert (await fo1.get_entry("p:k")).raw == '"newer-p2"'  # type: ignore[union-attr]

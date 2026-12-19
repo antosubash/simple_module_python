@@ -105,6 +105,10 @@ class CacheManager:
         self._coord_lock = threading.Lock()
         self._loop_coord.clear()
         self._bg_tasks.clear()
+        for store in self._stores.values():
+            reset = getattr(store, "_reset_forked", None)
+            if callable(reset):
+                reset()
 
     def store(self, name: str | None = None, *, _process_bound: bool = False) -> CacheRepository:
         """Return a :class:`CacheRepository` bound to the named (or default) store."""

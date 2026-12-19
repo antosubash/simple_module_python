@@ -13,7 +13,7 @@ from simple_module_core.cache._codec import check_counter_range, parse_counter
 from simple_module_core.cache._types import (
     CacheUnavailableError,
     StoredEntry,
-    next_write_stamp,
+    next_local_stamp,
 )
 from simple_module_core.runtime.datetimes import Clock, aware, is_clock_overridden, utcnow
 from sqlalchemy import event, func, or_, select, text, update
@@ -25,6 +25,7 @@ from simple_module_db.engine.leases import _is_unavailable_error
 from simple_module_db.engine.session import _sqlite_url_flags
 
 _SQLITE_NOW: Final = text("strftime('%Y-%m-%d %H:%M:%f', 'now')")
+_PG_STAMP: Final = text("CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000 AS BIGINT)")
 _SQLITE_WRITE_LOCK: Final = text("UPDATE sm_cache SET expires_at = expires_at WHERE 1 = 0")
 _INTERNAL_LISTENER_MODULES: Final = ("sqlalchemy.engine.create", "sqlalchemy.util.langhelpers")
 
@@ -59,12 +60,11 @@ async def resolve_now(
 
 
 def should_prune(last_prune: float | None, prune_interval: float | None) -> tuple[bool, float]:
-    current = time.monotonic()
     if prune_interval is None:
         return False, last_prune or 0.0
-    if last_prune is None or (current - last_prune) >= prune_interval:
-        return True, current
-    return False, last_prune
+    current = time.monotonic()
+    due = last_prune is None or (current - last_prune) >= prune_interval
+    return (True, current) if due else (False, last_prune)
 
 
 def alive_filter(table: Any, now: datetime) -> Any:
@@ -74,11 +74,10 @@ def alive_filter(table: Any, now: datetime) -> Any:
 def row_to_entry(
     row: Any, *, observed_at: datetime | None = None, observed_mono: float | None = None
 ) -> StoredEntry:
-    stale = aware(row.stale_until) if row.stale_until is not None else None
     return StoredEntry(
         raw=row.value,
         expires_at=aware(row.expires_at),
-        stale_until=stale,
+        stale_until=aware(row.stale_until) if row.stale_until is not None else None,
         observed_at=observed_at,
         observed_mono=observed_mono,
     )
@@ -98,6 +97,13 @@ async def upsert_rows(conn: AsyncConnection, table: Any, rows: Sequence[dict[str
         ),
         list(rows),
     )
+
+
+async def db_write_stamp(conn: AsyncConnection) -> int:
+    """Return a write stamp in the backend's domain (Postgres clock or local sequence)."""
+    if conn.dialect.name == "postgresql":
+        return int((await conn.execute(select(_PG_STAMP))).scalar_one())
+    return next_local_stamp()
 
 
 async def touch_cache_row(
@@ -127,7 +133,11 @@ async def touch_cache_row(
     upd = (
         update(table)
         .where(table.c.key == key)
-        .values(expires_at=new_expires, stale_until=new_stale, written_at=next_write_stamp())
+        .values(
+            expires_at=new_expires,
+            stale_until=new_stale,
+            written_at=await db_write_stamp(conn),
+        )
     )
     return (await conn.execute(upd)).rowcount == 1
 
@@ -144,7 +154,7 @@ async def increment_cache_row(
     clock: Clock | None,
 ) -> int | None:
     for _ in range(3):
-        stamp = next_write_stamp()
+        stamp = await db_write_stamp(conn)
         if ttl is not None:
             ins = insert_for_dialect(table, conn.dialect.name).values(
                 key=key,
@@ -165,6 +175,7 @@ async def increment_cache_row(
             continue
         if not sqlite_mode:
             now, _ = await resolve_now(conn, clock)
+            stamp = await db_write_stamp(conn)
         if aware(row.expires_at) <= now:
             if ttl is None:
                 return None
@@ -277,6 +288,7 @@ def resolve_cache_engine(
 __all__ = [
     "alive_filter",
     "cache_tx",
+    "db_write_stamp",
     "increment_cache_row",
     "insert_for_dialect",
     "resolve_cache_engine",

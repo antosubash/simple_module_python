@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 from simple_module_core.cache._coord import InvalidationTracker
+from simple_module_core.cache._failover_replay import _MAX_PENDING_KEYS, compact_stale_keys_locked
 from simple_module_core.cache._types import CacheStore, StoredEntry
 
 
@@ -107,4 +108,62 @@ def build_store_links(
     return resolved_links, trackers, synced
 
 
-__all__ = ["FailoverMemberStore", "build_store_links"]
+async def reserve_store_stamps(
+    owner: Any, skip_idx: int, transient_errors: tuple[type[BaseException], ...]
+) -> dict[int, int | None]:
+    now = owner._clock()
+    stamps: dict[int, int | None] = {}
+    for other_idx, other in enumerate(owner._stores):
+        if other_idx == skip_idx or now < owner._down_until[other_idx]:
+            stamps[other_idx] = None
+            continue
+        fn = getattr(other, "acquire_write_stamp", None)
+        if not callable(fn):
+            stamps[other_idx] = None
+            continue
+        try:
+            stamps[other_idx] = int(await fn())
+        except transient_errors as exc:
+            owner._record_failure(other_idx, other, exc)
+            stamps[other_idx] = None
+    return stamps
+
+
+async def bound_member_overflow(
+    owner: Any, skip_idx: int, transient_errors: tuple[type[BaseException], ...]
+) -> None:
+    now = owner._clock()
+    for idx, store in enumerate(owner._stores):
+        if idx == skip_idx or len(owner._pending_forgets[idx]) <= _MAX_PENDING_KEYS:
+            continue
+        if now >= owner._down_until[idx]:
+            try:
+                await owner._replay_pending(idx, store)
+                continue
+            except transient_errors as exc:
+                owner._record_failure(idx, store, exc)
+        with owner._state_lock:
+            compact_stale_keys_locked(
+                owner._pending_forgets[idx], owner._pending_flushes[idx], owner._flush_cutoffs[idx]
+            )
+
+
+async def close_stores(stores: Sequence[CacheStore]) -> None:
+    first_error: Exception | None = None
+    for store in stores:
+        try:
+            await store.aclose()
+        except Exception as exc:
+            if first_error is None:
+                first_error = exc
+    if first_error is not None:
+        raise first_error
+
+
+__all__ = [
+    "FailoverMemberStore",
+    "bound_member_overflow",
+    "build_store_links",
+    "close_stores",
+    "reserve_store_stamps",
+]

@@ -14,16 +14,17 @@ from simple_module_core.cache._types import (
     CACHE_KEY_MAX_LENGTH,
     DEFAULT_PRUNE_INTERVAL,
     StoredEntry,
-    next_write_stamp,
+    next_local_stamp,
 )
 from simple_module_core.runtime.datetimes import Clock
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlmodel import Field
 
 from simple_module_db.engine._cache_sql import (
     alive_filter,
     cache_tx,
+    db_write_stamp,
     increment_cache_row,
     insert_for_dialect,
     resolve_cache_engine,
@@ -134,12 +135,20 @@ class DbCacheStore:
             row = (await conn.execute(stmt)).first()
             return row_to_entry(row, observed_at=now, observed_mono=mono) if row else None
 
+    async def acquire_write_stamp(self) -> int:
+        """Reserve a write stamp in this DB store's ordering domain."""
+        if not self._sqlite:
+            async with self._tx() as (conn, _now, _mono):
+                return await db_write_stamp(conn)
+        return next_local_stamp()
+
     async def put_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> None:
         async with self._tx(write=True) as (conn, now, _mono):
             expires_at = now + timedelta(seconds=ttl)
             stale_until = now + timedelta(seconds=stale_ttl) if stale_ttl is not None else None
+            stamp = await db_write_stamp(conn)
             await upsert_rows(
                 conn,
                 _T,
@@ -149,7 +158,7 @@ class DbCacheStore:
                         "value": raw,
                         "expires_at": expires_at,
                         "stale_until": stale_until,
-                        "written_at": next_write_stamp(),
+                        "written_at": stamp,
                     }
                 ],
             )
@@ -161,7 +170,7 @@ class DbCacheStore:
         async with self._tx(write=True) as (conn, now, _mono):
             expires_at = now + timedelta(seconds=ttl)
             stale_until = now + timedelta(seconds=stale_ttl) if stale_ttl is not None else None
-            stamp = next_write_stamp()
+            stamp = await db_write_stamp(conn)
             ins = insert_for_dialect(_T, conn.dialect.name).values(
                 key=key,
                 value=raw,
@@ -169,19 +178,17 @@ class DbCacheStore:
                 stale_until=stale_until,
                 written_at=stamp,
             )
-            inserted = (await conn.execute(ins.on_conflict_do_nothing())).rowcount == 1
-            if not inserted:
-                upd = (
-                    update(_T)
-                    .where(_T.c.key == key, _T.c.expires_at <= now)
-                    .values(
-                        value=raw,
-                        expires_at=expires_at,
-                        stale_until=stale_until,
-                        written_at=stamp,
-                    )
-                )
-                inserted = (await conn.execute(upd)).rowcount == 1
+            upsert = ins.on_conflict_do_update(
+                index_elements=[_T.c.key],
+                set_={
+                    "value": ins.excluded.value,
+                    "expires_at": ins.excluded.expires_at,
+                    "stale_until": ins.excluded.stale_until,
+                    "written_at": ins.excluded.written_at,
+                },
+                where=_T.c.expires_at <= now,
+            )
+            inserted = (await conn.execute(upsert)).rowcount == 1
             await self._maybe_prune(conn, now)
             return inserted
 
@@ -200,7 +207,7 @@ class DbCacheStore:
             return
         async with self._tx(write=True) as (conn, now, _mono):
             expires_at = now + timedelta(seconds=ttl)
-            stamp = next_write_stamp()
+            stamp = await db_write_stamp(conn)
             rows = [
                 {
                     "key": key,

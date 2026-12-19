@@ -3,32 +3,30 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from concurrent.futures import Future
 from typing import TypeVar
 
-from simple_module_core.cache._failover_replay import (
-    _MAX_PENDING_KEYS,
+from simple_module_core.cache._failover_link import (
+    bound_member_overflow,
     close_stores,
-    compact_stale_keys_locked,
+    reserve_store_stamps,
+)
+from simple_module_core.cache._failover_replay import (
+    InFlightReplay,
     mark_stale_flush,
     mark_stale_keys,
+    restore_forked_replays,
     run_serialized_replay,
 )
-from simple_module_core.cache._types import (
-    CacheStore,
-    CacheUnavailableError,
-    StoredEntry,
-    next_write_stamp,
-)
+from simple_module_core.cache._types import CacheStore, CacheUnavailableError, StoredEntry
 
 logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
 _TRANSIENT_ERRORS = (CacheUnavailableError, ConnectionError, TimeoutError, OSError)
-_DEFAULT_BACKOFF_SECONDS = 5.0
-_DEFAULT_WARN_INTERVAL_SECONDS = 60.0
 
 
 class FailoverCacheStore:
@@ -38,8 +36,8 @@ class FailoverCacheStore:
         self,
         stores: Sequence[CacheStore],
         *,
-        backoff: float = _DEFAULT_BACKOFF_SECONDS,
-        warn_every: float = _DEFAULT_WARN_INTERVAL_SECONDS,
+        backoff: float = 5.0,
+        warn_every: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
         owns_stores: bool = True,
     ) -> None:
@@ -51,13 +49,15 @@ class FailoverCacheStore:
         self._clock = clock
         self._owns_stores = owns_stores
         n = len(self._stores)
+        self._pid = os.getpid()
         self._down_until = [float("-inf")] * n
         self._last_warn = [float("-inf")] * n
         self._state_lock = threading.Lock()
-        self._pending_forgets: list[dict[str, int]] = [{} for _ in range(n)]
+        self._pending_forgets: list[dict[str, int | None]] = [{} for _ in range(n)]
         self._pending_flushes: list[list[str | None]] = [[] for _ in range(n)]
-        self._flush_cutoffs: list[dict[str | None, int]] = [{} for _ in range(n)]
+        self._flush_cutoffs: list[dict[str | None, int | None]] = [{} for _ in range(n)]
         self._active_replays: list[Future[None] | None] = [None] * n
+        self._in_flight_items: list[InFlightReplay | None] = [None] * n
         self._memo_targets: tuple[object, ...] = ()
 
     @property
@@ -67,36 +67,55 @@ class FailoverCacheStore:
     def bind_memo_targets(self, memo_targets: Sequence[object]) -> None:
         self._memo_targets = tuple(memo_targets)
 
+    def _reset_forked(self) -> None:
+        self._pid = os.getpid()
+        self._state_lock = threading.Lock()
+        restore_forked_replays(
+            self._pending_flushes,
+            self._flush_cutoffs,
+            self._pending_forgets,
+            self._active_replays,
+            self._in_flight_items,
+        )
+
+    def _ensure_pid(self) -> None:
+        if os.getpid() != self._pid:
+            self._reset_forked()
+
     def _mark_stale_keys(
         self, idx: int, keys: Sequence[str], *, stamp: int | None = None, compact: bool = True
     ) -> None:
-        cutoff = next_write_stamp() if stamp is None else stamp
+        self._ensure_pid()
         with self._state_lock:
             mark_stale_keys(
                 self._pending_forgets[idx],
                 self._pending_flushes[idx],
                 self._flush_cutoffs[idx],
                 keys,
-                cutoff,
+                stamp,
                 compact=compact,
             )
 
-    def _mark_stale_flush(self, idx: int, prefix: str | None) -> None:
+    def _mark_stale_flush(self, idx: int, prefix: str | None, *, stamp: int | None = None) -> None:
+        self._ensure_pid()
         with self._state_lock:
             mark_stale_flush(
                 self._pending_forgets[idx],
                 self._pending_flushes[idx],
                 self._flush_cutoffs[idx],
                 prefix,
+                stamp,
             )
 
     async def _replay_pending(self, idx: int, store: CacheStore) -> None:
+        self._ensure_pid()
         await run_serialized_replay(
             store,
             self._pending_flushes[idx],
             self._flush_cutoffs[idx],
             self._pending_forgets[idx],
             self._active_replays,
+            self._in_flight_items,
             idx,
             self._state_lock,
             memo_targets=self._memo_targets,
@@ -108,24 +127,6 @@ class FailoverCacheStore:
             if store is member:
                 await self._replay_pending(idx, store)
 
-    async def _bound_overflow(self, skip_idx: int) -> None:
-        now = self._clock()
-        for idx, store in enumerate(self._stores):
-            if idx == skip_idx or len(self._pending_forgets[idx]) <= _MAX_PENDING_KEYS:
-                continue
-            if now >= self._down_until[idx]:
-                try:
-                    await self._replay_pending(idx, store)
-                    continue
-                except _TRANSIENT_ERRORS as exc:
-                    self._record_failure(idx, store, exc)
-            with self._state_lock:
-                compact_stale_keys_locked(
-                    self._pending_forgets[idx],
-                    self._pending_flushes[idx],
-                    self._flush_cutoffs[idx],
-                )
-
     async def _try_member(
         self,
         idx: int,
@@ -134,7 +135,7 @@ class FailoverCacheStore:
         mutate_keys: Sequence[str],
         mark_if: Callable[[_T], bool] | None,
     ) -> tuple[tuple[_T] | None, Exception | None]:
-        op_stamp = next_write_stamp() if mutate_keys else 0
+        stamps = await reserve_store_stamps(self, idx, _TRANSIENT_ERRORS) if mutate_keys else {}
         try:
             await self._replay_pending(idx, store)
             result = await op(store)
@@ -144,8 +145,10 @@ class FailoverCacheStore:
         if mutate_keys and (mark_if is None or mark_if(result)):
             for other_idx in range(len(self._stores)):
                 if other_idx != idx:
-                    self._mark_stale_keys(other_idx, mutate_keys, stamp=op_stamp, compact=False)
-            await self._bound_overflow(idx)
+                    self._mark_stale_keys(
+                        other_idx, mutate_keys, stamp=stamps.get(other_idx), compact=False
+                    )
+            await bound_member_overflow(self, idx, _TRANSIENT_ERRORS)
         return (result,), None
 
     async def _call(
@@ -261,17 +264,20 @@ class FailoverCacheStore:
         )
 
     async def forget(self, key: str) -> bool:
+        stamps = await reserve_store_stamps(self, -1, _TRANSIENT_ERRORS)
         return any(
             await self._broadcast(
-                lambda s: s.forget(key), on_fail=lambda idx: self._mark_stale_keys(idx, (key,))
+                lambda s: s.forget(key),
+                on_fail=lambda idx: self._mark_stale_keys(idx, (key,), stamp=stamps.get(idx)),
             )
         )
 
     async def flush(self, *, prefix: str | None = None) -> int:
+        stamps = await reserve_store_stamps(self, -1, _TRANSIENT_ERRORS)
         return max(
             await self._broadcast(
                 lambda s: s.flush(prefix=prefix),
-                on_fail=lambda idx: self._mark_stale_flush(idx, prefix),
+                on_fail=lambda idx: self._mark_stale_flush(idx, prefix, stamp=stamps.get(idx)),
             ),
             default=0,
         )
