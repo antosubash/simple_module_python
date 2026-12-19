@@ -225,7 +225,7 @@ ci-css-build:
 ci-docker-smoke:
 	python3 scripts/ci_docker_smoke.py
 
-# Enforce a max of 300 lines per .py/.ts/.tsx file.
+# Enforce a max of 300 lines per production .py/.ts/.tsx file (600 for test files).
 # Exempts vendored shadcn components under packages/ui/src/components/ui/**.
 ci-check-file-size:
 	uv run python scripts/check_file_size.py

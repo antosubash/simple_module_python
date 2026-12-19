@@ -86,7 +86,7 @@ uv run pytest modules/orders/tests/web/crud/test_orders_crud.py
 uv run pytest modules/orders/tests/web/crud/test_orders_crud.py::test_creates_order
 
 # One JS test (vitest's `include` covers packages/** and host/client_app/** only)
-npx vitest run packages/ui/src/components/StatCard.test.tsx
+npx vitest run packages/ui/src/components/CommandPalette.test.tsx
 ```
 
 `make test` runs `test-py` then `test-js`. `make test-py` (`uv run pytest`) and `make test-js` (`npm test` → `vitest run --passWithNoTests`) run only one suite each. Vitest's `include` globs (`vitest.config.ts`) only match `packages/**` and `host/client_app/**`, so a `.test.tsx` placed under `modules/**` is **not** picked up by `make test-js` — colocate UI tests with the page in `host/client_app/` or in a `packages/*` workspace.

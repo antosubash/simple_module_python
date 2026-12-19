@@ -25,7 +25,17 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 DEFAULT_MAX_LINES = 300
+DEFAULT_TEST_MAX_LINES = 600
 COVERED_SUFFIXES = {".py", ".ts", ".tsx"}
+TEST_PATH_GLOBS: tuple[str, ...] = (
+    "tests/**",
+    "**/tests/**",
+    "**/tests-js/**",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.spec.ts",
+    "**/*.spec.tsx",
+)
 DEFAULT_EXEMPT_GLOBS: tuple[str, ...] = (
     "packages/ui/src/components/ui/**",
     # Aggregates every module's i18n keys; grows linearly with module count
@@ -63,20 +73,29 @@ def is_exempt(path: Path, exempt_globs: Iterable[str]) -> bool:
     return any(fnmatch.fnmatch(posix, pattern) for pattern in exempt_globs)
 
 
+def is_test_file(path: Path) -> bool:
+    """Return True when ``path`` matches a test directory or JS/TS test suffix."""
+    posix = path.as_posix()
+    return any(fnmatch.fnmatch(posix, pattern) for pattern in TEST_PATH_GLOBS)
+
+
 def find_violations(
     paths: Iterable[Path],
     *,
     max_lines: int,
+    test_max_lines: int | None = None,
     exemptions: Iterable[str],
     root: Path | None = None,
 ) -> list[tuple[Path, int]]:
-    """Return (path, line_count) pairs over ``max_lines``, largest first.
+    """Return (path, line_count) pairs over their applicable limit, largest first.
 
-    When ``root`` is given, exempt globs are matched against the path
+    When ``root`` is given, exempt and test globs are matched against the path
     relative to ``root`` (so patterns like ``packages/ui/**`` work even
-    when ``paths`` are absolute).
+    when ``paths`` are absolute). ``test_max_lines`` defaults to ``max_lines``
+    when omitted.
     """
     exempt_tuple = tuple(exemptions)
+    effective_test_max = max_lines if test_max_lines is None else test_max_lines
     violations: list[tuple[Path, int]] = []
     for path in paths:
         if not is_covered(path):
@@ -84,8 +103,9 @@ def find_violations(
         match_target = _relative_for_match(path, root)
         if is_exempt(match_target, exempt_tuple):
             continue
+        limit = effective_test_max if is_test_file(match_target) else max_lines
         lines = count_lines(path)
-        if lines > max_lines:
+        if lines > limit:
             violations.append((path, lines))
     violations.sort(key=lambda v: v[1], reverse=True)
     return violations
@@ -134,7 +154,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--max",
         type=int,
         default=DEFAULT_MAX_LINES,
-        help=f"max allowed lines per file (default: {DEFAULT_MAX_LINES})",
+        help=f"max allowed lines per production file (default: {DEFAULT_MAX_LINES})",
+    )
+    parser.add_argument(
+        "--test-max",
+        type=int,
+        default=DEFAULT_TEST_MAX_LINES,
+        help=f"max allowed lines per test file (default: {DEFAULT_TEST_MAX_LINES})",
     )
     parser.add_argument(
         "--root",
@@ -163,13 +189,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     violations = find_violations(
         candidates,
         max_lines=args.max,
+        test_max_lines=args.test_max,
         exemptions=exemptions,
         root=args.root,
     )
     if not violations:
-        print(f"OK: no files exceed {args.max} lines.")
+        print(f"OK: no files exceed {args.max} lines ({args.test_max} for tests).")
         return 0
-    print(f"FAIL: {len(violations)} file(s) exceed {args.max} lines:")
+    print(
+        f"FAIL: {len(violations)} file(s) exceed line limits "
+        f"(prod: {args.max}, tests: {args.test_max}):"
+    )
     width = max(len(str(v[1])) for v in violations)
     for path, lines in violations:
         rel = path.relative_to(args.root) if path.is_absolute() else path

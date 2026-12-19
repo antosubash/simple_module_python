@@ -77,11 +77,11 @@ There's no enforced coverage percentage, but:
 Vitest + Testing Library, configured in the repo-root `vitest.config.ts` and `vitest.setup.ts`. The config's `include` globs cover `packages/**` and `host/client_app/**`, so tests live next to the source there:
 
 ```text
-packages/ui/src/components/StatCard.test.tsx
+packages/ui/src/components/CommandPalette.test.tsx
 host/client_app/<something>.test.tsx
 ```
 
-Run all: `npm test` (or `npx vitest run`). Watch: `npx vitest`. Single file: `npx vitest run path/to/StatCard.test.tsx`.
+Run all: `npm test` (or `npx vitest run`). Watch: `npx vitest`. Single file: `npx vitest run path/to/CommandPalette.test.tsx`.
 
 Use `@testing-library/react`'s `render` and query helpers:
 

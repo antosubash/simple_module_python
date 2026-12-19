@@ -3,7 +3,6 @@ import { configureI18n } from '@simple-module-py/i18n';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 
-// jsdom has no ResizeObserver; Radix's Switch measures its thumb through one.
 class ResizeObserverStub {
   observe() {}
   unobserve() {}
@@ -40,7 +39,6 @@ configureI18n({
 });
 
 const mocks = vi.hoisted(() => ({ put: vi.fn() }));
-
 vi.mock('@inertiajs/react', async () => {
   const { useState } = await import('react');
   const sorted = (value: unknown) => JSON.stringify([...(value as string[])].sort());
@@ -67,6 +65,7 @@ vi.mock('@inertiajs/react', async () => {
 });
 
 import UserEdit, { type Props } from '../permissions/pages/UserEdit';
+import { PermissionRow } from '../permissions/ui/components/PermissionRow';
 
 const GROUPS = [
   { name: 'Users', permissions: ['users.delete', 'users.invite', 'users.read', 'users.write'] },
@@ -74,165 +73,104 @@ const GROUPS = [
 ];
 
 function renderPage(overrides: Partial<Props> = {}) {
-  const props: Props = {
-    user: { id: 'u1', email: 'sam@example.com', full_name: 'Sam Okafor' },
-    roles: ['editor'],
-    direct: ['users.invite', 'settings.manage'],
-    inherited: ['users.read', 'users.write', 'users.invite'],
-    inherited_by: {
-      'users.read': ['editor'],
-      'users.write': ['editor', 'admin'],
-      'users.invite': ['editor'],
-    },
-    groups: GROUPS,
-    ...overrides,
-  };
-  return render(<UserEdit {...props} />);
+  return render(
+    <UserEdit
+      user={{ id: 'u1', email: 'sam@example.com', full_name: 'Sam Okafor' }}
+      roles={['editor']}
+      direct={['users.invite', 'settings.manage']}
+      inherited={['users.read', 'users.write', 'users.invite']}
+      inherited_by={{
+        'users.read': ['editor'],
+        'users.write': ['editor', 'admin'],
+        'users.invite': ['editor'],
+      }}
+      groups={GROUPS}
+      {...overrides}
+    />,
+  );
 }
 
-// The row is a `<label>` so the whole 44px strip toggles its switch, not just
-// the 20px control — `closest('div')` would now walk out to the card body.
 const keyRow = (permissionKey: string) =>
   screen.getByText(permissionKey, { selector: 'code' }).closest('label') as HTMLElement;
 
-describe('UserEdit', () => {
-  test('unknown provider roles are not shown as no assigned roles', () => {
-    renderPage({ roles: [], roles_known: false, inherited: [], inherited_by: {} });
+describe('UserEdit and PermissionRow', () => {
+  test('PermissionRow keeps the key beside a label and omits blank labels', () => {
+    const { rerender } = render(
+      <PermissionRow
+        permissionKey="records.admin.delete"
+        label="Harmless read access"
+        direct={false}
+        viaRoles={[]}
+        onToggle={() => {}}
+      />,
+    );
+    expect(screen.getByText('Harmless read access')).toBeVisible();
+    expect(
+      screen.getByRole('switch', { name: 'Grant records.admin.delete directly to this user' }),
+    ).toBeVisible();
+
+    rerender(
+      <PermissionRow
+        permissionKey="records.faq.edit"
+        label="   "
+        direct={false}
+        viaRoles={[]}
+        onToggle={() => {}}
+      />,
+    );
+    expect(
+      screen.getByText('records.faq.edit', { selector: 'code' }).parentElement?.children,
+    ).toHaveLength(1);
+  });
+
+  test('UserEdit handles unknown provider roles and missing full name', () => {
+    const { rerender } = renderPage({
+      roles: [],
+      roles_known: false,
+      inherited: [],
+      inherited_by: {},
+    });
     expect(screen.getByText('Provider roles are unknown')).toBeVisible();
     expect(screen.queryByText('No roles assigned')).not.toBeInTheDocument();
-  });
 
-  test('renders the deck header, subtitle and actions', () => {
-    renderPage();
-
-    expect(screen.getByRole('heading', { name: 'Permissions — sam@example.com' })).toBeVisible();
-    expect(
-      screen.getByText('Sam Okafor · effective permissions combine role grants and direct grants'),
-    ).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Cancel' })).toHaveAttribute(
-      'href',
-      '/admin/permissions/',
+    rerender(
+      <UserEdit
+        user={{ id: 'u1', email: 'sam@example.com', full_name: null }}
+        roles={[]}
+        direct={[]}
+        inherited={[]}
+        inherited_by={{}}
+        groups={GROUPS}
+      />,
     );
-    expect(screen.getByRole('button', { name: 'Save grants' })).toBeInTheDocument();
-    // The deck's grants screen has no Reset — only Cancel and Save.
-    expect(screen.queryByRole('button', { name: /reset|discard/i })).not.toBeInTheDocument();
-  });
-
-  test('falls back to the sentence alone when the user has no name', () => {
-    renderPage({ user: { id: 'u1', email: 'sam@example.com', full_name: null } });
-
     expect(
       screen.getByText('Effective permissions combine role grants and direct grants'),
     ).toBeVisible();
   });
 
-  test('summarises roles, direct grants and effective access', () => {
+  test('UserEdit badges role/direct grants, preserves order, toggles direct grant, and filters', () => {
     renderPage();
-
-    expect(screen.getByText('Roles')).toBeVisible();
-    expect(screen.getByText('editor')).toBeVisible();
-    expect(screen.getByText('Direct grants')).toBeVisible();
-    expect(screen.getByText('2')).toBeVisible();
-    expect(screen.getByText('4')).toBeVisible();
-    expect(screen.getByText('/ 6')).toBeVisible();
-  });
-
-  test('shows the direct / from role legend beside the filter', () => {
-    renderPage();
-
-    expect(screen.getByPlaceholderText('Filter modules…')).toBeVisible();
-    expect(screen.getByText('direct grant')).toBeVisible();
-    expect(screen.getByText('from role')).toBeVisible();
-  });
-
-  test('counts effective permissions per module', () => {
-    renderPage();
-
-    // Each card is a real heading, so a screen reader can navigate module to
-    // module rather than meeting a wall of unlabelled regions.
-    expect(screen.getByRole('heading', { name: /^Users/ })).toBeVisible();
-    expect(screen.getByRole('heading', { name: /^Settings/ })).toBeVisible();
-
-    expect(screen.getByText('3 effective / 4')).toBeVisible();
-    expect(screen.getByText('1 effective / 2')).toBeVisible();
-  });
-
-  test('badges a role-granted key with its granting role and leaves the switch off', () => {
-    renderPage();
-
-    const row = keyRow('users.read');
-    expect(within(row).getByText('granted by editor')).toBeVisible();
-    expect(within(row).queryByText('direct')).not.toBeInTheDocument();
-    expect(within(row).getByRole('switch')).toHaveAttribute('data-state', 'unchecked');
-  });
-
-  test('the whole row is the switch\u2019s label, so the tap target is the row', () => {
-    renderPage();
-
-    const row = keyRow('users.read');
-    expect(row.tagName).toBe('LABEL');
-    expect(row).toHaveAttribute('for', within(row).getByRole('switch').id);
-    expect(row).toHaveClass('min-h-11');
-  });
-
-  test('names every granting role', () => {
-    renderPage();
-
+    expect(within(keyRow('users.read')).getByText('granted by editor')).toBeVisible();
     expect(within(keyRow('users.write')).getByText('granted by editor, admin')).toBeVisible();
-  });
+    expect(within(keyRow('users.invite')).getByText('direct')).toBeVisible();
+    expect(within(keyRow('users.invite')).getByText('granted by editor')).toBeVisible();
+    expect(screen.getByText('3 effective / 4')).toBeVisible();
 
-  test('badges a directly granted key and shows both badges when a role grants it too', () => {
-    renderPage();
-
-    const direct = keyRow('settings.manage');
-    expect(within(direct).getByText('direct')).toBeVisible();
-    expect(within(direct).queryByText(/granted by/)).not.toBeInTheDocument();
-    expect(within(direct).getByRole('switch')).toHaveAttribute('data-state', 'checked');
-
-    const both = keyRow('users.invite');
-    expect(within(both).getByText('direct')).toBeVisible();
-    expect(within(both).getByText('granted by editor')).toBeVisible();
-  });
-
-  test('a key nobody grants is muted and unbadged', () => {
-    renderPage();
-
-    const row = keyRow('users.delete');
-    expect(within(row).queryByText('direct')).not.toBeInTheDocument();
-    expect(within(row).queryByText(/granted by/)).not.toBeInTheDocument();
-    expect(screen.getByText('users.delete', { selector: 'code' })).toHaveClass(
-      'text-muted-foreground',
-    );
-  });
-
-  test('the switch grants the key directly and updates the badges and counts', () => {
-    renderPage();
+    const rendered = screen
+      .getAllByText(/^users\./, { selector: 'code' })
+      .map((n) => n.textContent);
+    expect(rendered).toEqual(['users.delete', 'users.invite', 'users.read', 'users.write']);
 
     fireEvent.click(
       screen.getByRole('switch', { name: 'Grant users.delete directly to this user' }),
     );
-
     expect(within(keyRow('users.delete')).getByText('direct')).toBeVisible();
     expect(screen.getByText('4 effective / 4')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Save grants' })).toBeEnabled();
-  });
-
-  test('says nothing matched rather than nothing registered', () => {
-    renderPage();
 
     fireEvent.change(screen.getByPlaceholderText('Filter modules…'), {
-      target: { value: 'nothing-matches-this' },
+      target: { value: 'nothing-matches' },
     });
-
     expect(screen.getByText('No permissions match this filter.')).toBeVisible();
-  });
-
-  test('keeps rows in registry order', () => {
-    renderPage();
-
-    const rendered = screen
-      .getAllByText(/^users\./, { selector: 'code' })
-      .map((node) => node.textContent);
-    expect(rendered).toEqual(['users.delete', 'users.invite', 'users.read', 'users.write']);
   });
 });

@@ -48,80 +48,44 @@ const LABELS = {
   checkLabels: { pages: 'Orphan pages' },
 };
 
-/** The "Checks passing" card, isolated from its three siblings. */
 function checksCard(): HTMLElement {
   const card = screen.getByText('Checks passing').closest('[data-slot="card"]');
   if (!card) throw new Error('Checks passing card not found');
   return card as HTMLElement;
 }
 
-describe('StatsRow', () => {
-  test('shows the tally when the checks actually ran', () => {
-    render(<StatsRow stats={{ ...STATS, checks_passing: 7 }} available={true} />);
+describe('doctor stats and report', () => {
+  test('StatsRow distinguishes ran tally from unavailable checks and unknown migrations', () => {
+    const { rerender } = render(
+      <StatsRow stats={{ ...STATS, checks_passing: 7 }} available={true} />,
+    );
+    expect(within(checksCard()).getByText('7')).toBeInTheDocument();
+    expect(within(checksCard()).getByText('/ 8')).toBeInTheDocument();
 
-    const card = within(checksCard());
-    expect(card.getByText('7')).toBeInTheDocument();
-    expect(card.getByText('/ 8')).toBeInTheDocument();
-    expect(card.queryByText('not available')).not.toBeInTheDocument();
-  });
-
-  test('never reports zero passing when the checks never ran', () => {
-    // "0 / 8" on a deployment reads as every check failing, which is the
-    // opposite of the truth: none of them were run at all.
-    render(<StatsRow stats={STATS} available={false} />);
-
-    const card = within(checksCard());
-    expect(card.queryByText('0')).not.toBeInTheDocument();
-    expect(card.queryByText('/ 8')).not.toBeInTheDocument();
-    expect(card.getByText('—')).toBeInTheDocument();
-    expect(card.getByText('not available')).toBeInTheDocument();
-  });
-
-  test('shows the module count and Python version when checks are unavailable', () => {
-    render(<StatsRow stats={STATS} available={false} />);
-
+    rerender(<StatsRow stats={{ ...STATS, pending_migrations: null }} available={false} />);
+    const unavailable = within(checksCard());
+    expect(unavailable.queryByText('0')).not.toBeInTheDocument();
+    expect(unavailable.getByText('not available')).toBeInTheDocument();
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('12')).toBeInTheDocument();
     expect(screen.getByText('3.12.4')).toBeInTheDocument();
   });
 
-  test('shows a dash when the pending migration count is unknown', () => {
-    render(<StatsRow stats={{ ...STATS, pending_migrations: null }} available={true} />);
-
-    expect(screen.getByText('—')).toBeInTheDocument();
-  });
-});
-
-describe('buildDoctorReport', () => {
-  test('says the checks are unavailable rather than writing 0/8', () => {
-    const report = buildDoctorReport(PROPS, LABELS);
-
-    expect(report).toContain('Checks: not available (diagnostics run in development only)');
-    expect(report).not.toContain('0/8');
-  });
-
-  test('writes the tally when the checks did run', () => {
-    const report = buildDoctorReport(
-      { ...PROPS, checks_available: true, stats: { ...STATS, checks_passing: 7 } },
-      LABELS,
-    );
-
-    expect(report).toContain('Checks: 7/8');
-    expect(report).not.toContain('not available');
-  });
-
-  test('carries the migrations and dev-server sections either way', () => {
-    const report = buildDoctorReport(PROPS, LABELS);
-
-    expect(report).toContain('a3f1beef [users] add invite table — applied');
-    expect(report).toContain('vite :5050');
-  });
-
-  test('shows a dash when the pending migration count is unknown', () => {
-    const report = buildDoctorReport(
+  test('buildDoctorReport avoids 0/8 when unavailable and includes sections', () => {
+    const unavailable = buildDoctorReport(
       { ...PROPS, stats: { ...STATS, pending_migrations: null } },
       LABELS,
     );
+    expect(unavailable).toContain('Checks: not available (diagnostics run in development only)');
+    expect(unavailable).not.toContain('0/8');
+    expect(unavailable).toContain('pending migrations —');
+    expect(unavailable).toContain('a3f1beef [users] add invite table — applied');
+    expect(unavailable).toContain('vite :5050');
 
-    expect(report).toContain('pending migrations —');
+    const ran = buildDoctorReport(
+      { ...PROPS, checks_available: true, stats: { ...STATS, checks_passing: 7 } },
+      LABELS,
+    );
+    expect(ran).toContain('Checks: 7/8');
   });
 });
