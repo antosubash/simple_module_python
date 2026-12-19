@@ -39,7 +39,7 @@ def test_makefile_lint_runs_typecheck_js_only_when_tsc_exists(tmp_path: Path, fl
     stub_bin.mkdir()
     _write_uv_stub(stub_bin, uv_log)
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k.upper() != "SM_PROJECT_ROOT"},
         "PATH": f"{stub_bin}:{os.environ['PATH']}",
         "PYTHONPATH": os.pathsep.join(sys.path),
     }
@@ -97,7 +97,7 @@ def test_makefile_lint_ancestor_tsc_requires_confirmed_workspace(
     stub_bin.mkdir()
     _write_uv_stub(stub_bin, uv_log, fail_typecheck=True)
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k.upper() != "SM_PROJECT_ROOT"},
         "PATH": f"{stub_bin}:{os.environ['PATH']}",
         "PYTHONPATH": os.pathsep.join(sys.path),
     }
@@ -172,7 +172,11 @@ def test_makefile_dev_api_adjusts_default_public_base_url_for_custom_port(
         encoding="utf-8",
     )
     uv_stub.chmod(0o755)
-    base_env = {k: v for k, v in os.environ.items() if k.upper() != "SM_PUBLIC_BASE_URL"}
+    base_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k.upper() not in {"SM_PUBLIC_BASE_URL", "SM_PROJECT_ROOT"}
+    }
     base_env["PATH"] = f"{stub_bin}:{base_env['PATH']}"
     base_env["PYTHONPATH"] = f"{fake_pkg}:{os.pathsep.join(sys.path)}"
 
