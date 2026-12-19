@@ -27,6 +27,7 @@ from simple_module_core.web.menu import MenuRegistry
 from simple_module_core.web.public_routes import PublicRouteRegistry
 from simple_module_core.web.setup_steps import SetupRegistry
 from simple_module_db.engine.session import DatabaseState
+from simple_module_db.schema._metadata import prepare_module_models
 from simple_module_db.scoping.tenant_cleanup import register_tenant_cleanup
 
 from simple_module_hosting.admin_overview import mount_admin_overview
@@ -288,6 +289,7 @@ def create_app(
     if customize is not None:
         customize(app)
         sync_app_principals(app, principals)
+    prepare_module_models(modules, state=app.state)
     install_middleware(app, settings, csp_registry)
     if settings.is_development:
         report_unguarded_routes(app, diagnostics_state)  # SM031

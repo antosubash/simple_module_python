@@ -58,9 +58,13 @@ make migrate
 
 `migrations new` resolves the host's Alembic config in either layout. It uses
 `--head orders@head` when that label exists, or creates a first root with
-`--head base --branch-label orders`. Autogenerate compares all installed metadata;
-review the revision for unrelated schema drift. Applying uses `upgrade heads`.
-A branch label is a named Alembic target; it does not isolate rollbacks.
+`--head base --branch-label orders` (adding `--depends-on <dep>@head` for any
+installed `depends_on` modules that already have branch labels). Autogenerate
+scopes `include_object` to `orders`'s tables when that module owns tables,
+falling back to all installed metadata when the target owns none (e.g. an
+unlabelled bootstrap). Review the generated revision anyway before applying with
+`upgrade heads`. A branch label is a named Alembic target; it does not isolate
+rollbacks.
 
 
 Run these from inside a module package directory:

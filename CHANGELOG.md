@@ -21,6 +21,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- Testing / CLI / Hosting / OpenAPI (#1466):
+  - `DX-09`: `simple_module_test.db._schema._create_all_tables` now resolves cross-module SQL foreign keys on original mapped tables (cached via `resolve_foreign_keys_if_changed`) and creates all module tables in a single topologically sorted DDL pass while preserving each module base's metadata events, standalone sequences, `.ddl_if(...)` rules, and per-module table ownership so ORM flushes and `create_all` succeed without `NoReferencedTableError`; `_ensure_models_imported` shares `simple_module_db.schema._metadata.import_module_models` and re-raises inner `ModuleNotFoundError`s inside `<pkg>.models`.
+  - `DX-08`: `smpy migrations new` now passes `--depends-on <dep>@head` when creating a new module branch root whose `ModuleMeta.depends_on` targets existing branch labels (matching both package and normalized metadata names), fails loudly if module discovery errors or dependency labels are ambiguous, and sets `SM_MIGRATION_TARGET_MODULE` during autogenerate so `simple_module_hosting.boot.migrations_env.run_migrations` scopes `include_object` to that module's tables when its `Base` defines tables.
+  - `DX-10`: `build_test_app(module, *extra_modules, register_settings=True)` now accepts multiple modules (`app.state.modules`), sets test-safe `app.state.boot_settings`, sorts modules in dependency order, and invokes `run_register_settings(app, ordered)` by default.
+  - `DX-03`: branding asset routes (`serve_logo`, `serve_logo_dark`, `serve_favicon`) and `file_storage` binary/streaming download and thumbnail routes (`file_thumbnail`, `download_file`, `public_thumbnail`, `public_file`, `public_file_named`) now declare `response_class=Response` with explicit binary `200` schemas (`image/*`, `image/webp`, `*/*`), `206`/`416` range responses and `302`/`304` responses where applicable, eliminating `untyped response` warnings in `smpy openapi gen-types`.
+  - `NEW-01`: `simple_module_hosting.boot.app_builder.create_app` and `simple_module_test.app.app_factory.build_test_app` now import enabled modules' conventional `models` submodules and bind cross-module foreign keys via `resolve_cross_module_foreign_keys()`, while lifespan startup and deferred startup replay re-resolve foreign keys before startup hooks and between successive hooks so ORM flushes succeed without `NoReferencedTableError` outside `_create_all_tables`.
+  - `NEW-02`: `simple_module_hosting` now declares `python-multipart>=0.0.18,<0.1` as a runtime dependency because `i18n_routes.py` uses FastAPI `Form(...)`, allowing minimal hosts (including `smpy module verify`) without `users`/`file_storage` to boot cleanly.
+
 ## [0.0.54] — 2026-12-14
 
 ### Added
