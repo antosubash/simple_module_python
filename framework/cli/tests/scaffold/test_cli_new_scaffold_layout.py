@@ -153,7 +153,8 @@ def test_sm_new_makefile_has_quality_gate_targets(tmp_path: Path) -> None:
     makefile = (target / "Makefile").read_text()
     for tgt in ("test:", "test-py:", "test-js:", "lint:", "typecheck-js:", "doctor:"):
         assert tgt in makefile, f"missing Makefile target {tgt}"
-    assert "typecheck-js: gen-pages" in makefile
+    assert "typecheck-js: gen-pages" not in makefile
+    assert "modules.manifest.json" in makefile
     assert "node_modules/.bin/tsc" in makefile
     assert "upgrade heads" in makefile
     assert "upgrade head\n" not in makefile  # the buggy singular form is gone

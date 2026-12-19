@@ -214,7 +214,7 @@ def sync_module_js_deps(
         typer.echo("ERROR: npm not found on PATH.", err=True)
         raise typer.Exit(code=1)
 
-    cwd, target = resolve_npm_install_context(host_client_app)
+    cwd, target = resolve_npm_install_context(host_client_app, npm=npm)
 
     cmd = [
         npm,
