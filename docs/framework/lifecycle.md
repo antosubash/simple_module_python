@@ -30,7 +30,7 @@ register_principal_builder  (all modules, after database initialization)
 register_exception_handlers
 register_middleware
 register_routes
-register_admin_routes       (only when meta.admin_view_prefix is set)
+register_admin_routes       (only when meta.admin_view_prefix is non-empty; populated by meta.admin)
 -- framework routes, static/SPA mounts, host routers
 register_fallback_routes    (all modules, in dependency order)
 -- customize(app)           (host callback; finish outer middleware afterwards)
@@ -117,22 +117,29 @@ Sections: `SIDEBAR` (default), `ADMIN_SIDEBAR`, `NAVBAR`, `USER_DROPDOWN`. Group
 
 ## `register_permissions(registry)`
 
-Declare permission strings your module enforces. Grouped by a display name for the admin UI.
+Declare a `PermissionCatalogue` on `ModuleBase.permissions` — the default `register_permissions` hook registers every member for you. Override `register_permissions` and call `super().register_permissions(registry)` when you also need role mappings or runtime sources:
 
 ```python
-def register_permissions(self, registry: PermissionRegistry) -> None:
-    registry.add_group(
-        "Orders",
-        [
-            "orders.view",
-            "orders.create",
-            "orders.edit",
-            "orders.delete",
-        ],
-    )
+from simple_module_core import ModuleBase
+from simple_module_core.access.permissions import PermissionCatalogue, PermissionRegistry
+
+
+class Permissions(PermissionCatalogue, group="Orders", label_key="orders.permission_group"):
+    VIEW = "orders.view", "View orders"
+    CREATE = "orders.create"
+    EDIT = "orders.edit"
+    DELETE = "orders.delete"
+
+
+class OrdersModule(ModuleBase):
+    permissions = Permissions
+
+    def register_permissions(self, registry: PermissionRegistry) -> None:
+        super().register_permissions(registry)
+        registry.map_role("staff", [Permissions.VIEW, Permissions.CREATE])
 ```
 
-Permissions become available in the role admin UI (`/admin/users/` (Roles tab)). See [Permissions](/framework/permissions).
+Permissions become available in the role admin UI (`/admin/permissions/`). See [Permissions](/framework/permissions).
 
 ## `register_feature_flags(registry)`
 
@@ -567,14 +574,21 @@ Typical uses:
 
 ```python
 class OrdersModule(ModuleBase):
+    permissions = Permissions
+
     meta = ModuleMeta(
         name="Orders",
         depends_on=["Users", "Products"],
     )
 
+    # Override only the hooks you customize; keeping default behaviour for
+    # permissions/routes requires delegating to super() (or omitting the override).
     def register_settings(self, app): ...
     def register_menu_items(self, registry): ...
-    def register_permissions(self, registry): ...
+    def register_permissions(self, registry):
+        super().register_permissions(registry)
+
+    def register_principal_builder(self, registry): ...
     def register_feature_flags(self, registry): ...
     def register_event_handlers(self, bus, app): ...
     def register_invalidations(self, bus, app): ...
@@ -591,8 +605,14 @@ class OrdersModule(ModuleBase):
     def register_schedules(self, registry): ...
     def register_exception_handlers(self, app): ...
     def register_middleware(self, app): ...
+    def register_routes(self, api_router, view_router):
+        super().register_routes(api_router, view_router)
+
     def register_admin_routes(self, admin_router): ...
     def register_fallback_routes(self, router): ...
+
+    async def check_data_compatibility(self, db):
+        return []
 
     async def on_startup(self, app): ...
     async def on_shutdown(self, app): ...

@@ -1,6 +1,6 @@
 # Quickstart
 
-Five minutes from `uv run smpy new` to a running app with a freshly scaffolded module.
+Five minutes from `smpy new` to a running app with a freshly scaffolded module.
 
 ## 1. Install the CLI
 
@@ -8,18 +8,18 @@ Five minutes from `uv run smpy new` to a running app with a freshly scaffolded m
 uv tool install simple_module_cli
 ```
 
-(Or `pipx install simple_module_cli`.) That installs the `smpy` executable. Run it through `uv run` to use the app environment. Already installed? `uv tool upgrade simple_module_cli` (or `pipx upgrade simple_module_cli`). A new app pins the framework to the CLI's own version, so an old CLI scaffolds an old app; `uv run smpy new` warns when PyPI has a newer one.
+(Or `pipx install simple_module_cli`, or run without installing via `uvx --from simple-module-cli smpy new ...`.) That installs the `smpy` executable globally for creating projects; once inside a scaffolded app, run `uv run smpy ...` to use the app's pinned environment. Already installed? `uv tool upgrade simple_module_cli` (or `pipx upgrade simple_module_cli`). A new app pins the framework to the CLI's own version, so an old CLI scaffolds an old app; `smpy new` warns when PyPI has a newer one.
 
 ## 2. Scaffold an app
 
 ```bash
-uv run smpy new myapp --yes
+smpy new myapp --yes
 cd myapp
 ```
 
 `--yes` accepts the defaults (SQLite, no multi-tenancy, the `standard` preset: `auth`, `users`, `dashboard`, `permissions`). The CLI runs `uv sync --all-packages`, `npm install`, and `alembic upgrade heads` for you.
 
-For an interactive run with prompts, drop the `--yes`. For a preset + extras: `uv run smpy new myapp --preset standard --with background_tasks,file_storage --yes`.
+For an interactive run with prompts, drop the `--yes`. For a preset + extras: `smpy new myapp --preset standard --with background_tasks,file_storage --yes`.
 
 ## 3. Boot it
 
@@ -81,9 +81,11 @@ make migrate
 ```
 
 `uv run smpy migrations new orders` selects `orders@head` when the label exists,
-or creates the module's first labelled root. Review the generated revision before
-applying it. Autogenerate compares every installed module's metadata; check for
-unrelated changes. A branch label does not isolate rollbacks: see
+or creates the module's first labelled root (adding `--depends-on <dep>@head`
+for existing `depends_on` branches). When the target module owns tables,
+autogenerate scopes `include_object` to that module's tables; otherwise it
+compares all installed metadata. Review the generated revision before applying
+it. A branch label does not isolate rollbacks: see
 [Removing one module's schema](/database/migrations#removing-one-modules-schema).
 
 ## 7. Hit the module
@@ -91,8 +93,8 @@ unrelated changes. A branch label does not isolate rollbacks: see
 Restart `make dev` (modules are discovered at start-up). The reload `make dev` does when files change is not enough: it keeps the import path it started with, so a module installed since then logs "installed but … cannot be imported in this process" until you restart. Then:
 
 ```bash
-curl -i http://localhost:8000/api/orders
-# → 401 {"detail":"Not authenticated"}
+curl -i http://localhost:8000/api/orders/
+# → 401 {"detail":"Authentication required"}
 ```
 
 The scaffold guards every route with the module's `orders.*` permissions, so an anonymous request is refused. Sign in as the admin and visit `http://localhost:8000/orders/` — you see the `Browse` page with an empty list and a "Create" button. The sidebar menu now includes an **Orders** entry (registered via `register_menu_items`).

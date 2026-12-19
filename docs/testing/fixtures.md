@@ -157,18 +157,20 @@ async def test_create_order_as_admin(authenticated_client):
 The admin has `*` permission (via `DEFAULT_ROLE_PERMISSIONS["admin"]`), so it bypasses every `RequiresPermission` check. For tests that require a less-privileged principal, create a separate user and sign in via the login endpoint:
 
 ```python
-@pytest.mark.asyncio
-async def test_non_admin_denied(client, db_session):
-    from users.admin.service import UserService
+async def test_non_admin_denied(app, client):
+    from users.core.bootstrap import create_standard_user
 
-    svc = UserService(db_session)
-    await svc.create(email="u@e.com", password="x", roles=["viewer"])
-    await db_session.commit()
+    # Seed into the app's own database (under the default in-memory SQLite setup,
+    # `db_session` uses a separate DB from `app` and `client`).
+    async with app.state.sm.db.session_factory() as session:
+        await create_standard_user(session, email="u@e.com", password="x" * 12)
 
-    login = await client.post("/users/login", data={"email": "u@e.com", "password": "x"})
-    assert login.status_code in (200, 303)
+    login = await client.post(
+        "/api/users/auth/login", data={"username": "u@e.com", "password": "x" * 12}
+    )
+    assert login.status_code in (200, 204)
 
-    r = await client.post("/api/orders", json={...})
+    r = await client.post("/api/orders/", json={"name": "Widget"})
     assert r.status_code == 403
 ```
 

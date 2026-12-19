@@ -134,19 +134,29 @@ export default function Segments() {
 ## Badges
 
 Set `badge_prop` on a `MenuItem` to a dotted path into Inertia shared props
-(for example `"notifications.unreadCount"` or `"unreadCount"`):
+using a dedicated, collision-free top-level key such as `<module>Badge.<metric>`
+(for example `"billingBadge.unpaidInvoices"`):
 
 ```python
 registry.add(
     MenuItem(
-        key="notifications.inbox",
-        label="Notifications",
-        url="/notifications/",
-        icon="bell",
-        badge_prop="notifications.unreadCount",
+        key="billing.invoices",
+        label="Invoices",
+        url="/billing/invoices/",
+        icon="file-text",
+        badge_prop="billingBadge.unpaidInvoices",
     )
 )
 ```
+
+Avoid generic top-level shared keys such as `"invoices"`, `"notifications"`, or
+framework-populated / fallback keys (`auth`, `menus`, `menuGroups`, `i18n`,
+`csrfToken`, `nativePrefixes`, `homeUrl`, `branding`): ordinary shared-props
+providers cannot overwrite keys already populated by built-ins or earlier
+providers (and hosting fills `homeUrl` and `branding` defaults after providers
+if unset), while any view endpoint returning `inertia.render(..., {"invoices": ...})`
+merges its page-level props over shared props on the same top-level key,
+overwriting the shared badge object on that page.
 
 When the resolved shared prop is a positive integer, the sidebar renders a
 compact count pill beside the item label (capped at `99+` for values above 99).

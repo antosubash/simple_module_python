@@ -1,9 +1,9 @@
 ---
 name: simple-module-doctor
-description: Use when interpreting a simple_module_python diagnostic code (SM001–SM036) printed at boot or by the diagnostics runner — what the code means, whether it's blocking, and the concrete fix. Triggers on any "SMnnn" code in logs, "InvalidModuleError", "module silently doesn't load", or "production failed boot".
+description: Use when interpreting a simple_module_python diagnostic code (SM001–SM037) printed at boot or by the diagnostics runner — what the code means, whether it's blocking, and the concrete fix. Triggers on any "SMnnn" code in logs, "InvalidModuleError", "module silently doesn't load", or "production failed boot".
 ---
 
-# simple_module_python: diagnostics (SM001–SM036)
+# simple_module_python: diagnostics (SM001–SM037)
 
 `make doctor` forwards to `uv run smpy doctor`: it discovers modules **strictly**, runs the diagnostics, prints findings to stderr (`✓ No issues found: N modules checked` when clean), and exits `1` if any ERROR-level finding was reported.
 
@@ -29,7 +29,7 @@ You can also call `run_diagnostics(...)` from `simple_module_core` programmatica
 | **SM015** | WARNING | A non-default locale has keys *not* present in the default | Remove dead keys from the non-default file or add them to default |
 | **SM016** | ERROR | A locale JSON file is invalid or contains non-string leaves | Fix the JSON; only string leaves are allowed (interpolation is `{name}` placeholders) |
 | **SM017** | WARNING | An optional frontend dependency manifest is invalid | Fix package.json or remove it when no extra JS dependencies are needed |
-| **SM018** | WARNING | An Inertia page calls `router.{post,patch,put,delete}()` targeting `/api/*` | Point the call at a view endpoint that returns `RedirectResponse(..., status_code=303)`, or use plain `fetch()` for the JSON endpoint; Inertia's client expects an Inertia response, not JSON |
+| **SM018** | WARNING | An Inertia page calls `router.{post,patch,put,delete}()` targeting `/api/*` | Point the call at a view endpoint that returns `RedirectResponse(..., status_code=303)`, or use `apiResult(api.*)` / `apiFetch()` from `@simple-module-py/ui/lib/api` for JSON endpoints; Inertia's client expects an Inertia response, not JSON |
 | **SM019** | WARNING | A module has a non-empty `view_prefix` and conventional views or a `register_routes` override, but declares neither a menu hook, permission hook nor `permissions` catalogue | Add `register_menu_items()` (sidebar) or `register_permissions()` (role editor), or clear `view_prefix` if the module is API-only |
 | **SM037** | WARNING | A menu entry is inconsistent: URL served by an `AdminSurface` but registered outside `ADMIN_SIDEBAR` (or an admin-sidebar entry outside `/admin/`), a `group` that matches no registered group, a `parent` naming a missing key or a child, or a duplicate `key` (dev boot / Doctor screen) | Use a canonical group key or `add_group`, register the entry in the section its layout shows, give each entry a unique `key` |
 | **SM020** | ERROR (conflict) / WARNING (undeclared) | Several modules with `meta.provides_auth=True` remain after selection, or a module object exposes the provider protocol shape without declaring it. Separate provider objects inside hooks are not statically detectable | Select one with `SM_AUTH_PROVIDER` or enable only one. Custom providers declare `ModuleMeta(provides_auth=True)`; the legacy `_is_auth_provider` marker warns once per class until removal in 0.1.0 |

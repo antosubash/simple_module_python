@@ -58,9 +58,13 @@ make migrate
 
 `migrations new` resolves the host's Alembic config in either layout. It uses
 `--head orders@head` when that label exists, or creates a first root with
-`--head base --branch-label orders`. Autogenerate compares all installed metadata;
-review the revision for unrelated schema drift. Applying uses `upgrade heads`.
-A branch label is a named Alembic target; it does not isolate rollbacks.
+`--head base --branch-label orders` (adding `--depends-on <dep>@head` for any
+installed `depends_on` modules that already have branch labels). Autogenerate
+scopes `include_object` to `orders`'s tables when that module owns tables,
+falling back to all installed metadata when the target owns none (e.g. an
+unlabelled bootstrap). Review the generated revision anyway before applying with
+`upgrade heads`. A branch label is a named Alembic target; it does not isolate
+rollbacks.
 
 
 Run these from inside a module package directory:
@@ -110,8 +114,10 @@ Run `make` from the app root in either layout. The current templates use `uv run
 | Command | Flat layout | Workspace layout |
 |---|---|---|
 | `make install` | `uv sync`, `cd client_app && npm install`, then `make gen`. | `uv sync --all-packages`, root `npm install`, then `make gen`. |
-| `make dev-api` | `uv run uvicorn main:app --reload --reload-include '*locales/*.json' --port $(API_PORT)`. | Runs uvicorn from `host/`, also watching `.` and `../modules` with `--reload-dir`. |
+| `make dev-api` | Runs `uvicorn main:app --reload ...` from the app root (via `exec_dev_api` in current scaffolds, updating `SM_PUBLIC_BASE_URL` for custom `API_PORT`). | Runs `uvicorn main:app --reload ...` from `host/`, watching `.` and `../modules` (via `exec_dev_api` in current scaffolds). |
 | `make dev-ui` | `cd client_app && npm run dev`. | Root `npm run dev`, which delegates to the `host/client_app` npm workspace. |
+| `make test-js` | `cd client_app && npm run test --if-present`. | Root `npm run test --if-present` (no-op until you add a `test` script such as `vitest`). |
+| `make typecheck-js` | `uv run smpy host typecheck --host-dir=client_app`. | `uv run --project host smpy host typecheck --host-dir=host/client_app`. |
 | `make migrate` | `uv run alembic upgrade heads`. | `uv run --project host alembic -c host/alembic.ini upgrade heads`. |
 | `make build` | `make gen`, then `cd client_app && npm run build`. | `make gen`, then root `npm run build` (delegates to `host/client_app`). |
 | JS dependency sync | `make sync-js-deps`. | `make sync-module-deps`. |
@@ -124,9 +130,16 @@ The remaining targets have the same purpose in both layouts:
 |---|---|
 | `make install` | `uv sync` + `cd client_app && npm install` + `uv run smpy gen`. Workspace apps use `uv sync --all-packages` and root `npm install`. Re-runs are safe. |
 | `make dev` | Runs `uv run smpy dev`. Pass options with `make dev ARGS="--port 8010 --vite-port 5201"`. Vite auto-selects a free port when omitted. |
+| `make test` | Runs `make test-py` then `make test-js`. |
+| `make test-py` | Runs `uv run pytest`. |
+| `make test-js` | Runs `npm run test --if-present` (`cd client_app && …` in flat layout). No-op until you add a `test` script (e.g. `vitest`) to `package.json`. |
+| `make lint` | Runs `uv run ruff format --check .`, `uv run ruff check .`, `uv run ty check`, and calls `make typecheck-js` whenever `node_modules/.bin/tsc` is installed (new/updated scaffolds; earlier scaffolds run Python checks only). |
+| `make typecheck-js` | Type-checks the host and installed modules via `smpy host typecheck` (honouring generated and optional module `tsconfig.json` files; added to new scaffolds post-`v0.0.54`). |
 | `make migrate` | Apply all branch heads using the layout-specific command above. Idempotent. |
+| `make migration` | Generate a module revision: `make migration LABEL=orders msg="describe the change"` (forwards to `uv run smpy migrations new "$(LABEL)" -m "$(msg)"`). |
 | `make build` | `uv run smpy gen`, then `cd client_app && npm run build` (root `npm run build` in a workspace). Produces the production frontend bundle. |
 | `make gen` | Same incremental pipeline as `uv run smpy gen`. Install, dev, build and module verify call it automatically. Generation errors stop startup/build. |
+| `make gen-api-types` | Regenerate `<pkg>/pages/api.generated.ts` via `uv run smpy openapi gen-types $(ARGS)` for modules that already have one (pass `ARGS="--module <pkg>"` to opt a new module in). |
 | `make gen-pages` | Regenerate `modules.manifest.json`, `modules.generated.ts`, `modules.generated.css` and `modules.assets.json` in the host's frontend directory. Install, dev and build include this stage via `uv run smpy gen`. Same effect as `uv run smpy host gen-pages`. |
 | `make sync-js-deps` (flat) / `make sync-module-deps` (workspace) | Install module-declared JS deps as described above. Same effect as `uv run smpy host sync-js-deps`. |
 | `make gen-i18n` | Regenerate app-owned i18n aggregates and editable module-local keys for typed `t(keys.<ns>...)` calls; the framework repo also retains central compatibility exports. Installed npm packages are never rewritten. Install, dev and build include this stage via `uv run smpy gen`. Same effect as `uv run smpy host gen-i18n`. |
@@ -143,16 +156,15 @@ The scaffolded Makefile intentionally doesn't wrap one-off things. Run them dire
 
 | Need | Command |
 |---|---|
-| New module migration | `uv run smpy migrations new <module> -m "..."` |
-| Downgrade one revision | `uv run alembic downgrade -1` |
+| Downgrade one revision on a branch | `uv run alembic downgrade <module>@-1` (workspace: `uv run --project host alembic -c host/alembic.ini downgrade <module>@-1`; omit `<module>@` only when there is a single head) |
 | Remove one module's schema | See [Removing one module's schema](/database/migrations#removing-one-modules-schema); `<module>@base` rolls back the whole chain beneath it |
 | Single Python test | `uv run pytest path/to/test_file.py::test_name` |
-| Single JS test | `cd client_app && npx vitest run <path>` |
-| Format + lint Python | `uv run ruff format . && uv run ruff check .` |
-| Type-check Python | `uv run ty check` |
-| Format + lint JS | `cd client_app && npx biome check .` |
-| Type-check JS | `cd client_app && npx tsc --noEmit` |
+| Type-check JS | `make typecheck-js` (runs `smpy host typecheck`; `npx tsc --noEmit` also works per workspace after install) |
+| Single JS test | Optional: install `vitest` and add a `"test"` script (then `make test-js` or `npx vitest run <path>`) |
+| Format + lint JS | Optional: install `@biomejs/biome` (then `npx biome check .`) |
 | Free stuck dev ports | Ctrl-C / SIGTERM the `uv run smpy dev` supervisor |
+
+Freshly scaffolded apps do not pre-install `vitest` or `@biomejs/biome`; add them as `devDependencies` if your app uses them. `ruff`, `ty`, and `tsc` (via `make lint` / `make typecheck-js`) work out of the box once `make install` has run.
 
 ## Working on the framework itself
 
