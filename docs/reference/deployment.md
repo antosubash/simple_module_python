@@ -1,6 +1,6 @@
 # Deployment
 
-The default production deployment runs two Uvicorn workers behind a reverse proxy. Celery workers run separately when enabled.
+The default production deployment runs two Uvicorn workers on PostgreSQL (or one on SQLite in newly scaffolded Compose setups and non-reloading Python launches) behind a reverse proxy. Celery workers run separately when enabled.
 
 ## Production checklist
 
@@ -147,7 +147,7 @@ inputs before running Vite so installed modules and their catalogs enter the bun
 
 ### Sizing the web process
 
-New projects default `WEB_CONCURRENCY` to **one Uvicorn worker on SQLite** (avoiding multi-process write contention) in Compose and non-reloading Python launches, and **two Uvicorn workers** on PostgreSQL and in standalone Docker images. Set `WEB_CONCURRENCY=1` for one process or increase it to suit your CPU and database budget. For example, run `WEB_CONCURRENCY=1 docker compose up app`. Development hot reload uses one worker.
+New projects default `WEB_CONCURRENCY` to **one Uvicorn worker on SQLite** (avoiding multi-process write contention) in newly scaffolded Compose setups and non-reloading Python launches, and **two Uvicorn workers** on PostgreSQL, in the repository `docker-compose.yml`, and in standalone Docker images. Set `WEB_CONCURRENCY=1` for one process or increase it to suit your CPU and database budget. For example, run `WEB_CONCURRENCY=1 docker compose up app`. Development hot reload uses one worker.
 
 When launching Uvicorn yourself, use `WEB_CONCURRENCY=2 uvicorn main:app` or pass `--workers 2`. Each process has its own in-memory caches and rate limits. Set `SM_REDIS_URL` for shared rate limits. Cross-worker [cache invalidation](../framework/invalidation.md) also requires the `background_tasks` module or another transport.
 

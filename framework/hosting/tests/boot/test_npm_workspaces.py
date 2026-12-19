@@ -123,19 +123,21 @@ def test_resolve_npm_install_context_reads_manifest_once(
     from simple_module_hosting.frontend import _npm_workspaces
     from simple_module_hosting.frontend._npm_workspaces import resolve_npm_install_context
 
-    (tmp_path / "package.json").write_text('{"workspaces": ["host/client_app"]}', encoding="utf-8")
+    root_pkg = tmp_path / "package.json"
+    root_pkg.write_text('{"workspaces": ["host/client_app"]}', encoding="utf-8")
     target = tmp_path / "host/client_app"
     target.mkdir(parents=True)
 
     reads = 0
-    original_read = _npm_workspaces._read_workspaces_field
+    original_read_text = Path.read_text
 
-    def counting_read(root: Path) -> tuple[bool, object]:
+    def counting_read_text(self: Path, *args: object, **kwargs: object) -> str:
         nonlocal reads
-        reads += 1
-        return original_read(root)
+        if self.resolve() == root_pkg.resolve():
+            reads += 1
+        return original_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(_npm_workspaces, "_read_workspaces_field", counting_read)
+    monkeypatch.setattr(Path, "read_text", counting_read_text)
     monkeypatch.setattr(
         _npm_workspaces,
         "_subprocess_run",
@@ -144,8 +146,36 @@ def test_resolve_npm_install_context_reads_manifest_once(
         ),
     )
 
-    assert resolve_npm_install_context(target, repo_root=tmp_path, npm="npm") == (
+    assert resolve_npm_install_context(target, npm="npm") == (
         tmp_path.resolve(),
         ["--workspace", "host/client_app"],
     )
     assert reads == 1
+
+
+def test_resolve_npm_install_context_handles_custom_prefix_and_silent_loglevel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from simple_module_hosting.frontend._npm_workspaces import resolve_npm_install_context
+
+    if shutil.which("npm") is None:
+        pytest.skip("npm is required for npm workspace resolution integration tests")
+    empty_prefix = tmp_path / "empty-prefix"
+    empty_prefix.mkdir()
+    (tmp_path / "package.json").write_text('{"workspaces": ["host/client_app"]}', encoding="utf-8")
+    member = tmp_path / "host/client_app"
+    nested = tmp_path / "modules/orders/.smpy/verify-host/client_app"
+    for p in (member, nested):
+        p.mkdir(parents=True)
+        (p / "package.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setenv("npm_config_prefix", str(empty_prefix))
+    monkeypatch.setenv("npm_config_loglevel", "silent")
+    assert resolve_npm_install_context(member) == (
+        tmp_path.resolve(),
+        ["--workspace", "host/client_app"],
+    )
+    assert resolve_npm_install_context(nested) == (
+        nested.resolve(),
+        ["--workspaces=false"],
+    )

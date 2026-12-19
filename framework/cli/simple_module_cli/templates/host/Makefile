@@ -13,7 +13,11 @@ dev:
 	uv run smpy dev $(ARGS)
 
 dev-api:
-	uv run uvicorn main:app --reload --reload-include '*locales/*.json' --port $(API_PORT)
+	@pub="$$SM_PUBLIC_BASE_URL"; \
+	if [ "$(API_PORT)" != "8000" ] && [ -z "$$pub" ] && [ -z "$$sm_public_base_url" ] && grep -qE '^[[:space:]]*SM_PUBLIC_BASE_URL[[:space:]]*=[[:space:]]*["'\'']?http://localhost:8000/?["'\'']?[[:space:]]*$$' .env 2>/dev/null; then \
+		pub="http://localhost:$(API_PORT)"; \
+	fi; \
+	env $${pub:+SM_PUBLIC_BASE_URL="$$pub"} uv run uvicorn main:app --reload --reload-include '*locales/*.json' --port $(API_PORT)
 
 dev-ui:
 	cd client_app && npm run dev

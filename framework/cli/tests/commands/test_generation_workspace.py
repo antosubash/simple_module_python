@@ -76,7 +76,7 @@ def test_nested_workspace_member_tracks_ancestor_hoisted_dep(tmp_path, monkeypat
 
     hoisted = ws_root / "node_modules/widget-dep/package.json"
 
-    def sync(_client_app, _deps):
+    def sync(_client_app, _deps, *, install_context=None):
         hoisted.parent.mkdir(parents=True, exist_ok=True)
         hoisted.write_text('{"version": "1.0.0"}')
 
@@ -138,7 +138,7 @@ def test_nested_workspace_member_with_real_npm(tmp_path, monkeypatch):
     )
     hoisted = ws_root / "node_modules/widget-dep/package.json"
 
-    def sync(_client_app, _deps):
+    def sync(_client_app, _deps, *, install_context=None):
         hoisted.parent.mkdir(parents=True, exist_ok=True)
         hoisted.write_text('{"version": "1.0.0"}')
 

@@ -44,7 +44,7 @@ def project(tmp_path, monkeypatch, request):
     monkeypatch.setattr(gen_cmd, "_settings_and_modules", lambda: (Settings(), modules))
     calls = []
 
-    def sync(client_app, deps):
+    def sync(client_app, deps, *, install_context=None):
         calls.append("deps")
         dep = (root if workspace else client) / "node_modules/widget-dep"
         dep.mkdir(parents=True, exist_ok=True)
@@ -110,7 +110,9 @@ def test_stale_output_is_repaired_and_failed_stage_is_retried(project, monkeypat
     dep = next(root.glob("**/node_modules/widget-dep/package.json"))
     dep.unlink()
     with monkeypatch.context() as patch:
-        patch.setattr(gen_cmd, "_sync_deps", lambda *_: (_ for _ in ()).throw(RuntimeError("npm")))
+        patch.setattr(
+            gen_cmd, "_sync_deps", lambda *_, **__: (_ for _ in ()).throw(RuntimeError("npm"))
+        )
         with pytest.raises(RuntimeError, match="npm"):
             gen_cmd.run_generation(root)
     assert gen_cmd.run_generation(root) == ["deps"]

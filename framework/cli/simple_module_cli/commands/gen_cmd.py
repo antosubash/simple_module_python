@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib.resources
-from contextvars import ContextVar
 from pathlib import Path
 
 import typer
@@ -29,16 +28,16 @@ def _settings_and_modules():
     return settings, discover_modules(strict=True)
 
 
-_INSTALL_CONTEXT: ContextVar[tuple[Path, list[str]] | None] = ContextVar(
-    "_INSTALL_CONTEXT", default=None
-)
-
-
-def _sync_deps(client: Path, deps: dict[str, dict[str, str]]) -> None:
+def _sync_deps(
+    client: Path,
+    deps: dict[str, dict[str, str]],
+    *,
+    install_context: tuple[Path, list[str]] | None = None,
+) -> None:
     from simple_module_hosting.host_cli import sync_module_js_deps
 
     try:
-        sync_module_js_deps(client, deps, install_context=_INSTALL_CONTEXT.get())
+        sync_module_js_deps(client, deps, install_context=install_context)
     except typer.Exit as exc:
         if exc.exit_code:
             raise
@@ -188,13 +187,6 @@ def run_generation(project_root: Path | None = None) -> list[str]:
         for base in {npm_root, client}
     ]
 
-    def sync_deps_step() -> None:
-        token = _INSTALL_CONTEXT.set(install_ctx)
-        try:
-            _sync_deps(client, deps)
-        finally:
-            _INSTALL_CONTEXT.reset(token)
-
     add_step(
         "deps",
         lambda: {
@@ -209,7 +201,7 @@ def run_generation(project_root: Path | None = None) -> list[str]:
             ),
         },
         dep_files,
-        sync_deps_step,
+        lambda: _sync_deps(client, deps, install_context=install_ctx),
     )
 
     targets = module_targets(modules, root, [])

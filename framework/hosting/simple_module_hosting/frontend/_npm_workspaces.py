@@ -8,23 +8,16 @@ from pathlib import Path
 from subprocess import TimeoutExpired
 from subprocess import run as _subprocess_run
 
-from simple_module_hosting.frontend.manifest import repo_root_from_client_app
+from simple_module_hosting.frontend.manifest import repo_root_and_workspaces_from_client_app
 
 
-def _read_workspaces_field(root: Path) -> tuple[bool, object]:
-    """Return ``(has_workspaces, raw_workspaces_value)`` from ``root/package.json``."""
+def _has_workspaces_field(root: Path) -> bool:
+    """Return whether ``root/package.json`` declares an npm ``workspaces`` field."""
     try:
         data = json.loads((root / "package.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return False, None
-    if not isinstance(data, dict) or "workspaces" not in data:
-        return False, None
-    return True, data["workspaces"]
-
-
-def _declares_workspaces(repo_root: Path) -> bool:
-    """Return whether ``repo_root/package.json`` declares an npm ``workspaces`` field."""
-    return _read_workspaces_field(repo_root)[0]
+        return False
+    return isinstance(data, dict) and "workspaces" in data
 
 
 def _check_npm_workspace_member(
@@ -41,12 +34,10 @@ def _check_npm_workspace_member(
             [
                 npm_bin,
                 "exec",
+                "--loglevel=error",
                 f"--workspace={rel}",
                 "--offline",
-                "--",
-                "node",
-                "-p",
-                "process.cwd()",
+                '--call=node -p "process.cwd()"',
             ],
             cwd=resolved_root,
             capture_output=True,
@@ -82,23 +73,18 @@ def _relative_workspace_path(resolved_root: Path, resolved_client: Path) -> str 
     return None if not rel or rel == "." else rel
 
 
-def _is_workspace_member(repo_root: Path, client_app: Path, *, npm: str | None = None) -> bool:
-    """Return whether ``client_app`` is a declared npm workspace member of ``repo_root``."""
-    resolved_root = repo_root.resolve()
-    resolved_client = client_app.resolve()
-    rel = _relative_workspace_path(resolved_root, resolved_client)
-    if rel is None or not _declares_workspaces(resolved_root):
-        return False
-    return _check_npm_workspace_member(resolved_root, resolved_client, rel, npm=npm)
-
-
 def resolve_npm_install_context(
     client_app: Path, *, repo_root: Path | None = None, npm: str | None = None
 ) -> tuple[Path, list[str]]:
     """Return ``(cwd, npm_workspace_args)`` for running ``npm install`` for ``client_app``."""
     resolved_client = client_app.resolve()
-    resolved_root = (repo_root or repo_root_from_client_app(resolved_client)).resolve()
-    if not _declares_workspaces(resolved_root):
+    if repo_root is None:
+        resolved_root, has_ws = repo_root_and_workspaces_from_client_app(resolved_client)
+        resolved_root = resolved_root.resolve()
+    else:
+        resolved_root = repo_root.resolve()
+        has_ws = _has_workspaces_field(resolved_root)
+    if not has_ws:
         return resolved_client, []
     rel = _relative_workspace_path(resolved_root, resolved_client)
     if rel is not None and _check_npm_workspace_member(

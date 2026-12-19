@@ -72,3 +72,17 @@ def test_dev_preserves_explicit_shell_public_base_url(
 
     assert dev_cmd.run_dev(tmp_path, port=8201) == 0
     assert envs[0]["SM_PUBLIC_BASE_URL"] == "http://localhost:8000"
+
+
+def test_dev_preserves_lowercase_shell_public_base_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from simple_module_cli.commands import dev_cmd
+
+    (tmp_path / ".env").write_text("SM_PUBLIC_BASE_URL=http://localhost:8000\n")
+    monkeypatch.delenv("SM_PUBLIC_BASE_URL", raising=False)
+    monkeypatch.setenv("sm_public_base_url", "https://custom.example")
+    envs = _setup_dev_stubs(tmp_path, monkeypatch, layout="workspace")
+
+    assert dev_cmd.run_dev(tmp_path, port=8201) == 0
+    assert envs[0]["SM_PUBLIC_BASE_URL"] == "https://custom.example"

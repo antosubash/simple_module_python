@@ -82,11 +82,14 @@ def stop_children(children: list[subprocess.Popen]) -> None:
 
 
 def run_dev(root: Path, *, port: int = 8000, vite_port: int | None = None) -> int:
-    from simple_module_core.settings.dotenv import load_dotenv_into_environ
+    from simple_module_core.settings.dotenv import (
+        _lookup_case_insensitive,
+        load_dotenv_into_environ,
+    )
 
     root = root.resolve()
     client = client_app_dir(root)
-    explicit_public_url = "SM_PUBLIC_BASE_URL" in os.environ
+    explicit_public_url = _lookup_case_insensitive(os.environ, "SM_PUBLIC_BASE_URL")
     load_dotenv_into_environ(root / ".env")
     run_generation(root)
     check_port(port)
@@ -97,11 +100,9 @@ def run_dev(root: Path, *, port: int = 8000, vite_port: int | None = None) -> in
         "SM_DEV_SUPERVISED": "1",
         "SM_VITE_DEV_URL": f"http://localhost:{selected}",
     }
-    if (
-        port != 8000
-        and not explicit_public_url
-        and env.get("SM_PUBLIC_BASE_URL", "").rstrip("/") == "http://localhost:8000"
-    ):
+    if explicit_public_url is not None:
+        env["SM_PUBLIC_BASE_URL"] = explicit_public_url
+    elif port != 8000 and env.get("SM_PUBLIC_BASE_URL", "").rstrip("/") == "http://localhost:8000":
         env["SM_PUBLIC_BASE_URL"] = f"http://localhost:{port}"
     npm = shutil.which("npm")
     if npm is None:

@@ -140,10 +140,16 @@ def build_host_app(
 
 def configure_default_workers(app: FastAPI) -> None:
     """Default ``WEB_CONCURRENCY`` for non-reloading launches (``1`` on SQLite, ``2`` otherwise)."""
+    from simple_module_db.engine.provider import DatabaseProvider, detect_provider
+
     settings = app.state.sm.settings
     if not settings.is_development:
-        db_url = str(getattr(settings, "database_url", "") or "").lower()
-        os.environ.setdefault("WEB_CONCURRENCY", "1" if db_url.startswith("sqlite") else "2")
+        db_url = str(getattr(settings, "database_url", "") or "")
+        try:
+            is_sqlite = bool(db_url) and detect_provider(db_url) == DatabaseProvider.SQLITE
+        except ValueError:
+            is_sqlite = False
+        os.environ.setdefault("WEB_CONCURRENCY", "1" if is_sqlite else "2")
 
 
 def _resolve_routers(routers: Iterable[APIRouter | str]) -> Iterator[APIRouter]:

@@ -43,3 +43,44 @@ def test_makefile_lint_runs_typecheck_js_only_when_tsc_exists(tmp_path: Path, fl
     assert "smpy host typecheck" in kept_log and "smpy gen" not in kept_log
     assert "gen-pages" not in kept_log
     assert manifest.read_text(encoding="utf-8") == '{"modules": ["filtered"]}\n'
+
+
+@pytest.mark.parametrize("flat", [False, True], ids=["workspace", "flat"])
+def test_makefile_dev_api_adjusts_default_public_base_url_for_custom_port(
+    tmp_path: Path, flat: bool
+) -> None:
+    from simple_module_cli.scaffold.app_project import create_app_project
+
+    target = tmp_path / "demo"
+    create_app_project(target, name="demo", db="sqlite", tenancy=False, selected=[], flat=flat)
+    stub_bin, out_file = tmp_path / "stub_bin", tmp_path / "pub.txt"
+    stub_bin.mkdir()
+    uv_stub = stub_bin / "uv"
+    uv_stub.write_text(
+        f'#!/bin/sh\nprintf "%s" "$SM_PUBLIC_BASE_URL" > "{out_file}"\nexit 0\n',
+        encoding="utf-8",
+    )
+    uv_stub.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k.upper() != "SM_PUBLIC_BASE_URL"}
+    env["PATH"] = f"{stub_bin}:{env['PATH']}"
+
+    res = subprocess.run(
+        ["make", "dev-api", "API_PORT=8201"],
+        cwd=target,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert out_file.read_text(encoding="utf-8") == "http://localhost:8201"
+
+    (target / ".env").write_text("SM_PUBLIC_BASE_URL=https://custom.example\n", encoding="utf-8")
+    res2 = subprocess.run(
+        ["make", "dev-api", "API_PORT=8201"],
+        cwd=target,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res2.returncode == 0, res2.stdout + res2.stderr
+    assert out_file.read_text(encoding="utf-8") == ""
