@@ -169,3 +169,88 @@ def test_rebind_updates_inferred_column_type_and_preserves_explicit_type() -> No
             (p_str_name, p_str_base),
             (child_name, child_base),
         )
+
+
+def test_shorthand_and_link_to_name_foreign_keys_bind_and_rebind() -> None:
+    """Table-only ForeignKey('parent') and link_to_name=True validate, bind, and rebind."""
+    pa_name, pb_name, child_name = "p4_sh_pa", "p4_sh_pb", "p4_sh_child"
+    pa_base = create_module_base(pa_name)
+    pb_base = create_module_base(pb_name)
+    child_base = create_module_base(child_name)
+
+    class _PaMod(ModuleBase):
+        meta = ModuleMeta(name="P4ShPa", route_prefix="/api/p4sha", view_prefix="/p4sha")
+
+    class _PbMod(ModuleBase):
+        meta = ModuleMeta(name="P4ShPb", route_prefix="/api/p4shb", view_prefix="/p4shb")
+
+    class _ChildMod(ModuleBase):
+        meta = ModuleMeta(name="P4ShChild", route_prefix="/api/p4shc", view_prefix="/p4shc")
+
+    try:
+        pa = Table(
+            "p4_sh_parent",
+            pa_base.metadata,
+            Column("id", Integer, primary_key=True),
+            Column("db_code", String(16), key="code_alias", unique=True),
+        )
+        pb = Table(
+            "p4_sh_parent",
+            pb_base.metadata,
+            Column("id", Integer, primary_key=True),
+            Column("db_code", String(32), key="code_alias", unique=True),
+        )
+        child = Table(
+            "p4_sh_child_tbl",
+            child_base.metadata,
+            Column("id", ForeignKey("p4_sh_parent", name="fk_p4_sh_parent"), primary_key=True),
+            Column("ref_code", ForeignKey("p4_sh_parent.db_code", link_to_name=True)),
+        )
+        fk_short = next(iter(child.c.id.foreign_keys))
+        fk_named = next(iter(child.c.ref_code.foreign_keys))
+
+        resolve_cross_module_foreign_keys(modules=[_PaMod(), _ChildMod()])
+        assert fk_short.column is pa.c.id
+        assert fk_named.column is pa.c.code_alias
+        assert isinstance(child.c.id.type, Integer)
+        assert isinstance(child.c.ref_code.type, String)
+
+        resolve_cross_module_foreign_keys(modules=[_PbMod(), _ChildMod()])
+        assert fk_short.column is pb.c.id
+        assert fk_named.column is pb.c.code_alias
+        assert child.c.ref_code.type.length == 32
+    finally:
+        cleanup_bases((pa_name, pa_base), (pb_name, pb_base), (child_name, child_base))
+
+
+def test_multi_hop_inferred_fk_types_propagate_in_reverse_base_order() -> None:
+    """Inferred FK types propagate child -> mid -> parent regardless of base order."""
+    from simple_module_test.db._schema import _sync_create_all_with_metadata_events
+    from sqlalchemy import create_engine
+
+    p_name, m_name, c_name = "p4_hop_p", "p4_hop_m", "p4_hop_c"
+    p_base, m_base, c_base = (
+        create_module_base(p_name),
+        create_module_base(m_name),
+        create_module_base(c_name),
+    )
+    try:
+        p = Table("p4_hop_parent", p_base.metadata, Column("id", Integer, primary_key=True))
+        m = Table(
+            "p4_hop_mid",
+            m_base.metadata,
+            Column("id", ForeignKey("p4_hop_parent.id"), primary_key=True),
+        )
+        c = Table(
+            "p4_hop_child",
+            c_base.metadata,
+            Column("id", Integer, primary_key=True),
+            Column("mid_id", ForeignKey("p4_hop_mid.id")),
+        )
+        resolve_cross_module_foreign_keys((c_base, m_base, p_base))
+        assert isinstance(m.c.id.type, Integer)
+        assert isinstance(c.c.mid_id.type, Integer)
+        with create_engine("sqlite://").begin() as conn:
+            _sync_create_all_with_metadata_events(conn, [c_base, m_base, p_base], [c, m, p])
+    finally:
+        cleanup_bases((p_name, p_base), (m_name, m_base), (c_name, c_base))

@@ -208,11 +208,11 @@ def make_process_revision_directives(
         )
     """
     silence_expression_index_reflection_warnings(metadata)
-    expression_indexes: dict[str, list[Index]] = {}
+    expression_indexes: dict[tuple[str | None, str], list[Index]] = {}
     for table in metadata.tables.values():
         for index in table.indexes:
             if index_is_expression_based(index):
-                expression_indexes.setdefault(table.name, []).append(index)
+                expression_indexes.setdefault((table.schema, table.name), []).append(index)
 
     def process_revision_directives(context, revision, directives):
         dialect_name = getattr(getattr(context, "dialect", None), "name", None)
@@ -244,10 +244,10 @@ def _existing_sqlite_indexes(context) -> set[str]:
     return sqlite_index_names(connection)
 
 
-def _existing_index_names(container, op_type) -> set[str | None]:
-    """Names of every ``op_type`` index op already present anywhere under ``container``."""
+def _existing_index_names(container, op_type) -> set[tuple[str | None, str | None]]:
+    """``(schema, index_name)`` of every ``op_type`` index op already under ``container``."""
     return {
-        getattr(op, "index_name", None)
+        (getattr(op, "schema", None), getattr(op, "index_name", None))
         for op in iter_ops_recursive(container)
         if isinstance(op, op_type)
     }
@@ -260,11 +260,12 @@ def _inject_create_index_after_create_table(upgrade_ops, expression_indexes) -> 
         new_ops.append(op)
         if not isinstance(op, CreateTableOp):
             continue
-        for index in expression_indexes.get(op.table_name, []):
-            if index.name in existing_index_names:
+        for index in expression_indexes.get((op.schema, op.table_name), []):
+            key = (op.schema, index.name)
+            if key in existing_index_names:
                 continue
             new_ops.append(CreateIndexOp.from_index(index))
-            existing_index_names.add(index.name)
+            existing_index_names.add(key)
             logger.info(
                 "Re-emitting expression-based index %r on %r — autogenerate "
                 "skipped it (dialect can't reflect functional indexes).",
@@ -279,10 +280,11 @@ def _inject_drop_index_before_drop_table(downgrade_ops, expression_indexes) -> N
     new_ops: list = []
     for op in downgrade_ops.ops:
         if isinstance(op, DropTableOp):
-            for index in expression_indexes.get(op.table_name, []):
-                if index.name in existing_drop_names:
+            for index in expression_indexes.get((op.schema, op.table_name), []):
+                key = (op.schema, index.name)
+                if key in existing_drop_names:
                     continue
-                new_ops.append(DropIndexOp(index.name, table_name=op.table_name))
-                existing_drop_names.add(index.name)
+                new_ops.append(DropIndexOp(index.name, table_name=op.table_name, schema=op.schema))
+                existing_drop_names.add(key)
         new_ops.append(op)
     downgrade_ops.ops = new_ops

@@ -1124,7 +1124,7 @@ The package registers pytest fixtures via a `pytest11` entry_point — no
 
 | Fixture | What it gives you |
 |---|---|
-| `build_test_app` | Callable `(ModuleCls) -> FastAPI` — wraps a single module in a minimal FastAPI app with its routes registered. |
+| `build_test_app` | Callable `(ModuleCls, *extra_modules, register_settings=True) -> FastAPI` — wraps one or more modules in dependency order in a minimal FastAPI app with routes and settings registered (pass `register_settings=False` to skip settings). |
 | `fake_event_bus` | A `FakeEventBus` that records every `publish`/`publish_nowait` call so tests can assert emitted events. |
 | `settings` | In-memory-SQLite `Settings` (`multi_tenant=True`) for the test app. |
 | `db_state` / `engine` / `db_session` | Fresh in-memory `DatabaseState` per test; `db_session` creates every installed module's tables and stamps `alembic_version` at head. |

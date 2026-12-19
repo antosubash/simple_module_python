@@ -55,6 +55,33 @@ def _scoped_table_names(
     return table_keys or None
 
 
+def _schema_reflection_opts(
+    target_metadata: MetaData,
+    scoped_tables: set[str] | None,
+) -> dict[str, object]:
+    """Enable schema reflection only when relevant metadata tables specify explicit schemas."""
+    relevant = (
+        (table for key, table in target_metadata.tables.items() if key in scoped_tables)
+        if scoped_tables is not None
+        else target_metadata.tables.values()
+    )
+    schemas = {table.schema for table in relevant if table.schema is not None}
+    if not schemas:
+        return {}
+    allowed_schemas = schemas | {None}
+
+    def include_name(
+        name: str | None,
+        type_: str,
+        _parent_names: dict[str, str | None],
+    ) -> bool:
+        if type_ == "schema":
+            return name in allowed_schemas
+        return True
+
+    return {"include_schemas": True, "include_name": include_name}
+
+
 def run_migrations(context) -> None:
     """Run an Alembic environment with metadata from every installed module.
 
@@ -77,6 +104,7 @@ def run_migrations(context) -> None:
         _scoped_table_names(target_label, target_metadata, modules) if target_label else None
     )
     include_object = make_include_object(target_metadata, allowed_tables=scoped_tables)
+    schema_opts = _schema_reflection_opts(target_metadata, scoped_tables)
     # Preserve expression indexes, portable Boolean defaults and SQLite warnings.
     process_revision_directives = make_process_revision_directives(target_metadata)
 
@@ -111,6 +139,7 @@ def run_migrations(context) -> None:
             include_object=include_object,
             render_item=render_item,
             process_revision_directives=process_revision_directives,
+            **schema_opts,
         )
 
         # Emit CREATE EXTENSION for what modules declare (ModuleBase.db_extensions).
@@ -137,6 +166,7 @@ def run_migrations(context) -> None:
                     include_object=include_object,
                     render_item=render_item,
                     process_revision_directives=process_revision_directives,
+                    **schema_opts,
                 )
 
                 # Extensions first, in their own committed transaction, so revisions

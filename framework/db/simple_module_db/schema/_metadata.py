@@ -113,9 +113,9 @@ def _bind_cross_module_fk(
         _parenttable, tablekey, colname = fk._resolve_col_tokens()
     else:
         tablekey = getattr(fk, _TARGET_TABLEKEY_ATTR, None)
-        colname = getattr(fk, _TARGET_COLNAME_ATTR, None)
-        if tablekey is None or colname is None:
+        if tablekey is None:
             return
+        colname = getattr(fk, _TARGET_COLNAME_ATTR, None)
 
     if tablekey in strict_tables:
         target_table = strict_tables[tablekey]
@@ -126,31 +126,23 @@ def _bind_cross_module_fk(
     else:
         return
 
-    if (
-        not isinstance(fk._colspec, str)
-        and fk._table_column is not None
-        and fk._table_column.table is target_table
-        and fk._table_column.name == colname
-    ):
-        return
-
-    # Validate the target column BEFORE resetting any existing binding so a failed
-    # rebind never corrupts a previously valid FK.
-    if colname not in target_table.c:
+    # Validate the target column via SQLAlchemy's own lookup semantics (handles
+    # table-only ForeignKey("parent") and link_to_name=True) BEFORE resetting any
+    # existing binding so a failed rebind never corrupts a previously valid FK.
+    try:
+        target_col = fk._link_to_col_by_colstring(table, target_table, colname)
+    except NoReferencedColumnError:
         if is_strict and target_is_strict:
-            raise NoReferencedColumnError(
-                f"Could not initialize target column for ForeignKey '{orig_colspec}' "
-                f"on table '{table.name}': table '{target_table.name}' has no column "
-                f"named '{colname}'",
-                target_table.name,
-                colname,
-            )
+            raise
         logger.warning(
             "Skipping unresolved foreign key '%s' on table '%s' (missing column on '%s')",
             orig_colspec,
             table.name,
             target_table.name,
         )
+        return
+
+    if not isinstance(fk._colspec, str) and fk._table_column is target_col:
         return
 
     if getattr(fk, _INFERRED_TYPE_ATTR, None) is None:
@@ -167,6 +159,26 @@ def _bind_cross_module_fk(
     fk._colspec = col
     fk._table_column = col
     _fk_binding_generation += 1
+
+
+def _propagate_inferred_fk_types(target_bases: Sequence[Any]) -> None:
+    """Propagate inferred FK column types across multi-hop chains regardless of base order."""
+    inferred_fks = [
+        fk
+        for base in target_bases
+        for table in base.metadata.tables.values()
+        for fk in table.foreign_keys
+        if getattr(fk, _INFERRED_TYPE_ATTR, False) and fk._table_column is not None
+    ]
+    for _ in range(len(inferred_fks)):
+        changed = False
+        for fk in inferred_fks:
+            target_type = fk._table_column.type
+            if not getattr(target_type, "_isnull", False) and fk.parent.type is not target_type:
+                fk.parent.type = target_type
+                changed = True
+        if not changed:
+            break
 
 
 def resolve_cross_module_foreign_keys(
@@ -228,6 +240,7 @@ def resolve_cross_module_foreign_keys(
                     strict_tables=table_maps[0],
                     fallback_tables=table_maps[1],
                 )
+    _propagate_inferred_fk_types(target_bases)
 
 
 def _tables_fingerprint() -> tuple[tuple[int, tuple[tuple[int, int], ...]], ...]:

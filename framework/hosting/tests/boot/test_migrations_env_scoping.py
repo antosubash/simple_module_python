@@ -208,8 +208,89 @@ def test_runner_scopes_identical_table_names_in_distinct_schemas(monkeypatch):
         assert not include_object(i_tbl, "item", "table", False, None)
         assert include_object(b_tbl.c.id, "id", "column", False, None)
         assert not include_object(i_tbl.c.id, "id", "column", False, None)
+
+        # Schema reflection is enabled and restricted to the targeted schema so
+        # Alembic sees already-created tables in that schema without false add_table.
+        kwargs = context.configure.call_args.kwargs
+        assert kwargs["include_schemas"] is True
+        include_name = kwargs["include_name"]
+        assert include_name("billing", "schema", {}) is True
+        assert include_name("inventory", "schema", {}) is False
+
+        from alembic.autogenerate import compare_metadata
+        from alembic.runtime.migration import MigrationContext
+        from sqlalchemy import create_engine, text
+
+        eng = create_engine("sqlite://")
+        with eng.begin() as conn:
+            conn.execute(text("ATTACH DATABASE ':memory:' AS billing"))
+            conn.execute(text("ATTACH DATABASE ':memory:' AS inventory"))
+            b_tbl.create(conn)
+            i_tbl.create(conn)
+            mctx = MigrationContext.configure(
+                conn,
+                opts={
+                    "target_metadata": metadata,
+                    "include_object": include_object,
+                    "include_schemas": kwargs["include_schemas"],
+                    "include_name": include_name,
+                },
+            )
+            assert compare_metadata(mctx, metadata) == []
     finally:
         for name, base in (("sc_billing", billing_base), ("sc_inventory", inventory_base)):
             base_mod._base_cache.pop(name, None)
             if base in base_mod.all_module_bases:
                 base_mod.all_module_bases.remove(base)
+
+
+def test_process_revision_directives_isolates_expression_indexes_by_schema():
+    """Expression index re-emission keys on (schema, table) and preserves DropIndexOp schema."""
+    from types import SimpleNamespace
+
+    from alembic.operations.ops import (
+        CreateIndexOp,
+        CreateTableOp,
+        DowngradeOps,
+        DropIndexOp,
+        DropTableOp,
+        UpgradeOps,
+    )
+    from simple_module_db.schema.migrations import make_process_revision_directives
+    from sqlalchemy import Index, String, func
+
+    meta = MetaData()
+    b_tbl = Table(
+        "item",
+        meta,
+        Column("id", Integer, primary_key=True),
+        Column("name", String),
+        schema="billing",
+    )
+    i_tbl = Table(
+        "item",
+        meta,
+        Column("id", Integer, primary_key=True),
+        Column("name", String),
+        schema="inventory",
+    )
+    Index("ix_inv_lower_name", func.lower(i_tbl.c.name))
+
+    hook = make_process_revision_directives(meta)
+    script = SimpleNamespace(
+        upgrade_ops=UpgradeOps([CreateTableOp.from_table(b_tbl)]),
+        downgrade_ops=DowngradeOps([DropTableOp.from_table(b_tbl)]),
+    )
+    hook(SimpleNamespace(dialect=SimpleNamespace(name="postgresql")), None, [script])
+    assert not any(isinstance(op, CreateIndexOp) for op in script.upgrade_ops.ops)
+    assert not any(isinstance(op, DropIndexOp) for op in script.downgrade_ops.ops)
+
+    inv_script = SimpleNamespace(
+        upgrade_ops=UpgradeOps([CreateTableOp.from_table(i_tbl)]),
+        downgrade_ops=DowngradeOps([DropTableOp.from_table(i_tbl)]),
+    )
+    hook(SimpleNamespace(dialect=SimpleNamespace(name="postgresql")), None, [inv_script])
+    created = [op for op in inv_script.upgrade_ops.ops if isinstance(op, CreateIndexOp)]
+    dropped = [op for op in inv_script.downgrade_ops.ops if isinstance(op, DropIndexOp)]
+    assert len(created) == 1 and created[0].schema == "inventory"
+    assert len(dropped) == 1 and dropped[0].schema == "inventory"
