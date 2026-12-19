@@ -16,18 +16,15 @@ from simple_module_core.cache._types import (
     next_local_stamp,
 )
 from simple_module_core.runtime.datetimes import Clock, aware, is_clock_overridden, utcnow
-from sqlalchemy import event, func, or_, select, text, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.dialects import postgresql, sqlite
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
-from sqlalchemy.pool import NullPool, StaticPool
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from simple_module_db.engine.leases import _is_unavailable_error
-from simple_module_db.engine.session import _sqlite_url_flags
 
 _SQLITE_NOW: Final = text("strftime('%Y-%m-%d %H:%M:%f', 'now')")
 _PG_STAMP: Final = text("CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000 AS BIGINT)")
 _SQLITE_WRITE_LOCK: Final = text("UPDATE sm_cache SET expires_at = expires_at WHERE 1 = 0")
-_INTERNAL_LISTENER_MODULES: Final = ("sqlalchemy.engine.create", "sqlalchemy.util.langhelpers")
 
 
 _DIALECT_INSERTS = {"postgresql": postgresql.insert, "sqlite": sqlite.insert}
@@ -80,6 +77,7 @@ def row_to_entry(
         stale_until=aware(row.stale_until) if row.stale_until is not None else None,
         observed_at=observed_at,
         observed_mono=observed_mono,
+        write_stamp=getattr(row, "written_at", None),
     )
 
 
@@ -115,6 +113,7 @@ async def touch_cache_row(
     *,
     sqlite_mode: bool,
     clock: Clock | None,
+    stamp_out: list[int] | None = None,
 ) -> bool:
     stmt = select(table.c.expires_at, table.c.stale_until).where(
         table.c.key == key, table.c.expires_at > now
@@ -130,16 +129,16 @@ async def touch_cache_row(
         return False
     new_expires = now + timedelta(seconds=ttl)
     new_stale = max(new_expires, aware(row.stale_until)) if row.stale_until is not None else None
+    stamp = await db_write_stamp(conn)
     upd = (
         update(table)
         .where(table.c.key == key)
-        .values(
-            expires_at=new_expires,
-            stale_until=new_stale,
-            written_at=await db_write_stamp(conn),
-        )
+        .values(expires_at=new_expires, stale_until=new_stale, written_at=stamp)
     )
-    return (await conn.execute(upd)).rowcount == 1
+    updated = (await conn.execute(upd)).rowcount == 1
+    if updated and stamp_out is not None:
+        stamp_out.append(stamp)
+    return updated
 
 
 async def increment_cache_row(
@@ -152,6 +151,7 @@ async def increment_cache_row(
     *,
     sqlite_mode: bool,
     clock: Clock | None,
+    stamp_out: list[int] | None = None,
 ) -> int | None:
     for _ in range(3):
         stamp = await db_write_stamp(conn)
@@ -164,6 +164,8 @@ async def increment_cache_row(
                 written_at=stamp,
             )
             if (await conn.execute(ins.on_conflict_do_nothing())).rowcount == 1:
+                if stamp_out is not None:
+                    stamp_out.append(stamp)
                 return amount
         stmt = select(table.c.value, table.c.expires_at).where(table.c.key == key)
         if not sqlite_mode:
@@ -189,6 +191,8 @@ async def increment_cache_row(
                     written_at=stamp,
                 )
             )
+            if stamp_out is not None:
+                stamp_out.append(stamp)
             return amount
         updated = check_counter_range(parse_counter(row.value) + amount)
         await conn.execute(
@@ -196,6 +200,8 @@ async def increment_cache_row(
             .where(table.c.key == key)
             .values(value=json.dumps(updated), written_at=stamp)
         )
+        if stamp_out is not None:
+            stamp_out.append(stamp)
         return updated
     raise CacheUnavailableError("Concurrent prune prevented cache counter increment")
 
@@ -235,63 +241,43 @@ async def cache_tx(
         raise
 
 
-def _is_in_memory_sqlite(engine: AsyncEngine) -> bool:
-    if getattr(getattr(engine, "dialect", None), "name", None) != "sqlite":
-        return False
-    url = getattr(engine, "url", None)
-    if url is None:
-        return True
-    is_file, _, _ = _sqlite_url_flags(url.render_as_string(hide_password=False))
-    return not is_file
-
-
-def _copy_dispatch_listeners(src_dispatch: Any, dst_target: Any) -> None:
-    if src_dispatch is None:
-        return
-    for ev_name in dir(src_dispatch):
-        if ev_name.startswith("_"):
-            continue
-        listeners = getattr(getattr(src_dispatch, ev_name, None), "listeners", ())
-        for fn in listeners:
-            if getattr(fn, "__module__", "") in _INTERNAL_LISTENER_MODULES:
-                continue
-            if not event.contains(dst_target, ev_name, fn):
-                event.listen(dst_target, ev_name, fn)
-
-
-def resolve_cache_engine(
-    engine: AsyncEngine, *, owns_engine: bool
-) -> tuple[AsyncEngine, bool, bool]:
-    """Isolate ``StaticPool`` engines so cache transactions never commit caller transactions."""
-    if not isinstance(getattr(engine, "pool", None), StaticPool):
-        return engine, owns_engine, False
-    if _is_in_memory_sqlite(engine):
-        isolated = create_async_engine(
-            "sqlite+aiosqlite:///:memory:", connect_args={"check_same_thread": False}
-        )
-        return isolated, True, True
-    sync_engine = getattr(engine, "sync_engine", None)
-    pool = getattr(sync_engine, "pool", None)
-    creator = getattr(pool, "_creator", None)
-    kwargs: dict[str, Any] = {"poolclass": NullPool}
-    if creator is not None:
-        kwargs["creator"] = creator
-    if sync_engine is not None and (opts := sync_engine.get_execution_options()):
-        kwargs["execution_options"] = dict(opts)
-    cloned = create_async_engine(engine.url, **kwargs)
-    if sync_engine is not None:
-        _copy_dispatch_listeners(getattr(pool, "dispatch", None), cloned.sync_engine)
-        _copy_dispatch_listeners(getattr(sync_engine, "dispatch", None), cloned.sync_engine)
-    return cloned, True, False
+async def add_cache_row(
+    conn: AsyncConnection,
+    table: Any,
+    key: str,
+    raw: str,
+    ttl: float,
+    stale_ttl: float | None,
+    now: datetime,
+) -> tuple[bool, int]:
+    stamp = await db_write_stamp(conn)
+    ins = insert_for_dialect(table, conn.dialect.name).values(
+        key=key,
+        value=raw,
+        expires_at=now + timedelta(seconds=ttl),
+        stale_until=now + timedelta(seconds=stale_ttl) if stale_ttl is not None else None,
+        written_at=stamp,
+    )
+    upsert = ins.on_conflict_do_update(
+        index_elements=[table.c.key],
+        set_={
+            "value": ins.excluded.value,
+            "expires_at": ins.excluded.expires_at,
+            "stale_until": ins.excluded.stale_until,
+            "written_at": ins.excluded.written_at,
+        },
+        where=table.c.expires_at <= now,
+    )
+    return (await conn.execute(upsert)).rowcount == 1, stamp
 
 
 __all__ = [
+    "add_cache_row",
     "alive_filter",
     "cache_tx",
     "db_write_stamp",
     "increment_cache_row",
     "insert_for_dialect",
-    "resolve_cache_engine",
     "resolve_now",
     "row_to_entry",
     "should_prune",

@@ -60,11 +60,15 @@ class _FlakyStore(MemoryCacheStore):
         self._check()
         return await super().flush_if_stale(prefix=prefix, before_stamp=before_stamp)
 
+    async def acquire_write_stamp(self) -> int:
+        self._check()
+        return await super().acquire_write_stamp()
+
 
 async def test_named_member_writes_survive_failover_key_and_compacted_flush() -> None:
     now = 100.0
     primary = _FlakyStore(fail=False)
-    secondary = MemoryCacheStore()
+    secondary = _FlakyStore(fail=False)
     fo = FailoverCacheStore([primary, secondary], backoff=5.0, clock=lambda: now)
     mgr = CacheManager({"default": fo, "primary": primary, "secondary": secondary})
 
@@ -77,11 +81,12 @@ async def test_named_member_writes_survive_failover_key_and_compacted_flush() ->
     # 2. Offline secondary compacted prefix flush, superseded by direct named-repo write.
     primary.fail = False
     now += 6.0
-    fo._down_until[1] = now + 10.0
+    secondary.fail = True
     for i in range(1005):
         await mgr.default().platform().put(f"c{i}", i, 60)
     assert fo._pending_flushes[1] == ["p:"]
     now += 11.0
+    secondary.fail = False
     await mgr.store("secondary").platform().put("fresh", "newer2", 60)
     primary.fail = True
     assert await mgr.default().platform().get("fresh") == "newer2"

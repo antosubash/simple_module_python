@@ -2,22 +2,33 @@
 
 from __future__ import annotations
 
-import json
-import math
 import time
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 from typing import Any
 
 from simple_module_core.cache._codec import check_counter_range
-from simple_module_core.cache._types import (
-    CacheDecodeError,
-    CacheUnavailableError,
-    StoredEntry,
-)
+from simple_module_core.cache._types import CacheDecodeError, CacheUnavailableError, StoredEntry
 from simple_module_core.runtime.datetimes import utcnow
 
 from simple_module_hosting.caching import _redis_scripts as _scripts
+from simple_module_hosting.caching._redis_codec import (
+    decode_envelope as _decode_envelope,
+)
+from simple_module_hosting.caching._redis_codec import (
+    decode_text as _decode_text,
+)
+from simple_module_hosting.caching._redis_codec import (
+    escape_glob as _escape_glob,
+)
+from simple_module_hosting.caching._redis_codec import (
+    ms as _ms,
+)
+from simple_module_hosting.caching._redis_codec import (
+    redis_unavailable_types as _redis_unavailable_types,
+)
+from simple_module_hosting.caching._redis_codec import (
+    ts_from_ms as _ts_from_ms,
+)
 from simple_module_hosting.locking._redis_pool import RedisClientPool
 
 _KEY_PREFIX = "sm:cache:"
@@ -25,103 +36,47 @@ _SCAN_COUNT = 200
 _MGET_CHUNK = 500
 
 
-def _ms(seconds: float) -> int:
-    return max(1, int(seconds * 1000))
-
-
-def _escape_glob(value: str) -> str:
-    out: list[str] = []
-    for ch in value:
-        if ch in "\\*?[]":
-            out.append("\\" + ch)
-        else:
-            out.append(ch)
-    return "".join(out)
-
-
-def _ts_from_ms(raw: Any, *, field: str) -> datetime:
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        raise CacheDecodeError(f"Malformed Redis cache envelope: invalid {field} timestamp")
-    if not math.isfinite(raw):
-        raise CacheDecodeError(f"Malformed Redis cache envelope: non-finite {field} timestamp")
-    try:
-        return datetime.fromtimestamp(float(raw) / 1000.0, tz=UTC)
-    except (TypeError, ValueError, OverflowError, OSError) as exc:
-        raise CacheDecodeError(f"Malformed Redis cache envelope: {exc}") from exc
-
-
-def _decode_envelope(
-    payload: bytes | str | None,
-    *,
-    observed_at: datetime | None = None,
-    observed_mono: float | None = None,
-) -> StoredEntry | None:
-    if payload is None or payload is False:
-        return None
-    if isinstance(payload, bytes):
-        try:
-            text = payload.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise CacheDecodeError(f"Malformed Redis cache envelope: {exc}") from exc
-    else:
-        text = payload
-    try:
-        doc = json.loads(text)
-    except (TypeError, ValueError) as exc:
-        raise CacheDecodeError(f"Malformed Redis cache envelope: {exc}") from exc
-    if not isinstance(doc, dict) or "v" not in doc or "e" not in doc:
-        raise CacheDecodeError("Malformed Redis cache envelope: missing required fields")
-    if not isinstance(doc["v"], str):
-        raise CacheDecodeError("Malformed Redis cache envelope: 'v' must be a string")
-    expires_at = _ts_from_ms(doc["e"], field="e")
-    stale_raw = doc.get("s")
-    stale_until = _ts_from_ms(stale_raw, field="s") if stale_raw is not None else None
-    return StoredEntry(
-        raw=doc["v"],
-        expires_at=expires_at,
-        stale_until=stale_until,
-        observed_at=observed_at,
-        observed_mono=observed_mono,
-    )
-
-
-def _decode_text(item: bytes | str) -> str:
-    return item.decode("utf-8") if isinstance(item, bytes) else item
-
-
-def _redis_unavailable_types() -> tuple[type[BaseException], ...]:
-    try:
-        from redis.exceptions import ConnectionError as RedisConnectionError
-        from redis.exceptions import TimeoutError as RedisTimeoutError
-    except ImportError:
-        return (ConnectionError, TimeoutError, OSError)
-    return (RedisConnectionError, RedisTimeoutError, ConnectionError, TimeoutError, OSError)
-
-
 class RedisCacheStore:
     """Shared cache backed by Redis JSON envelopes under ``sm:cache:``."""
 
     def __init__(self, url: str, *, factory: Any = None, key_prefix: str = _KEY_PREFIX) -> None:
         self._key_prefix = key_prefix
-        self._seq_key = f"__sm_seq__:{key_prefix}"
+        self._seq_key = f"__sm_seq_v2__:{key_prefix}"
         self._pool = RedisClientPool(url, factory=factory, socket_timeout=1.0, retry_attempts=0)
+        self._last_write: tuple[int, int] | None = None
 
     def _rkey(self, key: str) -> str:
         return f"{self._key_prefix}{key}"
+
+    def _record_parts(self, ep: Any, gen: Any, wt: Any) -> int:
+        stamp = _scripts.pack_stamp(
+            int(_decode_text(ep)), int(_decode_text(gen)), int(_decode_text(wt))
+        )
+        self._last_write = (stamp, time.monotonic_ns() // 1000)
+        return stamp
+
+    def last_write_stamp_info(self) -> tuple[int, int] | None:
+        return self._last_write
 
     async def acquire_write_stamp(self) -> int:
         """Reserve the next monotonic write stamp from Redis's shared sequence hash."""
         res = await self._call(
             lambda r: r.eval(_scripts._SEQ_NEXT, 2, self._seq_key, self._seq_key)
         )
-        gen = int(_decode_text(res[0]))
-        seq = int(_decode_text(res[1]))
-        return (gen << 53) | (seq & ((1 << 53) - 1))
+        return self._record_parts(res[0], res[1], res[2])
 
     def backoff_write_stamp(self, last_stamp: int | None, elapsed_us: int) -> int | None:
-        """Keep the last Redis cutoff intact so backoff never overtakes concurrent writers."""
+        """Advance past the last observed Redis write without overtaking newer writes."""
         del elapsed_us
-        return last_stamp
+        return None if last_stamp is None else _scripts.next_backoff_stamp(last_stamp)
+
+    @staticmethod
+    def is_stamp_after_or_equal(entry_stamp: int | None, watermark: int) -> bool:
+        if entry_stamp is None:
+            return False
+        e_ep, e_g, e_s = _scripts.unpack_stamp(entry_stamp)
+        w_ep, w_g, w_s = _scripts.unpack_stamp(watermark)
+        return e_ep == w_ep and (e_g, e_s) >= (w_g, w_s)
 
     async def _call(self, fn: Any) -> Any:
         try:
@@ -140,11 +95,13 @@ class RedisCacheStore:
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> None:
         stale_ms = _ms(stale_ttl) if stale_ttl is not None else 0
-        await self._call(
+        res = await self._call(
             lambda r: r.eval(
                 _scripts._PUT, 2, self._rkey(key), self._seq_key, raw, _ms(ttl), stale_ms
             )
         )
+        if isinstance(res, (list, tuple)) and len(res) >= 4:
+            self._record_parts(res[1], res[2], res[3])
 
     async def add_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
@@ -155,7 +112,10 @@ class RedisCacheStore:
                 _scripts._ADD, 2, self._rkey(key), self._seq_key, raw, _ms(ttl), stale_ms
             )
         )
-        return bool(int(res))
+        ok = bool(int(res[0] if isinstance(res, (list, tuple)) else res))
+        if ok and isinstance(res, (list, tuple)) and len(res) >= 4:
+            self._record_parts(res[1], res[2], res[3])
+        return ok
 
     async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
         if not keys:
@@ -178,13 +138,15 @@ class RedisCacheStore:
             return
         ttl_ms = _ms(ttl)
 
-        async def _op(r: Any) -> None:
+        async def _op(r: Any) -> Any:
             pipe = r.pipeline(transaction=True)
             for key, raw in items.items():
                 pipe.eval(_scripts._PUT, 2, self._rkey(key), self._seq_key, raw, ttl_ms, 0)
-            await pipe.execute()
+            return await pipe.execute()
 
-        await self._call(_op)
+        results = await self._call(_op)
+        if results and isinstance(results[-1], (list, tuple)) and len(results[-1]) >= 4:
+            self._record_parts(results[-1][1], results[-1][2], results[-1][3])
 
     async def pull_entry(self, key: str) -> StoredEntry | None:
         res = await self._call(lambda r: r.eval(_scripts._PULL, 1, self._rkey(key)))
@@ -199,7 +161,10 @@ class RedisCacheStore:
         res = await self._call(
             lambda r: r.eval(_scripts._TOUCH, 2, self._rkey(key), self._seq_key, _ms(ttl))
         )
-        return bool(int(res))
+        ok = bool(int(res[0] if isinstance(res, (list, tuple)) else res))
+        if ok and isinstance(res, (list, tuple)) and len(res) >= 4:
+            self._record_parts(res[1], res[2], res[3])
+        return ok
 
     async def _run_increment(self, key: str, amount: int, ttl_ms: int) -> int | None:
         check_counter_range(amount)
@@ -213,6 +178,8 @@ class RedisCacheStore:
             raise CacheDecodeError("Cached counter must be a JSON integer")
         if status == "ERR_OVERFLOW":
             raise OverflowError("Cache counter value exceeds exact 53-bit signed range")
+        if len(res) >= 5:
+            self._record_parts(res[2], res[3], res[4])
         return int(_decode_text(res[1]))
 
     async def increment(self, key: str, amount: int = 1) -> int | None:
@@ -227,20 +194,23 @@ class RedisCacheStore:
         entry = await self.pull_entry(key)
         return entry is not None and entry.is_alive(entry.effective_now(utcnow()))
 
+    def _prefix_pattern(self, prefix: str | None) -> str:
+        if prefix is None:
+            return f"{self._key_prefix}*"
+        return f"{self._key_prefix}{_escape_glob(prefix)}*"
+
     async def forget_if_stale(self, key: str, before_stamp: int) -> bool:
-        cut_gen, cut_seq = before_stamp >> 53, before_stamp & ((1 << 53) - 1)
+        cut_ep, cut_gen, cut_seq = _scripts.unpack_stamp(before_stamp)
         res = await self._call(
-            lambda r: r.eval(_scripts._FORGET_BEFORE, 1, self._rkey(key), cut_gen, cut_seq)
+            lambda r: r.eval(
+                _scripts._FORGET_BEFORE, 1, self._rkey(key), str(cut_ep), cut_gen, cut_seq
+            )
         )
         return bool(int(res))
 
     async def flush_if_stale(self, *, prefix: str | None = None, before_stamp: int) -> int:
-        pattern = (
-            f"{self._key_prefix}*"
-            if prefix is None
-            else f"{self._key_prefix}{_escape_glob(prefix)}*"
-        )
-        cut_gen, cut_seq = before_stamp >> 53, before_stamp & ((1 << 53) - 1)
+        pattern = self._prefix_pattern(prefix)
+        cut_ep, cut_gen, cut_seq = _scripts.unpack_stamp(before_stamp)
 
         async def _op(r: Any) -> int:
             deleted = 0
@@ -249,7 +219,9 @@ class RedisCacheStore:
                 cursor, batch = await r.scan(cursor=cursor, match=pattern, count=_SCAN_COUNT)
                 for raw_key in batch:
                     deleted += int(
-                        await r.eval(_scripts._FORGET_BEFORE, 1, raw_key, cut_gen, cut_seq)
+                        await r.eval(
+                            _scripts._FORGET_BEFORE, 1, raw_key, str(cut_ep), cut_gen, cut_seq
+                        )
                     )
                 if int(cursor) == 0:
                     break
@@ -258,11 +230,7 @@ class RedisCacheStore:
         return int(await self._call(_op))
 
     async def flush(self, *, prefix: str | None = None) -> int:
-        pattern = (
-            f"{self._key_prefix}*"
-            if prefix is None
-            else f"{self._key_prefix}{_escape_glob(prefix)}*"
-        )
+        pattern = self._prefix_pattern(prefix)
 
         async def _op(r: Any) -> int:
             deleted = 0

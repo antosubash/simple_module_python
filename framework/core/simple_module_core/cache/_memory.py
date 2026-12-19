@@ -76,10 +76,11 @@ class MemoryCacheStore:
         expires_at = now + timedelta(seconds=ttl)
         stale_until = now + timedelta(seconds=stale_ttl) if stale_ttl is not None else None
         with self._lock:
+            stamp = self._next_stamp_locked()
             self._entries[key] = StoredEntry(
-                raw=raw, expires_at=expires_at, stale_until=stale_until
+                raw=raw, expires_at=expires_at, stale_until=stale_until, write_stamp=stamp
             )
-            self._stamps[key] = self._next_stamp_locked()
+            self._stamps[key] = stamp
 
     async def add_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
@@ -92,10 +93,11 @@ class MemoryCacheStore:
                 return False
             expires_at = now + timedelta(seconds=ttl)
             stale_until = now + timedelta(seconds=stale_ttl) if stale_ttl is not None else None
+            stamp = self._next_stamp_locked()
             self._entries[key] = StoredEntry(
-                raw=raw, expires_at=expires_at, stale_until=stale_until
+                raw=raw, expires_at=expires_at, stale_until=stale_until, write_stamp=stamp
             )
-            self._stamps[key] = self._next_stamp_locked()
+            self._stamps[key] = stamp
             return True
 
     async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
@@ -122,7 +124,7 @@ class MemoryCacheStore:
         with self._lock:
             stamp = self._next_stamp_locked()
             for key, raw in items.items():
-                self._entries[key] = StoredEntry(raw=raw, expires_at=expires_at)
+                self._entries[key] = StoredEntry(raw=raw, expires_at=expires_at, write_stamp=stamp)
                 self._stamps[key] = stamp
 
     async def pull_entry(self, key: str) -> StoredEntry | None:
@@ -149,10 +151,11 @@ class MemoryCacheStore:
             new_stale = entry.stale_until
             if new_stale is not None and new_stale < new_expires:
                 new_stale = new_expires
+            stamp = self._next_stamp_locked()
             self._entries[key] = StoredEntry(
-                raw=entry.raw, expires_at=new_expires, stale_until=new_stale
+                raw=entry.raw, expires_at=new_expires, stale_until=new_stale, write_stamp=stamp
             )
-            self._stamps[key] = self._next_stamp_locked()
+            self._stamps[key] = stamp
             return True
 
     async def increment(self, key: str, amount: int = 1) -> int | None:
@@ -167,8 +170,9 @@ class MemoryCacheStore:
                     self._stamps.pop(key, None)
                 return None
             updated = check_counter_range(parse_counter(entry.raw) + amount)
-            self._entries[key] = replace(entry, raw=json.dumps(updated))
-            self._stamps[key] = self._next_stamp_locked()
+            stamp = self._next_stamp_locked()
+            self._entries[key] = replace(entry, raw=json.dumps(updated), write_stamp=stamp)
+            self._stamps[key] = stamp
             return updated
 
     async def increment_or_add(self, key: str, amount: int = 1, *, ttl: float) -> int:
@@ -179,12 +183,16 @@ class MemoryCacheStore:
             entry = self._entries.get(key)
             if entry is None or not entry.is_fresh(now):
                 expires_at = now + timedelta(seconds=ttl)
-                self._entries[key] = StoredEntry(raw=json.dumps(amount), expires_at=expires_at)
-                self._stamps[key] = self._next_stamp_locked()
+                stamp = self._next_stamp_locked()
+                self._entries[key] = StoredEntry(
+                    raw=json.dumps(amount), expires_at=expires_at, write_stamp=stamp
+                )
+                self._stamps[key] = stamp
                 return amount
             updated = check_counter_range(parse_counter(entry.raw) + amount)
-            self._entries[key] = replace(entry, raw=json.dumps(updated))
-            self._stamps[key] = self._next_stamp_locked()
+            stamp = self._next_stamp_locked()
+            self._entries[key] = replace(entry, raw=json.dumps(updated), write_stamp=stamp)
+            self._stamps[key] = stamp
             return updated
 
     async def forget(self, key: str) -> bool:

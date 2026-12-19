@@ -43,21 +43,32 @@ class _FakeRedis:
     def __init__(self, *, time_offset_ms: int = 0) -> None:
         self.data: dict[str, str | bytes] = {}
         self.seqs: dict[str, int] = {}
-        self.seq_gens: dict[str, int] = {}
+        self.seq_state: dict[str, tuple[str, int]] = {}
         self.calls: list[tuple[str, ...]] = []
         self.fail: Exception | None = None
         self.time_offset_ms = time_offset_ms
+        self._ep_nonce = 0
 
     def _check(self) -> None:
         if self.fail is not None:
             raise self.fail
 
-    def _next_gen_wt(self, key: str, now_ms: int) -> tuple[str, str]:
-        if key not in self.seq_gens:
-            self.seq_gens[key] = now_ms * 1000
+    def _next_gen_wt(self, key: str, now_ms: int) -> tuple[str, str, str]:
+        from simple_module_hosting.caching._redis_scripts import _MAX_SEQ
+
+        if key not in self.seq_state:
+            self._ep_nonce += 1
+            ep = str(now_ms * 1000 + self._ep_nonce)
+            self.seq_state[key] = (ep, 0)
             self.seqs.setdefault(key, 0)
-        self.seqs[key] = self.seqs.get(key, 0) + 1
-        return str(self.seq_gens[key]), str(self.seqs[key])
+        ep, gen = self.seq_state[key]
+        s_num = self.seqs.get(key, 0) + 1
+        if s_num > _MAX_SEQ:
+            gen += 1
+            s_num = 1
+            self.seq_state[key] = (ep, gen)
+        self.seqs[key] = s_num
+        return ep, str(gen), str(s_num)
 
     async def eval(self, script: str, numkeys: int, *args):
         self._check()
@@ -65,7 +76,7 @@ class _FakeRedis:
         argv = args[numkeys:]
         now_ms = int(datetime.now(UTC).timestamp() * 1000) + self.time_offset_ms
         self.calls.append((keys[0], str(numkeys)))
-        if "return {g, wt}" in script:
+        if "return {ep, g_str, wt}" in script:
             return list(self._next_gen_wt(keys[1], now_ms))
         if "redis.call('MGET'" in script:
             return [now_ms, [self.data.get(k) for k in keys]]
@@ -78,9 +89,10 @@ class _FakeRedis:
                 return 0
             doc = json.loads(raw)
             if doc.get("wt") is not None:
-                cg, cs = int(argv[0]), int(argv[1])
-                dg = int(doc.get("g") or 0)
-                ds = int(doc["wt"])
+                if not doc.get("ep") or str(doc["ep"]) != str(argv[0]):
+                    return 0
+                cg, cs = int(argv[1]), int(argv[2])
+                dg, ds = int(doc.get("g") or 0), int(doc["wt"])
                 if dg > cg or (dg == cg and ds >= cs):
                     return 0
             self.data.pop(key, None)
@@ -94,28 +106,34 @@ class _FakeRedis:
             amount = int(argv[0])
             if abs(amount) > MAX_SAFE_COUNTER:
                 return [b"ERR_OVERFLOW"]
-            g, wt = self._next_gen_wt(keys[1], now_ms)
+            ep, g, wt = self._next_gen_wt(keys[1], now_ms)
             if raw is not None:
                 doc = json.loads(raw)
                 cur = int(doc["v"])
                 if abs(cur) > MAX_SAFE_COUNTER or abs(cur + amount) > MAX_SAFE_COUNTER:
                     return [b"ERR_OVERFLOW"]
                 doc["v"] = str(cur + amount)
-                doc["g"] = g
-                doc["wt"] = wt
+                doc["ep"], doc["g"], doc["wt"] = ep, g, wt
                 self.data[key] = json.dumps(doc)
-                return [b"OK", doc["v"].encode()]
+                return [b"OK", doc["v"].encode(), ep.encode(), g.encode(), wt.encode()]
             self.data[key] = json.dumps(
-                {"v": str(amount), "e": now_ms + int(argv[1]), "s": None, "g": g, "wt": wt}
+                {
+                    "v": str(amount),
+                    "e": now_ms + int(argv[1]),
+                    "s": None,
+                    "ep": ep,
+                    "g": g,
+                    "wt": wt,
+                }
             )
-            return [b"OK", str(amount).encode()]
+            return [b"OK", str(amount).encode(), ep.encode(), g.encode(), wt.encode()]
         if "cjson.encode({v = ARGV[1]" in script:
-            g, wt = self._next_gen_wt(keys[1], now_ms)
+            ep, g, wt = self._next_gen_wt(keys[1], now_ms)
             self.data[key] = json.dumps(
-                {"v": argv[0], "e": now_ms + int(argv[1]), "s": None, "g": g, "wt": wt}
+                {"v": argv[0], "e": now_ms + int(argv[1]), "s": None, "ep": ep, "g": g, "wt": wt}
             )
-            return 1
-        return 1
+            return [1, ep, g, wt]
+        return [1]
 
     async def scan(self, cursor=0, match="*", count=200):
         self._check()
@@ -258,19 +276,18 @@ async def test_redis_sequence_eviction_preserves_newer_and_removes_older() -> No
     cutoff_gen1 = await store.acquire_write_stamp()
 
     # Evict the sequence hash (e.g. Redis allkeys-* maxmemory policy); sequence resets to wt="1".
-    fake.seq_gens.pop(store._seq_key, None)
+    fake.seq_state.pop(store._seq_key, None)
     fake.seqs.pop(store._seq_key, None)
     fake.time_offset_ms += 5
     await store.put_entry("t:1:k", '"gen2-newer"', ttl=60)
 
-    # Gen1 cutoff must NOT evict the post-eviction gen2 write even though gen2 wt=="1" < cutoff seq.
+    # Gen1 cutoff fails closed across epoch loss and preserves gen2 write even with wt=="1".
     assert await store.forget_if_stale("t:1:k", cutoff_gen1) is False
     assert (await store.get_entry("t:1:k")).raw == '"gen2-newer"'  # type: ignore[union-attr]
 
-    # Gen2 cutoff removes older gen1 entry while preserving writes after cutoff_gen2.
+    # Gen2 cutoff removes older gen2 writes while preserving newer and other-epoch keys.
     cutoff_gen2 = await store.acquire_write_stamp()
     await store.put_entry("t:1:after", '"gen2-after"', ttl=60)
-    assert await store.flush_if_stale(prefix="t:1:", before_stamp=cutoff_gen2) == 2
-    assert await store.get_entry("t:1:old") is None
+    assert await store.flush_if_stale(prefix="t:1:", before_stamp=cutoff_gen2) == 1
     assert await store.get_entry("t:1:k") is None
     assert (await store.get_entry("t:1:after")).raw == '"gen2-after"'  # type: ignore[union-attr]

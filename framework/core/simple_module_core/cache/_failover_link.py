@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 from simple_module_core.cache._coord import InvalidationTracker
 from simple_module_core.cache._failover_replay import _MAX_PENDING_KEYS, compact_stale_keys_locked
-from simple_module_core.cache._types import CacheStore, StoredEntry
+from simple_module_core.cache._types import CacheStore, CacheUnavailableError, StoredEntry
 
 logger = logging.getLogger(__name__)
 
@@ -126,48 +126,38 @@ def _backoff_stamp(owner: Any, idx: int, store: Any, mono_us: int) -> int | None
     return None
 
 
-async def _sample_stamp(
-    owner: Any,
-    idx: int,
-    store: Any,
-    mono_us: int,
-    transient_errors: tuple[type[BaseException], ...],
-    *,
-    record_failure: bool = True,
-) -> int | None:
-    fn = getattr(store, "acquire_write_stamp", None)
-    if not callable(fn):
-        return None
-    try:
-        stamp = int(await fn())
-    except transient_errors as exc:
-        if record_failure:
-            owner._record_failure(idx, store, exc)
-        return _backoff_stamp(owner, idx, store, mono_us)
-    owner._last_stamps[idx] = stamp
-    owner._last_stamp_mono[idx] = mono_us
-    return stamp
+def sync_member_stamp(owner: Any, idx: int, store: Any) -> None:
+    """Capture the post-mutation authoritative write stamp and post-completion time."""
+    info = getattr(store, "last_write_stamp_info", None)
+    if callable(info) and (pair := info()) is not None:
+        owner._last_stamps[idx], owner._last_stamp_mono[idx] = pair
 
 
 async def reserve_store_stamps(
-    owner: Any, skip_idx: int, transient_errors: tuple[type[BaseException], ...]
-) -> dict[int, int | None]:
-    now = owner._clock()
-    mono_us = time.monotonic_ns() // 1000
+    owner: Any, skip_idx: int, transient_errors: tuple[type[Exception], ...]
+) -> tuple[dict[int, int | None], set[int]]:
     stamps: dict[int, int | None] = {}
+    failed: set[int] = set()
     for idx, store in enumerate(owner._stores):
         if idx == skip_idx:
-            if owner._last_stamps[idx] is None and now >= owner._down_until[idx]:
-                await _sample_stamp(
-                    owner, idx, store, mono_us, transient_errors, record_failure=False
-                )
             stamps[idx] = None
             continue
-        if now < owner._down_until[idx]:
-            stamps[idx] = _backoff_stamp(owner, idx, store, mono_us)
+        fn = getattr(store, "acquire_write_stamp", None)
+        if not callable(fn):
+            stamps[idx] = None
             continue
-        stamps[idx] = await _sample_stamp(owner, idx, store, mono_us, transient_errors)
-    return stamps
+        try:
+            stamp = int(await fn())
+        except transient_errors as exc:
+            owner._record_failure(idx, store, exc)
+            failed.add(idx)
+            stamps[idx] = _backoff_stamp(owner, idx, store, time.monotonic_ns() // 1000)
+            continue
+        post_mono = time.monotonic_ns() // 1000
+        owner._last_stamps[idx] = stamp
+        owner._last_stamp_mono[idx] = post_mono
+        stamps[idx] = stamp
+    return stamps, failed
 
 
 async def propagate_member_invalidations(
@@ -175,15 +165,15 @@ async def propagate_member_invalidations(
     skip_idx: int,
     keys: Sequence[str],
     stamps: Mapping[int, int | None],
-    transient_errors: tuple[type[BaseException], ...],
+    failed_in_call: set[int],
+    transient_errors: tuple[type[Exception], ...],
 ) -> None:
-    """Invalidate reachable siblings right away so other workers never read stale fallback."""
-    now = owner._clock()
+    """Invalidate siblings right away; enqueue remaining keys on transient errors or cancel."""
     for other_idx, other in enumerate(owner._stores):
         if other_idx == skip_idx:
             continue
         stamp = stamps.get(other_idx)
-        if now < owner._down_until[other_idx]:
+        if other_idx in failed_in_call:
             owner._mark_stale_keys(other_idx, keys, stamp=stamp, compact=False)
             continue
         forget_stale = getattr(other, "forget_if_stale", None)
@@ -193,20 +183,25 @@ async def propagate_member_invalidations(
                     if stamp is not None:
                         await forget_stale(key, stamp)
                     else:
-                        logger.warning(
-                            "Skipping unstamped invalidation on %s to protect newer writes",
-                            type(other).__name__,
-                        )
+                        owner._mark_stale_keys(other_idx, (key,), stamp=None, compact=False)
                 else:
                     await other.forget(key)
             except transient_errors as exc:
                 owner._record_failure(other_idx, other, exc)
                 owner._mark_stale_keys(other_idx, keys[pos:], stamp=stamp, compact=False)
                 break
+            except BaseException:
+                owner._mark_stale_keys(other_idx, keys[pos:], stamp=stamp, compact=False)
+                for rem_idx in range(other_idx + 1, len(owner._stores)):
+                    if rem_idx != skip_idx:
+                        owner._mark_stale_keys(
+                            rem_idx, keys, stamp=stamps.get(rem_idx), compact=False
+                        )
+                raise
 
 
 async def bound_member_overflow(
-    owner: Any, skip_idx: int, transient_errors: tuple[type[BaseException], ...]
+    owner: Any, skip_idx: int, transient_errors: tuple[type[Exception], ...]
 ) -> None:
     now = owner._clock()
     for idx, store in enumerate(owner._stores):
@@ -218,10 +213,52 @@ async def bound_member_overflow(
                 continue
             except transient_errors as exc:
                 owner._record_failure(idx, store, exc)
+        owner._ensure_pid()
         with owner._state_lock:
             compact_stale_keys_locked(
                 owner._pending_forgets[idx], owner._pending_flushes[idx], owner._flush_cutoffs[idx]
             )
+
+
+def record_member_failure(owner: Any, idx: int, store: CacheStore, exc: Exception) -> None:
+    now = owner._clock()
+    owner._down_until[idx] = now + owner._backoff
+    if now - owner._last_warn[idx] >= owner._warn_every:
+        owner._last_warn[idx] = now
+        logger.warning(
+            "Cache store %s failed (%s); failing over",
+            type(store).__name__,
+            type(exc).__name__,
+        )
+
+
+async def broadcast_members(
+    owner: Any,
+    op: Callable[[CacheStore], Awaitable[Any]],
+    transient_errors: tuple[type[Exception], ...],
+    *,
+    on_fail: Callable[[int], None] | None = None,
+) -> list[Any]:
+    results: list[Any] = []
+    last_exc: Exception | None = None
+    for idx, store in enumerate(owner._stores):
+        try:
+            results.append(await op(store))
+        except transient_errors as exc:
+            last_exc = exc
+            owner._record_failure(idx, store, exc)
+            if on_fail is not None:
+                on_fail(idx)
+        except BaseException:
+            if on_fail is not None:
+                for rem_idx in range(idx, len(owner._stores)):
+                    on_fail(rem_idx)
+            raise
+    if not results and last_exc is not None:
+        raise CacheUnavailableError(f"All cache failover stores unavailable: {last_exc}") from (
+            last_exc
+        )
+    return results
 
 
 async def close_stores(stores: Sequence[CacheStore]) -> None:
@@ -239,8 +276,11 @@ async def close_stores(stores: Sequence[CacheStore]) -> None:
 __all__ = [
     "FailoverMemberStore",
     "bound_member_overflow",
+    "broadcast_members",
     "build_store_links",
     "close_stores",
     "propagate_member_invalidations",
+    "record_member_failure",
     "reserve_store_stamps",
+    "sync_member_stamp",
 ]

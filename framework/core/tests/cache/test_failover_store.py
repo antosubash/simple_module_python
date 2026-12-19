@@ -77,6 +77,10 @@ class _FlakyStore(MemoryCacheStore):
         self._check()
         return await super().prune()
 
+    async def acquire_write_stamp(self) -> int:
+        self._check()
+        return await super().acquire_write_stamp()
+
 
 async def test_failover_store_backs_off_warns_once_and_recovers(caplog) -> None:
     now = 100.0

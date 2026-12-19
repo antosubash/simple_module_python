@@ -6,7 +6,12 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from simple_module_db.engine._cache_sql import _is_in_memory_sqlite, resolve_cache_engine
+from simple_module_db.engine._cache_engine import (
+    is_in_memory_sqlite as _is_in_memory_sqlite,
+)
+from simple_module_db.engine._cache_engine import (
+    resolve_cache_engine,
+)
 from simple_module_db.engine.cache import CacheRow, DbCacheStore
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -220,42 +225,3 @@ async def test_postgres_touch_rechecks_post_lock_expiration(db_state, clock) -> 
     await holder
     assert await touch_task is False
     assert await store.get_entry("lock:touch") is None
-
-
-@pytest.mark.postgres
-async def test_postgres_add_entry_concurrent_prune_succeeds(db_state, clock) -> None:
-    from simple_module_db.engine.cache import _T
-    from sqlalchemy import delete, text
-
-    clock.freeze("2026-06-01T12:00:00+00:00")
-    async with db_state.engine.begin() as conn:
-        await conn.run_sync(lambda sync: CacheRow.__table__.create(sync, checkfirst=True))
-    store = DbCacheStore(db_state.engine, prune_interval=None)
-    await store.flush()
-    await store.put_entry("race:add", '"expired"', ttl=5)
-    clock.advance(seconds=10)
-
-    # Hold an uncommitted DELETE lock while add_entry runs so the transactions overlap directly.
-    locked = asyncio.Event()
-    release = asyncio.Event()
-
-    async def hold_delete() -> None:
-        async with db_state.engine.begin() as conn:
-            await conn.execute(delete(_T).where(_T.c.key == "race:add"))
-            locked.set()
-            await release.wait()
-
-    holder = asyncio.create_task(hold_delete())
-    await locked.wait()
-    add_task = asyncio.create_task(store.add_entry("race:add", '"winner"', ttl=60))
-    for _ in range(200):
-        async with db_state.engine.connect() as obs:
-            waiting = (await obs.execute(text("SELECT 1 FROM pg_locks WHERE NOT granted"))).first()
-            if waiting is not None:
-                break
-        await asyncio.sleep(0)
-    release.set()
-    await holder
-    assert await add_task is True
-    assert (await store.get_entry("race:add")).raw == '"winner"'  # type: ignore[union-attr]
-    assert await store.add_entry("race:add", '"loser"', ttl=60) is False

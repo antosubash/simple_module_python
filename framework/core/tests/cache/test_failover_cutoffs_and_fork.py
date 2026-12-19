@@ -51,6 +51,10 @@ class _FlakyStore(MemoryCacheStore):
             raise CacheUnavailableError("flush-boom")
         return await super().flush_if_stale(prefix=prefix, before_stamp=before_stamp)
 
+    async def acquire_write_stamp(self) -> int:
+        self._check()
+        return await super().acquire_write_stamp()
+
 
 async def test_failed_compacted_flush_replay_preserves_cutoff_for_newer_writes() -> None:
     now = 100.0
@@ -60,12 +64,11 @@ async def test_failed_compacted_flush_replay_preserves_cutoff_for_newer_writes()
     mgr1 = CacheManager({"default": fo})
     mgr2 = CacheManager({"default": secondary})
 
-    fo._down_until[1] = now + 10.0
+    secondary.fail = True
     for i in range(1000):
         await mgr1.default().platform().put(f"k{i}", i, 60)
     # Trigger overflow compaction with preserved cutoffs when secondary fails mid-drain.
     now += 11.0
-    secondary.fail = True
     await mgr1.default().platform().put("k1000", 1000, 60)
     assert fo._pending_flushes[1] == ["p:"]
 
@@ -108,7 +111,7 @@ async def test_explicit_scoped_and_global_flush_replay_preserves_post_flush_writ
 async def test_mixed_tenant_compaction_keeps_independent_scope_cutoffs() -> None:
     now = 100.0
     primary = _FlakyStore(fail=False)
-    secondary = MemoryCacheStore()
+    secondary = _FlakyStore(fail=False)
     fo = FailoverCacheStore([primary, secondary], backoff=5.0, clock=lambda: now)
     mgr1_a = CacheManager({"default": fo}, prefix="appA")
     mgr1_b = CacheManager({"default": fo}, prefix="appB")
@@ -117,13 +120,14 @@ async def test_mixed_tenant_compaction_keeps_independent_scope_cutoffs() -> None
     await mgr1_a.for_tenant("t1").put("k1", "v1", 60)
     await mgr2_a.for_tenant("t1").put("k1", "t1-newer", 60)
 
-    # Trigger compaction exclusively via tenant t2 & appB writes while secondary is backed off.
-    fo._down_until[1] = now + 20.0
+    # Trigger compaction exclusively via tenant t2 & appB writes while secondary is unavailable.
+    secondary.fail = True
     for i in range(600):
         await mgr1_a.for_tenant("t2").put(f"b{i}", i, 60)
         await mgr1_b.for_tenant("t9").put(f"c{i}", i, 60)
 
     primary.fail = True
+    secondary.fail = False
     now += 25.0
     assert await mgr1_a.for_tenant("t1").get("k1") == "t1-newer"
 
@@ -173,7 +177,7 @@ def test_fork_during_active_failover_replay_does_not_deadlock_child() -> None:
     stamp = asyncio.run(secondary.acquire_write_stamp())
     assert fo._state_lock.acquire(timeout=1.0)
     fo._active_replays[1] = Future()
-    fo._in_flight_items[1] = ([], [("p:stale", stamp)])
+    fo._in_flight_items[1] = ([], [("p:stale", (stamp, False))])
 
     pid = os.fork()
     if pid == 0:
@@ -209,9 +213,10 @@ async def test_global_flush_then_scoped_flush_preserves_other_tenant_newer_write
     await mgr2.for_tenant("tB").put("item", "fresh-b", 60)
 
     if compacted:
-        fo._down_until[1] = now + 20.0
+        s1.fail = True
         for i in range(1001):
             await mgr1.for_tenant("tA").put(f"k{i}", i, 60)
+        s1.fail = False
     else:
         s1.fail_flush = True
         await mgr1.for_tenant("tA").flush()
@@ -239,9 +244,21 @@ async def test_backoff_key_and_scoped_invalidations_preserve_independent_writes(
         mgr1 = CacheManager({"default": fo}, prefix="app")
         mgr2 = CacheManager({"default": sec}, prefix="app")
 
-        fo._down_until[1] = now + 10.0
+        orig_acq = sec.acquire_write_stamp
+        orig_forget = sec.forget
+        orig_flush = sec.flush
+
+        async def _down(*_a, **_kw):
+            raise CacheUnavailableError("sec down")
+
+        sec.acquire_write_stamp = _down  # type: ignore[method-assign]
+        sec.forget = _down  # type: ignore[method-assign]
+        sec.flush = _down  # type: ignore[method-assign]
         await mgr1.platform().forget("k1")
         await mgr1.for_tenant("t1").flush()
+        sec.acquire_write_stamp = orig_acq  # type: ignore[method-assign]
+        sec.forget = orig_forget  # type: ignore[method-assign]
+        sec.flush = orig_flush  # type: ignore[method-assign]
 
         await mgr2.platform().put("k1", "fresh-k1", 60)
         await mgr2.for_tenant("t1").put("item", "fresh-t1", 60)

@@ -7,13 +7,30 @@ local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 """
 
-_GEN_WT = """
-local g = redis.call('HGET', KEYS[2], 'g')
-if not g then
-  g = string.format('%.0f', tonumber(t[1]) * 1000000 + tonumber(t[2]))
-  redis.call('HSET', KEYS[2], 'g', g, 's', 0)
+_MAX_SEQ = 4503599627370494
+_SEQ_BITS = 52
+_SEQ_MASK = (1 << _SEQ_BITS) - 1
+_GEN_BITS = 32
+_GEN_MASK = (1 << _GEN_BITS) - 1
+
+_GEN_WT = f"""
+local ep = redis.call('HGET', KEYS[2], 'ep')
+local g
+if not ep then
+  ep = string.format('%.0f', tonumber(t[1]) * 1000000 + tonumber(t[2]))
+  g = 0
+  redis.call('HSET', KEYS[2], 'ep', ep, 'g', '0', 's', 0)
+else
+  g = tonumber(redis.call('HGET', KEYS[2], 'g') or '0')
 end
-local wt = string.format('%.0f', redis.call('HINCRBY', KEYS[2], 's', 1))
+local s_num = redis.call('HINCRBY', KEYS[2], 's', 1)
+if s_num > {_MAX_SEQ} then
+  g = g + 1
+  s_num = 1
+  redis.call('HSET', KEYS[2], 'g', string.format('%.0f', g), 's', 1)
+end
+local g_str = string.format('%.0f', g)
+local wt = string.format('%.0f', s_num)
 """
 
 _SEQ_NEXT = (
@@ -22,7 +39,7 @@ local t = redis.call('TIME')
 """
     + _GEN_WT
     + """
-return {g, wt}
+return {ep, g_str, wt}
 """
 )
 
@@ -38,9 +55,9 @@ if stale_ms and stale_ms > 0 then
   s = now + stale_ms
   if s > e then px = stale_ms end
 end
-local doc = cjson.encode({v = ARGV[1], e = e, s = s, g = g, wt = wt})
+local doc = cjson.encode({v = ARGV[1], e = e, s = s, ep = ep, g = g_str, wt = wt})
 redis.call('SET', KEYS[1], doc, 'PX', math.max(1, px))
-return 1
+return {1, ep, g_str, wt}
 """
 )
 
@@ -70,7 +87,7 @@ local existing = redis.call('GET', KEYS[1])
 if existing then
   local ok, doc = pcall(cjson.decode, existing)
   if ok and type(doc) == 'table' and tonumber(doc.e) and tonumber(doc.e) > now then
-    return 0
+    return {0}
   end
 end
 """
@@ -89,14 +106,16 @@ return {now, existing}
 
 _TOUCH = (
     _NOW_MS
-    + _GEN_WT
     + """
 local existing = redis.call('GET', KEYS[1])
-if not existing then return 0 end
+if not existing then return {0} end
 local ok, doc = pcall(cjson.decode, existing)
 if not ok or type(doc) ~= 'table' or not tonumber(doc.e) or tonumber(doc.e) <= now then
-  return 0
+  return {0}
 end
+"""
+    + _GEN_WT
+    + """
 local new_e = now + tonumber(ARGV[1])
 doc.e = new_e
 local limit = new_e
@@ -108,11 +127,12 @@ if doc.s and doc.s ~= cjson.null and tonumber(doc.s) then
   end
   if s > limit then limit = s end
 end
-doc.g = g
+doc.ep = ep
+doc.g = g_str
 doc.wt = wt
 local px = math.max(1, limit - now)
 redis.call('SET', KEYS[1], cjson.encode(doc), 'PX', px)
-return 1
+return {1, ep, g_str, wt}
 """
 )
 
@@ -121,9 +141,11 @@ local existing = redis.call('GET', KEYS[1])
 if not existing then return 0 end
 local ok, doc = pcall(cjson.decode, existing)
 if ok and type(doc) == 'table' and doc.wt ~= nil then
-  local cg, cs = tonumber(ARGV[1]), tonumber(ARGV[2])
-  local dg = tonumber(doc.g or 0)
-  local ds = tonumber(doc.wt)
+  if not doc.ep or tostring(doc.ep) ~= ARGV[1] then
+    return 0
+  end
+  local cg, cs = tonumber(ARGV[2]), tonumber(ARGV[3])
+  local dg, ds = tonumber(doc.g or 0), tonumber(doc.wt)
   if dg and ds and (dg > cg or (dg == cg and ds >= cs)) then
     return 0
   end
@@ -157,9 +179,11 @@ if not doc then
   """
     + _GEN_WT
     + """
-  local payload = cjson.encode({v = val, e = now + ttl_ms, s = cjson.null, g = g, wt = wt})
+  local payload = cjson.encode(
+    {v = val, e = now + ttl_ms, s = cjson.null, ep = ep, g = g_str, wt = wt}
+  )
   redis.call('SET', KEYS[1], payload, 'PX', math.max(1, ttl_ms))
-  return {'OK', val}
+  return {'OK', val, ep, g_str, wt}
 end
 if type(doc.v) ~= 'string' or not string.match(doc.v, '^%-?%d+$') then
   return {'ERR_DECODE'}
@@ -176,7 +200,8 @@ local updated = string.format('%.0f', cur + amount)
     + _GEN_WT
     + """
 doc.v = updated
-doc.g = g
+doc.ep = ep
+doc.g = g_str
 doc.wt = wt
 local limit = tonumber(doc.e)
 if doc.s and doc.s ~= cjson.null and tonumber(doc.s) and tonumber(doc.s) > limit then
@@ -184,18 +209,39 @@ if doc.s and doc.s ~= cjson.null and tonumber(doc.s) and tonumber(doc.s) > limit
 end
 local px = math.max(1, limit - now)
 redis.call('SET', KEYS[1], cjson.encode(doc), 'PX', px)
-return {'OK', updated}
+return {'OK', updated, ep, g_str, wt}
 """
 )
+
+
+def pack_stamp(ep: int, gen: int, seq: int) -> int:
+    return (ep << (_SEQ_BITS + _GEN_BITS)) | ((gen & _GEN_MASK) << _SEQ_BITS) | (seq & _SEQ_MASK)
+
+
+def unpack_stamp(stamp: int) -> tuple[int, int, int]:
+    ep = stamp >> (_SEQ_BITS + _GEN_BITS)
+    gen = (stamp >> _SEQ_BITS) & _GEN_MASK
+    seq = stamp & _SEQ_MASK
+    return ep, gen, seq
+
+
+def next_backoff_stamp(stamp: int) -> int:
+    ep, gen, seq = unpack_stamp(stamp)
+    return pack_stamp(ep, gen, seq + 1) if seq < _MAX_SEQ else pack_stamp(ep, gen + 1, 1)
+
 
 __all__ = [
     "_ADD",
     "_FORGET_BEFORE",
     "_GET",
     "_INCREMENT",
+    "_MAX_SEQ",
     "_MGET",
     "_PULL",
     "_PUT",
     "_SEQ_NEXT",
     "_TOUCH",
+    "next_backoff_stamp",
+    "pack_stamp",
+    "unpack_stamp",
 ]

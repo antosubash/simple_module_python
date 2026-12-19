@@ -8,7 +8,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, runtime_checkable
 
@@ -49,6 +49,7 @@ class StoredEntry:
     stale_until: datetime | None = None
     observed_at: datetime | None = None
     observed_mono: float | None = None
+    write_stamp: int | None = field(default=None, compare=False, repr=False)
 
     def effective_now(self, fallback: datetime) -> datetime:
         """Use store observation time (+ monotonic elapsed) unless ``TestClock`` overrides."""

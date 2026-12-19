@@ -9,6 +9,15 @@ from collections.abc import Sequence
 from concurrent.futures import Future
 
 from simple_module_core.cache._coord import await_cross_loop_future
+from simple_module_core.cache._failover_quarantine import (
+    FlushSpec,
+    InFlightReplay,
+    KeySpec,
+    QuarantineState,
+    max_opt,
+    merge_flush_spec,
+    merge_key_spec,
+)
 from simple_module_core.cache._keys import scope_prefix_of
 from simple_module_core.cache._memo import invalidate_memo_keys, invalidate_memo_prefixes
 from simple_module_core.cache._types import CacheStore
@@ -16,146 +25,154 @@ from simple_module_core.cache._types import CacheStore
 logger = logging.getLogger(__name__)
 
 _MAX_PENDING_KEYS = 1000
-InFlightReplay = tuple[list[tuple[str | None, int | None]], list[tuple[str, int | None]]]
-
-
-def _merge_stamp(prev: int | None, new: int | None) -> int | None:
-    if prev is None:
-        return new
-    if new is None:
-        return prev
-    return max(prev, new)
 
 
 def _merge_flush_locked(
     pending_flushes: list[str | None],
-    flush_cutoffs: dict[str | None, int | None],
+    flush_cutoffs: dict[str | None, FlushSpec],
     prefix: str | None,
-    cutoff: int | None,
+    spec: FlushSpec,
 ) -> None:
-    was_pending = prefix in pending_flushes
-    if not was_pending:
+    if prefix not in pending_flushes:
         pending_flushes.append(prefix)
-        flush_cutoffs[prefix] = cutoff
-    else:
-        flush_cutoffs[prefix] = _merge_stamp(flush_cutoffs.get(prefix), cutoff)
+    flush_cutoffs[prefix] = merge_flush_spec(flush_cutoffs.get(prefix), spec)
 
 
 def compact_stale_keys_locked(
-    pending_forgets: dict[str, int | None],
+    pending_forgets: dict[str, KeySpec],
     pending_flushes: list[str | None],
-    flush_cutoffs: dict[str | None, int | None],
+    flush_cutoffs: dict[str | None, FlushSpec],
 ) -> None:
-    """Promote overflowing keys to per-scope prefix flushes keeping independent scope cutoffs."""
+    """Compact overflowing keys per scope: flush conservatively at min, quarantine at max."""
     if not pending_forgets:
         return
-    scope_cutoffs: dict[str, int | None] = {}
-    for key, stamp in pending_forgets.items():
+    scope_bounds: dict[str, tuple[int | None, int | None, bool]] = {}
+    for key, (stamp, need_q) in pending_forgets.items():
         scope = scope_prefix_of(key)
-        scope_cutoffs[scope] = (
-            stamp if scope not in scope_cutoffs else _merge_stamp(scope_cutoffs[scope], stamp)
-        )
+        if scope not in scope_bounds:
+            scope_bounds[scope] = (stamp, stamp, need_q or stamp is None)
+        else:
+            lo, hi, rq = scope_bounds[scope]
+            new_lo = min(lo, stamp) if lo is not None and stamp is not None else max_opt(lo, stamp)
+            scope_bounds[scope] = (new_lo, max_opt(hi, stamp), rq or need_q or stamp is None)
     pending_forgets.clear()
-    for scope in sorted(scope_cutoffs):
-        _merge_flush_locked(pending_flushes, flush_cutoffs, scope, scope_cutoffs[scope])
+    for scope in sorted(scope_bounds):
+        lo, hi, rq = scope_bounds[scope]
+        spec: FlushSpec = (lo, None, False) if (lo == hi and not rq) else (lo, hi, rq)
+        _merge_flush_locked(pending_flushes, flush_cutoffs, scope, spec)
 
 
 def mark_stale_keys(
-    pending_forgets: dict[str, int | None],
+    pending_forgets: dict[str, KeySpec],
     pending_flushes: list[str | None],
-    flush_cutoffs: dict[str | None, int | None],
+    flush_cutoffs: dict[str | None, FlushSpec],
     keys: Sequence[str],
     stamp: int | None,
     *,
     compact: bool,
 ) -> None:
+    spec: KeySpec = (stamp, stamp is None)
     for key in keys:
-        pending_forgets[key] = (
-            stamp if key not in pending_forgets else _merge_stamp(pending_forgets[key], stamp)
-        )
+        pending_forgets[key] = merge_key_spec(pending_forgets.get(key), spec)
     if compact and len(pending_forgets) > _MAX_PENDING_KEYS:
         compact_stale_keys_locked(pending_forgets, pending_flushes, flush_cutoffs)
 
 
 def mark_stale_flush(
-    pending_forgets: dict[str, int | None],
+    pending_forgets: dict[str, KeySpec],
     pending_flushes: list[str | None],
-    flush_cutoffs: dict[str | None, int | None],
+    flush_cutoffs: dict[str | None, FlushSpec],
     prefix: str | None,
     stamp: int | None,
 ) -> None:
-    if prefix is None:
-        _merge_flush_locked(pending_flushes, flush_cutoffs, None, stamp)
-        gcut = flush_cutoffs[None]
-        if gcut is not None:
-            for k in [k for k, st in pending_forgets.items() if st is not None and st <= gcut]:
-                del pending_forgets[k]
-            keep: list[str | None] = []
-            for pfx in pending_flushes:
-                pcut = flush_cutoffs.get(pfx)
-                if pfx is None or pcut is None or pcut > gcut:
-                    keep.append(pfx)
-                else:
-                    flush_cutoffs.pop(pfx, None)
-            pending_flushes[:] = keep
+    spec: FlushSpec = (stamp, None, stamp is None)
+    _merge_flush_locked(pending_flushes, flush_cutoffs, prefix, spec)
+    if prefix is not None:
         return
-    _merge_flush_locked(pending_flushes, flush_cutoffs, prefix, stamp)
+    gd, gq, gr = flush_cutoffs[None]
+    if gd is None or gq is not None or gr:
+        return
+    for k in [k for k, (st, q) in pending_forgets.items() if not q and st is not None and st <= gd]:
+        del pending_forgets[k]
+    keep: list[str | None] = []
+    for pfx in pending_flushes:
+        if pfx is None:
+            keep.append(pfx)
+            continue
+        pd, pq, pr = flush_cutoffs[pfx]
+        covered = pq is None and not pr and pd is not None and pd <= gd
+        if covered:
+            del flush_cutoffs[pfx]
+        else:
+            keep.append(pfx)
+    pending_flushes[:] = keep
 
 
 async def replay_member_queue(
+    idx: int,
     store: CacheStore,
-    flushes: list[tuple[str | None, int | None]],
-    keys: list[tuple[str, int | None]],
+    flushes: list[tuple[str | None, FlushSpec]],
+    keys: list[tuple[str, KeySpec]],
     pending_flushes: list[str | None],
-    flush_cutoffs: dict[str | None, int | None],
-    pending_forgets: dict[str, int | None],
+    flush_cutoffs: dict[str | None, FlushSpec],
+    pending_forgets: dict[str, KeySpec],
     lock: threading.Lock,
     *,
+    quarantine: QuarantineState,
     memo_targets: Sequence[object] = (),
 ) -> None:
-    """Replay queued flushes then version-checked key deletions onto *store*."""
+    """Replay queued flushes/keys safely onto *store* and quarantine unverified ranges."""
     flush_stale = getattr(store, "flush_if_stale", None)
     forget_stale = getattr(store, "forget_if_stale", None)
-    for i, (prefix, cutoff) in enumerate(flushes):
+    stamp_fn = getattr(store, "acquire_write_stamp", None)
+    recover_w: int | None = None
+
+    async def _recover_watermark() -> int | None:
+        nonlocal recover_w
+        if recover_w is None and callable(stamp_fn):
+            recover_w = int(await stamp_fn())
+        return recover_w
+
+    for i, (prefix, (d_cut, q_cut, need_w)) in enumerate(flushes):
         try:
             if callable(flush_stale):
-                if cutoff is not None:
-                    await flush_stale(prefix=prefix, before_stamp=cutoff)
-                else:
-                    logger.warning(
-                        "Skipping unstamped cache flush replay on %s to protect newer writes",
-                        type(store).__name__,
-                    )
+                if d_cut is not None:
+                    await flush_stale(prefix=prefix, before_stamp=d_cut)
+                if q_cut is not None:
+                    quarantine.mark_prefix(idx, store, prefix, q_cut)
+                if need_w:
+                    w = await _recover_watermark()
+                    if w is not None:
+                        quarantine.mark_prefix(idx, store, prefix, w)
+                    else:
+                        await store.flush(prefix=prefix)
             else:
                 await store.flush(prefix=prefix)
         except BaseException:
             with lock:
-                for pfx, cut in flushes[i:]:
-                    _merge_flush_locked(pending_flushes, flush_cutoffs, pfx, cut)
-                for k, st in keys:
-                    pending_forgets[k] = (
-                        st if k not in pending_forgets else _merge_stamp(pending_forgets[k], st)
-                    )
+                for pfx, spec in flushes[i:]:
+                    _merge_flush_locked(pending_flushes, flush_cutoffs, pfx, spec)
+                for k, kspec in keys:
+                    pending_forgets[k] = merge_key_spec(pending_forgets.get(k), kspec)
             raise
         invalidate_memo_prefixes(memo_targets, prefix)
-    for i, (key, cutoff) in enumerate(keys):
+    for i, (key, (d_cut, need_w)) in enumerate(keys):
         try:
             if callable(forget_stale):
-                if cutoff is not None:
-                    await forget_stale(key, cutoff)
-                else:
-                    logger.warning(
-                        "Skipping unstamped cache key replay on %s to protect newer writes",
-                        type(store).__name__,
-                    )
+                if d_cut is not None:
+                    await forget_stale(key, d_cut)
+                if need_w:
+                    w = await _recover_watermark()
+                    if w is not None:
+                        quarantine.mark_key(idx, store, key, w, cap=_MAX_PENDING_KEYS)
+                    else:
+                        await store.forget(key)
             else:
                 await store.forget(key)
         except BaseException:
             with lock:
-                for k, st in keys[i:]:
-                    pending_forgets[k] = (
-                        st if k not in pending_forgets else _merge_stamp(pending_forgets[k], st)
-                    )
+                for k, kspec in keys[i:]:
+                    pending_forgets[k] = merge_key_spec(pending_forgets.get(k), kspec)
             raise
         invalidate_memo_keys(memo_targets, key)
 
@@ -163,13 +180,14 @@ async def replay_member_queue(
 async def run_serialized_replay(
     store: CacheStore,
     pending_flushes: list[str | None],
-    flush_cutoffs: dict[str | None, int | None],
-    pending_forgets: dict[str, int | None],
+    flush_cutoffs: dict[str | None, FlushSpec],
+    pending_forgets: dict[str, KeySpec],
     active_replays: list[Future[None] | None],
     in_flight_items: list[InFlightReplay | None],
     idx: int,
     lock: threading.Lock,
     *,
+    quarantine: QuarantineState,
     memo_targets: Sequence[object] = (),
 ) -> None:
     """Serialize replay for member *idx* across concurrent callers and loops."""
@@ -185,11 +203,15 @@ async def run_serialized_replay(
             else:
                 owner = Future()
                 active_replays[idx] = owner
-                flushes = [(pfx, flush_cutoffs.pop(pfx, None)) for pfx in pending_flushes]
-                pending_flushes.clear()
+                flushes = [
+                    (pfx, flush_cutoffs[pfx]) for pfx in pending_flushes if pfx in flush_cutoffs
+                ]
                 keys = list(pending_forgets.items())
-                pending_forgets.clear()
+                # Publish snapshot BEFORE clearing pending structures so os.fork() cannot drop work.
                 in_flight_items[idx] = (flushes, keys)
+                pending_flushes.clear()
+                flush_cutoffs.clear()
+                pending_forgets.clear()
         if wait_fut is not None:
             await await_cross_loop_future(wait_fut)
             if not wait_fut.cancelled():
@@ -200,6 +222,7 @@ async def run_serialized_replay(
         assert owner is not None
         try:
             await replay_member_queue(
+                idx,
                 store,
                 flushes,
                 keys,
@@ -207,6 +230,7 @@ async def run_serialized_replay(
                 flush_cutoffs,
                 pending_forgets,
                 lock,
+                quarantine=quarantine,
                 memo_targets=memo_targets,
             )
         except BaseException as exc:
@@ -227,8 +251,8 @@ async def run_serialized_replay(
 
 def restore_forked_replays(
     pending_flushes: list[list[str | None]],
-    flush_cutoffs: list[dict[str | None, int | None]],
-    pending_forgets: list[dict[str, int | None]],
+    flush_cutoffs: list[dict[str | None, FlushSpec]],
+    pending_forgets: list[dict[str, KeySpec]],
     active_replays: list[Future[None] | None],
     in_flight_items: list[InFlightReplay | None],
 ) -> None:
@@ -239,17 +263,17 @@ def restore_forked_replays(
             continue
         flushes, keys = snapshot
         in_flight_items[idx] = None
-        for pfx, cut in flushes:
-            _merge_flush_locked(pending_flushes[idx], flush_cutoffs[idx], pfx, cut)
-        for k, st in keys:
-            pending_forgets[idx][k] = (
-                st if k not in pending_forgets[idx] else _merge_stamp(pending_forgets[idx][k], st)
-            )
+        for pfx, spec in flushes:
+            _merge_flush_locked(pending_flushes[idx], flush_cutoffs[idx], pfx, spec)
+        for k, kspec in keys:
+            pending_forgets[idx][k] = merge_key_spec(pending_forgets[idx].get(k), kspec)
 
 
 __all__ = [
     "_MAX_PENDING_KEYS",
+    "FlushSpec",
     "InFlightReplay",
+    "KeySpec",
     "compact_stale_keys_locked",
     "mark_stale_flush",
     "mark_stale_keys",
