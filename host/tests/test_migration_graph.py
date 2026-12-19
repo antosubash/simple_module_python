@@ -68,6 +68,7 @@ _OWNER: dict[str, str] = {
     "f733c7938fd1": "sharing",
     "a738c2e4f601": "auth",
     "d263ea727663": "leases",  # framework-owned sm_lease (#539)
+    "2d56bf03cf48": "cache",  # framework-owned sm_cache (#1458)
 }
 
 _ROOTS = {
@@ -75,6 +76,7 @@ _ROOTS = {
     "e36ab09c4a92",
     "f733c7938fd1",
     "d263ea727663",
+    "2d56bf03cf48",
     "c9d2e4f6a810",
     "a738c2e4f601",
 }
@@ -89,6 +91,7 @@ _HEADS = {
     "f733c7938fd1": "sharing",
     "a738c2e4f601": "auth",
     "d263ea727663": "leases",
+    "2d56bf03cf48": "cache",
 }
 
 # Labels written in the revision files themselves.
@@ -101,6 +104,7 @@ _DECLARED_LABELS = {
     "bb906e1a1089": "background_tasks",
     "a738c2e4f601": "auth",
     "d263ea727663": "leases",
+    "2d56bf03cf48": "cache",
     "a625f0b7c912": "users",
     "f5b1c3e8a207": "file_storage",
     "c9d2e4f6a810": "oidc",

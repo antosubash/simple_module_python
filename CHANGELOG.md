@@ -21,6 +21,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Core / DB / Hosting / CLI / Testing: unified async cache API (#1458) with fail-closed multi-tenant key scoping, typed JSON encoding (Pydantic `TypeAdapter`, no pickle), `MemoryCacheStore`, `DiscardCacheStore`, `FailoverCacheStore`, `DbCacheStore` (framework-owned `sm_cache` table; independent Alembic root migration `2d56bf03cf48`, branch `cache`), `RedisCacheStore` (lazy `redis.asyncio`, Lua atomic ops, fork/loop-safe close), `SingleFlight` stampede coalescing, `flexible()` stale-while-revalidate refreshes tracked by `CacheManager`, request-scoped `memo()` via `_MemoScope.namespaces`, `lock()` delegation to distributed leases, `InvalidationBus` bridging, `CacheDep` dependency, `SM_CACHE_STORE` / `SM_CACHE_PREFIX` / `SM_CACHE_FAILOVER_STORES` settings, opt-in `cache_prune_job()`, `smpy cache clear|prune` commands, and `FakeCache` / `fake_cache` fixture. `TenantIsolationError`, `MissingTenantError`, `TENANT_ID_PATTERN`, `DEFAULT_TENANT_ID`, `PLATFORM_TENANT_ID`, and `is_valid_tenant_id` moved to `simple_module_core.access.tenancy` (re-exported from `simple_module_db.scoping.tenancy`), and `is_clock_overridden()` was added to `simple_module_core.runtime.datetimes`.
+
 ## [0.0.54] — 2026-12-14
 
 ### Added

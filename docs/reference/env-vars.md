@@ -21,6 +21,9 @@ Users reset and verification keys are derived from it; no secret env variable is
 | `WEB_CONCURRENCY` | `2` | Uvicorn workers in shipped app images and non-reloading Python entry points. Set in the process environment. [Size the database pool per worker](/reference/deployment#sizing-the-web-process). |
 | `SM_DATABASE_URL` | `sqlite+aiosqlite:///./app.db` | Async database URL. For PostgreSQL, use `postgresql+asyncpg://user:pw@host:5432/db`. Relative SQLite paths resolve against the project root. |
 | `SM_REDIS_URL` | unset | Enables shared Redis rate limits and leases and seeds both the Celery broker and result backend. Without it the host uses in-process rate limits and database-backed leases. |
+| `SM_CACHE_STORE` | `auto` | Unified cache store: `auto`, `memory`, `database`, `redis`, `failover`, or `discard`. `auto` selects Redis when `SM_REDIS_URL` is set and `redis` is installed, else `database`, else `memory`. See [Cache API](/framework/cache). |
+| `SM_CACHE_PREFIX` | `""` | Optional prefix prepended to every key written by the unified cache API. |
+| `SM_CACHE_FAILOVER_STORES` | `()` | Ordered store list (JSON array or comma-separated) used when `SM_CACHE_STORE=failover`. |
 | `SM_IN_PROCESS_SCHEDULER` | `false` | Enables the opt-in in-process periodic scheduler inside the web lifespan. Refused in production when leases use `InProcessLeaseBackend`. See [Schedules](/framework/schedules). |
 | `SM_ENVIRONMENT` | `development` | `development` and `testing` bypass production secret checks. Any value other than `development` enables strict module discovery. |
 | `SM_DEBUG` | `false` | Enables debug mode, including tracebacks in HTTP responses. |

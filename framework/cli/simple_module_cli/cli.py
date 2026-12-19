@@ -22,6 +22,7 @@ import typer
 
 from simple_module_cli.commands._json_output import redirect_stdout_to_stderr
 from simple_module_cli.commands.add_cmd import add_module, run_add
+from simple_module_cli.commands.cache_cmd import cache_app
 from simple_module_cli.commands.dev_cmd import dev_command
 from simple_module_cli.commands.docker_cmd import docker_app
 from simple_module_cli.commands.doctor_cmd import doctor_command
@@ -88,6 +89,7 @@ app.add_typer(module_app, name="module")
 app.add_typer(openapi_app, name="openapi")
 app.add_typer(migrations_app, name="migrations")
 app.add_typer(schedule_app, name="schedule")
+app.add_typer(cache_app, name="cache")
 
 
 app.command("doctor")(doctor_command)

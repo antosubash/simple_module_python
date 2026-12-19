@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 from simple_module_core.access.resources import ResourceTypeRegistry
 from simple_module_core.access.tenancy import TenancyMode
+from simple_module_core.cache.manager import CacheManager
 from simple_module_core.eventing.invalidation import InvalidationBus
 from simple_module_core.runtime.schedule import ScheduleRegistry
 from simple_module_core.web.rate_limit import InProcessWindowStore, WindowStore
@@ -121,3 +122,6 @@ class Services:
     #: Periodic jobs from ``register_schedules`` (GH #1349). Defaulted for apps
     #: built outside ``create_app``.
     schedules: ScheduleRegistry = field(default_factory=ScheduleRegistry)
+    #: Unified async cache manager (GH #1458). Defaulted for apps built outside
+    #: ``create_app``.
+    cache: CacheManager = field(default_factory=CacheManager.in_memory)

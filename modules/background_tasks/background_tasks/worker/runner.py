@@ -50,7 +50,9 @@ def build_runner_celery(fallback_env_file: Path | None = None) -> Celery:
 
     # Imported after ``.env`` is in the environment, so nothing below can
     # resolve a setting before it is.
+    from simple_module_core.access.tenancy import DEFAULT_TENANT_ID, TenancyMode
     from simple_module_hosting import merge_host_settings
+    from simple_module_hosting.caching.builder import configure_process_cache
     from simple_module_hosting.config.installation import load_installation_id
     from simple_module_hosting.locking.leases import configure_process_leases
 
@@ -77,6 +79,15 @@ def build_runner_celery(fallback_env_file: Path | None = None) -> Celery:
     set_default_tenant(default_tenant)
     # Task bodies share the web process's leases (GH #539): same Redis or table.
     configure_process_leases(host.redis_url, database_url=host.database_url)
+    configure_process_cache(
+        store=getattr(host, "cache_store", "auto"),
+        prefix=getattr(host, "cache_prefix", ""),
+        failover_stores=getattr(host, "cache_failover_stores", ()),
+        redis_url=host.redis_url,
+        database_url=host.database_url,
+        tenancy_mode=TenancyMode.MULTI if host.multi_tenant else TenancyMode.SINGLE,
+        default_tenant_id=default_tenant or DEFAULT_TENANT_ID,
+    )
     # Hydrated from the DB like the web process, so an admin-edited setting
     # reaches the worker at boot, not only the web app.
     settings = load_runner_settings()

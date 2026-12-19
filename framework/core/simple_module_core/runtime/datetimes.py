@@ -48,6 +48,11 @@ def set_clock(clock: Clock | None) -> Token[Clock | None]:
     return _clock_override.set(clock)
 
 
+def is_clock_overridden() -> bool:
+    """Return ``True`` when a test clock override is active in this context."""
+    return _clock_override.get() is not None
+
+
 def reset_clock(token: Token[Clock | None] | None = None) -> None:
     """Restore the previous clock override (from ``token``) or clear it."""
     if token is not None:
@@ -61,4 +66,12 @@ def aware(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
-__all__ = ["Clock", "assert_clock_override_allowed", "aware", "reset_clock", "set_clock", "utcnow"]
+__all__ = [
+    "Clock",
+    "assert_clock_override_allowed",
+    "aware",
+    "is_clock_overridden",
+    "reset_clock",
+    "set_clock",
+    "utcnow",
+]

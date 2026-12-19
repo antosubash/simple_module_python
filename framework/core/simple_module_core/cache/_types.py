@@ -1,0 +1,108 @@
+"""Shared cache types, exceptions, TTL helpers, and the ``CacheStore`` protocol."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Literal, Protocol, runtime_checkable
+
+type Scope = Literal["tenant", "platform"]
+type Duration = float | int | timedelta
+
+DEFAULT_LOCK_TTL = 30.0
+DEFAULT_PRUNE_INTERVAL = 3600.0
+
+
+class CacheError(Exception):
+    """Base exception for cache failures."""
+
+
+class CacheDecodeError(CacheError):
+    """Cached JSON payload could not be decoded as the requested type."""
+
+
+class CacheUnavailableError(CacheError):
+    """Cache backend is temporarily unreachable or saturated."""
+
+
+@dataclass(frozen=True, slots=True)
+class StoredEntry:
+    """One serialized cache row with fresh expiry and optional SWR grace window."""
+
+    raw: str
+    expires_at: datetime
+    stale_until: datetime | None = None
+
+    def is_fresh(self, now: datetime) -> bool:
+        """True while the entry may be served without refresh."""
+        return self.expires_at > now
+
+    def is_stale(self, now: datetime) -> bool:
+        """True after fresh expiry while still inside the SWR grace window."""
+        return self.expires_at <= now and self.stale_until is not None and self.stale_until > now
+
+    def is_alive(self, now: datetime) -> bool:
+        """True while fresh or inside the SWR grace window."""
+        limit = self.stale_until if self.stale_until is not None else self.expires_at
+        return limit > now
+
+
+def coerce_seconds(value: Duration, *, name: str = "ttl") -> float:
+    """Validate and convert a positive finite duration to seconds."""
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a positive number or timedelta, got bool")
+    seconds = value.total_seconds() if isinstance(value, timedelta) else float(value)
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError(f"{name} must be positive and finite, got {value!r}")
+    return seconds
+
+
+@runtime_checkable
+class CacheStore(Protocol):
+    """Low-level async storage contract shared by memory, DB, Redis, and failover."""
+
+    async def get_entry(self, key: str) -> StoredEntry | None: ...
+
+    async def put_entry(
+        self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
+    ) -> None: ...
+
+    async def add_entry(
+        self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
+    ) -> bool: ...
+
+    async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]: ...
+
+    async def put_many_entries(self, items: Mapping[str, str], ttl: float) -> None: ...
+
+    async def pull_entry(self, key: str) -> StoredEntry | None: ...
+
+    async def touch(self, key: str, ttl: float) -> bool: ...
+
+    async def increment(self, key: str, amount: int = 1) -> int | None: ...
+
+    async def increment_or_add(self, key: str, amount: int = 1, *, ttl: float) -> int: ...
+
+    async def forget(self, key: str) -> bool: ...
+
+    async def flush(self, *, prefix: str | None = None) -> int: ...
+
+    async def prune(self) -> int: ...
+
+    async def aclose(self) -> None: ...
+
+
+__all__ = [
+    "DEFAULT_LOCK_TTL",
+    "DEFAULT_PRUNE_INTERVAL",
+    "CacheDecodeError",
+    "CacheError",
+    "CacheStore",
+    "CacheUnavailableError",
+    "Duration",
+    "Scope",
+    "StoredEntry",
+    "coerce_seconds",
+]

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI
 from simple_module_core.access.permissions import PermissionRegistry
+from simple_module_core.access.tenancy import DEFAULT_TENANT_ID
 from simple_module_core.web.design_packs import DesignPackRegistry
 from simple_module_core.web.feature_flags import FeatureFlagRegistry
 from simple_module_core.web.health import HealthRegistry
@@ -29,6 +30,7 @@ from simple_module_hosting.boot._process_services import configure_process_servi
 from simple_module_hosting.boot.db_options import database_options
 from simple_module_hosting.config.settings import Settings
 from simple_module_hosting.frontend.static_files import PrecompressedStaticFiles
+from simple_module_hosting.pipeline.tenancy import mode_for
 
 logger = logging.getLogger("simple_module_hosting.boot.app_builder")
 
@@ -110,7 +112,15 @@ def init_database(
     if settings.is_development:
         # Feeds the development Server-Timing header (query count per request).
         install_query_stats(db_state.engine)
-    configure_process_services(settings.redis_url, engine=db_state.engine)
+    configure_process_services(
+        settings.redis_url,
+        engine=db_state.engine,
+        cache_store=settings.cache_store,
+        cache_prefix=settings.cache_prefix,
+        cache_failover_stores=settings.cache_failover_stores,
+        tenancy_mode=mode_for(settings),
+        default_tenant_id=db_state.default_tenant_id or DEFAULT_TENANT_ID,
+    )
     # The host's own readiness signal, and the only probe-safe check in a
     # default install — module checks reach third parties and are on-demand.
     register_database_check(health_registry, db_state)

@@ -1,0 +1,125 @@
+"""Atomic Lua scripts for :class:`RedisCacheStore` using Redis server ``TIME``."""
+
+from __future__ import annotations
+
+_NOW_MS = """
+local t = redis.call('TIME')
+local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+"""
+
+_PUT = (
+    _NOW_MS
+    + """
+local ttl_ms = tonumber(ARGV[2])
+local stale_ms = tonumber(ARGV[3])
+local e = now + ttl_ms
+local s = cjson.null
+local px = ttl_ms
+if stale_ms and stale_ms > 0 then
+  s = now + stale_ms
+  if s > e then px = stale_ms end
+end
+local doc = cjson.encode({v = ARGV[1], e = e, s = s})
+redis.call('SET', KEYS[1], doc, 'PX', math.max(1, px))
+return 1
+"""
+)
+
+_ADD = (
+    _NOW_MS
+    + """
+local existing = redis.call('GET', KEYS[1])
+if existing then
+  local ok, doc = pcall(cjson.decode, existing)
+  if ok and type(doc) == 'table' and tonumber(doc.e) and tonumber(doc.e) > now then
+    return 0
+  end
+end
+local ttl_ms = tonumber(ARGV[2])
+local stale_ms = tonumber(ARGV[3])
+local e = now + ttl_ms
+local s = cjson.null
+local px = ttl_ms
+if stale_ms and stale_ms > 0 then
+  s = now + stale_ms
+  if s > e then px = stale_ms end
+end
+local doc = cjson.encode({v = ARGV[1], e = e, s = s})
+redis.call('SET', KEYS[1], doc, 'PX', math.max(1, px))
+return 1
+"""
+)
+
+_PULL = """
+local existing = redis.call('GET', KEYS[1])
+if not existing then return false end
+redis.call('DEL', KEYS[1])
+return existing
+"""
+
+_TOUCH = (
+    _NOW_MS
+    + """
+local existing = redis.call('GET', KEYS[1])
+if not existing then return 0 end
+local ok, doc = pcall(cjson.decode, existing)
+if not ok or type(doc) ~= 'table' or not tonumber(doc.e) or tonumber(doc.e) <= now then
+  return 0
+end
+local new_e = now + tonumber(ARGV[1])
+doc.e = new_e
+local limit = new_e
+if doc.s and doc.s ~= cjson.null and tonumber(doc.s) then
+  local s = tonumber(doc.s)
+  if s < new_e then
+    doc.s = new_e
+    s = new_e
+  end
+  if s > limit then limit = s end
+end
+local px = math.max(1, limit - now)
+redis.call('SET', KEYS[1], cjson.encode(doc), 'PX', px)
+return 1
+"""
+)
+
+_INCREMENT = (
+    _NOW_MS
+    + """
+local amount = tonumber(ARGV[1])
+local ttl_ms = tonumber(ARGV[2])
+local existing = redis.call('GET', KEYS[1])
+local doc = nil
+local alive = false
+if existing then
+  local ok, parsed = pcall(cjson.decode, existing)
+  if ok and type(parsed) == 'table' and tonumber(parsed.e) and tonumber(parsed.e) > now then
+    doc = parsed
+    alive = true
+  end
+end
+if not alive then
+  if not ttl_ms or ttl_ms <= 0 then
+    return {'NIL'}
+  end
+  local val = string.format('%.0f', amount)
+  local payload = cjson.encode({v = val, e = now + ttl_ms, s = cjson.null})
+  redis.call('SET', KEYS[1], payload, 'PX', math.max(1, ttl_ms))
+  return {'OK', val}
+end
+if type(doc.v) ~= 'string' or not string.match(doc.v, '^%-?%d+$') then
+  return {'ERR_DECODE'}
+end
+local updated = string.format('%.0f', tonumber(doc.v) + amount)
+doc.v = updated
+local limit = tonumber(doc.e)
+if doc.s and doc.s ~= cjson.null and tonumber(doc.s) and tonumber(doc.s) > limit then
+  limit = tonumber(doc.s)
+end
+local px = math.max(1, limit - now)
+redis.call('SET', KEYS[1], cjson.encode(doc), 'PX', px)
+return {'OK', updated}
+"""
+)
+
+__all__ = ["_ADD", "_INCREMENT", "_PULL", "_PUT", "_TOUCH"]

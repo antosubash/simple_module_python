@@ -36,6 +36,7 @@ from simple_module_core.runtime.context import sm_context
 @dataclass
 class _MemoScope:
     entries: dict[Any, Any] = field(default_factory=dict)
+    namespaces: dict[Any, dict[Any, Any]] = field(default_factory=dict)
     loop: asyncio.AbstractEventLoop | None = None
     closed: bool = False
 
@@ -66,6 +67,26 @@ def in_request_memo_scope() -> bool:
     return scope is not None and not scope.closed
 
 
+def get_memo_namespace(ns: object) -> dict[Any, Any] | None:
+    """Return a per-namespace dict inside the active request memo scope.
+
+    Returns ``None`` outside an active scope, when the scope is closed, or when
+    called from a different event loop than the one bound to the scope.
+    """
+    scope = _request_memo_scope.get()
+    if scope is None or scope.closed:
+        return None
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return None
+    if scope.loop is None:
+        scope.loop = loop
+    elif scope.loop is not loop:
+        return None
+    return scope.namespaces.setdefault(ns, {})
+
+
 @contextmanager
 def request_memo_scope() -> Generator[None]:
     """Activate a fresh per-request memoization store and close it on exit."""
@@ -76,6 +97,7 @@ def request_memo_scope() -> Generator[None]:
     finally:
         scope.closed = True
         scope.entries.clear()
+        scope.namespaces.clear()
         _request_memo_scope.reset(token)
 
 
@@ -105,6 +127,7 @@ def reset_request_memo() -> None:
     if scope is not None:
         scope.closed = True
         scope.entries.clear()
+        scope.namespaces.clear()
     _request_memo_scope.set(None)
     _in_flight_entries.set(frozenset())
 
@@ -225,6 +248,7 @@ def request_once[**P, R](
 __all__ = [
     "enter_suspend_request_memo",
     "exit_suspend_request_memo",
+    "get_memo_namespace",
     "in_request_memo_scope",
     "request_memo_scope",
     "request_once",

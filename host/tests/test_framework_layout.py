@@ -52,6 +52,7 @@ AREAS: dict[str, frozenset[str]] = {
             "runtime",
             "diagnostics",
             "migrations",
+            "cache",
         }
     ),
     "db": frozenset({"engine", "models", "scoping", "auditing", "schema", "queries"}),
@@ -68,6 +69,7 @@ AREAS: dict[str, frozenset[str]] = {
             "observability",
             "locking",
             "scheduling",
+            "caching",
         }
     ),
     "inertia": frozenset({"protocol", "rendering", "assets"}),

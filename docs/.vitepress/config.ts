@@ -136,6 +136,7 @@ export default defineConfig({
             { text: "CORS", link: "/framework/cors" },
             { text: "Deprecations", link: "/framework/deprecations" },
             { text: "Events", link: "/framework/events" },
+            { text: "Cache API", link: "/framework/cache" },
             { text: "Cache invalidation", link: "/framework/invalidation" },
             { text: "Leases & semaphores", link: "/framework/leases" },
             { text: "Schedules", link: "/framework/schedules" },

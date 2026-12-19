@@ -79,6 +79,15 @@ class BootstrapSettings(BaseSettings):
     it carries credentials and the limiter is built before the DB is read. Unset
     means per-worker in-process counters."""
 
+    cache_store: str = "auto"
+    """Cache store selector (``SM_CACHE_STORE``): ``auto``, ``memory``,
+    ``database``, ``redis``, ``failover``, or ``discard``."""
+    cache_prefix: str = ""
+    """Optional namespace prefix prepended to every cache key (``SM_CACHE_PREFIX``)."""
+    cache_failover_stores: Annotated[tuple[str, ...], NoDecode] = ()
+    """Ordered store names for ``SM_CACHE_STORE=failover`` (``SM_CACHE_FAILOVER_STORES``,
+    JSON array or comma-separated)."""
+
     in_process_scheduler: bool = False
     """Opt-in in-process periodic scheduler (``SM_IN_PROCESS_SCHEDULER``). Off by
     default; production refuses enabling it with ``InProcessLeaseBackend``."""
@@ -104,6 +113,39 @@ class BootstrapSettings(BaseSettings):
         # Preserve exact bytes for JSON arrays and programmatic sequences so
         # rotating a whitespace-bearing secret_key keeps existing links valid.
         return tuple(item for item in items if isinstance(item, str) and item.strip())
+
+    @field_validator("cache_store", mode="before")
+    @classmethod
+    def _validate_cache_store(cls, value: Any) -> str:
+        if value is None:
+            return "auto"
+        normalized = str(value).strip().lower()
+        allowed = {"auto", "memory", "database", "redis", "failover", "discard"}
+        if normalized not in allowed:
+            raise ValueError(f"SM_CACHE_STORE must be one of {sorted(allowed)}, got {value!r}")
+        return normalized
+
+    @field_validator("cache_failover_stores", mode="before")
+    @classmethod
+    def _parse_cache_failover_stores(cls, value: Any) -> tuple[str, ...]:
+        if value is None:
+            return ()
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return ()
+            if stripped.startswith("["):
+                parsed = json.loads(stripped)
+                if not isinstance(parsed, list):
+                    raise ValueError("cache_failover_stores JSON value must be a list of strings")
+                items: Any = parsed
+            else:
+                return tuple(part.strip().lower() for part in stripped.split(",") if part.strip())
+        else:
+            items = value
+        return tuple(
+            item.strip().lower() for item in items if isinstance(item, str) and item.strip()
+        )
 
     @property
     def is_development(self) -> bool:
