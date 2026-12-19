@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 
 from simple_module_core.cache._codec import check_counter_range
 from simple_module_core.cache._failover import FailoverCacheStore
+from simple_module_core.cache._failover_member import FailoverMemberStore
+from simple_module_core.cache._failover_replay import compact_stale_keys_locked
 from simple_module_core.cache._memory import MemoryCacheStore
 from simple_module_core.cache._types import MAX_SAFE_COUNTER, CacheUnavailableError
 from simple_module_core.cache.manager import CacheManager
@@ -23,6 +25,14 @@ class _FakeRedis:
         self.time_offset_ms = time_offset_ms
         self._ep_nonce = 0
 
+    def evict(self, seq_key: str | None = None) -> None:
+        if seq_key is None:
+            self.seq_state.clear()
+            self.seqs.clear()
+        else:
+            self.seq_state.pop(seq_key, None)
+            self.seqs.pop(seq_key, None)
+
     def _next_gen_wt(self, key: str, now_ms: int) -> tuple[str, str, str]:
         if key not in self.seq_state:
             self._ep_nonce += 1
@@ -38,20 +48,20 @@ class _FakeRedis:
         self.seqs[key] = s_num
         return ep, str(gen), str(s_num)
 
-    def _forget_before(self, key: str, argv: tuple[str, ...]) -> int:
+    def _forget_before(self, key: str, argv: tuple[str, ...], *, checked: bool = False):
         raw = self.data.get(key)
         if raw is None:
-            return 0
+            return [0] if checked else 0
         doc = json.loads(raw)
         if doc.get("wt") is not None:
             if not doc.get("ep") or str(doc["ep"]) != str(argv[0]):
-                return 0
+                return [-1, doc.get("ep") or ""] if checked else 0
             cg, cs = int(argv[1]), int(argv[2])
             dg, ds = int(doc.get("g") or 0), int(doc["wt"])
             if dg > cg or (dg == cg and ds >= cs):
-                return 0
+                return [0] if checked else 0
         self.data.pop(key, None)
-        return 1
+        return [1] if checked else 1
 
     def _forget_unless_allowed(self, key: str, seq_key: str, argv: tuple[str, ...]) -> int:
         raw = self.data.get(key)
@@ -89,7 +99,7 @@ class _FakeRedis:
         if "saw_cur" in script:
             return self._forget_unless_allowed(key, keys[1], argv)
         if "tonumber(doc.wt)" in script:
-            return self._forget_before(key, argv)
+            return self._forget_before(key, argv, checked="return {-1" in script)
         if "redis.call('DEL', KEYS[1])" in script:
             return [now_ms, self.data.pop(key, None) or False]
         if "local MAX_SAFE" in script:
@@ -105,16 +115,15 @@ class _FakeRedis:
                 doc["v"], doc["ep"], doc["g"], doc["wt"] = str(cur + amount), ep, g, wt
                 self.data[key] = json.dumps(doc)
                 return [b"OK", doc["v"].encode(), ep.encode(), g.encode(), wt.encode()]
-            self.data[key] = json.dumps(
-                {
-                    "v": str(amount),
-                    "e": now_ms + int(argv[1]),
-                    "s": None,
-                    "ep": ep,
-                    "g": g,
-                    "wt": wt,
-                }
-            )
+            doc = {
+                "v": str(amount),
+                "e": now_ms + int(argv[1]),
+                "s": None,
+                "ep": ep,
+                "g": g,
+                "wt": wt,
+            }
+            self.data[key] = json.dumps(doc)
             return [b"OK", str(amount).encode(), ep.encode(), g.encode(), wt.encode()]
         if "cjson.encode({v = ARGV[1]" in script:
             ep, g, wt = self._next_gen_wt(keys[1], now_ms)
@@ -179,15 +188,13 @@ async def test_redis_cold_start_epoch_eviction_and_atomic_counter_quarantine() -
 
     # Recover in epA: verify quarantine works on ep0 entries & counter resets atomically.
     fake.fail = None
-    fake.seq_state.pop(redis_prim._seq_key, None)
-    fake.seqs.pop(redis_prim._seq_key, None)
+    fake.evict(redis_prim._seq_key)
     now += 6.0
     assert await mgr1.default().platform().get("k") is None
     assert await mgr1.default().platform().increment_or_add("cnt", 1, ttl=60) == 1
 
     # Evict sequence a SECOND time (epA -> epB) and write via mgr2 FIRST before mgr1 writes!
-    fake.seq_state.pop(redis_prim._seq_key, None)
-    fake.seqs.pop(redis_prim._seq_key, None)
+    fake.evict(redis_prim._seq_key)
     await mgr2.default().platform().put("w_epB_first", "visible-epB", 60)
     assert await mgr1.default().platform().get("w_epB_first") == "visible-epB"
 
@@ -201,14 +208,10 @@ async def test_redis_cold_start_epoch_eviction_and_atomic_counter_quarantine() -
     assert await mgr1.default().platform().increment_or_add("cnt2", 1, ttl=60) == 1
 
     # Mixed-epoch compaction with regressed clock forces recovery watermark instead of numeric min!
-    from simple_module_core.cache._failover_replay import compact_stale_keys_locked
-
-    ep_a_st = st_strict
-    fake.seq_state.pop(redis_prim._seq_key, None)
-    fake.seqs.pop(redis_prim._seq_key, None)
+    fake.evict(redis_prim._seq_key)
     fake.time_offset_ms -= 10_000
     ep_b_st1 = await redis_w2.acquire_write_stamp()
-    pending_k = {"t:A:k0": (ep_a_st, False), "t:A:k1": (ep_b_st1, False)}
+    pending_k = {"t:A:k0": (st_strict, False), "t:A:k1": (ep_b_st1, False)}
     pending_f: list[str | None] = []
     cutoffs: dict[str | None, tuple[int | None, int | None, bool]] = {}
     compact_stale_keys_locked(pending_k, pending_f, cutoffs, redis_prim)
@@ -260,9 +263,37 @@ async def test_redis_first_observed_epoch_quarantines_older_redis_entries() -> N
     async def down(_key: str, *_args: object, **_kwargs: object) -> object:
         raise CacheUnavailableError("mem down")
 
-    mem.get_entry = down  # type: ignore[method-assign]
-    mem.increment_or_add = down  # type: ignore[method-assign]
-    assert await fo.get_entry("p:stale") is None
-    assert await fo.increment_or_add("p:stale", 1, ttl=60) == 1
-    assert await fo.get_entry("p:sib") is None
-    assert await fo.increment_or_add("p:sib", 1, ttl=60) == 1
+    mem.get_entry = mem.increment_or_add = down  # type: ignore[method-assign]
+    for k in ("p:stale", "p:sib"):
+        assert await fo.get_entry(k) is None and await fo.increment_or_add(k, 1, ttl=60) == 1
+
+    # 1,001 healthy sibling invalidations on Redis must NOT quarantine unrelated counters.
+    r3 = RedisCacheStore("redis://unused/0", factory=_FakeRedis)
+    fo3 = FailoverCacheStore([MemoryCacheStore(), r3])
+    await r3.increment_or_add("t:1:keep", 100, ttl=60)
+    for i in range(1001):
+        await fo3.put_entry(f"t:1:w{i}", '"v"', 60)
+    assert not fo3._quarantine._keys[1] and not fo3._quarantine._prefixes[1]
+    assert await r3.increment_or_add("t:1:keep", 1, ttl=60) == 101
+
+    # Superseded write stamp reservation retries against promoted epoch so fresh reads stay visible.
+    f4 = _FakeRedis()
+    r4 = RedisCacheStore("redis://unused/0", factory=lambda: f4)
+    fo4 = FailoverCacheStore([MemoryCacheStore(), r4])
+    await r4.acquire_write_stamp()
+    f4.evict()
+    orig_cur, orig_forget = r4._current_ep, r4.forget_if_stale_checked
+
+    async def race_cur() -> int | None:
+        f4.evict()
+        r4._current_ep = orig_cur  # type: ignore[method-assign]
+        await r4.acquire_write_stamp()
+        return await orig_cur()
+
+    async def delayed_forget(k: str, stamp: int) -> tuple[bool, bool]:
+        await r4.put_entry(k, '"3"', 60)
+        return await orig_forget(k, stamp)
+
+    r4._current_ep, r4.forget_if_stale_checked = race_cur, delayed_forget  # type: ignore[method-assign]
+    await fo4.put_entry("p:k", '"2"', 60)
+    assert (await FailoverMemberStore(r4, [fo4]).get_entry("p:k")).raw == '"3"'  # type: ignore[union-attr]

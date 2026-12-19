@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Protocol
 
+from simple_module_core.cache import _failover_quarantine as _q
 from simple_module_core.cache._coord import InvalidationTracker
 from simple_module_core.cache._types import CacheStore, StoredEntry
 
@@ -146,4 +147,28 @@ def build_store_links(
     return resolved_links, trackers, synced
 
 
-__all__ = ["FailoverMemberStore", "build_store_links"]
+def restore_forked_replays(
+    pending_flushes: list[list[str | None]],
+    flush_cutoffs: list[dict[str | None, _q.FlushSpec]],
+    pending_forgets: list[dict[str, _q.KeySpec]],
+    active_replays: list[Any],
+    in_flight_items: list[_q.InFlightReplay | None],
+    stores: Sequence[object] = (),
+) -> None:
+    """Clear inherited parent replay ownership in a forked child and restore its work."""
+    for idx, snapshot in enumerate(in_flight_items):
+        active_replays[idx] = None
+        if snapshot is None:
+            continue
+        flushes, keys = snapshot
+        in_flight_items[idx] = None
+        store = stores[idx] if idx < len(stores) else None
+        for pfx, spec in flushes:
+            if pfx not in pending_flushes[idx]:
+                pending_flushes[idx].append(pfx)
+            flush_cutoffs[idx][pfx] = _q.merge_flush_spec(flush_cutoffs[idx].get(pfx), spec, store)
+        for k, kspec in keys:
+            pending_forgets[idx][k] = _q.merge_key_spec(pending_forgets[idx].get(k), kspec, store)
+
+
+__all__ = ["FailoverMemberStore", "build_store_links", "restore_forked_replays"]

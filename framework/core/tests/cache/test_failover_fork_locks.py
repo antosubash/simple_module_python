@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import os
+import select
 import signal
 import threading
 
@@ -42,6 +43,16 @@ def _run_fork_with_held_lock(lock: threading.Lock | threading.RLock, child_fn) -
             os._exit(1)
     release.set()
     t.join(timeout=2.0)
+    if hasattr(os, "pidfd_open"):
+        pidfd = os.pidfd_open(pid)
+        try:
+            ready, _, _ = select.select([pidfd], [], [], 3.0)
+        finally:
+            os.close(pidfd)
+        if not ready:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+            pytest.fail("Forked child deadlocked holding parent lock")
     _, status = os.waitpid(pid, 0)
     assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
 
@@ -107,18 +118,20 @@ def test_fork_while_parent_holds_member_lock_and_restores_in_flight_replay() -> 
     if not hasattr(os, "fork"):
         pytest.skip("os.fork not available")
 
-    class _StampedLockedStore(MemoryCacheStore):
+    class _StampedLockedStore:
         def __init__(self) -> None:
-            super().__init__()
+            self._inner = MemoryCacheStore()
             self._state_lock = threading.Lock()
 
         def _reset_forked(self) -> None:
-            super()._reset_forked()
             self._state_lock = threading.Lock()
 
         def is_stamp_after_or_equal(self, entry_stamp: int | None, watermark: int) -> bool:
             with self._state_lock:
                 return entry_stamp is not None and entry_stamp >= watermark
+
+        def __getattr__(self, name: str):
+            return getattr(self._inner, name)
 
     member = _StampedLockedStore()
     sec = MemoryCacheStore()

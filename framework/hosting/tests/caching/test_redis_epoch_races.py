@@ -74,19 +74,20 @@ class _RaceRedis:
             self.data.pop(key, None)
             return 1
         if "tonumber(doc.wt)" in script:
+            checked = "return {-1" in script
             raw = self.data.get(key)
             if raw is None:
-                return 0
+                return [0] if checked else 0
             doc = json.loads(raw)
             if doc.get("wt") is not None:
                 if not doc.get("ep") or str(doc["ep"]) != str(argv[0]):
-                    return 0
+                    return [-1, doc.get("ep") or ""] if checked else 0
                 cg, cs = int(argv[1]), int(argv[2])
                 dg, ds = int(doc.get("g") or 0), int(doc["wt"])
                 if dg > cg or (dg == cg and ds >= cs):
-                    return 0
+                    return [0] if checked else 0
             self.data.pop(key, None)
-            return 1
+            return [1] if checked else 1
         if "local MAX_SAFE" in script:
             cur_val = int(json.loads(self.data[key])["v"]) if key in self.data else 0
             val = str(cur_val + int(argv[0]))

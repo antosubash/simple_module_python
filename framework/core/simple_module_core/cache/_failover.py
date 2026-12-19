@@ -10,6 +10,7 @@ from concurrent.futures import Future
 from typing import Any, TypeVar
 
 from simple_module_core.cache import _failover_link as _link
+from simple_module_core.cache import _failover_member as _member
 from simple_module_core.cache import _failover_quarantine as _q
 from simple_module_core.cache import _failover_replay as _replay
 from simple_module_core.cache._coord import register_fork_reset
@@ -70,7 +71,7 @@ class FailoverCacheStore:
             reset = getattr(member, "_reset_forked", None)
             if callable(reset):
                 reset()
-        _replay.restore_forked_replays(
+        _member.restore_forked_replays(
             self._pending_flushes,
             self._flush_cutoffs,
             self._pending_forgets,

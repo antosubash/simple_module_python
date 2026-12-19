@@ -113,13 +113,23 @@ async def scan_delete(call: Any, pattern: str, count: int, on_batch: Any) -> int
     return int(await call(_op))
 
 
-def decode_many_into(chunk: Sequence[str], res: Sequence[Any], out: dict[str, StoredEntry]) -> None:
-    observed_at = ts_from_ms(res[0], field="TIME")
-    observed_mono = time.monotonic()
-    for key, raw in zip(chunk, res[1], strict=True):
-        entry = decode_envelope(raw, observed_at=observed_at, observed_mono=observed_mono)
-        if entry is not None:
-            out[key] = entry
+async def fetch_many_entries(
+    call: Any, keys: Sequence[str], rkey_fn: Any, chunk_size: int
+) -> dict[str, StoredEntry]:
+    if not keys:
+        return {}
+    out: dict[str, StoredEntry] = {}
+    for idx in range(0, len(keys), chunk_size):
+        chunk = keys[idx : idx + chunk_size]
+        rkeys = [rkey_fn(k) for k in chunk]
+        res = await call(lambda r, rk=rkeys: r.eval(_scripts._MGET, len(rk), *rk))
+        observed_at = ts_from_ms(res[0], field="TIME")
+        observed_mono = time.monotonic()
+        for key, raw in zip(chunk, res[1], strict=True):
+            entry = decode_envelope(raw, observed_at=observed_at, observed_mono=observed_mono)
+            if entry is not None:
+                out[key] = entry
+    return out
 
 
 def decode_increment_status(res: Sequence[Any]) -> int | None:
@@ -131,6 +141,44 @@ def decode_increment_status(res: Sequence[Any]) -> int | None:
     if status == "ERR_OVERFLOW":
         raise OverflowError("Cache counter value exceeds exact 53-bit signed range")
     return int(decode_text(res[1]))
+
+
+def check_forget_status(res: Any, cut_ep: int, epoch_order: Mapping[int, int]) -> tuple[bool, bool]:
+    if isinstance(res, (list, tuple)):
+        code = int(res[0])
+        if code >= 0:
+            return (code > 0), False
+        raw_ep = decode_text(res[1]) if len(res) > 1 and res[1] else ""
+        if raw_ep:
+            d_rank = epoch_order.get(int(raw_ep))
+            w_rank = epoch_order.get(cut_ep)
+            if d_rank is not None and w_rank is not None and d_rank > w_rank:
+                return False, False
+        return False, True
+    return bool(int(res)), False
+
+
+async def scan_forget_checked(
+    call: Any,
+    pattern: str,
+    count: int,
+    before_stamp: int,
+    check_fn: Any,
+) -> tuple[int, bool]:
+    cut_ep, cut_gen, cut_seq = _scripts.unpack_stamp(before_stamp)
+    unresolved = False
+
+    async def _on_batch(r: Any, batch: Sequence[Any]) -> int:
+        nonlocal unresolved
+        deleted = 0
+        for k in batch:
+            res = await r.eval(_scripts._FORGET_BEFORE_CHECKED, 1, k, str(cut_ep), cut_gen, cut_seq)
+            hit, bad = check_fn(res, cut_ep)
+            deleted += int(hit)
+            unresolved = unresolved or bad
+        return deleted
+
+    return await scan_delete(call, pattern, count, _on_batch), unresolved
 
 
 def build_allowed_args(
@@ -152,14 +200,16 @@ def build_allowed_args(
 
 __all__ = [
     "build_allowed_args",
+    "check_forget_status",
     "decode_entry_at",
     "decode_envelope",
     "decode_increment_status",
-    "decode_many_into",
     "decode_text",
     "escape_glob",
+    "fetch_many_entries",
     "ms",
     "redis_unavailable_types",
     "scan_delete",
+    "scan_forget_checked",
     "ts_from_ms",
 ]

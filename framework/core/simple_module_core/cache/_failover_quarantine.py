@@ -182,24 +182,39 @@ class QuarantineState:
             return bool(checker(entry_stamp, watermark))
         return entry_stamp is not None and entry_stamp >= watermark
 
+    def _matching_watermarks_locked(self, idx: int, key: str) -> list[int]:
+        watermarks: list[int] = []
+        if (kw := self._keys[idx].get(key)) is not None:
+            watermarks.append(kw)
+        for prefix, pw in self._prefixes[idx].items():
+            if prefix is None or key.startswith(prefix):
+                watermarks.append(pw)
+        return watermarks
+
+    def _is_blocked_locked(
+        self, idx: int, store: object, key: str, entry: StoredEntry | None
+    ) -> bool:
+        if entry is None:
+            return False
+        blocked = False
+        kw = self._keys[idx].get(key)
+        if kw is not None:
+            if self._allows(store, entry.write_stamp, kw):
+                del self._keys[idx][key]
+            else:
+                blocked = True
+        for prefix, pw in self._prefixes[idx].items():
+            if (prefix is None or key.startswith(prefix)) and not self._allows(
+                store, entry.write_stamp, pw
+            ):
+                blocked = True
+        return blocked
+
     def is_blocked(self, idx: int, store: object, key: str, entry: StoredEntry | None) -> bool:
         if entry is None:
             return False
         with self._lock:
-            blocked = False
-            kw = self._keys[idx].get(key)
-            if kw is not None:
-                if self._allows(store, entry.write_stamp, kw):
-                    if self._keys[idx].get(key) == kw:
-                        del self._keys[idx][key]
-                else:
-                    blocked = True
-            for prefix, pw in self._prefixes[idx].items():
-                if (prefix is None or key.startswith(prefix)) and not self._allows(
-                    store, entry.write_stamp, pw
-                ):
-                    blocked = True
-            return blocked
+            return self._is_blocked_locked(idx, store, key, entry)
 
     def filter_entry(
         self, idx: int, store: object, key: str, entry: StoredEntry | None
@@ -209,14 +224,21 @@ class QuarantineState:
     async def filter_entry_async(
         self, idx: int, store: object, key: str, entry: StoredEntry | None
     ) -> StoredEntry | None:
-        if entry is not None and self.is_blocked(idx, store, key, entry):
-            refresh = getattr(store, "refresh_epoch_for_stamp", None)
-            if callable(refresh):
-                await refresh(entry.write_stamp)
-                if not self.is_blocked(idx, store, key, entry):
-                    return entry
+        if entry is None:
             return None
-        return entry
+        with self._lock:
+            if not self._is_blocked_locked(idx, store, key, entry):
+                return entry
+            captured = self._matching_watermarks_locked(idx, key)
+        refresh = getattr(store, "refresh_epoch_for_stamp", None)
+        if callable(refresh):
+            await refresh(entry.write_stamp)
+            with self._lock:
+                if any(not self._allows(store, entry.write_stamp, wm) for wm in captured):
+                    return None
+                if not self._is_blocked_locked(idx, store, key, entry):
+                    return entry
+        return None
 
     async def filter_many_async(
         self, idx: int, store: object, entries: dict[str, StoredEntry]
@@ -236,12 +258,7 @@ class QuarantineState:
             return
         for key in keys:
             with self._lock:
-                watermarks: list[int] = []
-                if (kw := self._keys[idx].get(key)) is not None:
-                    watermarks.append(kw)
-                for prefix, pw in self._prefixes[idx].items():
-                    if prefix is None or key.startswith(prefix):
-                        watermarks.append(pw)
+                watermarks = self._matching_watermarks_locked(idx, key)
                 if not watermarks:
                     continue
                 strict: int | None = None

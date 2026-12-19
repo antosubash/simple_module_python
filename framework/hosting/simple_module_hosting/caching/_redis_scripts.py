@@ -138,13 +138,15 @@ return {1, ep, g_str, wt}
 """
 )
 
-_FORGET_BEFORE = """
+
+def _forget_before_script(mismatch_return: str) -> str:
+    return f"""
 local existing = redis.call('GET', KEYS[1])
 if not existing then return 0 end
 local ok, doc = pcall(cjson.decode, existing)
 if ok and type(doc) == 'table' and doc.wt ~= nil then
   if not doc.ep or tostring(doc.ep) ~= ARGV[1] then
-    return 0
+    {mismatch_return}
   end
   local cg, cs = tonumber(ARGV[2]), tonumber(ARGV[3])
   local dg, ds = tonumber(doc.g or 0), tonumber(doc.wt)
@@ -155,6 +157,10 @@ end
 redis.call('DEL', KEYS[1])
 return 1
 """
+
+
+_FORGET_BEFORE = _forget_before_script("return 0")
+_FORGET_BEFORE_CHECKED = _forget_before_script("return {-1, doc.ep and tostring(doc.ep) or ''}")
 
 _FORGET_UNLESS_ALLOWED = """
 local existing = redis.call('GET', KEYS[1])

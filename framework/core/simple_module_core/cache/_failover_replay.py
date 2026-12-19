@@ -22,15 +22,15 @@ _MAX_PENDING_KEYS = 1000
 
 
 def _merge_flush_locked(
-    pending_flushes: list[str | None],
-    flush_cutoffs: dict[str | None, FlushSpec],
-    prefix: str | None,
+    pf: list[str | None],
+    fc: dict[str | None, FlushSpec],
+    pfx: str | None,
     spec: FlushSpec,
     store: object = None,
 ) -> None:
-    if prefix not in pending_flushes:
-        pending_flushes.append(prefix)
-    flush_cutoffs[prefix] = _q.merge_flush_spec(flush_cutoffs.get(prefix), spec, store)
+    if pfx not in pf:
+        pf.append(pfx)
+    fc[pfx] = _q.merge_flush_spec(fc.get(pfx), spec, store)
 
 
 def compact_stale_keys_locked(
@@ -135,10 +135,11 @@ async def replay_member_queue(
     memo_targets: Sequence[object] = (),
 ) -> None:
     """Replay queued flushes/keys safely onto *store* and quarantine unverified ranges."""
+    flush_checked = getattr(store, "flush_if_stale_checked", None)
     flush_stale = getattr(store, "flush_if_stale", None)
+    forget_checked = getattr(store, "forget_if_stale_checked", None)
     forget_stale = getattr(store, "forget_if_stale", None)
     stamp_fn = getattr(store, "acquire_write_stamp", None)
-    epoch_scoped = bool(getattr(store, "conditional_delete_epoch_scoped", False))
     recover_w: int | None = None
 
     async def _recover_watermark() -> int | None:
@@ -154,21 +155,30 @@ async def replay_member_queue(
             for k, kspec in rk:
                 pending_forgets[k] = _q.merge_key_spec(pending_forgets.get(k), kspec, store)
 
+    async def _run_stale(checked_fn: Any, plain_fn: Any, *args: Any, **kwargs: Any) -> bool:
+        if callable(checked_fn):
+            return bool((await checked_fn(*args, **kwargs))[1])
+        await plain_fn(*args, **kwargs)
+        return False
+
+    async def _mark_or_fallback(mark_fn: Any, fallback_fn: Any) -> None:
+        w = await _recover_watermark()
+        await fallback_fn() if w is None else mark_fn(w)
+
     for i, (prefix, (d_cut, q_cut, need_w)) in enumerate(flushes):
         try:
-            if callable(flush_stale):
-                if d_cut is not None:
-                    await flush_stale(prefix=prefix, before_stamp=d_cut)
-                    if epoch_scoped:
-                        quarantine.mark_prefix(idx, store, prefix, d_cut)
+            if callable(flush_checked) or callable(flush_stale):
+                if d_cut is not None and await _run_stale(
+                    flush_checked, flush_stale, prefix=prefix, before_stamp=d_cut
+                ):
+                    quarantine.mark_prefix(idx, store, prefix, d_cut)
                 if q_cut is not None:
                     quarantine.mark_prefix(idx, store, prefix, q_cut)
                 if need_w:
-                    w = await _recover_watermark()
-                    if w is not None:
-                        quarantine.mark_prefix(idx, store, prefix, w)
-                    else:
-                        await store.flush(prefix=prefix)
+                    await _mark_or_fallback(
+                        lambda w, p=prefix: quarantine.mark_prefix(idx, store, p, w),
+                        lambda p=prefix: store.flush(prefix=p),
+                    )
             else:
                 await store.flush(prefix=prefix)
         except BaseException:
@@ -177,17 +187,16 @@ async def replay_member_queue(
         invalidate_memo_prefixes(memo_targets, prefix)
     for i, (key, (d_cut, need_w)) in enumerate(keys):
         try:
-            if callable(forget_stale):
-                if d_cut is not None:
-                    await forget_stale(key, d_cut)
-                    if epoch_scoped:
-                        quarantine.mark_key(idx, store, key, d_cut, cap=_MAX_PENDING_KEYS)
+            if callable(forget_checked) or callable(forget_stale):
+                if d_cut is not None and await _run_stale(forget_checked, forget_stale, key, d_cut):
+                    quarantine.mark_key(idx, store, key, d_cut, cap=_MAX_PENDING_KEYS)
                 if need_w:
-                    w = await _recover_watermark()
-                    if w is not None:
-                        quarantine.mark_key(idx, store, key, w, cap=_MAX_PENDING_KEYS)
-                    else:
-                        await store.forget(key)
+                    await _mark_or_fallback(
+                        lambda w, k=key: quarantine.mark_key(
+                            idx, store, k, w, cap=_MAX_PENDING_KEYS
+                        ),
+                        lambda k=key: store.forget(k),
+                    )
             else:
                 await store.forget(key)
         except BaseException:
@@ -266,34 +275,10 @@ async def run_serialized_replay(
                     in_flight_items[idx] = None
 
 
-def restore_forked_replays(
-    pending_flushes: list[list[str | None]],
-    flush_cutoffs: list[dict[str | None, FlushSpec]],
-    pending_forgets: list[dict[str, KeySpec]],
-    active_replays: list[Future[None] | None],
-    in_flight_items: list[_q.InFlightReplay | None],
-    stores: Sequence[object] = (),
-) -> None:
-    """Clear inherited parent replay ownership in a forked child and restore its work."""
-    for idx, snapshot in enumerate(in_flight_items):
-        active_replays[idx] = None
-        if snapshot is None:
-            continue
-        flushes, keys = snapshot
-        in_flight_items[idx] = None
-        store = stores[idx] if idx < len(stores) else None
-        for pfx, spec in flushes:
-            _merge_flush_locked(pending_flushes[idx], flush_cutoffs[idx], pfx, spec, store)
-        for k, kspec in keys:
-            pending_forgets[idx][k] = _q.merge_key_spec(pending_forgets[idx].get(k), kspec, store)
-
-
 __all__ = [
-    "_MAX_PENDING_KEYS",
     "compact_stale_keys_locked",
     "mark_stale_flush",
     "mark_stale_keys",
     "replay_member_queue",
-    "restore_forked_replays",
     "run_serialized_replay",
 ]

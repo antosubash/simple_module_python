@@ -25,7 +25,6 @@ class RedisCacheStore:
     """Shared cache backed by Redis JSON envelopes under ``sm:cache:``."""
 
     uncertain_backoff_stamps = True
-    conditional_delete_epoch_scoped = True
 
     def __init__(self, url: str, *, factory: Any = None, key_prefix: str = _KEY_PREFIX) -> None:
         self._key_prefix = key_prefix
@@ -107,10 +106,16 @@ class RedisCacheStore:
 
     async def acquire_write_stamp(self) -> int:
         """Reserve the next monotonic write stamp from Redis's shared sequence hash."""
-        res = await self._call(
-            lambda r: r.eval(_scripts._SEQ_NEXT, 2, self._seq_key, self._seq_key)
-        )
-        return await self._record_parts(res[0], res[1], res[2], raise_on_fail=True)
+        for _ in range(8):
+            res = await self._call(
+                lambda r: r.eval(_scripts._SEQ_NEXT, 2, self._seq_key, self._seq_key)
+            )
+            stamp = await self._record_parts(res[0], res[1], res[2], raise_on_fail=True)
+            ep = _scripts.unpack_stamp(stamp)[0]
+            with self._state_lock:
+                if ep in self._epoch_order:
+                    return stamp
+        raise CacheUnavailableError("Redis cache epoch changed concurrently during reservation")
 
     @staticmethod
     def same_epoch(a: int, b: int) -> bool:
@@ -164,41 +169,32 @@ class RedisCacheStore:
         res = await self._call(lambda r: r.eval(_scripts._GET, 1, self._rkey(key)))
         return _codec.decode_entry_at(res[1], res[0])
 
+    async def _write_entry(
+        self, script: str, key: str, raw: str, ttl: float, stale_ttl: float | None
+    ) -> Any:
+        stale_ms = _codec.ms(stale_ttl) if stale_ttl is not None else 0
+        return await self._call(
+            lambda r: r.eval(
+                script, 2, self._rkey(key), self._seq_key, raw, _codec.ms(ttl), stale_ms
+            )
+        )
+
     async def put_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> None:
-        stale_ms = _codec.ms(stale_ttl) if stale_ttl is not None else 0
-        res = await self._call(
-            lambda r: r.eval(
-                _scripts._PUT, 2, self._rkey(key), self._seq_key, raw, _codec.ms(ttl), stale_ms
-            )
-        )
-        await self._maybe_record(res)
+        await self._maybe_record(await self._write_entry(_scripts._PUT, key, raw, ttl, stale_ttl))
 
     async def add_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> bool:
-        stale_ms = _codec.ms(stale_ttl) if stale_ttl is not None else 0
-        res = await self._call(
-            lambda r: r.eval(
-                _scripts._ADD, 2, self._rkey(key), self._seq_key, raw, _codec.ms(ttl), stale_ms
-            )
-        )
+        res = await self._write_entry(_scripts._ADD, key, raw, ttl, stale_ttl)
         ok = bool(int(res[0] if isinstance(res, (list, tuple)) else res))
         if ok:
             await self._maybe_record(res)
         return ok
 
     async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
-        if not keys:
-            return {}
-        out: dict[str, StoredEntry] = {}
-        for idx in range(0, len(keys), _MGET_CHUNK):
-            chunk = keys[idx : idx + _MGET_CHUNK]
-            rkeys = [self._rkey(k) for k in chunk]
-            res = await self._call(lambda r, rk=rkeys: r.eval(_scripts._MGET, len(rk), *rk))
-            _codec.decode_many_into(chunk, res, out)
-        return out
+        return await _codec.fetch_many_entries(self._call, keys, self._rkey, _MGET_CHUNK)
 
     async def put_many_entries(self, items: Mapping[str, str], ttl: float) -> None:
         if not items:
@@ -253,35 +249,40 @@ class RedisCacheStore:
     def _prefix_pattern(self, prefix: str | None) -> str:
         return f"{self._key_prefix}{'' if prefix is None else _codec.escape_glob(prefix)}*"
 
-    async def forget_if_stale(self, key: str, before_stamp: int) -> bool:
+    def _check_forget_status(self, res: Any, cut_ep: int) -> tuple[bool, bool]:
+        with self._state_lock:
+            return _codec.check_forget_status(res, cut_ep, self._epoch_order)
+
+    async def forget_if_stale_checked(self, key: str, before_stamp: int) -> tuple[bool, bool]:
         cut_ep, cut_gen, cut_seq = _scripts.unpack_stamp(before_stamp)
         res = await self._call(
             lambda r: r.eval(
-                _scripts._FORGET_BEFORE, 1, self._rkey(key), str(cut_ep), cut_gen, cut_seq
+                _scripts._FORGET_BEFORE_CHECKED, 1, self._rkey(key), str(cut_ep), cut_gen, cut_seq
             )
         )
-        return bool(int(res))
+        return self._check_forget_status(res, cut_ep)
 
-    async def _scan_delete(self, prefix: str | None, on_batch: Any) -> int:
-        return await _codec.scan_delete(
-            self._call, self._prefix_pattern(prefix), _SCAN_COUNT, on_batch
+    async def forget_if_stale(self, key: str, before_stamp: int) -> bool:
+        return (await self.forget_if_stale_checked(key, before_stamp))[0]
+
+    async def flush_if_stale_checked(
+        self, *, prefix: str | None = None, before_stamp: int
+    ) -> tuple[int, bool]:
+        return await _codec.scan_forget_checked(
+            self._call,
+            self._prefix_pattern(prefix),
+            _SCAN_COUNT,
+            before_stamp,
+            self._check_forget_status,
         )
 
     async def flush_if_stale(self, *, prefix: str | None = None, before_stamp: int) -> int:
-        cut_ep, cut_gen, cut_seq = _scripts.unpack_stamp(before_stamp)
-
-        async def _on_batch(r: Any, batch: Sequence[Any]) -> int:
-            return sum(
-                [
-                    int(await r.eval(_scripts._FORGET_BEFORE, 1, k, str(cut_ep), cut_gen, cut_seq))
-                    for k in batch
-                ]
-            )
-
-        return await self._scan_delete(prefix, _on_batch)
+        return (await self.flush_if_stale_checked(prefix=prefix, before_stamp=before_stamp))[0]
 
     async def flush(self, *, prefix: str | None = None) -> int:
-        return await self._scan_delete(prefix, lambda r, batch: r.delete(*batch))
+        return await _codec.scan_delete(
+            self._call, self._prefix_pattern(prefix), _SCAN_COUNT, lambda r, b: r.delete(*b)
+        )
 
     async def prune(self) -> int:
         return 0

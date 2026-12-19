@@ -89,17 +89,17 @@ class _FakeRedis:
         if "tonumber(doc.wt)" in script:
             raw = self.data.get(key)
             if raw is None:
-                return 0
+                return [0] if "return {-1" in script else 0
             doc = json.loads(raw)
             if doc.get("wt") is not None:
                 if not doc.get("ep") or str(doc["ep"]) != str(argv[0]):
-                    return 0
+                    return [-1, doc.get("ep") or ""] if "return {-1" in script else 0
                 cg, cs = int(argv[1]), int(argv[2])
                 dg, ds = int(doc.get("g") or 0), int(doc["wt"])
                 if dg > cg or (dg == cg and ds >= cs):
-                    return 0
+                    return [0] if "return {-1" in script else 0
             self.data.pop(key, None)
-            return 1
+            return [1] if "return {-1" in script else 1
         if "redis.call('DEL', KEYS[1])" in script:
             return [now_ms, self.data.pop(key, None) or False]
         if "local MAX_SAFE" in script:

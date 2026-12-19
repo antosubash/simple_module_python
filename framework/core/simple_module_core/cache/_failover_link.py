@@ -100,16 +100,20 @@ async def propagate_member_invalidations(
                 other_idx, keys, stamp=stamp, uncertain=is_uncertain, compact=False
             )
             continue
+        forget_checked = getattr(other, "forget_if_stale_checked", None)
         forget_stale = getattr(other, "forget_if_stale", None)
         for pos, key in enumerate(keys):
             try:
-                if callable(forget_stale):
+                if callable(forget_checked) or callable(forget_stale):
                     if stamp is not None:
-                        await forget_stale(key, stamp)
-                        if getattr(other, "conditional_delete_epoch_scoped", False):
-                            owner._quarantine.mark_key(
-                                other_idx, other, key, stamp, cap=_MAX_PENDING_KEYS
-                            )
+                        if callable(forget_checked):
+                            _, unresolved = await forget_checked(key, stamp)
+                            if unresolved:
+                                owner._quarantine.mark_key(
+                                    other_idx, other, key, stamp, cap=_MAX_PENDING_KEYS
+                                )
+                        elif callable(forget_stale):
+                            await forget_stale(key, stamp)
                     else:
                         owner._mark_stale_keys(
                             other_idx, (key,), stamp=None, uncertain=True, compact=False

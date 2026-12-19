@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import os
 import signal
 import threading
@@ -276,3 +277,19 @@ def test_fork_during_interrupted_snapshot_transfer_preserves_work() -> None:
     t.join(timeout=2.0)
     _, status = os.waitpid(pid, 0)
     assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
+
+
+async def test_filter_entry_async_revalidates_captured_watermark_across_clear_key() -> None:
+    prim, sec = MemoryCacheStore(), MemoryCacheStore()
+    fo = FailoverCacheStore([prim, sec])
+    fo._quarantine.mark_key(0, prim, "p:k", 10, cap=1000)
+    await prim.put_entry("p:k", '"stale"', 60)
+    stale_entry = await prim.get_entry("p:k")
+    assert stale_entry is not None
+    stale_entry = dataclasses.replace(stale_entry, write_stamp=5)
+
+    async def clear_during_refresh(_stamp: int | None) -> None:
+        fo._quarantine.clear_key(0, "p:k")
+
+    prim.refresh_epoch_for_stamp = clear_during_refresh  # type: ignore[attr-defined]
+    assert await fo._quarantine.filter_entry_async(0, prim, "p:k", stale_entry) is None
