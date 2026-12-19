@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from simple_module_db.engine._cache_engine import (
 )
 from simple_module_db.engine.cache import CacheRow, DbCacheStore
 from sqlalchemy import event, text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 
@@ -225,3 +226,39 @@ async def test_postgres_touch_rechecks_post_lock_expiration(db_state, clock) -> 
     await holder
     assert await touch_task is False
     assert await store.get_entry("lock:touch") is None
+
+
+async def test_sqlite_many_entries_supports_deque_and_single_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_file = tmp_path / "wal_snapshot.db"
+    reader_eng = create_async_engine(f"sqlite+aiosqlite:///{db_file}")
+    try:
+        async with reader_eng.begin() as conn:
+            await conn.run_sync(lambda sync: CacheRow.__table__.create(sync, checkfirst=True))
+        reader = DbCacheStore(reader_eng, prune_interval=None)
+        await reader.put_many_entries({f"k:{i:04d}": '"v1"' for i in range(5005)}, ttl=60)
+
+        deque_res = await reader.many_entries(deque(["k:0000", "k:5004", "k:missing"]))
+        assert set(deque_res) == {"k:0000", "k:5004"}
+
+        orig_execute = AsyncConnection.execute
+        select_count = 0
+
+        async def _count_execute(self, stmt, *args, **kwargs):
+            nonlocal select_count
+            if self.engine is reader_eng and "FROM sm_cache" in str(stmt):
+                select_count += 1
+            return await orig_execute(self, stmt, *args, **kwargs)
+
+        monkeypatch.setattr(AsyncConnection, "execute", _count_execute)
+        snap = await reader.many_entries(
+            deque([f"k:{i:04d}" for i in range(5005)] + [f"miss:{i}" for i in range(29_000)])
+        )
+
+        assert select_count == 1
+        assert len(snap) == 5005
+        assert snap["k:0000"].raw == '"v1"'
+        assert snap["k:5004"].raw == '"v1"'
+    finally:
+        await reader_eng.dispose()

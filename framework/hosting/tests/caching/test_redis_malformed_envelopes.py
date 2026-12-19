@@ -98,3 +98,13 @@ def test_redis_lua_scripts_include_ascii_and_range_stamp_validation() -> None:
         assert "^%d+$" in script
         assert str(_MAX_SEQ) in script
     assert "parse_doc_stamp(doc) == 'BAD'" in _redis_scripts._INCREMENT
+    assert "return nil, nil" in _redis_scripts._PARSE_STAMP
+    assert "if g == cjson.null then g = nil end" in _redis_scripts._PARSE_STAMP
+    null_gen = _redis_codec.decode_envelope(
+        json.dumps({"v": '"x"', "e": 9999999999999, "ep": "1", "g": None, "wt": "8"})
+    )
+    assert null_gen is not None and null_gen.write_stamp is not None
+    with pytest.raises(CacheDecodeError):
+        _redis_codec.decode_envelope(
+            json.dumps({"v": '"x"', "e": 9999999999999, "ep": "1", "g": False, "wt": "8"})
+        )

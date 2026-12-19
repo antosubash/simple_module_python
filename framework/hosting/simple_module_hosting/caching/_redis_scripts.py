@@ -143,16 +143,21 @@ _PARSE_STAMP = f"""
 local function parse_uint(v, max_v)
   local num = type(v) == 'number' and v >= 0 and v == math.floor(v) and v ~= math.huge
   local s = type(v) == 'string' and v or (num and string.format('%.0f', v))
-  if not s or not string.match(s, '^%d+$') then return nil end
+  if not s or not string.match(s, '^%d+$') then return nil, nil end
   local n = tonumber(s)
-  return (n and n >= 0 and (not max_v or n <= max_v)) and s or nil, n
+  if not n or n < 0 or (max_v and n > max_v) then return nil, nil end
+  return s, n
 end
 local function parse_doc_stamp(doc)
-  if doc.ep == nil and doc.g == nil and doc.wt == nil then return 'NONE' end
-  if doc.ep == nil or doc.wt == nil then return 'BAD' end
-  local ep_s = parse_uint(doc.ep, nil)
-  local dg = doc.g == nil and 0 or select(2, parse_uint(doc.g, {_GEN_MASK}))
-  local _, ds = parse_uint(doc.wt, {_MAX_SEQ})
+  local ep, g, wt = doc.ep, doc.g, doc.wt
+  if ep == cjson.null then ep = nil end
+  if g == cjson.null then g = nil end
+  if wt == cjson.null then wt = nil end
+  if ep == nil and g == nil and wt == nil then return 'NONE' end
+  if ep == nil or wt == nil then return 'BAD' end
+  local ep_s = parse_uint(ep, nil)
+  local dg = g == nil and 0 or select(2, parse_uint(g, {_GEN_MASK}))
+  local _, ds = parse_uint(wt, {_MAX_SEQ})
   if not ep_s or not dg or not ds then return 'BAD' end
   return 'OK', ep_s, dg, ds
 end

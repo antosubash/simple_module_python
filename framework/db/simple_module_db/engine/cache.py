@@ -111,10 +111,9 @@ class DbCacheStore:
 
     async def _maybe_prune(self, conn: AsyncConnection, now: datetime) -> None:
         due, stamp = _sql.should_prune(self._last_prune, self._prune_interval)
-        if not due:
-            return
-        self._last_prune = stamp
-        await self._delete_expired(conn, now)
+        if due:
+            self._last_prune = stamp
+            await self._delete_expired(conn, now)
 
     async def get_entry(self, key: str) -> StoredEntry | None:
         async with self._tx() as (conn, now, mono):
@@ -272,21 +271,20 @@ class DbCacheStore:
             )
             return (res.rowcount or 0) > 0
 
-    async def flush(self, *, prefix: str | None = None) -> int:
+    async def _exec_flush(self, stmt: Any, prefix: str | None) -> int:
         async with self._tx(write=True) as (conn, _now, _mono):
-            stmt = delete(_T)
             if prefix is not None:
                 stmt = stmt.where(_eng.prefix_pred(_T, prefix, sqlite_mode=self._sqlite))
             res = await conn.execute(stmt)
             return int(res.rowcount or 0)
 
+    async def flush(self, *, prefix: str | None = None) -> int:
+        return await self._exec_flush(delete(_T), prefix)
+
     async def flush_if_stale(self, *, prefix: str | None = None, before_stamp: int) -> int:
-        async with self._tx(write=True) as (conn, _now, _mono):
-            stmt = delete(_T).where(_eng.stale_stamp_pred(_T, before_stamp))
-            if prefix is not None:
-                stmt = stmt.where(_eng.prefix_pred(_T, prefix, sqlite_mode=self._sqlite))
-            res = await conn.execute(stmt)
-            return int(res.rowcount or 0)
+        return await self._exec_flush(
+            delete(_T).where(_eng.stale_stamp_pred(_T, before_stamp)), prefix
+        )
 
     async def prune(self) -> int:
         async with self._tx(write=True) as (conn, now, _mono):

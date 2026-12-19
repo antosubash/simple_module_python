@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import itertools
+import json
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Final
 
 from simple_module_core.cache._types import StoredEntry
-from sqlalchemy import event, func, or_, select
+from sqlalchemy import String, any_, bindparam, event, func, literal_column, or_, select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool, StaticPool
 
@@ -77,6 +80,18 @@ def stale_stamp_pred(table: Any, before_stamp: int) -> Any:
     return or_(table.c.written_at.is_(None), table.c.written_at < before_stamp)
 
 
+def _single_query_key_pred(dialect: str, table: Any, keys: Sequence[str]) -> Any | None:
+    key_list = list(keys)
+    if dialect == "postgresql":
+        return table.c.key == any_(bindparam("keys", key_list, type_=postgresql.ARRAY(String())))
+    if dialect == "sqlite":
+        if len(key_list) <= 5000:
+            return table.c.key.in_(key_list)
+        subq = select(literal_column("value")).select_from(func.json_each(json.dumps(key_list)))
+        return table.c.key.in_(subq)
+    return None
+
+
 async def fetch_many_rows(
     conn: AsyncConnection,
     table: Any,
@@ -87,12 +102,17 @@ async def fetch_many_rows(
     alive_filter_fn: Any,
     row_to_entry_fn: Any,
 ) -> dict[str, StoredEntry]:
+    cols = (table.c.key, table.c.value, table.c.expires_at, table.c.stale_until, table.c.written_at)
+    pred = _single_query_key_pred(conn.dialect.name, table, keys)
+    if pred is not None:
+        stmt = select(*cols).where(pred, alive_filter_fn(table, now))
+        return {
+            row.key: row_to_entry_fn(row, observed_at=now, observed_mono=mono)
+            for row in (await conn.execute(stmt)).all()
+        }
     out: dict[str, StoredEntry] = {}
-    for idx in range(0, len(keys), 5000):
-        chunk = list(keys[idx : idx + 5000])
-        stmt = select(
-            table.c.key, table.c.value, table.c.expires_at, table.c.stale_until, table.c.written_at
-        ).where(table.c.key.in_(chunk), alive_filter_fn(table, now))
+    for batch in itertools.batched(keys, 5000):
+        stmt = select(*cols).where(table.c.key.in_(list(batch)), alive_filter_fn(table, now))
         for row in (await conn.execute(stmt)).all():
             out[row.key] = row_to_entry_fn(row, observed_at=now, observed_mono=mono)
     return out

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 
 import pytest
 from simple_module_core.cache._failover import FailoverCacheStore
@@ -126,6 +127,6 @@ async def test_postgres_many_entries_handles_over_32767_keys(db_state) -> None:
         await conn.run_sync(lambda sync: CacheRow.__table__.create(sync, checkfirst=True))
     pg = DbCacheStore(db_state.engine, prune_interval=None)
     await pg.put_entry("p:present", '"ok"', ttl=60)
-    keys = ["p:present"] + [f"p:miss:{i}" for i in range(33_000)]
+    keys = deque(["p:present"] + [f"p:miss:{i}" for i in range(33_000)])
     res = await pg.many_entries(keys)
     assert list(res) == ["p:present"] and res["p:present"].raw == '"ok"'
