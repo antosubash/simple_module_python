@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import os
 import signal
 import threading
@@ -100,3 +101,84 @@ def test_fork_while_thread_holds_cross_loop_and_failover_locks() -> None:
 
     _run_fork_with_held_lock(cross._lock, _child_cross)
     _run_fork_with_held_lock(fo._state_lock, _child_failover)
+
+
+def test_fork_while_parent_holds_member_lock_and_restores_in_flight_replay() -> None:
+    if not hasattr(os, "fork"):
+        pytest.skip("os.fork not available")
+
+    class _StampedLockedStore(MemoryCacheStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self._state_lock = threading.Lock()
+
+        def _reset_forked(self) -> None:
+            super()._reset_forked()
+            self._state_lock = threading.Lock()
+
+        def is_stamp_after_or_equal(self, entry_stamp: int | None, watermark: int) -> bool:
+            with self._state_lock:
+                return entry_stamp is not None and entry_stamp >= watermark
+
+    member = _StampedLockedStore()
+    sec = MemoryCacheStore()
+    fo = FailoverCacheStore([member, sec])
+    fo._in_flight_items[0] = ([], [("p:k", (10, False))])
+    fo._pending_forgets[0]["p:k"] = (12, False)
+
+    def _child() -> None:
+        async def _work() -> None:
+            assert await member.put_entry("p:k", '"stale"', 60) is None
+            assert await fo.get_entry("p:k") is None
+
+        asyncio.run(_work())
+
+    _run_fork_with_held_lock(member._state_lock, _child)
+
+
+def test_quarantine_concurrent_reads_and_mutations_no_keyerror() -> None:
+    prim = MemoryCacheStore()
+    sec = MemoryCacheStore()
+    fo = FailoverCacheStore([prim, sec])
+    fo._quarantine.mark_key(0, prim, "t:1:k", 1, cap=1000)
+    asyncio.run(prim.put_entry("t:1:k", '"fresh"', 60))
+
+    in_check = threading.Event()
+    allow_first = threading.Event()
+    t2_ready = threading.Event()
+    t2_interleaved = threading.Event()
+    gate_lock = threading.Lock()
+    first_claimed = False
+    orig_get = prim.get_entry
+
+    async def tracked_get(key: str):
+        nonlocal first_claimed
+        claim_first = False
+        with gate_lock:
+            if not first_claimed:
+                first_claimed = True
+                claim_first = True
+        if not claim_first:
+            t2_ready.set()
+        return await orig_get(key)
+
+    def _check(entry_stamp: int | None, watermark: int) -> bool:
+        if not in_check.is_set():
+            in_check.set()
+            allow_first.wait(timeout=5.0)
+        elif not allow_first.is_set():
+            t2_interleaved.set()
+        return True
+
+    prim.get_entry = tracked_get  # type: ignore[method-assign]
+    prim.is_stamp_after_or_equal = _check  # type: ignore[attr-defined]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(asyncio.run, fo.get_entry("t:1:k"))
+        assert in_check.wait(timeout=2.0)
+        f2 = pool.submit(asyncio.run, fo.get_entry("t:1:k"))
+        assert t2_ready.wait(timeout=2.0)
+        assert not t2_interleaved.wait(timeout=0.05)
+        allow_first.set()
+        for fut in (f1, f2):
+            entry = fut.result(timeout=5.0)
+            assert entry is not None and entry.raw == '"fresh"'

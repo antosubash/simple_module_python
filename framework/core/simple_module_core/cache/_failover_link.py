@@ -106,6 +106,10 @@ async def propagate_member_invalidations(
                 if callable(forget_stale):
                     if stamp is not None:
                         await forget_stale(key, stamp)
+                        if getattr(other, "conditional_delete_epoch_scoped", False):
+                            owner._quarantine.mark_key(
+                                other_idx, other, key, stamp, cap=_MAX_PENDING_KEYS
+                            )
                     else:
                         owner._mark_stale_keys(
                             other_idx, (key,), stamp=None, uncertain=True, compact=False

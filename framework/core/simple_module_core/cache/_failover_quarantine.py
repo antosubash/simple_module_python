@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
-from typing import Any
 
 from simple_module_core.cache._keys import scope_prefix_of
 from simple_module_core.cache._types import StoredEntry
@@ -112,15 +112,21 @@ class QuarantineState:
     """Blocks serving potentially stale entries from recovered members after blind windows."""
 
     def __init__(self, count: int) -> None:
+        self._lock = threading.Lock()
         self._keys: list[dict[str, int]] = [{} for _ in range(count)]
         self._prefixes: list[dict[str | None, int]] = [{} for _ in range(count)]
 
+    def reset_forked(self) -> None:
+        self._lock = threading.Lock()
+
     def reset_member(self, idx: int) -> None:
-        self._keys[idx].clear()
-        self._prefixes[idx].clear()
+        with self._lock:
+            self._keys[idx].clear()
+            self._prefixes[idx].clear()
 
     def clear_key(self, idx: int, key: str) -> None:
-        self._keys[idx].pop(key, None)
+        with self._lock:
+            self._keys[idx].pop(key, None)
 
     @staticmethod
     def _stricter(store: object, prev: int | None, new: int) -> int:
@@ -136,11 +142,14 @@ class QuarantineState:
         return max(prev, new)
 
     def mark_key(self, idx: int, store: object, key: str, watermark: int, *, cap: int) -> None:
-        self._keys[idx][key] = self._stricter(store, self._keys[idx].get(key), watermark)
-        if len(self._keys[idx]) > cap:
-            self.compact_keys(idx, store)
+        with self._lock:
+            self._keys[idx][key] = self._stricter(store, self._keys[idx].get(key), watermark)
+            if len(self._keys[idx]) > cap:
+                self._compact_keys_locked(idx, store)
 
-    def mark_prefix(self, idx: int, store: object, prefix: str | None, watermark: int) -> None:
+    def _mark_prefix_locked(
+        self, idx: int, store: object, prefix: str | None, watermark: int
+    ) -> None:
         updated = self._stricter(store, self._prefixes[idx].get(prefix), watermark)
         self._prefixes[idx][prefix] = updated
         for key in list(self._keys[idx]):
@@ -149,14 +158,22 @@ class QuarantineState:
             ):
                 del self._keys[idx][key]
 
-    def compact_keys(self, idx: int, store: object) -> None:
+    def mark_prefix(self, idx: int, store: object, prefix: str | None, watermark: int) -> None:
+        with self._lock:
+            self._mark_prefix_locked(idx, store, prefix, watermark)
+
+    def _compact_keys_locked(self, idx: int, store: object) -> None:
         scopes: dict[str, int] = {}
         for key, watermark in self._keys[idx].items():
             scope = scope_prefix_of(key)
             scopes[scope] = self._stricter(store, scopes.get(scope), watermark)
         self._keys[idx].clear()
         for scope, watermark in scopes.items():
-            self.mark_prefix(idx, store, scope, watermark)
+            self._mark_prefix_locked(idx, store, scope, watermark)
+
+    def compact_keys(self, idx: int, store: object) -> None:
+        with self._lock:
+            self._compact_keys_locked(idx, store)
 
     @staticmethod
     def _allows(store: object, entry_stamp: int | None, watermark: int) -> bool:
@@ -168,19 +185,21 @@ class QuarantineState:
     def is_blocked(self, idx: int, store: object, key: str, entry: StoredEntry | None) -> bool:
         if entry is None:
             return False
-        blocked = False
-        kw = self._keys[idx].get(key)
-        if kw is not None:
-            if self._allows(store, entry.write_stamp, kw):
-                del self._keys[idx][key]
-            else:
-                blocked = True
-        for prefix, pw in self._prefixes[idx].items():
-            if (prefix is None or key.startswith(prefix)) and not self._allows(
-                store, entry.write_stamp, pw
-            ):
-                blocked = True
-        return blocked
+        with self._lock:
+            blocked = False
+            kw = self._keys[idx].get(key)
+            if kw is not None:
+                if self._allows(store, entry.write_stamp, kw):
+                    if self._keys[idx].get(key) == kw:
+                        del self._keys[idx][key]
+                else:
+                    blocked = True
+            for prefix, pw in self._prefixes[idx].items():
+                if (prefix is None or key.startswith(prefix)) and not self._allows(
+                    store, entry.write_stamp, pw
+                ):
+                    blocked = True
+            return blocked
 
     def filter_entry(
         self, idx: int, store: object, key: str, entry: StoredEntry | None
@@ -216,56 +235,23 @@ class QuarantineState:
         if not callable(forget_unless) and not callable(forget_stale):
             return
         for key in keys:
-            watermarks: list[int] = []
-            if (kw := self._keys[idx].get(key)) is not None:
-                watermarks.append(kw)
-            for prefix, pw in self._prefixes[idx].items():
-                if prefix is None or key.startswith(prefix):
-                    watermarks.append(pw)
-            if not watermarks:
-                continue
-            strict: int | None = None
-            for wm in watermarks:
-                strict = self._stricter(store, strict, wm)
+            with self._lock:
+                watermarks: list[int] = []
+                if (kw := self._keys[idx].get(key)) is not None:
+                    watermarks.append(kw)
+                for prefix, pw in self._prefixes[idx].items():
+                    if prefix is None or key.startswith(prefix):
+                        watermarks.append(pw)
+                if not watermarks:
+                    continue
+                strict: int | None = None
+                for wm in watermarks:
+                    strict = self._stricter(store, strict, wm)
             assert strict is not None
             if callable(forget_unless):
                 await forget_unless(key, (strict,))
             elif callable(forget_stale):
                 await forget_stale(key, strict)
-
-
-def merge_flush_locked(
-    pending_flushes: list[str | None],
-    flush_cutoffs: dict[str | None, FlushSpec],
-    prefix: str | None,
-    spec: FlushSpec,
-    store: object = None,
-) -> None:
-    if prefix not in pending_flushes:
-        pending_flushes.append(prefix)
-    flush_cutoffs[prefix] = merge_flush_spec(flush_cutoffs.get(prefix), spec, store)
-
-
-def restore_forked_replays(
-    pending_flushes: list[list[str | None]],
-    flush_cutoffs: list[dict[str | None, FlushSpec]],
-    pending_forgets: list[dict[str, KeySpec]],
-    active_replays: list[Any],
-    in_flight_items: list[InFlightReplay | None],
-    stores: Sequence[object] = (),
-) -> None:
-    """Clear inherited parent replay ownership in a forked child and restore its work."""
-    for idx, snapshot in enumerate(in_flight_items):
-        active_replays[idx] = None
-        if snapshot is None:
-            continue
-        flushes, keys = snapshot
-        in_flight_items[idx] = None
-        store = stores[idx] if idx < len(stores) else None
-        for pfx, spec in flushes:
-            merge_flush_locked(pending_flushes[idx], flush_cutoffs[idx], pfx, spec, store)
-        for k, kspec in keys:
-            pending_forgets[idx][k] = merge_key_spec(pending_forgets[idx].get(k), kspec, store)
 
 
 __all__ = [
@@ -274,11 +260,9 @@ __all__ = [
     "KeySpec",
     "QuarantineState",
     "max_opt",
-    "merge_flush_locked",
     "merge_flush_spec",
     "merge_key_spec",
     "min_opt",
-    "restore_forked_replays",
     "same_epoch_opt",
     "stamp_pair_order",
 ]

@@ -65,7 +65,12 @@ class FailoverCacheStore:
     def _reset_forked(self) -> None:
         self._pid = os.getpid()
         self._state_lock = threading.Lock()
-        _q.restore_forked_replays(
+        self._quarantine.reset_forked()
+        for member in self._stores:
+            reset = getattr(member, "_reset_forked", None)
+            if callable(reset):
+                reset()
+        _replay.restore_forked_replays(
             self._pending_flushes,
             self._flush_cutoffs,
             self._pending_forgets,
@@ -73,10 +78,6 @@ class FailoverCacheStore:
             self._in_flight_items,
             self._stores,
         )
-        for member in self._stores:
-            reset = getattr(member, "_reset_forked", None)
-            if callable(reset):
-                reset()
 
     def _ensure_pid(self) -> None:
         if os.getpid() != self._pid:

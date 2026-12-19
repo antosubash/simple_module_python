@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import fnmatch
 import json
 import threading
 from datetime import UTC, datetime
+from typing import Any
 
 from simple_module_core.cache._failover import FailoverCacheStore
 from simple_module_core.cache._failover_replay import mark_stale_flush
@@ -23,6 +25,11 @@ class _RaceRedis:
         self.seq_state: dict[str, tuple[str, int]] = {}
         self.time_offset_ms = 0
         self._ep_nonce = 0
+
+    def evict_seq(self, seq_key: str, delta_ms: int = 5) -> None:
+        self.seq_state.pop(seq_key, None)
+        self.seqs.pop(seq_key, None)
+        self.time_offset_ms += delta_ms
 
     def next_gen_wt(self, key: str, now_ms: int) -> tuple[str, str, str]:
         if key not in self.seq_state:
@@ -106,15 +113,12 @@ class _RaceRedis:
 
 
 async def test_redis_delayed_current_ep_revalidation_and_post_commit_failure() -> None:
-    fake = _RaceRedis()
-    store = RedisCacheStore("redis://unused/0", factory=lambda: fake)
+    fake, store = _store_pair()
     mem = MemoryCacheStore()
     fo = FailoverCacheStore([store, mem])
 
     st_a = await store.acquire_write_stamp()
-    fake.seq_state.pop(store._seq_key, None)
-    fake.seqs.pop(store._seq_key, None)
-    fake.time_offset_ms += 5
+    fake.evict_seq(store._seq_key)
     ep_b, gen_b, wt_b = fake.next_gen_wt(store._seq_key, 1000)
 
     gate = asyncio.Event()
@@ -131,9 +135,7 @@ async def test_redis_delayed_current_ep_revalidation_and_post_commit_failure() -
     await entered.wait()
 
     # Epoch C promotes before B's _current_ep finishes!
-    fake.seq_state.pop(store._seq_key, None)
-    fake.seqs.pop(store._seq_key, None)
-    fake.time_offset_ms += 5
+    fake.evict_seq(store._seq_key)
     store._current_ep = orig_cur  # type: ignore[method-assign]
     st_c = await store.acquire_write_stamp()
     assert store.is_stamp_after_or_equal(st_c, st_a)
@@ -147,8 +149,7 @@ async def test_redis_delayed_current_ep_revalidation_and_post_commit_failure() -
     )
 
     # Post-commit _CURRENT_EP failure after increment_or_add must NOT retry increment on mem.
-    fake.seq_state.pop(store._seq_key, None)
-    fake.seqs.pop(store._seq_key, None)
+    fake.evict_seq(store._seq_key, 0)
 
     async def fail_cur() -> int | None:
         raise CacheUnavailableError("ep check down")
@@ -170,14 +171,11 @@ async def test_redis_delayed_current_ep_revalidation_and_post_commit_failure() -
 
 
 async def test_redis_clock_regression_on_eviction_and_sequence_rollover() -> None:
-    fake = _RaceRedis()
-    store = RedisCacheStore("redis://unused/0", factory=lambda: fake)
+    fake, store = _store_pair()
 
     await store.put_entry("t:1:k", '"old"', ttl=60)
     cutoff_ep1 = await store.acquire_write_stamp()
-    fake.seq_state.pop(store._seq_key, None)
-    fake.seqs.pop(store._seq_key, None)
-    fake.time_offset_ms -= 1000
+    fake.evict_seq(store._seq_key, -1000)
     await store.put_entry("t:1:k", '"replacement"', ttl=60)
     assert await store.forget_if_stale("t:1:k", cutoff_ep1) is False
     assert (await store.get_entry("t:1:k")).raw == '"replacement"'  # type: ignore[union-attr]
@@ -190,17 +188,18 @@ async def test_redis_clock_regression_on_eviction_and_sequence_rollover() -> Non
     assert await store.forget_if_stale("t:1:roll", cutoff_roll) is False
 
 
-async def test_redis_cross_epoch_replay_preserves_fresh_and_quarantines_compacted_old() -> None:
+def _store_pair() -> tuple[_RaceRedis, RedisCacheStore]:
     fake = _RaceRedis()
-    redis = RedisCacheStore("redis://unused/0", factory=lambda: fake)
-    mem = MemoryCacheStore()
-    fo = FailoverCacheStore([mem, redis])
+    return fake, RedisCacheStore("redis://unused/0", factory=lambda: fake)
+
+
+async def test_redis_cross_epoch_replay_preserves_fresh_and_quarantines_compacted_old() -> None:
+    fake, redis = _store_pair()
+    fo = FailoverCacheStore([mem := MemoryCacheStore(), redis])
 
     await redis.increment_or_add("t:1:old", 100, ttl=60)
     st_a = await redis.acquire_write_stamp()
-    fake.seq_state.pop(redis._seq_key, None)
-    fake.seqs.pop(redis._seq_key, None)
-    fake.time_offset_ms += 5
+    fake.evict_seq(redis._seq_key)
     st_b = await redis.acquire_write_stamp()
     fo._mark_stale_flush(1, "t:1:", stamp=st_a)
     fo._mark_stale_flush(1, "t:1:", stamp=st_b)
@@ -210,68 +209,89 @@ async def test_redis_cross_epoch_replay_preserves_fresh_and_quarantines_compacte
     async def down(_key: str, *_args: object, **_kwargs: object) -> object:
         raise CacheUnavailableError("mem down")
 
-    mem.get_entry = down  # type: ignore[method-assign]
-    mem.increment_or_add = down  # type: ignore[method-assign]
+    mem.get_entry = mem.increment_or_add = down  # type: ignore[method-assign]
     assert (await fo.get_entry("t:1:fresh")).raw == "200"  # type: ignore[union-attr]
     assert await fo.increment_or_add("t:1:fresh", 1, ttl=60) == 201
     assert await fo.get_entry("t:1:old") is None
     assert await fo.increment_or_add("t:1:old", 1, ttl=60) == 1
 
     # Compacted epoch-A keys followed by an explicit epoch-B prefix flush keep epoch-A blocked.
-    fake2 = _RaceRedis()
-    redis2 = RedisCacheStore("redis://unused/0", factory=lambda: fake2)
-    mem2 = MemoryCacheStore()
-    fo2 = FailoverCacheStore([mem2, redis2])
+    fake2, redis2 = _store_pair()
+    fo2 = FailoverCacheStore([mem2 := MemoryCacheStore(), redis2])
     await redis2.increment_or_add("t:2:k_0", 100, ttl=60)
     st_a2 = await redis2.acquire_write_stamp()
     fo2._mark_stale_keys(1, [f"t:2:k_{i}" for i in range(1001)], stamp=st_a2)
-    fake2.seq_state.pop(redis2._seq_key, None)
-    fake2.seqs.pop(redis2._seq_key, None)
-    fake2.time_offset_ms += 5
+    fake2.evict_seq(redis2._seq_key)
     st_b2 = await redis2.acquire_write_stamp()
     fo2._mark_stale_flush(1, "t:2:", stamp=st_b2)
     await fo2.sync_member(redis2)
-    mem2.get_entry = down  # type: ignore[method-assign]
-    mem2.increment_or_add = down  # type: ignore[method-assign]
+    mem2.get_entry = mem2.increment_or_add = down  # type: ignore[method-assign]
     assert await fo2.get_entry("t:2:k_0") is None
     assert await fo2.increment_or_add("t:2:k_0", 1, ttl=60) == 1
 
 
 async def test_redis_cross_thread_epoch_promotion_preserves_monotonic_order() -> None:
-    fake = _RaceRedis()
-    store = RedisCacheStore("redis://unused/0", factory=lambda: fake)
-    await store.acquire_write_stamp()
-    fake.seq_state.pop(store._seq_key, None)
-    fake.seqs.pop(store._seq_key, None)
-    fake.time_offset_ms += 5
-    ep_b, gen_b, wt_b = fake.next_gen_wt(store._seq_key, 1000)
+    fake2, store2 = _store_pair()
+    await store2.acquire_write_stamp()
+    fake2.evict_seq(store2._seq_key)
+    ep2_b, gen2_b, wt2_b = fake2.next_gen_wt(store2._seq_key, 1000)
+    fake2.evict_seq(store2._seq_key)
+    ep2_c, gen2_c, wt2_c = fake2.next_gen_wt(store2._seq_key, 1000)
+    io_barrier = threading.Barrier(2, timeout=5.0)
+    hook_lock = threading.Lock()
+    first_in = False
+    first_entered, allow_first = threading.Event(), threading.Event()
+    second_interleaved = threading.Event()
+    orig_prom = store2._promote_epoch_locked
+    cur_calls = 0
 
-    entered = threading.Event()
-    release = threading.Event()
-    orig_cur = store._current_ep
+    def wrapped_prom(ep_int: int) -> None:
+        nonlocal first_in
+        wait_first = False
+        with hook_lock:
+            if not first_in:
+                first_in = True
+                wait_first = True
+                first_entered.set()
+            elif not allow_first.is_set():
+                second_interleaved.set()
+        if wait_first:
+            allow_first.wait(5)
+        orig_prom(ep_int)
 
-    async def blocking_cur() -> int | None:
-        entered.set()
-        release.wait(5)
-        return int(ep_b)
+    b_tid: int | None = None
+    b_calls = 0
 
-    store._current_ep = blocking_cur  # type: ignore[method-assign]
-    worker = threading.Thread(target=lambda: asyncio.run(store._record_parts(ep_b, gen_b, wt_b)))
-    worker.start()
-    assert entered.wait(5)
+    def run_tagged(is_b: bool, coro: Any) -> int:
+        nonlocal b_tid
+        if is_b:
+            b_tid = threading.get_ident()
+        return asyncio.run(coro)
 
-    fake.seq_state.pop(store._seq_key, None)
-    fake.seqs.pop(store._seq_key, None)
-    fake.time_offset_ms += 5
-    store._current_ep = orig_cur  # type: ignore[method-assign]
-    st_c = await store.acquire_write_stamp()
-    release.set()
-    worker.join(timeout=5)
-    assert not worker.is_alive()
+    async def marked_cur2() -> int | None:
+        nonlocal b_calls, cur_calls
+        is_b = threading.get_ident() == b_tid
+        with hook_lock:
+            cur_calls += 1
+            call_no = cur_calls
+            if is_b:
+                b_calls += 1
+                bc = b_calls
+            else:
+                bc = 0
+        if call_no <= 2:
+            io_barrier.wait()
+        return int(ep2_b) if (is_b and bc == 1) else int(ep2_c)
 
-    ep_c = st_c >> 84
-    assert store._active_ep == ep_c
-    assert store._last_write is not None and (store._last_write[0] >> 84) == ep_c
-    assert int(ep_b) not in store._epoch_order or (
-        store._epoch_order[ep_c] > store._epoch_order[int(ep_b)]
-    )
+    store2._promote_epoch_locked = wrapped_prom  # type: ignore[method-assign]
+    store2._current_ep = marked_cur2  # type: ignore[method-assign]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        fb = pool.submit(run_tagged, True, store2._record_parts(ep2_b, gen2_b, wt2_b))
+        fc = pool.submit(run_tagged, False, store2._record_parts(ep2_c, gen2_c, wt2_c))
+        assert first_entered.wait(5)
+        assert not second_interleaved.wait(0.05)
+        allow_first.set()
+        fb.result(timeout=5)
+        fc.result(timeout=5)
+    assert store2._active_ep == int(ep2_c)
+    assert store2._last_write is not None and (store2._last_write[0] >> 84) == int(ep2_c)

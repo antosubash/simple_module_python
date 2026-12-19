@@ -235,3 +235,34 @@ async def test_redis_cold_start_epoch_eviction_and_atomic_counter_quarantine() -
     assert (await fo_fb.get_entry("p:fb")).raw == '"from-sec"'  # type: ignore[union-attr]
     assert 99999 not in redis_prim._checked_epochs
     redis_prim.acquire_write_stamp = orig_acq  # type: ignore[method-assign]
+
+
+async def test_redis_first_observed_epoch_quarantines_older_redis_entries() -> None:
+    fake = _FakeRedis()
+    old_worker = RedisCacheStore("redis://unused/0", factory=lambda: fake)
+    await old_worker.increment_or_add("p:stale", 100, ttl=60)
+    await old_worker.increment_or_add("p:sib", 100, ttl=60)
+    fake.seq_state.pop(old_worker._seq_key, None)
+    fake.seqs.pop(old_worker._seq_key, None)
+    fake.time_offset_ms += 5
+
+    # New worker first observes epoch B; Redis still holds epoch-A entries.
+    redis_new = RedisCacheStore("redis://unused/0", factory=lambda: fake)
+    mem = MemoryCacheStore()
+    fo = FailoverCacheStore([mem, redis_new])
+    st_b = await redis_new.acquire_write_stamp()
+    fo._mark_stale_keys(1, ["p:stale"], stamp=st_b)
+    await fo.sync_member(redis_new)
+    await fo.put_entry(
+        "p:sib", '"from-mem"', 60
+    )  # triggers immediate sibling invalidation on redis_new
+
+    async def down(_key: str, *_args: object, **_kwargs: object) -> object:
+        raise CacheUnavailableError("mem down")
+
+    mem.get_entry = down  # type: ignore[method-assign]
+    mem.increment_or_add = down  # type: ignore[method-assign]
+    assert await fo.get_entry("p:stale") is None
+    assert await fo.increment_or_add("p:stale", 1, ttl=60) == 1
+    assert await fo.get_entry("p:sib") is None
+    assert await fo.increment_or_add("p:sib", 1, ttl=60) == 1

@@ -25,6 +25,7 @@ class RedisCacheStore:
     """Shared cache backed by Redis JSON envelopes under ``sm:cache:``."""
 
     uncertain_backoff_stamps = True
+    conditional_delete_epoch_scoped = True
 
     def __init__(self, url: str, *, factory: Any = None, key_prefix: str = _KEY_PREFIX) -> None:
         self._key_prefix = key_prefix
@@ -114,12 +115,6 @@ class RedisCacheStore:
     @staticmethod
     def same_epoch(a: int, b: int) -> bool:
         return _scripts.unpack_stamp(a)[0] == _scripts.unpack_stamp(b)[0]
-
-    def has_older_epochs(self, stamp: int) -> bool:
-        ep = _scripts.unpack_stamp(stamp)[0]
-        with self._state_lock:
-            rank = self._epoch_order.get(ep)
-            return rank is not None and any(r < rank for r in self._epoch_order.values())
 
     def backoff_write_stamp(self, last_stamp: int | None, elapsed_us: int) -> int | None:
         """Advance past the last observed Redis write without overtaking newer writes."""
