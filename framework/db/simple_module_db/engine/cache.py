@@ -135,11 +135,16 @@ class DbCacheStore:
         self._record_write(stamp)
         return stamp
 
+    @property
+    def uncertain_backoff_stamps(self) -> bool:
+        return not self._sqlite
+
     def backoff_write_stamp(self, last_stamp: int | None, elapsed_us: int) -> int | None:
-        """Approximate DB clock progression (or local SQLite stamp) during failover backoff."""
+        """Advance past the last observed write without overtaking concurrent Postgres writes."""
+        del elapsed_us
         if self._sqlite:
             return next_local_stamp()
-        return None if last_stamp is None else last_stamp + max(1, elapsed_us)
+        return None if last_stamp is None else last_stamp + 1
 
     async def put_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None

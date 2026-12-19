@@ -9,7 +9,7 @@ from typing import Any
 
 from simple_module_core.cache._codec import check_counter_range
 from simple_module_core.cache._coord import register_fork_reset
-from simple_module_core.cache._types import CacheUnavailableError, StoredEntry
+from simple_module_core.cache._types import CacheDecodeError, CacheUnavailableError, StoredEntry
 from simple_module_core.runtime.datetimes import utcnow
 
 from simple_module_hosting.caching import _redis_codec as _codec
@@ -243,7 +243,11 @@ class RedisCacheStore:
         return value
 
     async def forget(self, key: str) -> bool:
-        entry = await self.pull_entry(key)
+        res = await self._call(lambda r: r.eval(_scripts._PULL, 1, self._rkey(key)))
+        try:
+            entry = _codec.decode_entry_at(res[1], res[0])
+        except CacheDecodeError:
+            return res[1] is not None and res[1] is not False
         return entry is not None and entry.is_alive(entry.effective_now(utcnow()))
 
     def _prefix_pattern(self, prefix: str | None) -> str:

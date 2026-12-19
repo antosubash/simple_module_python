@@ -1,0 +1,76 @@
+"""Regression tests for malformed Redis cache envelopes, stamps, and corrupt-key deletion."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from simple_module_core.cache._failover import FailoverCacheStore
+from simple_module_core.cache._memory import MemoryCacheStore
+from simple_module_core.cache._types import CacheDecodeError
+from simple_module_core.cache.repository import CacheRepository
+from simple_module_hosting.caching import _redis_codec
+from simple_module_hosting.caching._redis import RedisCacheStore
+
+
+class _TinyRedis:
+    def __init__(self) -> None:
+        self.data: dict[str, str | bytes] = {}
+
+    async def eval(self, script: str, numkeys: int, *args):
+        keys = args[:numkeys]
+        if "HGET', KEYS[1], 'ep'" in script:
+            return "1"
+        if "return {ep, g_str, wt}" in script:
+            return ["1", "0", "1"]
+        if "redis.call('DEL', KEYS[1])" in script:
+            return [1000, self.data.pop(keys[0], None) or False]
+        if "if not existing then return {now, false}" in script:
+            return [1000, self.data.get(keys[0]) or False]
+        if "cjson.encode({v = ARGV[1]" in script:
+            self.data[keys[0]] = json.dumps(
+                {"v": args[numkeys], "e": 9999999999999, "s": None, "ep": "1", "g": "0", "wt": "1"}
+            )
+            return [1, "1", "0", "1"]
+        return [1]
+
+    async def aclose(self) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    "raw_bad",
+    [
+        json.dumps({"v": '"x"', "e": 10**400}),
+        '{"v": "x", "e": 9999999999999, "ep": 1, "wt": 1e999}',
+        json.dumps({"v": '"x"', "e": 9999999999999, "ep": True, "wt": 1}),
+        json.dumps({"v": '"x"', "e": 9999999999999, "ep": 1, "wt": 1.5}),
+        json.dumps({"v": '"x"', "e": 9999999999999, "ep": 1, "wt": -1}),
+        json.dumps({"v": '"x"', "e": 9999999999999, "ep": 1}),
+        json.dumps({"v": '"x"', "e": 9999999999999, "g": 1}),
+        '{"v": "x", "e": 9999999999999, "extra": ' + ("[" * 10000) + "1" + ("]" * 10000) + "}",
+    ],
+)
+async def test_redis_decode_rejects_malformed_stamps_overflow_and_recursion(raw_bad: str) -> None:
+    with pytest.raises(CacheDecodeError):
+        _redis_codec.decode_envelope(raw_bad)
+    fake = _TinyRedis()
+    store = RedisCacheStore("redis://unused/0", factory=lambda: fake)
+    fake.data["sm:cache:p:bad"] = raw_bad
+    assert (
+        await CacheRepository(store).platform().remember("bad", 10, lambda: "repaired")
+        == "repaired"
+    )
+
+
+async def test_redis_forget_deletes_corrupt_entry_and_broadcasts_to_secondary() -> None:
+    fake = _TinyRedis()
+    redis = RedisCacheStore("redis://unused/0", factory=lambda: fake)
+    mem = MemoryCacheStore()
+    await mem.put_entry("p:k", '"stale-mem"', 60)
+    fake.data["sm:cache:p:k"] = json.dumps({"v": '"x"', "e": 9999999999999, "ep": 1, "wt": -1})
+
+    fo = FailoverCacheStore([redis, mem])
+    assert await fo.forget("p:k") is True
+    assert "sm:cache:p:k" not in fake.data
+    assert await mem.get_entry("p:k") is None

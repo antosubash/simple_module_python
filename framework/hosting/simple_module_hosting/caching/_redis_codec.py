@@ -28,12 +28,32 @@ def escape_glob(value: str) -> str:
 def ts_from_ms(raw: Any, *, field: str) -> datetime:
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         raise CacheDecodeError(f"Malformed Redis cache envelope: invalid {field} timestamp")
-    if not math.isfinite(raw):
-        raise CacheDecodeError(f"Malformed Redis cache envelope: non-finite {field} timestamp")
     try:
+        if not math.isfinite(raw):
+            raise CacheDecodeError(f"Malformed Redis cache envelope: non-finite {field} timestamp")
         return datetime.fromtimestamp(float(raw) / 1000.0, tz=UTC)
     except (TypeError, ValueError, OverflowError, OSError) as exc:
         raise CacheDecodeError(f"Malformed Redis cache envelope: {exc}") from exc
+
+
+def _parse_stamp_int(raw: Any, *, field: str, max_value: int | None = None) -> int:
+    if isinstance(raw, bool):
+        raise CacheDecodeError(f"Malformed Redis cache stamp: invalid boolean {field}")
+    if isinstance(raw, float):
+        try:
+            if not math.isfinite(raw) or not raw.is_integer():
+                raise CacheDecodeError(f"Malformed Redis cache stamp: invalid float {field}")
+        except OverflowError as exc:
+            raise CacheDecodeError(f"Malformed Redis cache stamp: {exc}") from exc
+    elif not isinstance(raw, (int, str)):
+        raise CacheDecodeError(f"Malformed Redis cache stamp: invalid {field} type")
+    try:
+        val = int(raw)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise CacheDecodeError(f"Malformed Redis cache stamp: {exc}") from exc
+    if val < 0 or (max_value is not None and val > max_value):
+        raise CacheDecodeError(f"Malformed Redis cache stamp: {field} out of range")
+    return val
 
 
 def decode_envelope(
@@ -53,7 +73,7 @@ def decode_envelope(
         text = payload
     try:
         doc = json.loads(text)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise CacheDecodeError(f"Malformed Redis cache envelope: {exc}") from exc
     if not isinstance(doc, dict) or "v" not in doc or "e" not in doc:
         raise CacheDecodeError("Malformed Redis cache envelope: missing required fields")
@@ -62,13 +82,17 @@ def decode_envelope(
     expires_at = ts_from_ms(doc["e"], field="e")
     stale_raw = doc.get("s")
     stale_until = ts_from_ms(stale_raw, field="s") if stale_raw is not None else None
-    ep_raw, wt_raw = doc.get("ep"), doc.get("wt")
+    ep_raw, g_raw, wt_raw = doc.get("ep"), doc.get("g"), doc.get("wt")
     write_stamp: int | None = None
-    if ep_raw is not None and wt_raw is not None:
-        try:
-            write_stamp = _scripts.pack_stamp(int(ep_raw), int(doc.get("g") or 0), int(wt_raw))
-        except (TypeError, ValueError) as exc:
-            raise CacheDecodeError(f"Malformed Redis cache stamp: {exc}") from exc
+    if ep_raw is not None or g_raw is not None or wt_raw is not None:
+        if ep_raw is None or wt_raw is None:
+            raise CacheDecodeError("Malformed Redis cache stamp: incomplete stamp fields")
+        ep = _parse_stamp_int(ep_raw, field="ep")
+        gen = _parse_stamp_int(
+            0 if g_raw is None else g_raw, field="g", max_value=_scripts._GEN_MASK
+        )
+        wt = _parse_stamp_int(wt_raw, field="wt", max_value=_scripts._SEQ_MASK)
+        write_stamp = _scripts.pack_stamp(ep, gen, wt)
     return StoredEntry(
         raw=doc["v"],
         expires_at=expires_at,

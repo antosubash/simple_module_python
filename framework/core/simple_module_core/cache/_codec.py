@@ -63,11 +63,11 @@ def decode_value(raw: str, *, as_type: Any = None) -> Any:
     if as_type is None:
         try:
             return json.loads(raw)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, RecursionError) as exc:
             raise CacheDecodeError(f"Cached value is not valid JSON: {exc}") from exc
     try:
         return _adapter(as_type).validate_json(raw)
-    except (TypeError, ValueError, ValidationError) as exc:
+    except (TypeError, ValueError, ValidationError, RecursionError) as exc:
         raise CacheDecodeError(f"Cached value failed validation for {as_type!r}: {exc}") from exc
 
 

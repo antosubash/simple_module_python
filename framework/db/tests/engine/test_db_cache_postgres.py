@@ -70,7 +70,9 @@ async def test_postgres_add_entry_concurrent_prune_succeeds(db_state, clock) -> 
 
 
 @pytest.mark.postgres
-async def test_postgres_backoff_cutoff_under_delayed_stamp_preserves_newer_write(db_state) -> None:
+async def test_postgres_backoff_cutoff_under_delayed_stamp_quarantines_ambiguous_writes(
+    db_state,
+) -> None:
     async with db_state.engine.begin() as conn:
         await conn.run_sync(lambda sync: CacheRow.__table__.create(sync, checkfirst=True))
     pg = DbCacheStore(db_state.engine, prune_interval=None)
@@ -81,7 +83,8 @@ async def test_postgres_backoff_cutoff_under_delayed_stamp_preserves_newer_write
     mgr1 = CacheManager({"default": fo})
     mgr2 = CacheManager({"default": pg})
 
-    # Delay inside db_write_stamp using pg_sleep so DB clock advances naturally before commit.
+    # Establish last_write, then simulate a delayed write stamp followed by an ambiguous DB write.
+    await mgr1.default().platform().put("base", "v0", 60)
     orig_stamp = _sql.db_write_stamp
 
     async def slow_stamp(conn):
@@ -94,8 +97,9 @@ async def test_postgres_backoff_cutoff_under_delayed_stamp_preserves_newer_write
     finally:
         _sql.db_write_stamp = orig_stamp  # type: ignore[assignment]
 
-    orig_acq = pg.acquire_write_stamp
-    orig_forget = pg.forget
+    await mgr2.default().platform().put("delay", "ambiguous", 60)
+
+    orig_acq, orig_forget = pg.acquire_write_stamp, pg.forget
 
     async def down(*_a, **_kw):
         raise CacheUnavailableError("pg down")
@@ -103,13 +107,14 @@ async def test_postgres_backoff_cutoff_under_delayed_stamp_preserves_newer_write
     pg.acquire_write_stamp = down  # type: ignore[method-assign]
     pg.forget = down  # type: ignore[method-assign]
     await fo.forget("p:delay")
-    assert len(fo._pending_forgets[0]) == 1
+    assert fo._pending_forgets[0]["p:delay"][1] is True
     pg.acquire_write_stamp = orig_acq  # type: ignore[method-assign]
     pg.forget = orig_forget  # type: ignore[method-assign]
 
-    # Advance DB time slightly before independent mgr2 writes after the invalidation.
+    # Advance DB time slightly and recover: ambiguous write is quarantined while fresh writes work.
     async with db_state.engine.begin() as conn:
         await conn.execute(text("SELECT pg_sleep(0.05)"))
-    await mgr2.default().platform().put("delay", "newer", 60)
     now += 6.0
-    assert await mgr1.default().platform().get("delay") == "newer"
+    assert await mgr1.default().platform().get("delay") is None
+    await mgr2.default().platform().put("delay", "after-recovery", 60)
+    assert await mgr1.default().platform().get("delay") == "after-recovery"
