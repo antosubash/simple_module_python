@@ -2,36 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import AsyncMock
 
+from _fk_test_helpers import cleanup_bases, create_parent_child_tables
 from simple_module_core import ModuleBase, ModuleMeta
 from simple_module_db import init_db
-from simple_module_db.models import base as base_mod
 from simple_module_db.models.base import create_module_base
+from simple_module_db.schema import _metadata
 from simple_module_hosting.boot import _deferred_startup, _lifespan, app_builder
 from sqlalchemy import text
 from sqlmodel import Field
-
-
-def _cleanup_bases(*pairs: tuple[str, type]) -> None:
-    for name, base in pairs:
-        base_mod._base_cache.pop(name, None)
-        if base in base_mod.all_module_bases:
-            base_mod.all_module_bases.remove(base)
-
-
-async def _create_parent_child_tables(engine, parent_table: str, child_table: str) -> None:
-    async with engine.begin() as conn:
-        await conn.execute(
-            text(f"CREATE TABLE {parent_table} (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL)")
-        )
-        await conn.execute(
-            text(
-                f"CREATE TABLE {child_table} ("
-                "id INTEGER PRIMARY KEY, "
-                f"parent_id INTEGER NOT NULL REFERENCES {parent_table}(id))"
-            )
-        )
 
 
 async def test_lifespan_resolves_pre_startup_and_inter_hook_fks(settings, monkeypatch) -> None:
@@ -89,7 +70,7 @@ async def test_lifespan_resolves_pre_startup_and_inter_hook_fks(settings, monkey
             name: str
 
         models["parent"] = LsParent
-        await _create_parent_child_tables(db_state.engine, "new01_ls_parent", "new01_ls_pre_child")
+        await create_parent_child_tables(db_state.engine, "new01_ls_parent", "new01_ls_pre_child")
         async with db_state.engine.begin() as conn:
             await conn.execute(
                 text(
@@ -120,7 +101,7 @@ async def test_lifespan_resolves_pre_startup_and_inter_hook_fks(settings, monkey
             assert "hook_child" in models
     finally:
         await db_state.engine.dispose()
-        _cleanup_bases((p_name, p_base), (pre_name, pre_base), (hook_name, hook_base))
+        cleanup_bases((p_name, p_base), (pre_name, pre_base), (hook_name, hook_base))
 
 
 async def test_deferred_startup_resolves_cross_module_fks(settings, monkeypatch) -> None:
@@ -167,9 +148,7 @@ async def test_deferred_startup_resolves_cross_module_fks(settings, monkeypatch)
         )
         async with app.router.lifespan_context(app):
             assert len(app.state.deferred_startup) == 1
-            await _create_parent_child_tables(
-                db_state.engine, "new01_def_parent", "new01_def_child"
-            )
+            await create_parent_child_tables(db_state.engine, "new01_def_parent", "new01_def_child")
             await _deferred_startup.run_deferred_startup(app)
             assert app.state.deferred_startup_complete is True
 
@@ -186,4 +165,61 @@ async def test_deferred_startup_resolves_cross_module_fks(settings, monkeypatch)
                 assert child.id is not None
     finally:
         await db_state.engine.dispose()
-        _cleanup_bases((p_name, p_base), (c_name, c_base))
+        cleanup_bases((p_name, p_base), (c_name, c_base))
+
+
+async def test_unchanged_startup_hooks_do_not_rescan_or_repeat_warnings(
+    settings, monkeypatch, caplog
+) -> None:
+    """Startup hooks that register no models skip full rescans and do not duplicate warnings."""
+    p_name, dis_name = "new01_noop_p", "new01_noop_disabled"
+    p_base, dis_base = create_module_base(p_name), create_module_base(dis_name)
+    db_state = init_db("sqlite+aiosqlite:///:memory:")
+
+    class _NoopModA(ModuleBase):
+        meta = ModuleMeta(name="New01NoopA", route_prefix="/api/n1na", view_prefix="/n1na")
+
+    class _NoopModB(ModuleBase):
+        meta = ModuleMeta(name="New01NoopB", route_prefix="/api/n1nb", view_prefix="/n1nb")
+
+    calls = 0
+    real_resolve = _metadata.resolve_cross_module_foreign_keys
+
+    def counting_resolve(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return real_resolve(*args, **kwargs)
+
+    try:
+
+        class NoopParent(p_base, table=True):  # ty: ignore[unsupported-base]
+            __tablename__ = "new01_noop_parent"
+            id: int | None = Field(default=None, primary_key=True)
+
+        class DisabledBroken(dis_base, table=True):  # ty: ignore[unsupported-base]
+            __tablename__ = "new01_noop_dis_broken"
+            id: int | None = Field(default=None, primary_key=True)
+            parent_id: int = Field(foreign_key="new01_noop_parent.missing_col")
+
+        monkeypatch.setattr(_metadata, "resolve_cross_module_foreign_keys", counting_resolve)
+        monkeypatch.setattr(
+            app_builder, "discover_modules", lambda **kwargs: [_NoopModA(), _NoopModB()]
+        )
+        monkeypatch.setattr(
+            _lifespan, "migration_status", AsyncMock(return_value={"is_current": True})
+        )
+        monkeypatch.setattr(_lifespan, "hydrate_settings_from_db", AsyncMock())
+
+        with caplog.at_level(logging.WARNING, logger="simple_module_db.schema._metadata"):
+            app = app_builder.create_app(
+                settings.model_copy(update={"multi_tenant": False}), database=db_state
+            )
+            async with app.router.lifespan_context(app):
+                pass
+
+        assert calls == 1
+        warnings = [r for r in caplog.records if "new01_noop_dis_broken" in r.message]
+        assert len(warnings) == 1
+    finally:
+        await db_state.engine.dispose()
+        cleanup_bases((p_name, p_base), (dis_name, dis_base))

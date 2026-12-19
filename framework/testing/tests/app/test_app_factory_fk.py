@@ -171,3 +171,52 @@ def test_build_test_app_ignores_disabled_invalid_fk_and_exposes_enabled_error() 
             build_test_app(_GoodMod, _BrokenMod)
     finally:
         _cleanup_bases((p_name, p_base), (bad_name, bad_base))
+
+
+def test_build_test_app_prefers_enabled_target_over_disabled_shadow() -> None:
+    """A disabled base registered later with the same table name cannot shadow enabled targets."""
+    en_parent_name, en_child_name, dis_shadow_name = (
+        "dx10_prec_parent",
+        "dx10_prec_child",
+        "dx10_prec_shadow",
+    )
+    en_parent_base = create_module_base(en_parent_name)
+    en_child_base = create_module_base(en_child_name)
+    dis_shadow_base = create_module_base(dis_shadow_name)
+
+    class _ParentMod(ModuleBase):
+        meta = ModuleMeta(name="Dx10PrecParent", route_prefix="/api/d10pp", view_prefix="/d10pp")
+
+    class _ChildMod(ModuleBase):
+        meta = ModuleMeta(
+            name="Dx10PrecChild",
+            route_prefix="/api/d10pc",
+            view_prefix="/d10pc",
+            depends_on=("Dx10PrecParent",),
+        )
+
+    try:
+
+        class RealParent(en_parent_base, table=True):  # ty: ignore[unsupported-base]
+            __tablename__ = "dx10_shared_target"
+            id: int | None = Field(default=None, primary_key=True)
+
+        class RealChild(en_child_base, table=True):  # ty: ignore[unsupported-base]
+            __tablename__ = "dx10_prec_child_item"
+            id: int | None = Field(default=None, primary_key=True)
+            parent_id: int = Field(foreign_key="dx10_shared_target.id")
+
+        class ShadowParent(dis_shadow_base, table=True):  # ty: ignore[unsupported-base]
+            __tablename__ = "dx10_shared_target"
+            other_id: int | None = Field(default=None, primary_key=True)
+
+        build_test_app(_ParentMod, _ChildMod)
+
+        fk = next(iter(en_child_base.metadata.tables["dx10_prec_child_item"].foreign_keys))
+        assert fk.column is en_parent_base.metadata.tables["dx10_shared_target"].c.id
+    finally:
+        _cleanup_bases(
+            (en_parent_name, en_parent_base),
+            (en_child_name, en_child_base),
+            (dis_shadow_name, dis_shadow_base),
+        )
