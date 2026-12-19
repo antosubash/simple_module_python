@@ -119,9 +119,17 @@ def exec_dev_api(*, chdir: str | None = None, argv: Sequence[str] = ()) -> int:
             port = int(item.split("=", 1)[1])
             break
     launch_dir = Path.cwd().resolve()
-    env_file = find_env_file()
+    child_env = os.environ.copy()
+    explicit_root = child_env.get("SM_PROJECT_ROOT")
+    if explicit_root:
+        resolved_project_root = (launch_dir / explicit_root).resolve()
+        if not Path(explicit_root).is_absolute():
+            child_env["SM_PROJECT_ROOT"] = str(resolved_project_root)
+        env_file = resolved_project_root / ".env"
+    else:
+        env_file = find_env_file()
     env = apply_dev_public_base_url(
-        os.environ.copy(),
+        child_env,
         root=env_file.parent,
         port=port,
         base_environ=os.environ,

@@ -167,8 +167,8 @@ def run_generation(project_root: Path | None = None) -> list[str]:
     )
 
     deps = collect_module_js_deps(installed)
-    npm_repo_root, has_workspaces = repo_root_and_workspaces_from_client_app(client)
     if deps:
+        npm_repo_root, has_workspaces = repo_root_and_workspaces_from_client_app(client)
         install_ctx = resolve_npm_install_context(
             client, repo_root=npm_repo_root, has_workspaces=has_workspaces
         )
@@ -181,7 +181,7 @@ def run_generation(project_root: Path | None = None) -> list[str]:
     else:
         install_ctx = None
         npm_root = client
-        manifests = [npm_repo_root / "package.json", client / "package.json"]
+        manifests = []
     dep_files = [
         base / "node_modules" / dep / "package.json"
         for block in deps.values()

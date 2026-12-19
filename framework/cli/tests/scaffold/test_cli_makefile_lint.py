@@ -105,7 +105,22 @@ def test_makefile_lint_ancestor_tsc_requires_confirmed_workspace(
     assert res.returncode == 0, res.stdout + res.stderr
     assert "smpy host typecheck" not in uv_log.read_text(encoding="utf-8")
 
-    # 2. Confirmed ancestor workspace member -> runs typecheck-js and propagates non-zero exit.
+    # 2. Unrelated tsc at the scaffold root itself (non-member) also skips typecheck-js.
+    root_tsc = target / "node_modules/.bin/tsc"
+    root_tsc.parent.mkdir(parents=True, exist_ok=True)
+    root_tsc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    root_tsc.chmod(0o755)
+    if not flat:
+        (target / "package.json").write_text(
+            '{"private": true, "workspaces": ["packages/*"]}\n', encoding="utf-8"
+        )
+    uv_log.unlink(missing_ok=True)
+    res_root = subprocess.run(["make", "lint"], cwd=target, env=env, capture_output=True, text=True)
+    assert res_root.returncode == 0, res_root.stdout + res_root.stderr
+    assert "smpy host typecheck" not in uv_log.read_text(encoding="utf-8")
+    root_tsc.unlink()
+
+    # 3. Confirmed ancestor workspace member -> runs typecheck-js and propagates non-zero exit.
     ws_rel = "apps/demo/client_app" if flat else "apps/demo/host/client_app"
     if not flat:
         # Remove inner scaffold's workspace declaration so the outer monorepo owns workspaces.
@@ -117,6 +132,15 @@ def test_makefile_lint_ancestor_tsc_requires_confirmed_workspace(
     res_ws = subprocess.run(["make", "lint"], cwd=target, env=env, capture_output=True, text=True)
     assert res_ws.returncode != 0
     assert "smpy host typecheck" in uv_log.read_text(encoding="utf-8")
+
+    # 4. Workspace probe failure (e.g., broken npm) must fail `make lint`, not skip silently.
+    bad_npm = stub_bin / "npm"
+    bad_npm.write_text("#!/bin/sh\necho 'npm error boom' >&2\nexit 2\n", encoding="utf-8")
+    bad_npm.chmod(0o755)
+    uv_log.unlink(missing_ok=True)
+    res_err = subprocess.run(["make", "lint"], cwd=target, env=env, capture_output=True, text=True)
+    assert res_err.returncode != 0
+    assert "smpy host typecheck" not in uv_log.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("flat", [False, True], ids=["workspace", "flat"])

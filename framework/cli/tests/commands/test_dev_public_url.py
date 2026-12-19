@@ -148,3 +148,17 @@ def test_exec_dev_api_respects_sm_project_root_over_cwd_dotenv(
     assert len(captured) == 1
     assert captured[0][0] == (cwd_dir / "host").resolve()
     assert "SM_PUBLIC_BASE_URL" not in captured[0][1]
+
+    # Relative SM_PROJECT_ROOT='.' is normalized to absolute before chdir('host') so Uvicorn
+    # reads the same workspace root `.env` that apply_dev_public_base_url inspected.
+    captured.clear()
+    monkeypatch.chdir(cwd_dir)
+    (cwd_dir / "host/.env").write_text(
+        "SM_PUBLIC_BASE_URL=https://wrong-host-dir.example\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("SM_PROJECT_ROOT", ".")
+    dev_cmd.exec_dev_api(chdir="host", argv=["--port", "8201"])
+    assert len(captured) == 1
+    assert captured[0][0] == (cwd_dir / "host").resolve()
+    assert captured[0][1]["SM_PROJECT_ROOT"] == str(cwd_dir.resolve())
+    assert captured[0][1]["SM_PUBLIC_BASE_URL"] == "http://localhost:8201"

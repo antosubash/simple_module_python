@@ -89,9 +89,11 @@ def gen_pages(
 
 def _python_workspace_root(host_dir: Path) -> Path:
     """Resolve the owning Python project/workspace root for local module coverage checks."""
+    from simple_module_hosting.boot.host import _is_workspace_member
+
     resolved = host_dir.resolve()
     app_root = resolved.parent
-    if app_root.name == "host" and (app_root.parent / "pyproject.toml").is_file():
+    if _is_workspace_member(app_root):
         return app_root.parent
     if (app_root / "pyproject.toml").is_file():
         return app_root

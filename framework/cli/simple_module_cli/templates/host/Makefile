@@ -37,9 +37,11 @@ lint:
 	uv run ruff format --check .
 	uv run ruff check .
 	uv run ty check
-	@if [ -x client_app/node_modules/.bin/tsc ] || [ -x node_modules/.bin/tsc ] || \
-		uv run python -c "from pathlib import Path; import sys; from simple_module_hosting.frontend._npm_workspaces import has_installed_tsc; sys.exit(0 if has_installed_tsc(Path('client_app')) else 1)"; then \
+	@if [ -x client_app/node_modules/.bin/tsc ]; then \
 		$(MAKE) typecheck-js; \
+	else \
+		has_tsc="$$(uv run python -c "from pathlib import Path; from simple_module_hosting.frontend._npm_workspaces import has_installed_tsc; print('1' if has_installed_tsc(Path('client_app')) else '0')")" || exit $$?; \
+		if [ "$$has_tsc" = "1" ]; then $(MAKE) typecheck-js; fi; \
 	fi
 
 typecheck-js:

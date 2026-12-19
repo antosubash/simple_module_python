@@ -244,19 +244,26 @@ def test_sync_module_js_deps_reuses_explicit_install_context(
     ]
 
 
+@pytest.mark.parametrize(
+    ("app_rel", "parent_pyproject"),
+    [("apps/demo", False), ("host", True)],
+    ids=["nested-flat", "flat-named-host-under-non-workspace-pyproject"],
+)
 def test_typecheck_flat_app_under_npm_monorepo_scopes_module_coverage(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, app_rel: str, parent_pyproject: bool
 ) -> None:
-    """Flat app inside an outer npm workspace ignores outer modules/ but checks its own."""
+    """Flat app inside an outer repo ignores outer modules/ but checks its own."""
     (tmp_path / "package.json").write_text(
-        '{"workspaces": ["apps/demo/client_app"]}', encoding="utf-8"
+        f'{{"workspaces": ["{app_rel}/client_app"]}}', encoding="utf-8"
     )
+    if parent_pyproject:
+        (tmp_path / "pyproject.toml").write_text('[project]\nname = "outer"\n', encoding="utf-8")
     outer_mod = tmp_path / "modules/outer_mod"
     (outer_mod / "outer_mod").mkdir(parents=True)
     (outer_mod / "pyproject.toml").write_text('[project]\nname = "outer_mod"\n', encoding="utf-8")
     (outer_mod / "outer_mod/Page.tsx").write_text("export default () => null;\n", encoding="utf-8")
 
-    demo = tmp_path / "apps/demo"
+    demo = tmp_path / app_rel
     client_app = demo / "client_app"
     client_app.mkdir(parents=True)
     (demo / "pyproject.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")

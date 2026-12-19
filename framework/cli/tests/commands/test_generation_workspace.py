@@ -94,12 +94,24 @@ def test_run_generation_resolves_npm_context_once_and_skips_when_no_deps(tmp_pat
 
     ws_root, app_root, _ = _setup_workspace_project(tmp_path, monkeypatch, deps=None)
     calls = 0
+    discovery_calls = 0
+    from simple_module_hosting.frontend import manifest as host_manifest
+
+    orig_discover = host_manifest.repo_root_and_workspaces_from_client_app
+
+    def counting_discover(client):
+        nonlocal discovery_calls
+        discovery_calls += 1
+        return orig_discover(client)
 
     def counting_resolve(client, *, repo_root=None, has_workspaces=None, npm=None):
         nonlocal calls
         calls += 1
         return ws_root.resolve(), ["--workspace", "apps/demo/client_app"]
 
+    monkeypatch.setattr(
+        host_manifest, "repo_root_and_workspaces_from_client_app", counting_discover
+    )
     monkeypatch.setattr(
         "simple_module_hosting.frontend._npm_workspaces.resolve_npm_install_context",
         counting_resolve,
@@ -109,9 +121,13 @@ def test_run_generation_resolves_npm_context_once_and_skips_when_no_deps(tmp_pat
         counting_resolve,
     )
 
-    # Zero JS dependencies -> no workspace probe at all.
+    # Zero JS dependencies -> no npm probe, and deps-stage check skips workspace discovery
+    # (only write_module_pages_manifest calls repo_root_from_client_app during the pages step).
     assert gen_cmd.run_generation(app_root) == ["deps", "i18n", "pages", "api"]
     assert calls == 0
+    assert discovery_calls == 1
+    assert gen_cmd.run_generation(app_root) == []
+    assert discovery_calls == 1
 
     # Adding JS dependencies resolves the workspace context once across gen_cmd + host_cli
     # and parses the workspace package.json only once.
