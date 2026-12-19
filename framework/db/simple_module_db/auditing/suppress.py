@@ -20,10 +20,14 @@ def is_audit_suppressed(session: Session | AsyncSession) -> bool:
 
 @contextmanager
 def suppress_audit(session: Session | AsyncSession) -> Generator[None]:
-    """Suppress ORM and DML audit capture on *session* for the duration of the block.
+    """Suppress ORM and non-strict DML audit capture on *session* at flush/execute time.
 
     Ref-counted via ``session.info`` so nested blocks stay suppressed until the
-    outermost context exits.
+    outermost context exits. Because suppression is evaluated on the entire
+    session during flush or statement execution, callers should flush prior work
+    before entering and flush seeded ORM rows before exiting; bulk DML against
+    audited models still raises :class:`UnauditedWriteError` when
+    ``refuse_unaudited_dml`` is enabled.
     """
     depth = int(session.info.get(_AUDIT_SUPPRESSED_KEY, 0))
     session.info[_AUDIT_SUPPRESSED_KEY] = depth + 1

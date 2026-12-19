@@ -12,6 +12,7 @@ from simple_module_db.queries.pagination import PageParams, clamp_page
 from simple_module_hosting.auth.permissions import RequiresPermission, resolved_permissions_for
 from simple_module_hosting.frontend.inertia_deps import InertiaDep
 from simple_module_hosting.i18n.i18n_deps import TranslatorDep
+from simple_module_hosting.pipeline.tenancy import TenancyMode, tenancy_mode
 from simple_module_inertia import InertiaResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -92,8 +93,7 @@ async def browse(
     # not a search: an all-spaces term means the box is empty, not that nobody
     # is called that.
     actor_term = (user_id or "").strip()
-    settings = getattr(request.app.state.sm, "settings", None)
-    multi_tenant = bool(getattr(settings, "multi_tenant", True))
+    multi_tenant = tenancy_mode(request.app) is TenancyMode.MULTI
     effective_tenant_id = (tenant_id or None) if multi_tenant else None
 
     filters = EntryFilters.from_query(

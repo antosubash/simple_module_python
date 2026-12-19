@@ -52,7 +52,7 @@ function splitErrors(
 ): { fieldErrors: Record<string, string>; formError: string | null } {
   const mappedFields: Record<string, string> = {};
   for (const [name, msg] of Object.entries(result.fieldErrors)) {
-    if (fieldNames.has(name)) mappedFields[name] = msg;
+    if (fieldNames.has(name) && msg.trim()) mappedFields[name] = msg;
   }
 
   const bodyDetail = (result.error as { detail?: unknown } | null)?.detail;
@@ -60,7 +60,7 @@ function splitErrors(
     const formParts: string[] = [];
     for (const item of bodyDetail as { loc?: unknown[]; msg?: unknown }[]) {
       const msg = typeof item === 'string' ? item : item?.msg;
-      if (typeof msg !== 'string' || !msg) continue;
+      if (typeof msg !== 'string' || !msg.trim()) continue;
       const locField = item?.loc?.[item.loc.length - 1];
       const fieldKey = locField !== undefined ? String(locField) : null;
       if (!fieldKey || !fieldNames.has(fieldKey)) formParts.push(msg);

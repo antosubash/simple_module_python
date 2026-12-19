@@ -164,6 +164,7 @@ class TestOtherModuleLabels:
         assert entity["display"] == "q3-report.pdf"
         assert entity["table_name"] == "file_storage_stored_file"
         assert entity["url"] is None
+        assert entity["composite_pk"] is False
 
     async def test_a_role_grant_reads_as_role_and_permission(
         self, app, authenticated_client: httpx.AsyncClient
@@ -176,3 +177,4 @@ class TestOtherModuleLabels:
 
         assert entity["display"] == "admin · settings.create"
         assert entity["table_name"] == "permissions_role_permission"
+        assert entity["composite_pk"] is True

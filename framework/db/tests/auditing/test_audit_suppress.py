@@ -43,6 +43,17 @@ async def test_suppress_audit_resets_counter_on_exception(audit_session: AsyncSe
     assert not is_audit_suppressed(audit_session)
 
 
+async def test_suppress_audit_only_applies_to_flushes_inside_block(
+    audit_session: AsyncSession, audit_records: list[AuditRecord]
+) -> None:
+    with suppress_audit(audit_session):
+        audit_session.add(AuditTestItem(name="deferred-flush", value=9))
+    assert audit_records == []
+    await audit_session.flush()
+    assert len(audit_records) == 1
+    assert audit_records[0].entity_type == "AuditTestItem"
+
+
 async def test_suppress_audit_skips_bulk_dml_and_preserves_strict_refusal(audited) -> None:
     state, session, recorder = audited
 

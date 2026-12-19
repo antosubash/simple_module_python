@@ -204,11 +204,19 @@ describe('StepForm', () => {
   });
 
   it('falls back to a translated line when the body has no detail or empty 422 details', async () => {
-    for (const body of [null, { detail: [] }, { detail: [{}] }]) {
+    for (const body of [
+      null,
+      { detail: [] },
+      { detail: [{}] },
+      { detail: [{ loc: ['body', 'email'], msg: '' }] },
+      { detail: [{ loc: ['body', 'email'], msg: '   ' }] },
+      { detail: [{ msg: '   ' }] },
+    ]) {
       stub(body === null ? 500 : 422, body);
       const { unmount } = render(<StepForm stepId="s" action={action} csrfToken="t" />);
       fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
       expect(await screen.findByText(keys.hosting.setup.request_failed)).toBeInTheDocument();
+      expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'false');
       unmount();
     }
   });

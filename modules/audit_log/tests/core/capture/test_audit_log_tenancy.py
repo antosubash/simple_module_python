@@ -7,13 +7,14 @@ admin screens read across tenants with a tenant filter.
 from __future__ import annotations
 
 import csv
+import dataclasses
 import io
 
 import pytest
 from audit_log.core.capture import audit_callback
 from audit_log.core.constants import PLATFORM_TENANT_FILTER
 from audit_log.models import AuditEntry
-from simple_module_core.access.tenancy import TenantRole
+from simple_module_core.access.tenancy import TenancyMode, TenantRole
 from simple_module_db import all_tenants, tenant_context
 from simple_module_db.auditing.audit import AuditRecord
 from sqlalchemy import select
@@ -115,22 +116,24 @@ async def test_browse_view_exposes_tenant_ids(authenticated_client, seeded):
     assert props["multi_tenant"] is True
 
 
-async def test_browse_view_exposes_single_tenant_flag(
-    app, authenticated_client, seeded, monkeypatch
-):
-    monkeypatch.setattr(app.state.sm.settings, "multi_tenant", False)
-    for param in ("tenant-a", PLATFORM_TENANT_FILTER):
-        resp = await authenticated_client.get(
-            "/admin/audit-log/",
-            params={"tenant_id": param, "entity_type": "Widget"},
-            headers=_INERTIA,
-        )
-        assert resp.status_code == 200
-        props = resp.json()["props"]
-        assert props["multi_tenant"] is False
-        assert props["tenant_ids"] == []
-        assert props["filters"]["tenant_id"] is None
-        assert props["total"] == 4
+async def test_browse_view_exposes_single_tenant_flag(app, authenticated_client, seeded):
+    original = app.state.sm
+    app.state.sm = dataclasses.replace(original, tenancy=TenancyMode.SINGLE)
+    try:
+        for param in ("tenant-a", PLATFORM_TENANT_FILTER):
+            resp = await authenticated_client.get(
+                "/admin/audit-log/",
+                params={"tenant_id": param, "entity_type": "Widget"},
+                headers=_INERTIA,
+            )
+            assert resp.status_code == 200
+            props = resp.json()["props"]
+            assert props["multi_tenant"] is False
+            assert props["tenant_ids"] == []
+            assert props["filters"]["tenant_id"] is None
+            assert props["total"] == 4
+    finally:
+        app.state.sm = original
 
 
 @pytest.mark.parametrize("role", list(TenantRole))
