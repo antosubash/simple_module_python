@@ -137,8 +137,8 @@ describe('apiResult and apiFetch envelopes', () => {
 
     const formMock = stubFetch(204, undefined, { 'X-Request-Id': 'empty-body' });
     const body = new FormData();
-    body.append('file', new Blob(['payload']), 'logo.png');
-    body.append('note', 'payload');
+    body.append('file', new Blob(['file-bytes']), 'logo.png');
+    body.append('note', 'note-text');
     const controller = new AbortController();
     const upload = await apiFetch('/api/upload', {
       method: 'POST',
@@ -150,10 +150,13 @@ describe('apiResult and apiFetch envelopes', () => {
     const req = sent(formMock);
     expect(req.headers.get('X-CSRF-Token')).toBe('tok-1');
     expect(req.headers.get('Content-Type')).toMatch(/^multipart\/form-data; boundary=/);
-    const multipartText = await req.text();
+    const multipartText = await req.clone().text();
     expect(multipartText).toContain('name="file"');
     expect(multipartText).toContain('name="note"');
-    expect(multipartText).toContain('payload');
+    expect(multipartText).toContain('note-text');
+    expect(body.get('file')).toBeInstanceOf(Blob);
+    expect(await (body.get('file') as Blob).text()).toBe('file-bytes');
+    expect((body.get('file') as File).name).toBe('logo.png');
     expect(req.signal.aborted).toBe(false);
     controller.abort();
     expect(req.signal.aborted).toBe(true);

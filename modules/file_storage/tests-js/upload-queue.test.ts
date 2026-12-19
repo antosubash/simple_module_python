@@ -328,37 +328,43 @@ describe('resumable queue routing & lifecycle', () => {
     await act(async () => {
       await result.current.start([file('retry.bin', 200)]);
     });
+    expect(result.current.jobs[0].status).toBe('error');
     state.runResumable.mockReset().mockResolvedValue(undefined);
     const retryLookup = deferred<RemoteSession | null>();
-    state.findSession.mockReturnValueOnce(retryLookup.promise);
+    state.findSession.mockClear().mockReturnValueOnce(retryLookup.promise);
     let retried!: Promise<boolean>;
     act(() => {
       retried = result.current.retry(result.current.jobs[0].id);
     });
+    expect(state.findSession).toHaveBeenCalledTimes(1);
     act(() => result.current.cancel(result.current.jobs[0].id));
     await act(async () => {
       retryLookup.resolve(null);
       expect(await retried).toBe(false);
     });
     expect(state.runResumable).not.toHaveBeenCalled();
+    expect(result.current.jobs).toEqual([]);
 
     state.runResumable.mockRejectedValueOnce(new Error('connection lost'));
     state.findSession.mockResolvedValueOnce(partial);
     await act(async () => {
       await result.current.start([file('reset.bin', 200)]);
     });
+    expect(result.current.jobs[0].status).toBe('resumable');
     state.runResumable.mockReset().mockResolvedValue(undefined);
     const discard = deferred<void>();
-    state.discardSession.mockReturnValueOnce(discard.promise);
+    state.discardSession.mockClear().mockReturnValueOnce(discard.promise);
     let restarted!: Promise<boolean>;
     act(() => {
       restarted = result.current.startOver(result.current.jobs[0].id);
     });
+    expect(state.discardSession).toHaveBeenCalledTimes(1);
     act(() => result.current.cancel(result.current.jobs[0].id));
     await act(async () => {
       discard.resolve();
       expect(await restarted).toBe(false);
     });
     expect(state.runResumable).not.toHaveBeenCalled();
+    expect(result.current.jobs).toEqual([]);
   });
 });

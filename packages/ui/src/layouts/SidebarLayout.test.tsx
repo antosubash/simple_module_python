@@ -274,14 +274,10 @@ describe('SidebarLayout', () => {
   it('does not trap focus or lock scrolling above a custom breakpoint on mount', () => {
     stubViewport(56 * 16);
     document.body.style.overflow = '';
-    render(
-      <>
-        <button type="button">opener</button>
-        <CustomDrawer />
-      </>,
-    );
+    render(<button type="button">opener</button>);
     const opener = screen.getByRole('button', { name: 'opener' });
     opener.focus();
+    render(<CustomDrawer />);
     expect(screen.getByTestId('drawer').dataset.open).toBe('false');
     expect(document.activeElement).toBe(opener);
     expect(document.body.style.overflow).toBe('');

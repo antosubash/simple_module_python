@@ -248,18 +248,34 @@ def test_no_shim_outlives_its_remove_in_release() -> None:
 
 
 def test_all_layout_shims_alias_warn_and_keep_unshimmed_roots_clean() -> None:
-    """Verify every required framework shim aliases, warns, and keeps unshimmed roots clean."""
-    expected = {
+    """Verify all live layout shims alias/warn and required framework shims stay intact."""
+    required = {
         old: {"new": new, "remove_in": remove_in}
         for old, (new, remove_in) in _FRAMEWORK_LAYOUT_SHIMS.items()
     }
     discovered_fw = {name for name in _layout_shims() if name != "simple_module_inertia.response"}
-    assert set(expected) <= discovered_fw, (
-        f"missing required framework layout shim(s): {sorted(set(expected) - discovered_fw)}"
+    assert set(required) <= discovered_fw, (
+        f"missing required framework layout shim(s): {sorted(set(required) - discovered_fw)}"
     )
-    db_pkg = _FRAMEWORK_DIR / "db" / "simple_module_db"
-    hosting_pkg = _FRAMEWORK_DIR / "hosting" / "simple_module_hosting"
-    testing_pkg = _FRAMEWORK_DIR / "testing" / "simple_module_test"
+    fw_roots = {
+        "simple_module_core": _FRAMEWORK_DIR / "core" / "simple_module_core",
+        "simple_module_db": _FRAMEWORK_DIR / "db" / "simple_module_db",
+        "simple_module_hosting": _FRAMEWORK_DIR / "hosting" / "simple_module_hosting",
+        "simple_module_test": _FRAMEWORK_DIR / "testing" / "simple_module_test",
+    }
+    for _old_name, (new_name, _remove_in) in _FRAMEWORK_LAYOUT_SHIMS.items():
+        pkg_name, rel_mod = new_name.split(".", 1)
+        assert (fw_roots[pkg_name] / (rel_mod.replace(".", "/") + ".py")).is_file(), new_name
+    # Check every discovered shim (not just the 33 required ones), overriding required expectations.
+    expected = {
+        old: entry
+        for old, entry in layout_renames().items()
+        if old != "simple_module_inertia.response"
+    }
+    expected.update(required)
+    db_pkg = fw_roots["simple_module_db"]
+    hosting_pkg = fw_roots["simple_module_hosting"]
+    testing_pkg = fw_roots["simple_module_test"]
     assert not (db_pkg / "migrations.py").exists()
     assert (db_pkg / "schema" / "migrations.py").is_file()
     assert (hosting_pkg / "boot" / "_boot_checks.py").is_file()

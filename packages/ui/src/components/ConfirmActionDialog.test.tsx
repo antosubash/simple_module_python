@@ -112,7 +112,11 @@ describe('ConfirmActionDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(destination).toHaveFocus());
 
-    // Reopening with an initially focused child must not restore the previous opener.
+    // Reopening with an initially focused child must not restore the immediately preceding opener.
+    onCloseAutoFocus.mockClear();
+    openConfirmation();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(opener).toHaveFocus());
     onCloseAutoFocus.mockClear();
     rerender(
       <FocusDialog onCloseAutoFocus={onCloseAutoFocus}>

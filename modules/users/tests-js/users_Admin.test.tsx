@@ -155,8 +155,11 @@ describe('ForgotPassword & AddPeople actions', () => {
       const target = document.getElementById(field) as HTMLElement;
       fireEvent.change(target, { target: { value } });
       await act(async () => resolveResp(response));
+      expect(target).toHaveValue(value);
       expect(target).toHaveAttribute('aria-invalid', 'false');
       expect(screen.queryAllByRole('alert')).toHaveLength(0);
+      expect(screen.queryByText('Password cannot be all numbers')).toBeNull();
+      expect(screen.queryByText('Invalid email')).toBeNull();
       expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
     }
   });
