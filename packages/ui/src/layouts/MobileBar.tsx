@@ -41,7 +41,7 @@ export const MOBILE_BAR_ACTIONS_SURFACE = [
   '[--secondary:var(--color-app-sidebar-hover)]',
   '[--secondary-foreground:var(--color-app-sidebar-text)]',
   '[--muted:var(--color-app-sidebar-hover)]',
-  '[--muted-foreground:var(--color-app-sidebar-text-muted)]',
+  '[--muted-foreground:var(--color-sidebar-icon)]',
   '[--accent:var(--color-app-sidebar-hover)]',
   '[--accent-foreground:var(--color-app-sidebar-text)]',
   '[--border:var(--color-dark-border)]',

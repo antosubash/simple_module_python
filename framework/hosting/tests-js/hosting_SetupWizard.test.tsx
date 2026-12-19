@@ -15,26 +15,18 @@ vi.mock('@inertiajs/react', () => ({
   Head: () => null,
 }));
 
-const action = {
+const field = (name: string, label: string) => ({
+  name,
+  label,
+  type: 'text',
+  required: false,
+  autocomplete: '',
+  minLength: null,
+});
+
+const action: StepAction = {
   submitLabel: 'Create admin',
-  fields: [
-    {
-      name: 'email',
-      label: 'Email',
-      type: 'text',
-      required: false,
-      autocomplete: '',
-      minLength: null,
-    },
-    {
-      name: 'note',
-      label: 'Note',
-      type: 'text',
-      required: false,
-      autocomplete: '',
-      minLength: null,
-    },
-  ],
+  fields: [field('email', 'Email'), field('note', 'Note')],
 };
 
 describe('Wizard', () => {
@@ -140,8 +132,8 @@ describe('StepForm', () => {
 
     const emailInput = screen.getByLabelText('Email');
     await waitFor(() => expect(emailInput).toHaveAttribute('aria-invalid', 'true'));
-    expect(emailInput).toHaveAttribute('aria-describedby', 'setup-s-email-error');
-    expect(document.getElementById('setup-s-email-error')).toHaveTextContent(
+    expect(emailInput).toHaveAttribute('aria-describedby', 'setup-error-s-email');
+    expect(document.getElementById('setup-error-s-email')).toHaveTextContent(
       'value is not a valid email address',
     );
     expect(screen.getByRole('alert')).toHaveTextContent('unexpected form error');
@@ -161,7 +153,7 @@ describe('StepForm', () => {
     let errorOnFocus: string | null = null;
     emailInput.addEventListener('focus', () => {
       invalidOnFocus = emailInput.getAttribute('aria-invalid');
-      errorOnFocus = document.getElementById('setup-s-email-error')?.textContent ?? null;
+      errorOnFocus = document.getElementById('setup-error-s-email')?.textContent ?? null;
     });
 
     fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
@@ -200,23 +192,14 @@ describe('StepForm', () => {
 
     fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
     await waitFor(() => expect(emailInput).toHaveFocus());
-    expect(document.getElementById('setup-s-email-error')).toHaveTextContent('valid email error');
+    expect(document.getElementById('setup-error-s-email')).toHaveTextContent('valid email error');
     expect(constructorInput).toHaveAttribute('aria-invalid', 'false');
   });
 
   it('handles a field named __proto__ across submission, inline error, and focus', async () => {
     const actionWithProto: StepAction = {
       submitLabel: 'Create admin',
-      fields: [
-        {
-          name: '__proto__',
-          label: 'Proto field',
-          type: 'text',
-          required: false,
-          autocomplete: '',
-          minLength: null,
-        },
-      ],
+      fields: [field('__proto__', 'Proto field')],
     };
     const fetchMock = stub(422, {
       detail: [{ loc: ['body', '__proto__'], msg: 'bad proto value', type: 'value_error' }],
@@ -228,11 +211,37 @@ describe('StepForm', () => {
 
     await waitFor(() => expect(protoInput).toHaveFocus());
     expect(protoInput).toHaveAttribute('aria-invalid', 'true');
-    expect(document.getElementById('setup-s-__proto__-error')).toHaveTextContent(
+    expect(document.getElementById('setup-error-s-__proto__')).toHaveTextContent(
       'bad proto value',
     );
     const [req] = fetchMock.mock.calls[0];
     expect(await req.text()).toBe('{"__proto__":"hello"}');
+  });
+
+  it('keeps error IDs disjoint when another field is named <field>-error', async () => {
+    const colliding: StepAction = {
+      submitLabel: 'Create admin',
+      fields: [
+        action.fields[0],
+        { ...action.fields[0], name: 'email-error', label: 'Email error field', type: 'text' },
+      ],
+    };
+    stub(422, {
+      detail: [
+        { loc: ['body', 'email'], msg: 'bad email', type: 'value_error' },
+        { loc: ['body', 'email-error'], msg: 'bad twin', type: 'value_error' },
+      ],
+    });
+    render(<StepForm stepId="s" action={colliding} csrfToken="t" />);
+    fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
+    const emailInput = screen.getByLabelText('Email');
+    const twinInput = screen.getByLabelText('Email error field');
+    await waitFor(() => expect(emailInput).toHaveFocus());
+    expect(emailInput.id).not.toBe(twinInput.id);
+    expect(emailInput).toHaveAttribute('aria-describedby', 'setup-error-s-email');
+    expect(twinInput).toHaveAttribute('aria-describedby', 'setup-error-s-email-error');
+    expect(document.getElementById('setup-error-s-email')).toHaveTextContent('bad email');
+    expect(document.getElementById('setup-error-s-email-error')).toHaveTextContent('bad twin');
   });
 
   it('disables inputs while submission is in flight', async () => {

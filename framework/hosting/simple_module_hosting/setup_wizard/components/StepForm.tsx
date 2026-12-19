@@ -142,7 +142,7 @@ export function StepForm({
         const fieldErr = Object.hasOwn(fieldErrors, field.name)
           ? fieldErrors[field.name]
           : undefined;
-        const errorId = `${id}-error`;
+        const errorId = `setup-error-${stepId}-${field.name}`;
         return (
           <div key={field.name} className="space-y-1.5">
             <Label htmlFor={id}>{field.label}</Label>

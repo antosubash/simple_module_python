@@ -138,3 +138,31 @@ async def test_startup_and_bootstrap_role_seeding_suppresses_audit(tmp_path):
             db.add(Role(name="auditor", description="Audit viewer"))
             await db.commit()
         assert [r.entity_type for r in recorded] == ["Role"]
+
+
+async def test_ensure_builtin_role_flushes_pending_writes_before_suppressing(tmp_path):
+    """Unrelated pending writes stay audited even when ensure_builtin_role seeds a missing role."""
+    from users.core.bootstrap import ensure_admin_role
+
+    recorded: list[object] = []
+    app = create_app(
+        Settings(
+            database_url=f"sqlite+aiosqlite:///{tmp_path}/pending-write-role-audit.db",
+            environment="testing",
+            secret_key="test-secret-key",
+            multi_tenant=False,
+            redis_url=None,
+            modules_enabled=["Auth", "Users"],
+        )
+    )
+    await _setup_app_db(app)
+    app.state.sm.db.audit_callback = lambda _session, batch: recorded.extend(batch)
+
+    async with app.state.sm.db.session_factory() as db:
+        with db.no_autoflush:
+            db.add(Role(name="auditor", description="Explicit operator role"))
+            await ensure_admin_role(db)
+        await db.commit()
+
+    assert [(r.entity_type, r.action) for r in recorded] == [("Role", "created")]
+    assert any(c.get("field") == "name" and c.get("new") == "auditor" for c in recorded[0].changes)

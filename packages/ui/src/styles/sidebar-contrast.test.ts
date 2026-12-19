@@ -220,5 +220,14 @@ it('keeps MobileBar scoped topbar.actions text and input contrast at WCAG thresh
   ).toBeGreaterThanOrEqual(4.5);
   expect(ratio(scoped.get('--color-primary-text') as number, bg)).toBeGreaterThanOrEqual(4.5);
   // WCAG 1.4.11 non-text contrast for form control boundaries on bg-app-sidebar.
-  expect(ratio(scoped.get('--input') as number, bg)).toBeGreaterThanOrEqual(3.0);
+  const inputLum = scoped.get('--input') as number;
+  expect(ratio(inputLum, bg)).toBeGreaterThanOrEqual(3.0);
+  // Dark-mode Input composites `dark:bg-input/30` over the sidebar surface.
+  const darkInputBg = bg * 0.7 + inputLum * 0.3;
+  expect(ratio(scoped.get('--muted-foreground') as number, darkInputBg)).toBeGreaterThanOrEqual(
+    4.5,
+  );
+  expect(scoped.get('--muted-foreground') as number).toBeLessThan(
+    scoped.get('--foreground') as number,
+  );
 });
