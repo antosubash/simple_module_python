@@ -174,9 +174,22 @@ async def test_db_cache_sqlite_case_flush_static_pool_autocommit_and_skewed_cloc
         DbCacheStore(sp_engine, prune_interval=None),
     )
     try:
+        with pytest.raises(RuntimeError, match="abort-sp"):
+            async with sp_engine.begin() as caller:
+                await caller.execute(
+                    text(
+                        "INSERT INTO sm_cache (key, value, expires_at) "
+                        "VALUES ('sp:caller', '\"x\"', '2099-01-01 00:00:00+00:00')"
+                    )
+                )
+                assert await s1.get_entry("missing") is None
+                raise RuntimeError("abort-sp")
         await s1.put_entry("shared", '"ok"', ttl=30)
         assert (await s2.get_entry("shared")) is not None
+        assert await s2.get_entry("sp:caller") is None
     finally:
+        await s1.aclose()
+        await s2.aclose()
         await sp_engine.dispose()
 
     # 2. StaticPool (:memory:) cache ops never commit or roll back an outer caller transaction.

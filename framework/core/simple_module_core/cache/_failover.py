@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from concurrent.futures import Future
 from typing import TypeVar
 
 from simple_module_core.cache._keys import scope_prefix_of
@@ -46,20 +46,11 @@ class FailoverCacheStore:
         self._state_lock = threading.Lock()
         self._pending_forgets: list[set[str]] = [set() for _ in range(n)]
         self._pending_flushes: list[list[str | None]] = [[] for _ in range(n)]
-        self._replay_locks: dict[tuple[int, int, int], asyncio.Lock] = {}
+        self._active_replays: list[Future[None] | None] = [None] * n
 
     @property
     def stores(self) -> tuple[CacheStore, ...]:
         return self._stores
-
-    def _replay_lock(self, idx: int) -> asyncio.Lock:
-        lkey = (os.getpid(), id(asyncio.get_running_loop()), idx)
-        with self._state_lock:
-            lock = self._replay_locks.get(lkey)
-            if lock is None:
-                lock = asyncio.Lock()
-                self._replay_locks[lkey] = lock
-            return lock
 
     def _mark_stale_keys(self, idx: int, keys: Sequence[str]) -> None:
         if not keys:
@@ -85,30 +76,57 @@ class FailoverCacheStore:
                 flushes.append(prefix)
 
     async def _replay_pending(self, idx: int, store: CacheStore) -> None:
-        with self._state_lock:
-            if not self._pending_flushes[idx] and not self._pending_forgets[idx]:
-                return
-        async with self._replay_lock(idx):
+        while True:
+            owner_future: Future[None] | None = None
+            wait_future: Future[None] | None = None
             with self._state_lock:
-                flushes = list(self._pending_flushes[idx])
-                self._pending_flushes[idx].clear()
-                keys = list(self._pending_forgets[idx])
-                self._pending_forgets[idx].clear()
-            for i, prefix in enumerate(flushes):
-                try:
-                    await store.flush(prefix=prefix)
-                except BaseException:
-                    with self._state_lock:
-                        self._pending_flushes[idx] = flushes[i:] + self._pending_flushes[idx]
-                        self._pending_forgets[idx].update(keys)
-                    raise
-            for i, key in enumerate(keys):
-                try:
-                    await store.forget(key)
-                except BaseException:
-                    with self._state_lock:
-                        self._pending_forgets[idx].update(keys[i:])
-                    raise
+                in_flight = self._active_replays[idx]
+                if in_flight is not None:
+                    wait_future = in_flight
+                elif not self._pending_flushes[idx] and not self._pending_forgets[idx]:
+                    return
+                else:
+                    owner_future = Future()
+                    self._active_replays[idx] = owner_future
+                    flushes = list(self._pending_flushes[idx])
+                    self._pending_flushes[idx].clear()
+                    keys = list(self._pending_forgets[idx])
+                    self._pending_forgets[idx].clear()
+
+            if wait_future is not None:
+                await asyncio.wrap_future(wait_future)
+                continue
+
+            assert owner_future is not None
+            try:
+                for i, prefix in enumerate(flushes):
+                    try:
+                        await store.flush(prefix=prefix)
+                    except BaseException:
+                        with self._state_lock:
+                            self._pending_flushes[idx] = flushes[i:] + self._pending_flushes[idx]
+                            self._pending_forgets[idx].update(keys)
+                        raise
+                for i, key in enumerate(keys):
+                    try:
+                        await store.forget(key)
+                    except BaseException:
+                        with self._state_lock:
+                            self._pending_forgets[idx].update(keys[i:])
+                        raise
+            except BaseException as exc:
+                with self._state_lock:
+                    if self._active_replays[idx] is owner_future:
+                        self._active_replays[idx] = None
+                if not owner_future.done():
+                    owner_future.set_exception(exc)
+                raise
+            else:
+                with self._state_lock:
+                    if self._active_replays[idx] is owner_future:
+                        self._active_replays[idx] = None
+                if not owner_future.done():
+                    owner_future.set_result(None)
 
     async def _call(
         self,

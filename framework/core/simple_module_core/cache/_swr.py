@@ -9,8 +9,9 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from simple_module_core.cache._codec import decode_value, encode_validated
-from simple_module_core.cache._coord import InvalidationTracker
+from simple_module_core.cache._coord import InvalidationTracker, RepoRuntime
 from simple_module_core.cache._keys import lease_name_for_cache
+from simple_module_core.cache._memo import invalidate_memo_keys
 from simple_module_core.cache._types import (
     DEFAULT_LOCK_TTL,
     CacheDecodeError,
@@ -23,7 +24,7 @@ from simple_module_core.runtime.context import execution_context
 from simple_module_core.runtime.datetimes import utcnow
 from simple_module_core.runtime.leases import lease
 from simple_module_core.runtime.memo import suspend_request_memo_scope
-from simple_module_core.runtime.singleflight import MAX_FILL_ATTEMPTS, SingleFlight
+from simple_module_core.runtime.singleflight import MAX_FILL_ATTEMPTS
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +61,6 @@ async def _run_background_refresh(
         raise
     except Exception:
         logger.warning("Cache SWR refresh failed for key %r", full_key, exc_info=True)
-    finally:
-        tracker.end(full_key)
-        inflight.discard(full_key)
 
 
 def _schedule_refresh(
@@ -103,25 +101,28 @@ def _schedule_refresh(
         tracker.end(full_key)
         inflight.discard(full_key)
         raise
+
+    def _cleanup(_done: asyncio.Task[Any]) -> None:
+        tracker.end(full_key)
+        inflight.discard(full_key)
+
+    task.add_done_callback(_cleanup)
     spawn_task(task)
 
 
 async def flexible_get(
     *,
-    store: CacheStore,
+    runtime: RepoRuntime,
     full_key: str,
     fresh: Duration,
     grace: Duration,
     factory: Callable[[], Awaitable[Any] | Any],
     as_type: Any = None,
     lock_ttl: Duration = DEFAULT_LOCK_TTL,
-    single_flight: SingleFlight,
-    tracker: InvalidationTracker,
-    invalidate_memo: Callable[[str], None],
-    inflight: set[str],
-    spawn_task: Callable[[asyncio.Task[Any]], None],
 ) -> Any:
     """Serve fresh, serve stale while refreshing once in background, or recompute inline."""
+    store, tracker = runtime.store, runtime.tracker
+    single_flight, inflight = runtime.coordination()
     fresh_s = coerce_seconds(fresh, name="fresh")
     grace_s = coerce_seconds(grace, name="grace")
     if fresh_s >= grace_s:
@@ -136,7 +137,7 @@ async def flexible_get(
             now = entry.effective_now(utcnow())
             decoded = decode_value(entry.raw, as_type=as_type)
         except CacheDecodeError:
-            invalidate_memo(full_key)
+            invalidate_memo_keys(runtime.memo_targets, full_key)
             return False, None
         if entry.is_fresh(now):
             return True, decoded
@@ -151,7 +152,7 @@ async def flexible_get(
                 as_type=as_type,
                 tracker=tracker,
                 inflight=inflight,
-                spawn_task=spawn_task,
+                spawn_task=runtime.spawn_task,
             )
             return True, decoded
         return False, None
@@ -172,7 +173,7 @@ async def flexible_get(
                 async with tracker.publish_guard(full_key):
                     if tracker.is_valid(full_key, started_epoch):
                         await store.put_entry(full_key, raw, fresh_s, stale_ttl=grace_s)
-                        invalidate_memo(full_key)
+                        invalidate_memo_keys(runtime.memo_targets, full_key)
                         return validated
                 if attempt + 1 >= MAX_FILL_ATTEMPTS:
                     return validated

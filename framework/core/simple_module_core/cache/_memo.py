@@ -164,11 +164,22 @@ async def put_many_values(
     scope_prefix: str,
     items: Mapping[str, Any],
     ttl: Duration,
+    *,
+    tracker: Any = None,
 ) -> list[str]:
     if not items:
         return []
     encoded = {build_full_key(scope_prefix, k): encode_value(v) for k, v in items.items()}
-    await store.put_many_entries(encoded, coerce_seconds(ttl))
+    ttl_s = coerce_seconds(ttl)
+    if tracker is None:
+        await store.put_many_entries(encoded, ttl_s)
+    else:
+        async with tracker.publish_many_guard(list(encoded)):
+            for fk in encoded:
+                tracker.bump_key(fk)
+            await store.put_many_entries(encoded, ttl_s)
+            for fk in encoded:
+                tracker.bump_key(fk)
     for target in memo_targets:
         ns = memo_dict(target)
         if ns is not None:

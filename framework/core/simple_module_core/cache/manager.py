@@ -130,7 +130,7 @@ class CacheManager:
             )
             self._repos[target] = repo
         if _process_bound:
-            return repo._as_process_bound(target)
+            return repo._clone(process_store_name=target)
         return repo
 
     def default(self) -> CacheRepository:
@@ -147,18 +147,18 @@ class CacheManager:
         repo = self.store(store)
         deleted = 0
         for prefix in app_scope_prefixes(self.prefix):
-            deleted += int(await repo.store.flush(prefix=prefix))
-            repo._runtime.tracker.bump_prefix(prefix)
-            invalidate_memo_prefixes(repo._runtime.memo_targets, prefix)
+            async with repo._runtime.tracker.flush_guard(prefix):
+                deleted += int(await repo.store.flush(prefix=prefix))
+                invalidate_memo_prefixes(repo._runtime.memo_targets, prefix)
         return deleted
 
     async def flush_all(self, store: str | None = None) -> int:
         """Administrative whole-store flush across every prefix and tenant."""
         repo = self.store(store)
-        deleted = int(await repo.store.flush(prefix=None))
-        repo._runtime.tracker.bump_prefix(None)
-        invalidate_memo_prefixes(repo._runtime.memo_targets, None)
-        return deleted
+        async with repo._runtime.tracker.flush_guard(None):
+            deleted = int(await repo.store.flush(prefix=None))
+            invalidate_memo_prefixes(repo._runtime.memo_targets, None)
+            return deleted
 
     async def prune(self, store: str | None = None) -> int:
         """Prune expired entries from the target (or default) store."""

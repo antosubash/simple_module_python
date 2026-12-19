@@ -6,13 +6,12 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from simple_module_core.cache._codec import decode_value, encode_validated
-from simple_module_core.cache._coord import InvalidationTracker
+from simple_module_core.cache._coord import RepoRuntime
 from simple_module_core.cache._keys import lease_name_for_cache
-from simple_module_core.cache._memo import update_memo_entry
+from simple_module_core.cache._memo import invalidate_memo_keys, update_memo_entry
 from simple_module_core.cache._types import (
     DEFAULT_LOCK_TTL,
     CacheDecodeError,
-    CacheStore,
     Duration,
     StoredEntry,
     coerce_seconds,
@@ -20,13 +19,12 @@ from simple_module_core.cache._types import (
 )
 from simple_module_core.runtime.datetimes import utcnow
 from simple_module_core.runtime.leases import lease
-from simple_module_core.runtime.singleflight import MAX_FILL_ATTEMPTS, SingleFlight
+from simple_module_core.runtime.singleflight import MAX_FILL_ATTEMPTS
 
 
 async def remember_value(
     *,
-    store: CacheStore,
-    memo_ns: object,
+    runtime: RepoRuntime,
     memoized: bool,
     full_key: str,
     ttl: Duration,
@@ -35,14 +33,16 @@ async def remember_value(
     coalesce: bool = True,
     lock: bool = False,
     lock_ttl: Duration = DEFAULT_LOCK_TTL,
-    single_flight: SingleFlight,
-    tracker: InvalidationTracker,
     read_entry: Callable[[str], Awaitable[StoredEntry | None]],
-    invalidate_memo: Callable[[str], None],
 ) -> Any:
     """Return a cached value or compute, validate, and store it unless invalidated mid-fill."""
+    store, tracker, memo_ns = runtime.store, runtime.tracker, runtime.memo_ns
+    single_flight, _ = runtime.coordination()
     ttl_s = coerce_seconds(ttl)
     lock_s = coerce_seconds(lock_ttl, name="lock_ttl")
+
+    def invalidate_memo(fk: str) -> None:
+        invalidate_memo_keys(runtime.memo_targets, fk)
 
     async def _try_get(*, bypass_memo: bool) -> tuple[bool, Any]:
         try:

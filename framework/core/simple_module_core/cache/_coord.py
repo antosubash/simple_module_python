@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import os
 import threading
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -18,12 +18,13 @@ class _ActiveFill:
 
 
 class InvalidationTracker:
-    """Tracks per-key invalidation epochs and per-loop publish guards."""
+    """Tracks per-key invalidation epochs and coordinates publish vs flush guards."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._active: dict[str, _ActiveFill] = {}
         self._guards: dict[tuple[int, int, str], tuple[asyncio.Lock, int]] = {}
+        self._flushes: dict[tuple[int, int], list[tuple[str | None, asyncio.Event]]] = {}
 
     def begin(self, full_key: str) -> int:
         with self._lock:
@@ -60,26 +61,81 @@ class InvalidationTracker:
                 if prefix is None or full_key.startswith(prefix):
                     slot.epoch += 1
 
-    @contextlib.asynccontextmanager
-    async def publish_guard(self, full_key: str) -> AsyncGenerator[None]:
-        gkey = (os.getpid(), id(asyncio.get_running_loop()), full_key)
+    def _acquire_key_lock(self, gkey: tuple[int, int, str]) -> asyncio.Lock:
         with self._lock:
             entry = self._guards.get(gkey)
-            if entry is None:
-                lock, count = asyncio.Lock(), 0
-            else:
-                lock, count = entry
+            lock, count = (asyncio.Lock(), 0) if entry is None else entry
             self._guards[gkey] = (lock, count + 1)
+            return lock
+
+    def _release_key_lock(self, gkey: tuple[int, int, str]) -> None:
+        with self._lock:
+            cur_lock, cur_count = self._guards[gkey]
+            if cur_count <= 1:
+                del self._guards[gkey]
+            else:
+                self._guards[gkey] = (cur_lock, cur_count - 1)
+
+    @contextlib.asynccontextmanager
+    async def publish_guard(self, full_key: str) -> AsyncGenerator[None]:
+        pid, lid = os.getpid(), id(asyncio.get_running_loop())
+        while True:
+            with self._lock:
+                blocking = [
+                    ev
+                    for pfx, ev in self._flushes.get((pid, lid), ())
+                    if pfx is None or full_key.startswith(pfx)
+                ]
+            if not blocking:
+                break
+            await asyncio.gather(*(ev.wait() for ev in blocking))
+        gkey = (pid, lid, full_key)
+        lock = self._acquire_key_lock(gkey)
         try:
             async with lock:
                 yield
         finally:
+            self._release_key_lock(gkey)
+
+    @contextlib.asynccontextmanager
+    async def publish_many_guard(self, full_keys: Sequence[str]) -> AsyncGenerator[None]:
+        async with contextlib.AsyncExitStack() as stack:
+            for fk in sorted(set(full_keys)):
+                await stack.enter_async_context(self.publish_guard(fk))
+            yield
+
+    @contextlib.asynccontextmanager
+    async def flush_guard(self, prefix: str | None) -> AsyncGenerator[None]:
+        pid, lid = os.getpid(), id(asyncio.get_running_loop())
+        ev = asyncio.Event()
+        entry = (prefix, ev)
+        with self._lock:
+            self._flushes.setdefault((pid, lid), []).append(entry)
+            self._bump_prefix_locked(prefix)
+            active_locks = [
+                lock
+                for (gpid, glid, fk), (lock, _) in self._guards.items()
+                if gpid == pid and glid == lid and (prefix is None or fk.startswith(prefix))
+            ]
+        try:
+            for lock in active_locks:
+                async with lock:
+                    pass
+            yield
+        finally:
             with self._lock:
-                cur_lock, cur_count = self._guards[gkey]
-                if cur_count <= 1:
-                    del self._guards[gkey]
-                else:
-                    self._guards[gkey] = (cur_lock, cur_count - 1)
+                self._bump_prefix_locked(prefix)
+                flushes = self._flushes.get((pid, lid))
+                if flushes and entry in flushes:
+                    flushes.remove(entry)
+                    if not flushes:
+                        del self._flushes[(pid, lid)]
+            ev.set()
+
+    def _bump_prefix_locked(self, prefix: str | None) -> None:
+        for full_key, slot in self._active.items():
+            if prefix is None or full_key.startswith(prefix):
+                slot.epoch += 1
 
 
 @dataclass

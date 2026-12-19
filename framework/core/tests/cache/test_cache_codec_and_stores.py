@@ -120,11 +120,58 @@ class _FlakyStore(MemoryCacheStore):
         self.fail = fail
         self.calls = 0
 
-    async def get_entry(self, key: str) -> StoredEntry | None:
-        self.calls += 1
+    def _check(self) -> None:
         if self.fail:
             raise CacheUnavailableError("boom")
+
+    async def get_entry(self, key: str) -> StoredEntry | None:
+        self.calls += 1
+        self._check()
         return await super().get_entry(key)
+
+    async def put_entry(self, key: str, raw: str, ttl: float, *, stale_ttl=None) -> None:
+        self._check()
+        await super().put_entry(key, raw, ttl, stale_ttl=stale_ttl)
+
+    async def add_entry(self, key: str, raw: str, ttl: float, *, stale_ttl=None) -> bool:
+        self._check()
+        return await super().add_entry(key, raw, ttl, stale_ttl=stale_ttl)
+
+    async def many_entries(self, keys):
+        self._check()
+        return await super().many_entries(keys)
+
+    async def put_many_entries(self, items, ttl: float) -> None:
+        self._check()
+        await super().put_many_entries(items, ttl)
+
+    async def pull_entry(self, key: str):
+        self._check()
+        return await super().pull_entry(key)
+
+    async def touch(self, key: str, ttl: float) -> bool:
+        self._check()
+        return await super().touch(key, ttl)
+
+    async def increment(self, key: str, amount: int = 1):
+        self._check()
+        return await super().increment(key, amount)
+
+    async def increment_or_add(self, key: str, amount: int = 1, *, ttl: float) -> int:
+        self._check()
+        return await super().increment_or_add(key, amount, ttl=ttl)
+
+    async def forget(self, key: str) -> bool:
+        self._check()
+        return await super().forget(key)
+
+    async def flush(self, *, prefix: str | None = None) -> int:
+        self._check()
+        return await super().flush(prefix=prefix)
+
+    async def prune(self) -> int:
+        self._check()
+        return await super().prune()
 
 
 async def test_failover_store_backs_off_warns_once_and_recovers(caplog) -> None:
@@ -196,6 +243,7 @@ async def test_failover_compaction_concurrent_replay_and_second_outage() -> None
 
     # 1. Second outage after primary recovery must not resurrect stale fallback values.
     await store.put_entry("t:1:k", '"v1"', ttl=60)
+    assert (await secondary.get_entry("t:1:k")) is not None
     primary.fail = False
     now += 6.0
     await store.put_entry("t:1:k", '"v2"', ttl=60)
@@ -206,29 +254,36 @@ async def test_failover_compaction_concurrent_replay_and_second_outage() -> None
     primary.fail = False
     now += 6.0
     await primary.put_entry("a:other:p:keep", '"stay"', ttl=60)
+    await primary.put_entry("a:app1:t:1:stale", '"drop"', ttl=60)
     primary.fail = True
     for i in range(1005):
         await store.forget(f"a:app1:t:1:k{i}")
+    assert store._pending_flushes[0] == ["a:app1:t:1:"]
+    primary.fail = False
+    now += 6.0
+    assert (await store.get_entry("a:other:p:keep")).raw == '"stay"'
+    assert await primary.get_entry("a:app1:t:1:stale") is None
+
+    # 3. Concurrent reads of the exact replayed key wait for replay to finish (no stale hit).
+    await primary.put_entry("t:1:replay-k", '"stale"', ttl=60)
+    primary.fail = True
+    assert await store.forget("t:1:replay-k") is False
     primary.fail = False
     now += 6.0
 
-    # 3. Concurrent reads during pending flush replay do not raise IndexError.
-    orig_flush = primary.flush
+    orig_forget = primary.forget
     gate = asyncio.Event()
     started = asyncio.Event()
 
-    async def gated_flush(*, prefix: str | None = None) -> int:
-        started.set()
-        await gate.wait()
-        return await orig_flush(prefix=prefix)
+    async def gated_forget(key: str) -> bool:
+        if key == "t:1:replay-k":
+            started.set()
+            await gate.wait()
+        return await orig_forget(key)
 
-    primary.flush = gated_flush  # type: ignore[method-assign]
-    await store.get_entry("a:other:p:keep")  # Ensure prior state is clean before queueing.
-    store._mark_stale_flush(0, "a:app1:t:1:")
-    t1 = asyncio.create_task(store.get_entry("a:other:p:keep"))
-    t2 = asyncio.create_task(store.get_entry("a:other:p:keep"))
+    primary.forget = gated_forget  # type: ignore[method-assign]
+    t1 = asyncio.create_task(store.get_entry("t:1:replay-k"))
+    t2 = asyncio.create_task(store.get_entry("t:1:replay-k"))
     await started.wait()
     gate.set()
-    r1, r2 = await asyncio.gather(t1, t2)
-    assert r1 is not None and r1.raw == '"stay"'
-    assert r2 is not None and r2.raw == '"stay"'
+    assert await asyncio.gather(t1, t2) == [None, None]

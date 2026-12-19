@@ -137,13 +137,20 @@ def _is_in_memory_sqlite(engine: AsyncEngine) -> bool:
 def resolve_cache_engine(
     engine: AsyncEngine, *, owns_engine: bool
 ) -> tuple[AsyncEngine, bool, bool]:
-    """Give in-memory ``StaticPool`` SQLite engines an isolated ``:memory:`` engine."""
-    if isinstance(getattr(engine, "pool", None), StaticPool) and _is_in_memory_sqlite(engine):
+    """Isolate ``StaticPool`` engines so cache transactions never commit caller transactions."""
+    if not isinstance(getattr(engine, "pool", None), StaticPool):
+        return engine, owns_engine, False
+    if _is_in_memory_sqlite(engine):
         isolated = create_async_engine(
             "sqlite+aiosqlite:///:memory:", connect_args={"check_same_thread": False}
         )
         return isolated, True, True
-    return engine, owns_engine, False
+    connect_args = (
+        {"check_same_thread": False}
+        if getattr(getattr(engine, "dialect", None), "name", None) == "sqlite"
+        else {}
+    )
+    return create_async_engine(engine.url, connect_args=connect_args), True, False
 
 
 __all__ = [
