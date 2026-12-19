@@ -8,7 +8,11 @@ from typing import Any
 from simple_module_core.cache._codec import decode_value, encode_validated
 from simple_module_core.cache._coord import RepoRuntime
 from simple_module_core.cache._keys import lease_name_for_cache
-from simple_module_core.cache._memo import invalidate_memo_keys, update_memo_entry
+from simple_module_core.cache._memo import (
+    invalidate_memo_keys,
+    memo_gen_token,
+    update_memo_entry,
+)
 from simple_module_core.cache._types import (
     DEFAULT_LOCK_TTL,
     CacheDecodeError,
@@ -45,15 +49,23 @@ async def remember_value(
         invalidate_memo_keys(runtime.memo_targets, fk)
 
     async def _try_get(*, bypass_memo: bool) -> tuple[bool, Any]:
+        gen_before = memo_gen_token(memo_ns, full_key) if (bypass_memo and memoized) else None
         try:
             entry = await (store.get_entry(full_key) if bypass_memo else read_entry(full_key))
             if entry is None or not entry.is_fresh(entry.effective_now(utcnow())):
                 if bypass_memo and memoized:
-                    update_memo_entry(memo_ns, full_key, entry)
+                    update_memo_entry(memo_ns, full_key, entry, expected_gen=gen_before)
                 return False, None
             decoded = decode_value(entry.raw, as_type=as_type)
             if bypass_memo and memoized:
-                update_memo_entry(memo_ns, full_key, entry, as_type=as_type, decoded=decoded)
+                update_memo_entry(
+                    memo_ns,
+                    full_key,
+                    entry,
+                    as_type=as_type,
+                    decoded=decoded,
+                    expected_gen=gen_before,
+                )
             return True, decoded
         except CacheDecodeError:
             invalidate_memo(full_key)
@@ -65,16 +77,22 @@ async def remember_value(
 
     async def _compute() -> Any:
         for attempt in range(MAX_FILL_ATTEMPTS):
-            hit_inner, cached_inner = await _try_get(bypass_memo=True)
-            if hit_inner:
-                return cached_inner
             started_epoch = tracker.begin(full_key)
             try:
+                hit_inner, cached_inner = await _try_get(bypass_memo=True)
+                if hit_inner:
+                    return cached_inner
+                if (
+                    not tracker.is_valid(full_key, started_epoch)
+                    and attempt + 1 < MAX_FILL_ATTEMPTS
+                ):
+                    continue
                 value = await invoke_factory(factory)
                 validated, raw = encode_validated(value, as_type=as_type)
                 async with tracker.publish_guard(full_key):
                     if tracker.is_valid(full_key, started_epoch):
                         await store.put_entry(full_key, raw, ttl_s)
+                        tracker.bump_key(full_key)
                         invalidate_memo(full_key)
                         return validated
                 if attempt + 1 >= MAX_FILL_ATTEMPTS:

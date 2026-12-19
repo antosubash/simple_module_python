@@ -77,6 +77,11 @@ def _gen_token(ns: dict[Any, Any], full_key: str) -> tuple[int, int]:
     return gens.get(full_key, 0), prefix_sum
 
 
+def memo_gen_token(memo_ns: object, full_key: str) -> tuple[int, int] | None:
+    ns = memo_dict(memo_ns)
+    return None if ns is None else _gen_token(ns, full_key)
+
+
 def update_memo_entry(
     memo_ns: object,
     full_key: str,
@@ -84,9 +89,12 @@ def update_memo_entry(
     *,
     as_type: Any = None,
     decoded: Any = _UNSET,
+    expected_gen: tuple[int, int] | None = None,
 ) -> None:
     ns = memo_dict(memo_ns)
     if ns is None:
+        return
+    if expected_gen is not None and _gen_token(ns, full_key) != expected_gen:
         return
     _bump_memo_gen(ns, full_key)
     decoded_map = {} if decoded is _UNSET else {as_type: decoded}
@@ -242,6 +250,7 @@ __all__ = [
     "invalidate_memo_prefixes",
     "many_values",
     "memo_dict",
+    "memo_gen_token",
     "put_many_values",
     "read_entry_with_memo",
     "update_memo_entry",

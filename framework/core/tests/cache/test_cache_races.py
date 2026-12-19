@@ -96,3 +96,71 @@ async def test_put_many_and_flush_do_not_deadlock() -> None:
     await asyncio.sleep(0)
     gate.set()
     await asyncio.wait_for(asyncio.gather(t_a, t_many, t_flush), timeout=2.0)
+
+
+def test_cross_loop_publish_guard_coordinates_with_put_many_forget_and_flush() -> None:
+    import threading
+
+    store = MemoryCacheStore()
+    mgr = CacheManager({"default": store})
+    orig_put = store.put_entry
+
+    for label, second_op in (
+        ("k1", lambda r: r.put_many({"k1": "bulk"}, 60)),
+        ("k2", lambda r: r.forget("k2")),
+        ("k3", lambda r: r.flush()),
+    ):
+        entered = threading.Event()
+        release = threading.Event()
+
+        async def gated_put(
+            key: str,
+            raw: str,
+            ttl: float,
+            *,
+            stale_ttl=None,
+            _lbl=label,
+            _ent=entered,
+            _rel=release,
+        ) -> None:
+            if key.endswith(f":{_lbl}") and raw == '"old"':
+                _ent.set()
+                await asyncio.to_thread(_rel.wait, 2.0)
+            await orig_put(key, raw, ttl, stale_ttl=stale_ttl)
+
+        store.put_entry = gated_put  # type: ignore[method-assign]
+        t1 = threading.Thread(
+            target=lambda _lbl=label: asyncio.run(mgr.platform().remember(_lbl, 60, lambda: "old"))
+        )
+        t1.start()
+        assert entered.wait(timeout=2.0)
+
+        done_second = threading.Event()
+
+        def run_second(_op=second_op, _done=done_second) -> None:
+            asyncio.run(_op(mgr.platform()))
+            _done.set()
+
+        t2 = threading.Thread(target=run_second)
+        t2.start()
+        assert not done_second.wait(timeout=0.05)
+        release.set()
+        t1.join(timeout=2.0)
+        t2.join(timeout=2.0)
+        assert not t1.is_alive() and not t2.is_alive()
+
+        async def _check(_lbl=label) -> None:
+            if _lbl == "k1":
+                assert await mgr.platform().get("k1") == "bulk"
+            else:
+                assert await mgr.platform().get(_lbl) is None
+
+        asyncio.run(_check())
+
+    async def verify() -> None:
+        tracker = mgr.platform()._runtime.tracker
+        assert not tracker._key_queues
+        assert not tracker._flushes
+        assert not tracker._active
+
+    asyncio.run(verify())

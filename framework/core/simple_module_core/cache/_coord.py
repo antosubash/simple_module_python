@@ -1,4 +1,4 @@
-"""Per-loop coordination, invalidation epoch tracking, and background task draining."""
+"""Cross-loop coordination, invalidation epoch tracking, and background task draining."""
 
 from __future__ import annotations
 
@@ -6,9 +6,30 @@ import asyncio
 import contextlib
 import os
 import threading
+from collections import deque
 from collections.abc import AsyncGenerator, Mapping, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import Any
+
+
+async def await_cross_loop_future(fut: Future[None]) -> None:
+    """Await a thread-safe :class:`concurrent.futures.Future` without cancelling it."""
+    if fut.done():
+        return
+    loop = asyncio.get_running_loop()
+    done_ev = asyncio.Event()
+
+    def _notify(
+        _f: Future[None],
+        lp: asyncio.AbstractEventLoop = loop,
+        ev: asyncio.Event = done_ev,
+    ) -> None:
+        if not lp.is_closed():
+            lp.call_soon_threadsafe(ev.set)
+
+    fut.add_done_callback(_notify)
+    await done_ev.wait()
 
 
 @dataclass(slots=True)
@@ -18,16 +39,26 @@ class _ActiveFill:
 
 
 class InvalidationTracker:
-    """Tracks per-key invalidation epochs and coordinates publish vs flush guards."""
+    """Tracks per-key invalidation epochs and coordinates publish vs flush across loops."""
 
     def __init__(self) -> None:
+        self._pid = os.getpid()
         self._lock = threading.Lock()
         self._active: dict[str, _ActiveFill] = {}
-        self._guards: dict[tuple[int, int, str], tuple[asyncio.Lock, int]] = {}
-        self._flushes: dict[tuple[int, int], list[tuple[str | None, asyncio.Event]]] = {}
+        self._key_queues: dict[str, deque[Future[None]]] = {}
+        self._flushes: list[tuple[str | None, Future[None]]] = []
+
+    def _reset_if_forked_locked(self) -> None:
+        cur = os.getpid()
+        if cur != self._pid:
+            self._pid = cur
+            self._active.clear()
+            self._key_queues.clear()
+            self._flushes.clear()
 
     def begin(self, full_key: str) -> int:
         with self._lock:
+            self._reset_if_forked_locked()
             slot = self._active.get(full_key)
             if slot is None:
                 slot = _ActiveFill(epoch=0, waiters=0)
@@ -57,9 +88,7 @@ class InvalidationTracker:
 
     def bump_prefix(self, prefix: str | None) -> None:
         with self._lock:
-            for full_key, slot in self._active.items():
-                if prefix is None or full_key.startswith(prefix):
-                    slot.epoch += 1
+            self._bump_prefix_locked(prefix)
 
     @contextlib.asynccontextmanager
     async def publish_guard(self, full_key: str) -> AsyncGenerator[None]:
@@ -68,69 +97,74 @@ class InvalidationTracker:
 
     @contextlib.asynccontextmanager
     async def publish_many_guard(self, full_keys: Sequence[str]) -> AsyncGenerator[None]:
-        pid, lid = os.getpid(), id(asyncio.get_running_loop())
         ordered = sorted(set(full_keys))
+        if not ordered:
+            yield
+            return
         while True:
             with self._lock:
+                self._reset_if_forked_locked()
                 blocking = [
-                    ev
-                    for pfx, ev in self._flushes.get((pid, lid), ())
+                    fut
+                    for pfx, fut in self._flushes
                     if pfx is None or any(fk.startswith(pfx) for fk in ordered)
                 ]
                 if not blocking:
-                    locks = [(fk, self._acquire_key_lock_locked((pid, lid, fk))) for fk in ordered]
+                    claims: list[tuple[str, Future[None]]] = []
+                    for fk in ordered:
+                        fut: Future[None] = Future()
+                        self._key_queues.setdefault(fk, deque()).append(fut)
+                        claims.append((fk, fut))
                     break
-            await asyncio.gather(*(ev.wait() for ev in blocking))
+            await asyncio.gather(*(await_cross_loop_future(f) for f in blocking))
         try:
-            async with contextlib.AsyncExitStack() as stack:
-                for _fk, lock in locks:
-                    await stack.enter_async_context(lock)
-                yield
+            for fk, mine in claims:
+                while True:
+                    with self._lock:
+                        q = self._key_queues[fk]
+                        if q[0] is mine:
+                            break
+                        head = q[0]
+                    await await_cross_loop_future(head)
+            yield
         finally:
             with self._lock:
-                for fk, _lock in locks:
-                    self._release_key_lock_locked((pid, lid, fk))
-
-    def _acquire_key_lock_locked(self, gkey: tuple[int, int, str]) -> asyncio.Lock:
-        entry = self._guards.get(gkey)
-        lock, count = (asyncio.Lock(), 0) if entry is None else entry
-        self._guards[gkey] = (lock, count + 1)
-        return lock
-
-    def _release_key_lock_locked(self, gkey: tuple[int, int, str]) -> None:
-        cur_lock, cur_count = self._guards[gkey]
-        if cur_count <= 1:
-            del self._guards[gkey]
-        else:
-            self._guards[gkey] = (cur_lock, cur_count - 1)
+                for fk, mine in claims:
+                    q = self._key_queues.get(fk)
+                    if q is not None:
+                        with contextlib.suppress(ValueError):
+                            q.remove(mine)
+                        if not q:
+                            del self._key_queues[fk]
+            for _fk, mine in claims:
+                if not mine.done():
+                    mine.set_result(None)
 
     @contextlib.asynccontextmanager
     async def flush_guard(self, prefix: str | None) -> AsyncGenerator[None]:
-        pid, lid = os.getpid(), id(asyncio.get_running_loop())
-        ev = asyncio.Event()
-        entry = (prefix, ev)
+        flush_fut: Future[None] = Future()
+        entry = (prefix, flush_fut)
         with self._lock:
-            self._flushes.setdefault((pid, lid), []).append(entry)
+            self._reset_if_forked_locked()
+            self._flushes.append(entry)
             self._bump_prefix_locked(prefix)
-            active_locks = [
-                lock
-                for (gpid, glid, fk), (lock, _) in self._guards.items()
-                if gpid == pid and glid == lid and (prefix is None or fk.startswith(prefix))
+            wait_futures = [
+                fut
+                for fk, q in self._key_queues.items()
+                if prefix is None or fk.startswith(prefix)
+                for fut in q
             ]
         try:
-            for lock in active_locks:
-                async with lock:
-                    pass
+            if wait_futures:
+                await asyncio.gather(*(await_cross_loop_future(f) for f in wait_futures))
             yield
         finally:
             with self._lock:
                 self._bump_prefix_locked(prefix)
-                flushes = self._flushes.get((pid, lid))
-                if flushes and entry in flushes:
-                    flushes.remove(entry)
-                    if not flushes:
-                        del self._flushes[(pid, lid)]
-            ev.set()
+                with contextlib.suppress(ValueError):
+                    self._flushes.remove(entry)
+            if not flush_fut.done():
+                flush_fut.set_result(None)
 
     def _bump_prefix_locked(self, prefix: str | None) -> None:
         for full_key, slot in self._active.items():
@@ -179,12 +213,15 @@ class RepoRuntime:
 
 def build_store_links(
     stores: Mapping[str, Any],
-) -> tuple[dict[int, tuple[object, ...]], dict[int, InvalidationTracker]]:
+) -> tuple[dict[int, tuple[object, ...]], dict[int, InvalidationTracker], dict[int, Any]]:
+    from simple_module_core.cache._failover_link import FailoverMemberStore
+
     ns_by_id = {id(s): ("sm_cache", id(s)) for s in stores.values()}
     links: dict[int, set[object]] = {sid: {ns} for sid, ns in ns_by_id.items()}
     trackers: dict[int, InvalidationTracker] = {
         id(s): InvalidationTracker() for s in stores.values()
     }
+    parents_by_member: dict[int, list[Any]] = {}
     for store in stores.values():
         members = getattr(store, "stores", ())
         if not members:
@@ -196,7 +233,14 @@ def build_store_links(
                 links[id(store)].add(ns_by_id[id(member)])
                 links[id(member)].add(parent_ns)
                 trackers[id(member)] = shared_tracker
-    return {sid: tuple(targets) for sid, targets in links.items()}, trackers
+                parents = parents_by_member.setdefault(id(member), [])
+                if store not in parents:
+                    parents.append(store)
+    synced = {
+        sid: FailoverMemberStore(next(s for s in stores.values() if id(s) == sid), parents)
+        for sid, parents in parents_by_member.items()
+    }
+    return {sid: tuple(targets) for sid, targets in links.items()}, trackers, synced
 
 
 async def drain_tracked_tasks(
@@ -238,6 +282,7 @@ async def drain_tracked_tasks(
 __all__ = [
     "InvalidationTracker",
     "RepoRuntime",
+    "await_cross_loop_future",
     "build_store_links",
     "drain_tracked_tasks",
 ]

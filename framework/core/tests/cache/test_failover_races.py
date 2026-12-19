@@ -1,0 +1,147 @@
+"""Regression tests for named failover members, broadcast cancel, and conditional mutations."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from simple_module_core.cache._failover import FailoverCacheStore
+from simple_module_core.cache._memory import MemoryCacheStore
+from simple_module_core.cache._types import CacheUnavailableError, StoredEntry
+from simple_module_core.cache.manager import CacheManager
+
+
+class _FlakyStore(MemoryCacheStore):
+    def __init__(self, fail: bool = True) -> None:
+        super().__init__()
+        self.fail = fail
+
+    def _check(self) -> None:
+        if self.fail:
+            raise CacheUnavailableError("boom")
+
+    async def get_entry(self, key: str) -> StoredEntry | None:
+        self._check()
+        return await super().get_entry(key)
+
+    async def put_entry(self, key: str, raw: str, ttl: float, *, stale_ttl=None) -> None:
+        self._check()
+        await super().put_entry(key, raw, ttl, stale_ttl=stale_ttl)
+
+    async def add_entry(self, key: str, raw: str, ttl: float, *, stale_ttl=None) -> bool:
+        self._check()
+        return await super().add_entry(key, raw, ttl, stale_ttl=stale_ttl)
+
+    async def pull_entry(self, key: str) -> StoredEntry | None:
+        self._check()
+        return await super().pull_entry(key)
+
+    async def touch(self, key: str, ttl: float) -> bool:
+        self._check()
+        return await super().touch(key, ttl)
+
+    async def increment(self, key: str, amount: int = 1) -> int | None:
+        self._check()
+        return await super().increment(key, amount)
+
+    async def forget(self, key: str) -> bool:
+        self._check()
+        return await super().forget(key)
+
+    async def flush(self, *, prefix: str | None = None) -> int:
+        self._check()
+        return await super().flush(prefix=prefix)
+
+
+async def test_named_member_writes_survive_failover_key_and_compacted_flush() -> None:
+    now = 100.0
+    primary = _FlakyStore(fail=False)
+    secondary = MemoryCacheStore()
+    fo = FailoverCacheStore([primary, secondary], backoff=5.0, clock=lambda: now)
+    mgr = CacheManager({"default": fo, "primary": primary, "secondary": secondary})
+
+    # 1. Key deletion queued for secondary, superseded by direct named-repository write.
+    await mgr.default().platform().put("k", "primary", 60)
+    await mgr.store("secondary").platform().put("k", "newer", 60)
+    primary.fail = True
+    assert await mgr.default().platform().get("k") == "newer"
+
+    # 2. Compacted prefix flush queued for secondary, then direct write via named repository.
+    primary.fail = False
+    now += 6.0
+    for i in range(1005):
+        await mgr.default().platform().put(f"c{i}", i, 60)
+    assert fo._pending_flushes[1] == ["p:"]
+    await mgr.store("secondary").platform().put("fresh", "newer2", 60)
+    primary.fail = True
+    assert await mgr.default().platform().get("fresh") == "newer2"
+
+
+@pytest.mark.parametrize("op_name", ["forget", "flush"])
+async def test_broadcast_cancellation_marks_interrupted_and_remaining_members(op_name: str) -> None:
+    now = 100.0
+    s0, s1, s2 = _FlakyStore(fail=False), MemoryCacheStore(), MemoryCacheStore()
+    for st in (s0, s1, s2):
+        await st.put_entry("p:item", '"stale"', 60)
+    fo = FailoverCacheStore([s0, s1, s2], backoff=5.0, clock=lambda: now)
+
+    entered = asyncio.Event()
+    block = asyncio.Event()
+    orig = s1.forget if op_name == "forget" else s1.flush
+
+    async def gated(*args, **kwargs):
+        entered.set()
+        await block.wait()
+        return await orig(*args, **kwargs)
+
+    if op_name == "forget":
+        s1.forget = gated  # type: ignore[method-assign]
+        task = asyncio.create_task(fo.forget("p:item"))
+    else:
+        s1.flush = gated  # type: ignore[method-assign]
+        task = asyncio.create_task(fo.flush(prefix="p:"))
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    if op_name == "forget":
+        s1.forget = orig  # type: ignore[method-assign]
+    else:
+        s1.flush = orig  # type: ignore[method-assign]
+
+    # Once s0 fails, neither s1 nor s2 may serve invalidated data.
+    s0.fail = True
+    assert await fo.get_entry("p:item") is None
+    fo._down_until[1] = now + 10.0
+    assert await fo.get_entry("p:item") is None
+
+
+async def test_failed_conditional_mutations_do_not_queue_failover_deletion() -> None:
+    now = 100.0
+    primary = _FlakyStore(fail=False)
+    secondary = MemoryCacheStore()
+    fo = FailoverCacheStore([primary, secondary], backoff=5.0, clock=lambda: now)
+
+    await primary.put_entry("k_touch", '"keep"', 60)
+    await primary.put_entry("k_add", '"keep-add"', 60)
+    await primary.put_entry("k_pull", '"keep-pull"', 60)
+    await primary.put_entry("k_inc", "10", 60)
+    await primary.put_entry("k_zero", "10", 60)
+    await secondary.put_entry("k_add", '"existing"', 60)
+    await secondary.put_entry("k_zero", "1", 60)
+
+    primary.fail = True
+    assert await fo.touch("k_touch", 60) is False
+    assert await fo.add_entry("k_add", '"new"', 60) is False
+    assert await fo.pull_entry("k_pull") is None
+    assert await fo.increment("k_inc", 1) is None
+    # A counter reaching 0 IS a mutation and must invalidate primary's stale entry.
+    assert await fo.increment("k_zero", -1) == 0
+
+    primary.fail = False
+    now += 6.0
+    assert (await fo.get_entry("k_touch")).raw == '"keep"'  # type: ignore[union-attr]
+    assert (await fo.get_entry("k_add")).raw == '"keep-add"'  # type: ignore[union-attr]
+    assert (await fo.get_entry("k_pull")).raw == '"keep-pull"'  # type: ignore[union-attr]
+    assert (await fo.get_entry("k_inc")).raw == "10"  # type: ignore[union-attr]
+    assert await fo.get_entry("k_zero") is None

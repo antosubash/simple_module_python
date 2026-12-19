@@ -52,7 +52,9 @@ class CacheManager:
         self._loop_coord: dict[tuple[str, int, int], tuple[SingleFlight, set[str]]] = {}
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._repos: dict[str, CacheRepository] = {}
-        self._memo_links, self._store_trackers = build_store_links(self._stores)
+        self._memo_links, self._store_trackers, self._synced_stores = build_store_links(
+            self._stores
+        )
         _MANAGERS.add(weakref.ref(self, _MANAGERS.discard))
 
     @classmethod
@@ -112,9 +114,10 @@ class CacheManager:
         repo = self._repos.get(target)
         if repo is None:
             store = self._stores[target]
+            sync_store = self._synced_stores.get(id(store), store)
             tracker = self._store_trackers[id(store)]
             runtime = RepoRuntime(
-                store=store,
+                store=sync_store,
                 tracker=tracker,
                 task_tracker=self._track_task,
                 memo_ns=("sm_cache", id(store)),
@@ -122,7 +125,7 @@ class CacheManager:
                 coord_fn=lambda t=target: self._coordination_for(t),
             )
             repo = CacheRepository(
-                store,
+                sync_store,
                 prefix=self.prefix,
                 tenancy_mode=self.tenancy_mode,
                 default_tenant_id=self.default_tenant_id,

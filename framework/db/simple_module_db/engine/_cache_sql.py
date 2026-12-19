@@ -16,9 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 from sqlalchemy.pool import NullPool, StaticPool
 
 from simple_module_db.engine.leases import _is_unavailable_error
+from simple_module_db.engine.session import _sqlite_url_flags
 
 _SQLITE_NOW: Final = text("strftime('%Y-%m-%d %H:%M:%f', 'now')")
 _SQLITE_WRITE_LOCK: Final = text("UPDATE sm_cache SET expires_at = expires_at WHERE 1 = 0")
+_INTERNAL_LISTENER_MODULES: Final = ("sqlalchemy.engine.create", "sqlalchemy.util.langhelpers")
 
 
 def insert_for_dialect(table: Any, dialect: str) -> Any:
@@ -130,8 +132,22 @@ def _is_in_memory_sqlite(engine: AsyncEngine) -> bool:
     url = getattr(engine, "url", None)
     if url is None:
         return True
-    db = getattr(url, "database", None)
-    return db in (None, "", ":memory:") or "mode=memory" in str(url)
+    is_file, _, _ = _sqlite_url_flags(url.render_as_string(hide_password=False))
+    return not is_file
+
+
+def _copy_dispatch_listeners(src_dispatch: Any, dst_target: Any) -> None:
+    if src_dispatch is None:
+        return
+    for ev_name in dir(src_dispatch):
+        if ev_name.startswith("_"):
+            continue
+        listeners = getattr(getattr(src_dispatch, ev_name, None), "listeners", ())
+        for fn in listeners:
+            if getattr(fn, "__module__", "") in _INTERNAL_LISTENER_MODULES:
+                continue
+            if not event.contains(dst_target, ev_name, fn):
+                event.listen(dst_target, ev_name, fn)
 
 
 def resolve_cache_engine(
@@ -151,10 +167,12 @@ def resolve_cache_engine(
     kwargs: dict[str, Any] = {"poolclass": NullPool}
     if creator is not None:
         kwargs["creator"] = creator
+    if sync_engine is not None and (opts := sync_engine.get_execution_options()):
+        kwargs["execution_options"] = dict(opts)
     cloned = create_async_engine(engine.url, **kwargs)
-    if pool is not None:
-        for fn in getattr(getattr(pool.dispatch, "connect", None), "listeners", ()):
-            event.listen(cloned.sync_engine, "connect", fn)
+    if sync_engine is not None:
+        _copy_dispatch_listeners(getattr(pool, "dispatch", None), cloned.sync_engine)
+        _copy_dispatch_listeners(getattr(sync_engine, "dispatch", None), cloned.sync_engine)
     return cloned, True, False
 
 
