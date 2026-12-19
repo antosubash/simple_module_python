@@ -34,15 +34,53 @@ export type ApiResult<T> =
 /** `status` of a request that never reached the server. */
 export const NETWORK_FAILURE = 0;
 
+function setField(out: FieldErrors, key: string, msg: string) {
+  Object.defineProperty(out, key, {
+    value: msg,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
 function fieldErrorsOf(status: number, body: unknown): FieldErrors {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (status !== 422 || !Array.isArray(detail)) return {};
   const out: FieldErrors = {};
   for (const item of detail as { loc?: unknown[]; msg?: unknown }[]) {
     const field = item?.loc?.[item.loc.length - 1];
-    if (field !== undefined && typeof item.msg === 'string') out[String(field)] = item.msg;
+    if (field !== undefined && typeof item.msg === 'string' && item.msg.trim()) {
+      setField(out, String(field), item.msg);
+    }
   }
   return out;
+}
+
+/**
+ * Partition an API error's 422 validation entries into matching `fieldErrors`
+ * (reusing `result.fieldErrors`) and unmatched form-level messages.
+ */
+export function partitionValidationErrors(
+  result: Pick<ApiResult<unknown>, 'status' | 'fieldErrors' | 'error'>,
+  fieldNames: Set<string>,
+): { fieldErrors: FieldErrors; formMessages: string[] } {
+  const fieldErrors: FieldErrors = {};
+  for (const [name, msg] of Object.entries(result.fieldErrors)) {
+    if (fieldNames.has(name) && msg.trim()) setField(fieldErrors, name, msg);
+  }
+  const detail = (result.error as { detail?: unknown } | null)?.detail;
+  if (result.status !== 422 || !Array.isArray(detail)) {
+    return { fieldErrors, formMessages: [] };
+  }
+  const formMessages: string[] = [];
+  for (const item of detail as { loc?: unknown[]; msg?: unknown }[]) {
+    const msg = typeof item === 'string' ? item : item?.msg;
+    if (typeof msg !== 'string' || !msg.trim()) continue;
+    const locField = item?.loc?.[item.loc.length - 1];
+    const fieldKey = locField !== undefined ? String(locField) : null;
+    if (!fieldKey || !fieldNames.has(fieldKey)) formMessages.push(msg);
+  }
+  return { fieldErrors, formMessages };
 }
 
 export function success<T>(status: number, data: T, headers = new Headers()): ApiResult<T> {

@@ -269,4 +269,20 @@ describe('MobileBar', () => {
       expect(spyMounted).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('mounts topbar.actions on pages that never report a heading', () => {
+    withMobileViewport(() => {
+      const registry = new ExtensionRegistry();
+      registry.registerSlot(slots.topbarActions, {
+        id: 'mod.plain',
+        component: ({ surface }) => <button type="button">{`plain:${surface}`}</button>,
+      });
+      render(
+        <ExtensionsProvider registry={registry}>
+          <PageHeadingProvider>{bar()}</PageHeadingProvider>
+        </ExtensionsProvider>,
+      );
+      expect(screen.getByRole('button', { name: 'plain:mobile' })).toBeInTheDocument();
+    });
+  });
 });

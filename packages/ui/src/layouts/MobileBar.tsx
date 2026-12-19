@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
 import { ChevronLeft, Menu } from 'lucide-react';
 import type React from 'react';
+import { useEffect, useState } from 'react';
 import { type PageMobileAction, usePageChrome } from '../components/page-heading';
 import { Button } from '../components/ui/button';
 import { Slot, slots } from '../extensions';
@@ -68,6 +69,10 @@ export function MobileBar({
   const isDesktop = useIsDesktop();
   const chrome = usePageChrome(currentUrl);
   const action = chrome?.mobileAction;
+  const [settledUrl, setSettledUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setSettledUrl(currentUrl);
+  }, [currentUrl]);
 
   return (
     <div
@@ -107,7 +112,7 @@ export function MobileBar({
       </span>
 
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        {chrome !== null && !action && isDesktop === false && (
+        {settledUrl === currentUrl && !action && isDesktop === false && (
           <Slot name={slots.topbarActions} props={{ surface: 'mobile' }} />
         )}
         {action ? (

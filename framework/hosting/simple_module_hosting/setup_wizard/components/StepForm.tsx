@@ -2,7 +2,7 @@ import { keys, useT } from '@simple-module-py/i18n';
 import { Button } from '@simple-module-py/ui/components/ui/button';
 import { Input } from '@simple-module-py/ui/components/ui/input';
 import { Label } from '@simple-module-py/ui/components/ui/label';
-import { type ApiResult, apiFetch } from '@simple-module-py/ui/lib/api';
+import { type ApiResult, apiFetch, partitionValidationErrors } from '@simple-module-py/ui/lib/api';
 import { useEffect, useRef, useState } from 'react';
 
 /** One input of a step's form — `SetupField` on the server. */
@@ -46,29 +46,20 @@ export function errorMessage(body: unknown, fallback: string): string {
 }
 
 function splitErrors(
-  result: Pick<ApiResult<unknown>, 'status' | 'error'>,
+  result: Pick<ApiResult<unknown>, 'status' | 'fieldErrors' | 'error'>,
   fieldNames: Set<string>,
   fallback: string,
 ): { fieldErrors: Record<string, string>; formError: string | null } {
-  const bodyDetail = (result.error as { detail?: unknown } | null)?.detail;
-  if (result.status === 422 && Array.isArray(bodyDetail)) {
-    const mappedFields: Record<string, string> = {};
-    const formParts: string[] = [];
-    for (const item of bodyDetail as { loc?: unknown[]; msg?: unknown }[]) {
-      const msg = typeof item === 'string' ? item : item?.msg;
-      if (typeof msg !== 'string' || !msg.trim()) continue;
-      const locField = item?.loc?.[item.loc.length - 1];
-      const fieldKey = locField !== undefined ? String(locField) : null;
-      if (fieldKey && fieldNames.has(fieldKey)) {
-        mappedFields[fieldKey] = msg;
-      } else {
-        formParts.push(msg);
-      }
-    }
-    const hasFieldErrors = Object.keys(mappedFields).length > 0;
+  if (
+    result.status === 422 &&
+    Array.isArray((result.error as { detail?: unknown } | null)?.detail)
+  ) {
+    const { fieldErrors, formMessages } = partitionValidationErrors(result, fieldNames);
+    const hasFieldErrors = Object.keys(fieldErrors).length > 0;
     return {
-      fieldErrors: mappedFields,
-      formError: formParts.length > 0 ? formParts.join('; ') : hasFieldErrors ? null : fallback,
+      fieldErrors,
+      formError:
+        formMessages.length > 0 ? formMessages.join('; ') : hasFieldErrors ? null : fallback,
     };
   }
 
@@ -123,7 +114,12 @@ export function StepForm({
     for (const field of action.fields) {
       const value = form.get(field.name);
       // An empty optional field is "not given", not an empty string.
-      data[field.name] = typeof value === 'string' && value !== '' ? value : null;
+      Object.defineProperty(data, field.name, {
+        value: typeof value === 'string' && value !== '' ? value : null,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
 
     // `/setup/*` is outside the OpenAPI document and its token is the page
@@ -155,7 +151,7 @@ export function StepForm({
       {action.fields.map((field) => {
         const id = `setup-${stepId}-${field.name}`;
         const fieldErr = Object.hasOwn(fieldErrors, field.name)
-          ? fieldErrors[field.name]
+          ? Object.getOwnPropertyDescriptor(fieldErrors, field.name)?.value
           : undefined;
         const errorId = `${id}-error`;
         return (

@@ -95,3 +95,9 @@ async def test_suppress_audit_skips_bulk_dml_and_preserves_strict_refusal(audite
             .values(password_hash="h2")
         )
     assert recorder.records == []
+    persisted_hash = (
+        await session.execute(
+            select(PartialExcludeModel.password_hash).where(PartialExcludeModel.id == partial.id)
+        )
+    ).scalar_one()
+    assert persisted_hash == "h2"

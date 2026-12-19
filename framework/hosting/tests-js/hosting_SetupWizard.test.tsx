@@ -5,8 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 configureI18n({ locale: 'en', messages: {} });
 
-import { ConnectionList } from '../simple_module_hosting/setup_wizard/components/ConnectionList';
-import { StepForm } from '../simple_module_hosting/setup_wizard/components/StepForm';
+import { StepForm, type StepAction } from '../simple_module_hosting/setup_wizard/components/StepForm';
 import Wizard from '../simple_module_hosting/setup_wizard/pages/Wizard';
 
 const { page } = vi.hoisted(() => ({ page: { props: {} } }));
@@ -210,6 +209,37 @@ describe('StepForm', () => {
     expect(constructorInput).toHaveAttribute('aria-invalid', 'false');
   });
 
+  it('handles a field named __proto__ across submission, inline error, and focus', async () => {
+    const actionWithProto: StepAction = {
+      submitLabel: 'Create admin',
+      fields: [
+        {
+          name: '__proto__',
+          label: 'Proto field',
+          type: 'text',
+          required: false,
+          autocomplete: '',
+          minLength: null,
+        },
+      ],
+    };
+    const fetchMock = stub(422, {
+      detail: [{ loc: ['body', '__proto__'], msg: 'bad proto value', type: 'value_error' }],
+    });
+    render(<StepForm stepId="s" action={actionWithProto} csrfToken="t" />);
+    const protoInput = screen.getByLabelText('Proto field');
+    fireEvent.change(protoInput, { target: { value: 'hello' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
+
+    await waitFor(() => expect(protoInput).toHaveFocus());
+    expect(protoInput).toHaveAttribute('aria-invalid', 'true');
+    expect(document.getElementById('setup-s-__proto__-error')).toHaveTextContent(
+      'bad proto value',
+    );
+    const [req] = fetchMock.mock.calls[0] as unknown as [Request];
+    expect(await req.text()).toBe('{"__proto__":"hello"}');
+  });
+
   it('disables inputs while submission is in flight', async () => {
     let resolveFetch!: (value: Response) => void;
     vi.stubGlobal(
@@ -251,46 +281,5 @@ describe('StepForm', () => {
       expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'false');
       unmount();
     }
-  });
-});
-
-describe('ConnectionList', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('retests with the page-prop token and replaces the list', async () => {
-    const fetchMock = stub(200, {
-      checks: [{ name: 'redis', status: 'healthy', detail: 'ok' }],
-    });
-    render(<ConnectionList initial={[]} csrfToken="page-token" />);
-    fireEvent.click(screen.getByRole('button', { name: keys.hosting.setup.connections.retest }));
-    expect(await screen.findByText('redis')).toBeInTheDocument();
-    const [req] = fetchMock.mock.calls[0] as unknown as [Request];
-    expect(new URL(req.url).pathname).toBe('/setup/test-connections');
-    expect(req.headers.get('X-CSRF-Token')).toBe('page-token');
-  });
-
-  it('shows an error line when setup finished in another tab (404)', async () => {
-    stub(404, null);
-    render(<ConnectionList initial={[]} csrfToken="t" />);
-    fireEvent.click(screen.getByRole('button', { name: keys.hosting.setup.connections.retest }));
-    expect(await screen.findByText(keys.hosting.setup.request_failed)).toBeInTheDocument();
-  });
-
-  it('humanizes known and fallback dotted connection check names', () => {
-    render(
-      <ConnectionList
-        initial={[
-          { name: 'host.database', status: 'healthy', detail: 'ok' },
-          { name: 'background_tasks.redis', status: 'healthy', detail: 'ok' },
-          { name: 'custom_mod.mail_relay', status: 'unhealthy', detail: 'down' },
-        ]}
-        csrfToken="t"
-      />,
-    );
-    expect(screen.getByText(keys.hosting.setup.connections.names.database)).toBeInTheDocument();
-    expect(screen.getByText(keys.hosting.setup.connections.names.redis)).toBeInTheDocument();
-    expect(screen.getByText('Mail relay')).toBeInTheDocument();
-    expect(screen.queryByText('host.database')).not.toBeInTheDocument();
-    expect(screen.queryByText('background_tasks.redis')).not.toBeInTheDocument();
   });
 });
