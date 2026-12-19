@@ -269,15 +269,17 @@ def merge_module_metadata(bases: Iterable[Any] | None = None) -> MetaData:
         for table in base.metadata.tables.values():
             saved: list[tuple[Any, Any, Any]] = []
             for fk in table.foreign_keys:
-                orig = getattr(fk, _ORIG_COLSPEC_ATTR, None)
                 if (
-                    orig is not None
+                    getattr(fk, _ORIG_COLSPEC_ATTR, None) is not None
                     and fk.constraint is not None
                     and fk.constraint.link_to_name
+                    and fk._table_column is not None
                     and not isinstance(fk._colspec, str)
                 ):
                     saved.append((fk, fk._colspec, fk._table_column))
-                    fk._colspec, fk._table_column = orig, None
+                    target_col = fk._table_column
+                    fk._colspec = f"{target_col.table.fullname}.{target_col.name}"
+                    fk._table_column = None
             try:
                 table.to_metadata(combined)
             finally:
