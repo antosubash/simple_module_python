@@ -2,22 +2,25 @@
 
 from __future__ import annotations
 
-import json
+import os
 import shutil
 from pathlib import Path
 from subprocess import TimeoutExpired
 from subprocess import run as _subprocess_run
 
-from simple_module_hosting.frontend.manifest import repo_root_and_workspaces_from_client_app
+from simple_module_hosting.frontend.manifest import (
+    package_has_workspaces,
+    repo_root_and_workspaces_from_client_app,
+)
 
 
-def _has_workspaces_field(root: Path) -> bool:
-    """Return whether ``root/package.json`` declares an npm ``workspaces`` field."""
-    try:
-        data = json.loads((root / "package.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return False
-    return isinstance(data, dict) and "workspaces" in data
+def _tsc_executable(base: Path) -> bool:
+    """Return whether ``base/node_modules/.bin/tsc`` is present and executable."""
+    bin_dir = base / "node_modules" / ".bin"
+    candidates = (bin_dir / "tsc.cmd", bin_dir / "tsc") if os.name == "nt" else (bin_dir / "tsc",)
+    return any(
+        path.is_file() and (os.name == "nt" or os.access(path, os.X_OK)) for path in candidates
+    )
 
 
 def _check_npm_workspace_member(
@@ -88,7 +91,7 @@ def resolve_npm_install_context(
         has_ws = detected_ws if has_workspaces is None else has_workspaces
     else:
         resolved_root = repo_root.resolve()
-        has_ws = _has_workspaces_field(resolved_root) if has_workspaces is None else has_workspaces
+        has_ws = package_has_workspaces(resolved_root) if has_workspaces is None else has_workspaces
     if not has_ws:
         return resolved_client, []
     rel = _relative_workspace_path(resolved_root, resolved_client)
@@ -97,3 +100,20 @@ def resolve_npm_install_context(
     ):
         return resolved_root, ["--workspace", rel]
     return resolved_client, ["--workspaces=false"]
+
+
+def has_installed_tsc(client_app: Path, *, npm: str | None = None) -> bool:
+    """Return whether ``tsc`` is installed for ``client_app`` or its confirmed npm workspace."""
+    resolved = client_app.resolve()
+    if _tsc_executable(resolved):
+        return True
+    repo_root, has_ws = repo_root_and_workspaces_from_client_app(resolved)
+    if not has_ws:
+        return False
+    npm_bin = npm if npm is not None else shutil.which("npm")
+    if not npm_bin:
+        return False
+    npm_root, _ = resolve_npm_install_context(
+        resolved, repo_root=repo_root, has_workspaces=has_ws, npm=npm_bin
+    )
+    return _tsc_executable(npm_root)

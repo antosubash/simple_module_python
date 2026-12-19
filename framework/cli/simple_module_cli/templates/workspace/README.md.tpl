@@ -74,7 +74,7 @@ uv run smpy migrations new my_feature -m "add my-feature" && make migrate
 
 ## How the workspace fits together
 
-- **uv workspace** (`pyproject.toml` here): members are `host` and every
+- **uv workspace** (`pyproject.toml` here): members are `host`{{CLI_WORKSPACE_MEMBER}}and every
   directory under `modules/*`. `make install` (`uv sync --all-packages`)
   installs them all in editable mode in one venv. The root depends on the
   host, so a plain `uv sync` here installs the app too; never run `uv sync`

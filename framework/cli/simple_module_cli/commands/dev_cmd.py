@@ -88,6 +88,7 @@ def apply_dev_public_base_url(
     root: Path,
     port: int,
     base_environ: Mapping[str, str],
+    env_file: Path | None = None,
 ) -> dict[str, str]:
     """Adjust scaffold-default ``SM_PUBLIC_BASE_URL`` for non-default dev ports."""
     from simple_module_core.settings.dotenv import _lookup_case_insensitive, parse_dotenv
@@ -97,7 +98,8 @@ def apply_dev_public_base_url(
         env["SM_PUBLIC_BASE_URL"] = explicit_public_url
         return env
     if port != 8000:
-        dotenv_val = _lookup_case_insensitive(parse_dotenv(root / ".env"), "SM_PUBLIC_BASE_URL")
+        dotenv_path = env_file if env_file is not None else root / ".env"
+        dotenv_val = _lookup_case_insensitive(parse_dotenv(dotenv_path), "SM_PUBLIC_BASE_URL")
         if dotenv_val is not None and dotenv_val.rstrip("/") == "http://localhost:8000":
             env["SM_PUBLIC_BASE_URL"] = f"http://localhost:{port}"
     return env
@@ -105,6 +107,8 @@ def apply_dev_public_base_url(
 
 def exec_dev_api(*, chdir: str | None = None, argv: Sequence[str] = ()) -> int:
     """Launch ``uvicorn`` for ``make dev-api`` with consistent ``SM_PUBLIC_BASE_URL`` handling."""
+    from simple_module_core.settings.dotenv import find_env_file
+
     args = list(argv)
     port = 8000
     for idx, item in enumerate(args):
@@ -114,12 +118,17 @@ def exec_dev_api(*, chdir: str | None = None, argv: Sequence[str] = ()) -> int:
         if item.startswith("--port="):
             port = int(item.split("=", 1)[1])
             break
-    root = Path.cwd().resolve()
+    launch_dir = Path.cwd().resolve()
+    env_file = find_env_file()
     env = apply_dev_public_base_url(
-        os.environ.copy(), root=root, port=port, base_environ=os.environ
+        os.environ.copy(),
+        root=env_file.parent,
+        port=port,
+        base_environ=os.environ,
+        env_file=env_file,
     )
     if chdir is not None:
-        os.chdir(root / chdir)
+        os.chdir(launch_dir / chdir)
     cmd = [sys.executable, "-m", "uvicorn", "main:app", "--reload", *args]
     if os.name == "nt":
         return subprocess.call(cmd, env=env)

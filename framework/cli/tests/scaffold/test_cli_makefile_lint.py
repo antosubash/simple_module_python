@@ -2,12 +2,30 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+
+def _write_uv_stub(stub_bin: Path, uv_log: Path, *, fail_typecheck: bool = False) -> None:
+    uv_stub = stub_bin / "uv"
+    fail_clause = 'case "$*" in *"smpy host typecheck"*) exit 1 ;; esac\n' if fail_typecheck else ""
+    uv_stub.write_text(
+        f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{uv_log}"\n'
+        'if [ "$1" = "run" ]; then\n'
+        "  shift\n"
+        '  if [ "$1" = "--project" ]; then shift 2; fi\n'
+        f'  if [ "$1" = "python" ]; then shift; exec "{sys.executable}" "$@"; fi\n'
+        "fi\n"
+        f"{fail_clause}exit 0\n",
+        encoding="utf-8",
+    )
+    uv_stub.chmod(0o755)
 
 
 @pytest.mark.parametrize("flat", [False, True], ids=["workspace", "flat"])
@@ -19,10 +37,12 @@ def test_makefile_lint_runs_typecheck_js_only_when_tsc_exists(tmp_path: Path, fl
     create_app_project(target, name="demo", db="sqlite", tenancy=False, selected=[], flat=flat)
     stub_bin, uv_log = tmp_path / "stub_bin", tmp_path / "uv.log"
     stub_bin.mkdir()
-    uv_stub = stub_bin / "uv"
-    uv_stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{uv_log}"\nexit 0\n', encoding="utf-8")
-    uv_stub.chmod(0o755)
-    env = {**os.environ, "PATH": f"{stub_bin}:{os.environ['PATH']}"}
+    _write_uv_stub(stub_bin, uv_log)
+    env = {
+        **os.environ,
+        "PATH": f"{stub_bin}:{os.environ['PATH']}",
+        "PYTHONPATH": os.pathsep.join(sys.path),
+    }
 
     def run_lint() -> str:
         uv_log.unlink(missing_ok=True)
@@ -55,10 +75,12 @@ def test_makefile_lint_runs_typecheck_js_only_when_tsc_exists(tmp_path: Path, fl
 
 
 @pytest.mark.parametrize("flat", [False, True], ids=["workspace", "flat"])
-def test_makefile_lint_finds_hoisted_ancestor_tsc_and_propagates_failure(
+def test_makefile_lint_ancestor_tsc_requires_confirmed_workspace(
     tmp_path: Path, flat: bool
 ) -> None:
-    """Apps nested under an ancestor npm workspace still run typecheck-js and propagate errors."""
+    """Only confirmed ancestor npm workspaces trigger hoisted typecheck-js (unrelated ones skip)."""
+    if shutil.which("npm") is None:
+        pytest.skip("npm is required for ancestor workspace resolution")
     from simple_module_cli.scaffold.app_project import create_app_project
 
     ancestor = tmp_path / "monorepo"
@@ -68,19 +90,32 @@ def test_makefile_lint_finds_hoisted_ancestor_tsc_and_propagates_failure(
     hoisted_tsc.parent.mkdir(parents=True)
     hoisted_tsc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     hoisted_tsc.chmod(0o755)
+    # 1. Unrelated parent npm project (no workspace entry for this scaffold) -> skip typecheck-js.
+    (ancestor / "package.json").write_text('{"private": true}\n', encoding="utf-8")
 
     stub_bin, uv_log = tmp_path / "stub_bin", tmp_path / "uv.log"
     stub_bin.mkdir()
-    uv_stub = stub_bin / "uv"
-    uv_stub.write_text(
-        f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{uv_log}"\n'
-        'case "$*" in *"smpy host typecheck"*) exit 1 ;; esac\nexit 0\n',
-        encoding="utf-8",
-    )
-    uv_stub.chmod(0o755)
-    env = {**os.environ, "PATH": f"{stub_bin}:{os.environ['PATH']}"}
+    _write_uv_stub(stub_bin, uv_log, fail_typecheck=True)
+    env = {
+        **os.environ,
+        "PATH": f"{stub_bin}:{os.environ['PATH']}",
+        "PYTHONPATH": os.pathsep.join(sys.path),
+    }
     res = subprocess.run(["make", "lint"], cwd=target, env=env, capture_output=True, text=True)
-    assert res.returncode != 0
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "smpy host typecheck" not in uv_log.read_text(encoding="utf-8")
+
+    # 2. Confirmed ancestor workspace member -> runs typecheck-js and propagates non-zero exit.
+    ws_rel = "apps/demo/client_app" if flat else "apps/demo/host/client_app"
+    if not flat:
+        # Remove inner scaffold's workspace declaration so the outer monorepo owns workspaces.
+        (target / "package.json").write_text('{"private": true}\n', encoding="utf-8")
+    (ancestor / "package.json").write_text(
+        json.dumps({"private": True, "workspaces": [ws_rel]}), encoding="utf-8"
+    )
+    uv_log.unlink(missing_ok=True)
+    res_ws = subprocess.run(["make", "lint"], cwd=target, env=env, capture_output=True, text=True)
+    assert res_ws.returncode != 0
     assert "smpy host typecheck" in uv_log.read_text(encoding="utf-8")
 
 

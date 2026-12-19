@@ -41,10 +41,10 @@ lint:
 	uv run ruff format --check .
 	uv run ruff check .
 	uv run ty check
-	@d="$$(cd host/client_app && pwd)"; while :; do \
-		if [ -x "$$d/node_modules/.bin/tsc" ]; then $(MAKE) typecheck-js || exit $$?; break; fi; \
-		[ "$$d" = "/" ] && break; d="$${d%/*}"; d="$${d:-/}"; \
-	done
+	@if [ -x node_modules/.bin/tsc ] || [ -x host/client_app/node_modules/.bin/tsc ] || \
+		uv run --project host python -c "from pathlib import Path; import sys; from simple_module_hosting.frontend._npm_workspaces import has_installed_tsc; sys.exit(0 if has_installed_tsc(Path('host/client_app')) else 1)"; then \
+		$(MAKE) typecheck-js; \
+	fi
 
 typecheck-js:
 	@if [ ! -f host/client_app/modules.manifest.json ] || [ ! -f host/client_app/modules.generated.ts ]; then uv run smpy gen; fi

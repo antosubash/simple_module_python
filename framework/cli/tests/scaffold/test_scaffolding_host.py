@@ -278,4 +278,9 @@ def test_workspace_readme_tree_tracks_cli_package(tmp_path: Path, include_cli: b
     )
     readme = (target / "README.md").read_text(encoding="utf-8")
     assert "{{CLI_TREE_ENTRY}}" not in readme
+    assert "{{CLI_WORKSPACE_MEMBER}}" not in readme
     assert ("├── cli/" in readme) is include_cli
+    expected_members = (
+        "members are `host`, `cli`, and every" if include_cli else "members are `host` and every"
+    )
+    assert expected_members in readme

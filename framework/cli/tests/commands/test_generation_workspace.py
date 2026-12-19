@@ -150,10 +150,18 @@ def test_nested_workspace_member_with_real_npm(tmp_path, monkeypatch):
         tmp_path, monkeypatch, deps={"widget-dep": "^1"}
     )
     hoisted = ws_root / "node_modules/widget-dep/package.json"
+    seen_contexts: list[tuple[Path, list[str]] | None] = []
 
     def sync(_client_app, _deps, *, install_context=None):
+        seen_contexts.append(install_context)
         hoisted.parent.mkdir(parents=True, exist_ok=True)
         hoisted.write_text('{"version": "1.0.0"}')
 
     monkeypatch.setattr(gen_cmd, "_sync_deps", sync)
     assert gen_cmd.run_generation(app_root) == ["deps", "i18n", "pages", "api"]
+    assert seen_contexts == [(ws_root.resolve(), ["--workspace", "apps/demo/client_app"])]
+    # Second run is a clean cache hit.
+    assert gen_cmd.run_generation(app_root) == []
+    # Removing the hoisted dependency invalidates only the deps stage.
+    hoisted.unlink()
+    assert gen_cmd.run_generation(app_root) == ["deps"]

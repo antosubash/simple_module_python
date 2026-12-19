@@ -179,3 +179,27 @@ def test_resolve_npm_install_context_handles_custom_prefix_and_silent_loglevel(
         nested.resolve(),
         ["--workspaces=false"],
     )
+
+
+def test_repo_root_reads_non_workspace_immediate_parent_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from simple_module_hosting.frontend.manifest import repo_root_and_workspaces_from_client_app
+
+    parent_pkg = tmp_path / "package.json"
+    parent_pkg.write_text('{"private": true}', encoding="utf-8")
+    client_app = tmp_path / "client_app"
+    client_app.mkdir()
+
+    reads = 0
+    original_read_text = Path.read_text
+
+    def counting_read_text(self: Path, *args: object, **kwargs: object) -> str:
+        nonlocal reads
+        if self.resolve() == parent_pkg.resolve():
+            reads += 1
+        return original_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", counting_read_text)
+    assert repo_root_and_workspaces_from_client_app(client_app) == (tmp_path.resolve(), False)
+    assert reads == 1

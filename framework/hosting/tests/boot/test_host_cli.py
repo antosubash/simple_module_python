@@ -242,3 +242,45 @@ def test_sync_module_js_deps_reuses_explicit_install_context(
         "--workspace",
         "host/client_app",
     ]
+
+
+def test_typecheck_flat_app_under_npm_monorepo_scopes_module_coverage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Flat app inside an outer npm workspace ignores outer modules/ but checks its own."""
+    (tmp_path / "package.json").write_text(
+        '{"workspaces": ["apps/demo/client_app"]}', encoding="utf-8"
+    )
+    outer_mod = tmp_path / "modules/outer_mod"
+    (outer_mod / "outer_mod").mkdir(parents=True)
+    (outer_mod / "pyproject.toml").write_text('[project]\nname = "outer_mod"\n', encoding="utf-8")
+    (outer_mod / "outer_mod/Page.tsx").write_text("export default () => null;\n", encoding="utf-8")
+
+    demo = tmp_path / "apps/demo"
+    client_app = demo / "client_app"
+    client_app.mkdir(parents=True)
+    (demo / "pyproject.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")
+    (client_app / "package.json").write_text("{}", encoding="utf-8")
+    (client_app / "tsconfig.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr("simple_module_hosting.host_cli.discover_modules", list)
+    monkeypatch.setattr("simple_module_hosting.frontend.assets.framework_assets", list)
+    monkeypatch.setattr(
+        "simple_module_hosting.frontend.module_tsconfig.shutil.which", lambda _n: "npx"
+    )
+    monkeypatch.setattr(
+        "simple_module_hosting.frontend.module_tsconfig.subprocess.run",
+        lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 0),
+    )
+
+    ok = CliRunner().invoke(app, ["typecheck", "--host-dir", str(client_app)])
+    assert ok.exit_code == 0, ok.output
+
+    # An undiscovered frontend module inside the flat app's own modules/ still fails coverage.
+    inner_mod = demo / "modules/local_mod"
+    (inner_mod / "local_mod").mkdir(parents=True)
+    (inner_mod / "pyproject.toml").write_text('[project]\nname = "local_mod"\n', encoding="utf-8")
+    (inner_mod / "local_mod/Page.tsx").write_text("export default () => null;\n", encoding="utf-8")
+    fail = CliRunner().invoke(app, ["typecheck", "--host-dir", str(client_app)])
+    assert fail.exit_code == 1
+    assert "local_mod" in fail.output

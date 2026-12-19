@@ -49,6 +49,15 @@ _GENERATED_TS_HEADER = """\
 """
 
 
+def package_has_workspaces(root: Path) -> bool:
+    """Return whether ``root/package.json`` declares an npm ``workspaces`` field."""
+    try:
+        data = json.loads((root / "package.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(data, dict) and "workspaces" in data
+
+
 def repo_root_and_workspaces_from_client_app(client_app_dir: Path) -> tuple[Path, bool]:
     """Return ``(repo_root, has_workspaces)`` for the host's ``client_app`` directory.
 
@@ -64,17 +73,13 @@ def repo_root_and_workspaces_from_client_app(client_app_dir: Path) -> tuple[Path
     """
     here = client_app_dir.resolve()
     fallback: Path | None = None
-    for parent in (here.parent, *here.parents):
+    for parent in here.parents:
         pkg = parent / "package.json"
         if not pkg.is_file():
             continue
         if fallback is None:
             fallback = parent
-        try:
-            data = json.loads(pkg.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if isinstance(data, dict) and "workspaces" in data:
+        if package_has_workspaces(parent):
             return parent, True
     if fallback is not None:
         return fallback, False

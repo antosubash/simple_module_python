@@ -87,6 +87,17 @@ def gen_pages(
     )
 
 
+def _python_workspace_root(host_dir: Path) -> Path:
+    """Resolve the owning Python project/workspace root for local module coverage checks."""
+    resolved = host_dir.resolve()
+    app_root = resolved.parent
+    if app_root.name == "host" and (app_root.parent / "pyproject.toml").is_file():
+        return app_root.parent
+    if (app_root / "pyproject.toml").is_file():
+        return app_root
+    return repo_root_from_client_app(resolved)
+
+
 @app.command("typecheck")
 def typecheck(
     host_dir: Annotated[Path, typer.Option("--host-dir")] = Path("client_app"),
@@ -106,7 +117,7 @@ def typecheck(
     assets = [*compute_module_assets(discover_modules(), include_empty=True), *framework_assets()]
     try:
         code = run_typecheck(
-            assets, host_dir, repo_root_from_client_app(host_dir), installed_only=installed_only
+            assets, host_dir, _python_workspace_root(host_dir), installed_only=installed_only
         )
     except ValueError as exc:
         typer.echo(f"ERROR: {exc}", err=True)

@@ -116,3 +116,35 @@ def test_dev_preserves_empty_and_mixed_case_shell_public_base_url(
 
     assert dev_cmd.run_dev(tmp_path, port=8201) == 0
     assert envs[0]["SM_PUBLIC_BASE_URL"] == var_value
+
+
+def test_exec_dev_api_respects_sm_project_root_over_cwd_dotenv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from simple_module_cli.commands import dev_cmd
+
+    cwd_dir = tmp_path / "cwd"
+    project_dir = tmp_path / "project"
+    (cwd_dir / "host").mkdir(parents=True)
+    project_dir.mkdir(parents=True)
+    (cwd_dir / ".env").write_text("SM_PUBLIC_BASE_URL=http://localhost:8000\n", encoding="utf-8")
+    (project_dir / ".env").write_text(
+        "SM_PUBLIC_BASE_URL=https://prod-like.example\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(cwd_dir)
+    monkeypatch.delenv("SM_PUBLIC_BASE_URL", raising=False)
+    monkeypatch.setenv("SM_PROJECT_ROOT", str(project_dir))
+    captured: list[tuple[Path, dict[str, str]]] = []
+
+    def fake_exec(_exe: str, _cmd: list[str], env: dict[str, str]) -> None:
+        captured.append((Path.cwd(), env))
+
+    monkeypatch.setattr(dev_cmd.os, "execvpe", fake_exec)
+    monkeypatch.setattr(
+        dev_cmd.subprocess, "call", lambda cmd, env: captured.append((Path.cwd(), env)) or 0
+    )
+
+    dev_cmd.exec_dev_api(chdir="host", argv=["--port", "8201"])
+    assert len(captured) == 1
+    assert captured[0][0] == (cwd_dir / "host").resolve()
+    assert "SM_PUBLIC_BASE_URL" not in captured[0][1]

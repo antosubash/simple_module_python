@@ -83,13 +83,14 @@ def _apply_template_files(
 
 
 def _workspace_cli_substitutions(*, include_cli: bool) -> dict[str, str]:
-    """Build README directory-tree substitutions for workspace scaffolds."""
+    """Build README directory-tree and workspace-member substitutions for workspace scaffolds."""
     return {
         "{{CLI_TREE_ENTRY}}": (
             "├── cli/               # Project CLI package (workspace member)\n"
             if include_cli
             else ""
         ),
+        "{{CLI_WORKSPACE_MEMBER}}": ", `cli`, " if include_cli else " ",
     }
 
 
