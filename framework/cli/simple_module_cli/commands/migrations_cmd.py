@@ -56,8 +56,7 @@ def _module_depends_on_labels(label: str, existing_labels: set[str]) -> list[str
     try:
         from simple_module_core.modules.discovery import (
             discover_modules,
-            get_module_package_name,
-            module_package_labels,
+            resolve_dependency_branch_label,
             resolve_target_module,
         )
         from simple_module_core.modules.discovery import (
@@ -82,35 +81,21 @@ def _module_depends_on_labels(label: str, existing_labels: set[str]) -> list[str
         dep_norm = core_to_snake_case(dep)
         try:
             dep_mod = by_name.get(dep) or resolve_target_module(dep_norm, modules)
+            if dep_mod is None:
+                if dep_norm != label and dep_norm in existing_labels:
+                    deps.add(dep_norm)
+                continue
+            resolved = resolve_dependency_branch_label(
+                dep_mod,
+                dep,
+                modules,
+                existing_labels,
+                exclude_label=label,
+            )
         except ValueError as exc:
             raise typer.BadParameter(str(exc)) from exc
-        if dep_mod is None:
-            if dep_norm != label and dep_norm in existing_labels:
-                deps.add(dep_norm)
-            continue
-        dep_pkg = get_module_package_name(dep_mod)
-        dep_alias = dep_pkg.replace(".", "_")
-        other_pkg_labels = {
-            other_label
-            for other in modules
-            if other is not dep_mod
-            for other_label in module_package_labels(other)[1]
-        }
-        if dep_alias != dep_pkg and dep_alias in other_pkg_labels and dep_alias in existing_labels:
-            raise typer.BadParameter(
-                f"Ambiguous migration branch label {dep_alias!r} for dependency {dep!r}: "
-                f"collides with another installed module"
-            )
-        allowed = {dep_pkg} | (
-            {dep_alias, core_to_snake_case(dep_mod.meta.name)} - other_pkg_labels
-        )
-        candidates = (allowed & existing_labels) - {label}
-        if len(candidates) > 1:
-            raise typer.BadParameter(
-                f"Ambiguous migration branch labels for dependency {dep!r}: "
-                f"{', '.join(sorted(candidates))}"
-            )
-        deps.update(candidates)
+        if resolved is not None:
+            deps.add(resolved)
     return sorted(deps)
 
 

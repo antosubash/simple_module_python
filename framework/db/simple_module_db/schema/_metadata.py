@@ -11,6 +11,7 @@ from simple_module_core import ModuleBase
 from simple_module_core.modules.discovery import get_module_package_name
 from sqlalchemy import MetaData, Table
 from sqlalchemy.exc import NoReferencedColumnError
+from sqlalchemy.types import NullType
 
 from simple_module_db.models.base import all_module_bases
 from simple_module_db.schema._base_ownership import (
@@ -24,6 +25,12 @@ logger = logging.getLogger(__name__)
 
 _ORIG_COLSPEC_ATTR = "_sm_original_colspec"
 _TARGET_TABLEKEY_ATTR = "_sm_target_tablekey"
+_TARGET_COLNAME_ATTR = "_sm_target_colname"
+_INFERRED_TYPE_ATTR = "_sm_inferred_type"
+
+# Monotonic counter bumped whenever any FK binding is mutated across the process
+# so per-app snapshot caches detect rebinding done by other app instances.
+_fk_binding_generation: int = 0
 
 
 def _build_target_tables(
@@ -58,6 +65,8 @@ def _reset_managed_fk(fk: Any, orig_colspec: str) -> None:
     fk._table_column = None
     fk.__dict__.pop("column", None)
     fk.__dict__.pop("_column_tokens", None)
+    if getattr(fk, _INFERRED_TYPE_ATTR, False):
+        fk.parent.type = NullType()
 
 
 def import_module_models(
@@ -98,11 +107,14 @@ def _bind_cross_module_fk(
     fallback_tables: dict[str, Table],
 ) -> None:
     """Bind or rebind a single cross-module FK against current target tables."""
+    global _fk_binding_generation
+
     if isinstance(fk._colspec, str):
-        _parenttable, tablekey, _colname = fk._resolve_col_tokens()
+        _parenttable, tablekey, colname = fk._resolve_col_tokens()
     else:
         tablekey = getattr(fk, _TARGET_TABLEKEY_ATTR, None)
-        if tablekey is None:
+        colname = getattr(fk, _TARGET_COLNAME_ATTR, None)
+        if tablekey is None or colname is None:
             return
 
     if tablekey in strict_tables:
@@ -114,17 +126,25 @@ def _bind_cross_module_fk(
     else:
         return
 
-    if not isinstance(fk._colspec, str):
-        if fk._table_column is not None and fk._table_column.table is target_table:
-            return
-        _reset_managed_fk(fk, orig_colspec)
+    if (
+        not isinstance(fk._colspec, str)
+        and fk._table_column is not None
+        and fk._table_column.table is target_table
+        and fk._table_column.name == colname
+    ):
+        return
 
-    try:
-        fk._set_remote_table(target_table)
-        col = fk.column
-    except NoReferencedColumnError:
+    # Validate the target column BEFORE resetting any existing binding so a failed
+    # rebind never corrupts a previously valid FK.
+    if colname not in target_table.c:
         if is_strict and target_is_strict:
-            raise
+            raise NoReferencedColumnError(
+                f"Could not initialize target column for ForeignKey '{orig_colspec}' "
+                f"on table '{table.name}': table '{target_table.name}' has no column "
+                f"named '{colname}'",
+                target_table.name,
+                colname,
+            )
         logger.warning(
             "Skipping unresolved foreign key '%s' on table '%s' (missing column on '%s')",
             orig_colspec,
@@ -132,10 +152,21 @@ def _bind_cross_module_fk(
             target_table.name,
         )
         return
+
+    if getattr(fk, _INFERRED_TYPE_ATTR, None) is None:
+        setattr(fk, _INFERRED_TYPE_ATTR, bool(getattr(fk.parent.type, "_isnull", False)))
+
+    if not isinstance(fk._colspec, str):
+        _reset_managed_fk(fk, orig_colspec)
+
+    fk._set_remote_table(target_table)
+    col = fk.column
     setattr(fk, _ORIG_COLSPEC_ATTR, orig_colspec)
     setattr(fk, _TARGET_TABLEKEY_ATTR, tablekey)
+    setattr(fk, _TARGET_COLNAME_ATTR, colname)
     fk._colspec = col
     fk._table_column = col
+    _fk_binding_generation += 1
 
 
 def resolve_cross_module_foreign_keys(
@@ -199,24 +230,28 @@ def resolve_cross_module_foreign_keys(
                 )
 
 
-def schema_fk_snapshot() -> tuple[tuple[int, tuple[tuple[int, int], ...]], ...]:
-    """Return a lightweight fingerprint of registered bases, tables, and FK counts."""
+def _tables_fingerprint() -> tuple[tuple[int, tuple[tuple[int, int], ...]], ...]:
     return tuple(
         (id(base), tuple((id(t), len(t.foreign_keys)) for t in base.metadata.tables.values()))
         for base in all_module_bases
     )
 
 
+def schema_fk_snapshot() -> tuple[int, tuple[tuple[int, tuple[tuple[int, int], ...]], ...]]:
+    """Return a lightweight fingerprint of FK binding generation, bases, tables, and FK counts."""
+    return (_fk_binding_generation, _tables_fingerprint())
+
+
 def resolve_foreign_keys_if_changed(
     state: Any,
     modules: Sequence[ModuleBase] | None = None,
 ) -> bool:
-    """Resolve cross-module FKs only when registered metadata changed since last run."""
-    snapshot = schema_fk_snapshot()
-    if getattr(state, "_fk_resolution_snapshot", None) == snapshot:
+    """Resolve cross-module FKs only when registered metadata or bindings changed."""
+    tables_fp = _tables_fingerprint()
+    if getattr(state, "_fk_resolution_snapshot", None) == (_fk_binding_generation, tables_fp):
         return False
     resolve_cross_module_foreign_keys(modules=modules)
-    state._fk_resolution_snapshot = snapshot
+    state._fk_resolution_snapshot = (_fk_binding_generation, tables_fp)
     return True
 
 

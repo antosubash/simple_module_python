@@ -14,7 +14,7 @@ def _base_has_tables(base: Any, table_filter: set[str] | None) -> bool:
         return False
     if table_filter is None:
         return True
-    return any(table.name in table_filter for table in base.metadata.tables.values())
+    return any(key in table_filter for key in base.metadata.tables)
 
 
 def _base_owned_by_package(base: Any, pkg: str) -> bool:
@@ -32,7 +32,7 @@ def select_module_bases(
     *,
     table_filter: set[str] | None = None,
     raise_on_collision: bool = False,
-    verify_meta_alias_owner: bool = True,
+    verify_alias_owner: bool = True,
 ) -> list[Any]:
     """Select populated bases owned by ``mod`` with exact > flat > metadata precedence."""
     populated_by_name: dict[str, list[Any]] = {}
@@ -57,11 +57,11 @@ def select_module_bases(
         to_snake_case(other.meta.name).lower() for other in modules if other is not mod
     }
     tiers = (
-        (pkg.replace(".", "_").lower(), other_pkg_labels, False),
-        (to_snake_case(mod.meta.name).lower(), other_pkg_labels | other_meta_labels, True),
+        (pkg.replace(".", "_").lower(), other_pkg_labels),
+        (to_snake_case(mod.meta.name).lower(), other_pkg_labels | other_meta_labels),
     )
     collision: str | None = None
-    for alias, owned_by_other, is_meta_tier in tiers:
+    for alias, owned_by_other in tiers:
         matched = populated_by_name.get(alias)
         if alias in owned_by_other:
             if matched and collision is None:
@@ -69,7 +69,7 @@ def select_module_bases(
             continue
         if not matched:
             continue
-        if is_meta_tier and verify_meta_alias_owner:
+        if verify_alias_owner:
             matched = [base for base in matched if _base_owned_by_package(base, pkg)]
             if not matched:
                 continue

@@ -53,6 +53,50 @@ def resolve_target_module(
     return None
 
 
+def resolve_dependency_branch_label(
+    dep_mod: ModuleBase,
+    dep_name: str,
+    modules: Sequence[ModuleBase],
+    existing_labels: set[str],
+    *,
+    exclude_label: str,
+) -> str | None:
+    """Return the unique existing Alembic branch label owned by ``dep_mod``."""
+    dep_pkg = get_module_package_name(dep_mod)
+    dep_alias = dep_pkg.replace(".", "_")
+    dep_meta = to_snake_case(dep_mod.meta.name)
+    raw_candidates = ({dep_pkg, dep_alias, dep_meta} & existing_labels) - {exclude_label}
+
+    candidates: set[str] = set()
+    ambiguous_error: ValueError | None = None
+    for cand in sorted(raw_candidates):
+        try:
+            owner = resolve_target_module(cand, modules)
+        except ValueError as exc:
+            if ambiguous_error is None:
+                ambiguous_error = ValueError(
+                    f"Ambiguous migration branch label {cand!r} for dependency {dep_name!r}: {exc}"
+                )
+            continue
+        if owner is dep_mod:
+            candidates.add(cand)
+        elif cand == dep_alias and dep_alias != dep_pkg and ambiguous_error is None:
+            ambiguous_error = ValueError(
+                f"Ambiguous migration branch label {dep_alias!r} for dependency {dep_name!r}: "
+                f"collides with another installed module"
+            )
+    if len(candidates) > 1:
+        raise ValueError(
+            f"Ambiguous migration branch labels for dependency {dep_name!r}: "
+            f"{', '.join(sorted(candidates))}"
+        )
+    if len(candidates) == 1:
+        return next(iter(candidates))
+    if ambiguous_error is not None:
+        raise ambiguous_error
+    return None
+
+
 def get_module_package_name(module: ModuleBase | str) -> str:
     """Return the parent package of a class's defining module or its import name."""
     name = module if isinstance(module, str) else type(module).__module__

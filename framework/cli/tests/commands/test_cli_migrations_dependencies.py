@@ -133,3 +133,54 @@ def test_new_root_rejects_colliding_normalized_package_branch(tmp_path, monkeypa
     assert result.exit_code != 0
     assert "Ambiguous migration branch label" in result.output
     assert called == []
+
+
+def test_new_root_rejects_ambiguous_normalized_metadata_dependency_label(tmp_path, monkeypatch):
+    from simple_module_core import ModuleBase, ModuleMeta
+    from simple_module_core.modules import discovery
+
+    host = tmp_path / "host"
+    versions = host / "migrations" / "versions"
+    versions.mkdir(parents=True)
+    (host / "alembic.ini").write_text(
+        "[alembic]\nscript_location = %(here)s/migrations\n"
+        "path_separator = os\n"
+        "version_locations = %(here)s/migrations/versions\n"
+    )
+    (versions / "sales.py").write_text(
+        "revision = 's1'\ndown_revision = None\nbranch_labels = ('sales_ops',)\n"
+    )
+
+    class _SalesOpsA(ModuleBase):
+        meta = ModuleMeta(name="SalesOps", route_prefix="/api/sa", view_prefix="/sa")
+
+    class _SalesOpsB(ModuleBase):
+        meta = ModuleMeta(name="sales_ops", route_prefix="/api/sb", view_prefix="/sb")
+
+    class _OrdersMod(ModuleBase):
+        meta = ModuleMeta(
+            name="Orders",
+            route_prefix="/api/orders",
+            view_prefix="/orders",
+            depends_on=("SalesOps",),
+        )
+
+    _SalesOpsA.__module__ = "pkg_a.module"
+    _SalesOpsB.__module__ = "pkg_b.module"
+    _OrdersMod.__module__ = "orders.module"
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        discovery,
+        "discover_modules",
+        lambda strict=False: [_SalesOpsA(), _SalesOpsB(), _OrdersMod()],
+    )
+    called: list[list[str]] = []
+    monkeypatch.setattr(
+        migrations_cmd, "_default_exec_runner", lambda cmd, cwd: called.append(cmd) or 0
+    )
+
+    result = CliRunner().invoke(app, ["migrations", "new", "orders", "-m", "init"])
+    assert result.exit_code != 0
+    assert "Ambiguous migration branch label" in result.output
+    assert called == []

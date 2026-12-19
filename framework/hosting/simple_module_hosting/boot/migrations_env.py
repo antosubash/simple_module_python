@@ -36,25 +36,23 @@ def _scoped_table_names(
     target_metadata: MetaData,
     modules: Sequence[ModuleBase],
 ) -> set[str] | None:
-    """Return table names owned by ``target_label`` when a matching module has tables."""
+    """Return table keys owned by ``target_label`` when a matching module has tables."""
     from simple_module_db.models.base import all_module_bases
 
     mod = resolve_target_module(target_label, modules)
     if mod is None:
         return None
-    target_tables = {table.name for table in target_metadata.tables.values()}
+    target_tables = set(target_metadata.tables)
     matched_bases = select_module_bases(
         mod,
         all_module_bases,
         modules,
         table_filter=target_tables,
         raise_on_collision=True,
-        verify_meta_alias_owner=False,
+        verify_alias_owner=False,
     )
-    table_names = {
-        table.name for base in matched_bases for table in base.metadata.tables.values()
-    } & target_tables
-    return table_names or None
+    table_keys = {key for base in matched_bases for key in base.metadata.tables} & target_tables
+    return table_keys or None
 
 
 def run_migrations(context) -> None:

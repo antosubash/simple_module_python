@@ -19,6 +19,9 @@ from simple_module_core.modules._module_conventions import (
     module_package_labels as module_package_labels,
 )
 from simple_module_core.modules._module_conventions import (
+    resolve_dependency_branch_label as resolve_dependency_branch_label,
+)
+from simple_module_core.modules._module_conventions import (
     resolve_target_module as resolve_target_module,
 )
 from simple_module_core.modules._module_conventions import (

@@ -189,3 +189,58 @@ def test_ensure_models_imported_reraises_inner_module_not_found(monkeypatch) -> 
             _schema._ensure_models_imported()
     finally:
         _schema._ensure_models_imported.cache_clear()
+
+
+def test_sync_create_all_emits_standalone_sequences_and_metadata_ddl_events() -> None:
+    """Global table creation preserves base.metadata sequences and before/after_create events."""
+    from sqlalchemy import Sequence, create_mock_engine, event
+
+    mod_name = "dx09_seq_events"
+    base = create_module_base(mod_name)
+    try:
+        seq = Sequence("dx09_standalone_seq", metadata=base.metadata)
+        tbl = Table(
+            "dx09_seq_item",
+            base.metadata,
+            Column("id", Integer, primary_key=True, server_default=seq.next_value()),
+        )
+        fired: list[str] = []
+        event.listen(base.metadata, "before_create", lambda *_a, **_kw: fired.append("before"))
+        event.listen(base.metadata, "after_create", lambda *_a, **_kw: fired.append("after"))
+
+        emitted: list[str] = []
+        mock_conn = create_mock_engine(
+            "postgresql://",
+            lambda sql, *_a, **_kw: emitted.append(str(sql.compile(dialect=mock_conn.dialect))),
+        )
+        _schema._sync_create_all_with_metadata_events(mock_conn, [base], [tbl])
+        assert fired == ["before", "after"]
+        assert any("CREATE SEQUENCE dx09_standalone_seq" in stmt for stmt in emitted)
+        assert any("CREATE TABLE dx09_seq_item" in stmt for stmt in emitted)
+    finally:
+        base_mod._base_cache.pop(mod_name, None)
+        if base in base_mod.all_module_bases:
+            base_mod.all_module_bases.remove(base)
+
+
+async def test_create_all_tables_skips_redundant_fk_resolution_when_unchanged(
+    _isolated_sqlite_template, memory_engine, monkeypatch
+) -> None:
+    """Repeated _create_all_tables() calls skip FK scans when metadata/bindings are unchanged."""
+    from simple_module_db.schema import _metadata
+
+    calls = 0
+    real_resolve = _metadata.resolve_cross_module_foreign_keys
+
+    def counting_resolve(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return real_resolve(*args, **kwargs)
+
+    monkeypatch.setattr(_metadata, "resolve_cross_module_foreign_keys", counting_resolve)
+    monkeypatch.setattr(_schema, "_fk_resolution_state", SimpleNamespace())
+
+    await _schema._create_all_tables(memory_engine)
+    assert calls == 1
+    await _schema._create_all_tables(memory_engine)
+    assert calls == 1

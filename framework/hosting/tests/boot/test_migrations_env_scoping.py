@@ -156,3 +156,60 @@ def test_runner_rejects_colliding_alias_and_prefers_normalized_package_over_meta
             base_mod._base_cache.pop(name, None)
             if base in base_mod.all_module_bases:
                 base_mod.all_module_bases.remove(base)
+
+
+def test_runner_scopes_identical_table_names_in_distinct_schemas(monkeypatch):
+    """Schema-qualified tables with the same bare name stay isolated by (schema, name) key."""
+    from simple_module_core import ModuleBase, ModuleMeta
+    from simple_module_db.models import base as base_mod
+    from simple_module_db.models.base import create_module_base
+    from simple_module_hosting.boot import migrations_env
+    from simple_module_hosting.boot.migrations import ALEMBIC_DATABASE_URL_ATTRIBUTE
+
+    billing_base = create_module_base("sc_billing")
+    inventory_base = create_module_base("sc_inventory")
+    try:
+        billing_tbl = Table("item", billing_base.metadata, Column("id", Integer), schema="billing")
+        inventory_tbl = Table(
+            "item", inventory_base.metadata, Column("id", Integer), schema="inventory"
+        )
+        metadata = MetaData()
+        billing_tbl.to_metadata(metadata)
+        inventory_tbl.to_metadata(metadata)
+
+        class _BillingMod(ModuleBase):
+            meta = ModuleMeta(name="ScBilling", route_prefix="/api/scb", view_prefix="/scb")
+
+        class _InventoryMod(ModuleBase):
+            meta = ModuleMeta(name="ScInventory", route_prefix="/api/sci", view_prefix="/sci")
+
+        _BillingMod.__module__ = "sc_billing.module"
+        _InventoryMod.__module__ = "sc_inventory.module"
+        monkeypatch.setattr(migrations_env, "build_module_metadata", lambda _modules=None: metadata)
+        monkeypatch.setattr(migrations_env, "ensure_db_extensions", Mock())
+        monkeypatch.setattr(
+            migrations_env,
+            "discover_modules",
+            lambda strict=False: [_BillingMod(), _InventoryMod()],
+        )
+        monkeypatch.setenv("SM_MIGRATION_TARGET_MODULE", "sc_billing")
+
+        context = Mock()
+        context.config = Config()
+        context.config.attributes[ALEMBIC_DATABASE_URL_ATTRIBUTE] = "sqlite+aiosqlite:///:memory:"
+        context.is_offline_mode.return_value = True
+        context.begin_transaction.return_value = nullcontext()
+        migrations_env.run_migrations(context)
+
+        include_object = context.configure.call_args.kwargs["include_object"]
+        b_tbl = metadata.tables["billing.item"]
+        i_tbl = metadata.tables["inventory.item"]
+        assert include_object(b_tbl, "item", "table", False, None)
+        assert not include_object(i_tbl, "item", "table", False, None)
+        assert include_object(b_tbl.c.id, "id", "column", False, None)
+        assert not include_object(i_tbl.c.id, "id", "column", False, None)
+    finally:
+        for name, base in (("sc_billing", billing_base), ("sc_inventory", inventory_base)):
+            base_mod._base_cache.pop(name, None)
+            if base in base_mod.all_module_bases:
+                base_mod.all_module_bases.remove(base)

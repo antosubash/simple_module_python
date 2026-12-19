@@ -158,17 +158,20 @@ async def test_disabled_shadow_does_not_block_late_registered_enabled_parent(
 async def test_tableless_namespaced_module_and_empty_exact_base_fallthrough(
     settings, monkeypatch, tmp_path
 ) -> None:
-    """Tableless dotted pkg does not claim disabled base; empty exact base falls through to flat."""
+    """Tableless dotted pkg claims neither meta nor flat disabled base; empty exact falls back."""
     import importlib
 
     from _fk_test_helpers import cleanup_packages
 
-    disabled_name = "p3_billing"
+    disabled_meta_name = "p3_billing"
+    disabled_flat_name = "p3_vendor_billing"
     exact_empty_name = "p3_acme.ledger"
     flat_pop_name = "p3_acme_ledger"
-    disabled_base = create_module_base(disabled_name)
+    disabled_meta_base = create_module_base(disabled_meta_name)
+    disabled_flat_base = create_module_base(disabled_flat_name)
     exact_empty_base = create_module_base(exact_empty_name)
     flat_pop_base = create_module_base(flat_pop_name)
+    flat_pop_base._sm_owner_modules.add("p3_acme.ledger.models")
     db_state = init_db("sqlite+aiosqlite:///:memory:")
 
     pkg_dir = tmp_path / "p3_vendor" / "billing"
@@ -192,14 +195,23 @@ async def test_tableless_namespaced_module_and_empty_exact_base_fallthrough(
     try:
         vendor_cls = importlib.import_module("p3_vendor.billing.module").VendorBilling
 
-        class DisabledParent(disabled_base, table=True):  # ty: ignore[unsupported-base]
+        class DisabledMetaParent(disabled_meta_base, table=True):  # ty: ignore[unsupported-base]
             __tablename__ = "p3_dis_parent"
             id: int | None = Field(default=None, primary_key=True)
 
-        class DisabledBroken(disabled_base, table=True):  # ty: ignore[unsupported-base]
+        class DisabledMetaBroken(disabled_meta_base, table=True):  # ty: ignore[unsupported-base]
             __tablename__ = "p3_dis_broken"
             id: int | None = Field(default=None, primary_key=True)
             parent_id: int = Field(foreign_key="p3_dis_parent.missing_col")
+
+        class DisabledFlatParent(disabled_flat_base, table=True):  # ty: ignore[unsupported-base]
+            __tablename__ = "p3_dis_flat_parent"
+            id: int | None = Field(default=None, primary_key=True)
+
+        class DisabledFlatBroken(disabled_flat_base, table=True):  # ty: ignore[unsupported-base]
+            __tablename__ = "p3_dis_flat_broken"
+            id: int | None = Field(default=None, primary_key=True)
+            parent_id: int = Field(foreign_key="p3_dis_flat_parent.missing_col")
 
         class LedgerParent(flat_pop_base, table=True):  # ty: ignore[unsupported-base]
             __tablename__ = "p3_ledger_parent"
@@ -210,19 +222,21 @@ async def test_tableless_namespaced_module_and_empty_exact_base_fallthrough(
             id: int | None = Field(default=None, primary_key=True)
             parent_id: int = Field(foreign_key="p3_ledger_parent.missing_col")
 
-        # Tableless dotted vendor.billing (meta='P3Billing') must not claim disabled 'p3_billing'.
+        # Tableless dotted p3_vendor.billing must not claim disabled 'p3_billing'
+        # or disabled flattened 'p3_vendor_billing'.
         boot_settings = settings.model_copy(update={"multi_tenant": False})
         monkeypatch.setattr(app_builder, "discover_modules", lambda **kwargs: [vendor_cls()])
         app_builder.create_app(boot_settings, database=db_state)
         build_test_app(vendor_cls)
 
-        # Empty exact base 'p3_acme.ledger' must fall through to populated 'p3_acme_ledger'.
+        # Empty exact base 'p3_acme.ledger' must fall through to owned 'p3_acme_ledger'.
         with pytest.raises(NoReferencedColumnError):
             prepare_module_models([_AcmeLedger()])
     finally:
         await db_state.engine.dispose()
         cleanup_bases(
-            (disabled_name, disabled_base),
+            (disabled_meta_name, disabled_meta_base),
+            (disabled_flat_name, disabled_flat_base),
             (exact_empty_name, exact_empty_base),
             (flat_pop_name, flat_pop_base),
         )

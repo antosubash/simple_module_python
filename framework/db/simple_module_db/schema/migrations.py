@@ -101,6 +101,18 @@ def _fk_replaced_in_model(metadata: MetaData, reflected_fk: SchemaItem) -> bool:
     return any(_fk_signature(fk) == signature for fk in modeled.foreign_key_constraints)
 
 
+def _table_key(table: Any, fallback_name: str | None = None) -> str | None:
+    """Return SQLAlchemy's schema-qualified table key (``schema.name`` or ``name``)."""
+    key = getattr(table, "key", None)
+    if isinstance(key, str):
+        return key
+    schema = getattr(table, "schema", None)
+    name = getattr(table, "name", fallback_name)
+    if name is None:
+        return None
+    return f"{schema}.{name}" if schema else name
+
+
 def make_include_object(
     metadata: MetaData,
     *,
@@ -110,7 +122,7 @@ def make_include_object(
     """Return an Alembic ``include_object`` filter scoped to the module tables.
 
     Call as ``context.configure(..., include_object=make_include_object(meta))``.
-    The filter accepts only table names present in ``metadata``, preventing
+    The filter accepts only table keys present in ``metadata``, preventing
     autogenerate from diffing — and potentially dropping — tables that exist
     in the database but aren't owned by any installed module (e.g. a user
     table added by the host developer outside the module system).
@@ -124,7 +136,7 @@ def make_include_object(
         Alembic on every autogen run and would otherwise be silently dropped.
         Set to ``False`` to recover the prior, drop-on-sight behaviour.
     """
-    allowlist = {t.name for t in metadata.tables.values()}
+    allowlist = set(metadata.tables)
     if allowed_tables is not None:
         allowlist &= set(allowed_tables)
 
@@ -136,7 +148,7 @@ def make_include_object(
         compare_to: SchemaItem | None,
     ) -> bool:
         if type_ == "table":
-            return name in allowlist
+            return _table_key(object, name) in allowlist
         if type_ == "index" and differs_only_in_sqlite_ordering(object, compare_to):
             # SQLite reflects ``created_at DESC`` as a plain column (GH #869).
             return False
@@ -150,7 +162,7 @@ def make_include_object(
             return False
         parent_table = getattr(object, "table", None)
         if parent_table is not None:
-            return parent_table.name in allowlist
+            return _table_key(parent_table) in allowlist
         return True
 
     return include_object
