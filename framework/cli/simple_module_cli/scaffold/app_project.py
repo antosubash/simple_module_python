@@ -102,6 +102,7 @@ def create_app_project(
                 name=name,
                 framework_version=_FRAMEWORK_VERSION,
                 preserve_existing=SAFE_PRESERVED_NAMES,
+                include_cli=include_cli,
             )
         )
     preserved.extend(

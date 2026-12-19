@@ -82,6 +82,17 @@ def _apply_template_files(
     return preserved
 
 
+def _workspace_cli_substitutions(*, include_cli: bool) -> dict[str, str]:
+    """Build README directory-tree substitutions for workspace scaffolds."""
+    return {
+        "{{CLI_TREE_ENTRY}}": (
+            "├── cli/               # Project CLI package (workspace member)\n"
+            if include_cli
+            else ""
+        ),
+    }
+
+
 def _host_landing_substitutions(host_root: Path, *, flat: bool) -> dict[str, str]:
     """Build layout-specific Landing.tsx substitutions for workspace vs flat hosts."""
     step_tpl = host_root / "_optional" / "landing-add-step.tsx.tpl"

@@ -30,13 +30,25 @@ def test_vite_config_loads_under_the_native_config_loader() -> None:
 
 
 def test_vite_config_uses_rolldown_options() -> None:
-    """`optimizeDeps.esbuildOptions` is deprecated since Vite moved to Rolldown."""
-    config = (_CLIENT_APP / "vite.config.ts").read_text(encoding="utf-8")
-    assert "esbuildOptions" not in config
-    assert "simpleModule(" in config
-    assert "advancedChunks" in config
-    for group in ("react-vendor", "ui", "vendor"):
-        assert group in config
+    """Vite 8 uses Rolldown: avoid deprecated rollupOptions/advancedChunks and empty outDir."""
+    for config_path in (
+        _CLIENT_APP / "vite.config.ts",
+        _REPO_ROOT / "host/client_app/vite.config.ts",
+    ):
+        config = config_path.read_text(encoding="utf-8")
+        assert "esbuildOptions" not in config, config_path
+        assert "rollupOptions" not in config, config_path
+        assert "advancedChunks" not in config, config_path
+        assert "simpleModule(" in config, config_path
+        assert "emptyOutDir: true" in config, config_path
+        assert "rolldownOptions" in config, config_path
+        assert "codeSplitting" in config, config_path
+        for group in ("react-vendor", "radix-vendor", "vendor", "ui"):
+            assert f"name: '{group}'" in config, (config_path, group)
+        vendor_match = re.search(r"name: 'vendor'[\s\S]*?priority: (\d+)", config)
+        ui_match = re.search(r"name: 'ui'[\s\S]*?priority: (\d+)", config)
+        assert vendor_match and ui_match, config_path
+        assert int(ui_match.group(1)) < int(vendor_match.group(1)), config_path
     plugin = (_REPO_ROOT / "packages/vite-plugin/src/index.ts").read_text()
     assert "rolldownOptions" in plugin
 

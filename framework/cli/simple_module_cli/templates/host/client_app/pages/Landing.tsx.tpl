@@ -11,7 +11,7 @@ type LandingProps = {
 };
 
 export default function Landing({ isAuthenticated }: LandingProps) {
-  const primaryHref = isAuthenticated ? '/dashboard' : '/users/login';
+  const primaryHref = isAuthenticated ? '/dashboard/' : '/users/login';
   const primaryLabel = isAuthenticated ? 'Open dashboard' : 'Sign in';
 
   return (

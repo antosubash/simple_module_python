@@ -259,3 +259,23 @@ def test_landing_page_next_steps_match_the_first_module_guide(tmp_path: Path, fl
         assert "smpy add" not in text
     assert "make migrate" in text
     assert "https://docs.py.simplemodule.dev/" in text
+    assert "'/dashboard/'" in text
+    assert "'/dashboard'" not in text
+
+
+@pytest.mark.parametrize("include_cli", [True, False], ids=["with-cli", "no-cli"])
+def test_workspace_readme_tree_tracks_cli_package(tmp_path: Path, include_cli: bool) -> None:
+    from simple_module_cli.scaffold.app_project import create_app_project
+
+    target = tmp_path / "demo"
+    create_app_project(
+        target,
+        name="demo",
+        db="sqlite",
+        tenancy=False,
+        selected=[],
+        include_cli=include_cli,
+    )
+    readme = (target / "README.md").read_text(encoding="utf-8")
+    assert "{{CLI_TREE_ENTRY}}" not in readme
+    assert ("├── cli/" in readme) is include_cli

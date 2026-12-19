@@ -51,7 +51,7 @@ RUN rm -rf node_modules host/client_app/node_modules
 
 FROM python:3.12-slim-bookworm AS runtime
 
-ENV WEB_CONCURRENCY=2
+ENV WEB_CONCURRENCY={{WEB_CONCURRENCY}}
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     SM_PROJECT_ROOT=/app \

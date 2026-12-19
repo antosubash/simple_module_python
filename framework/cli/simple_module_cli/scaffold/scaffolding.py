@@ -34,6 +34,7 @@ from simple_module_cli.scaffold._templating import (
     _host_landing_substitutions,
     _require_empty_dest,
     _resolve_template_root,
+    _workspace_cli_substitutions,
 )
 from simple_module_cli.scaffold.case import (
     to_kebab_case,
@@ -118,22 +119,14 @@ def create_workspace(
     framework_version: str = "*",
     *,
     preserve_existing: frozenset[str] = frozenset(),
+    include_cli: bool = False,
 ) -> list[Path]:
     """Materialize the workspace-root shell at ``dest``; return preserved paths.
 
-    Lays down the top-level ``pyproject.toml`` (uv workspace + dev tooling for
-    ``make test``/``lint``), ``package.json`` (npm workspace), ``Makefile``
-    (delegates to host), ``.env.example``, ``.gitignore``, and ``README.md``.
-    Does NOT create the host or any modules — those go under ``dest/host`` and
-    ``dest/modules/`` afterwards.
-
-    ``framework_version`` pins ``simple_module_test`` in the root dev group;
-    defaults to ``"*"`` for callers that don't need an exact pin.
-
-    ``preserve_existing`` lists top-level entry names that may already exist
-    in ``dest``; the scaffold's copy is skipped and the preserved path is
-    included in the returned list. Other pre-existing entries raise
-    ``FileExistsError``.
+    Lays down the top-level ``pyproject.toml``, ``package.json``, ``Makefile``,
+    ``.env.example``, ``.gitignore``, and ``README.md`` (host and modules are
+    created afterwards). ``framework_version`` pins ``simple_module_test`` in
+    the root dev group; ``preserve_existing`` skips listed pre-existing entries.
     """
     dest = Path(dest)
     _require_empty_dest(dest, preserve_existing=preserve_existing)
@@ -145,6 +138,7 @@ def create_workspace(
             "{{HOST_PYPI_NAME}}": to_kebab_case(name),
             "{{FRAMEWORK_VERSION}}": framework_version,
             "{{TY_REQUIREMENT}}": TY_REQUIREMENT,
+            **_workspace_cli_substitutions(include_cli=include_cli),
         },
         preserve_existing=preserve_existing,
     )

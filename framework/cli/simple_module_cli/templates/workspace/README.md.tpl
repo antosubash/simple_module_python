@@ -6,7 +6,7 @@ A SimpleModule application, scaffolded by `smpy new`.
 
 ```
 {{HOST_NAME}}/
-├── host/              # FastAPI host application (workspace member)
+{{CLI_TREE_ENTRY}}├── host/              # FastAPI host application (workspace member)
 │   ├── main.py
 │   ├── client_app/    # Inertia.js + React + Vite frontend
 │   ├── alembic.ini
@@ -52,7 +52,7 @@ container alone (DB on a named volume), `--db postgres` apps also get a
 `postgres` service you can reuse as a local dev database
 (`docker compose up -d postgres`).
 
-Non-reloading Python launches and Compose default `WEB_CONCURRENCY` to one
+Non-reloading Python launches, Docker images and Compose default `WEB_CONCURRENCY` to one
 Uvicorn worker on SQLite (avoiding multi-process write contention) and two on
 PostgreSQL. Override `WEB_CONCURRENCY` in the process environment as needed.
 For PostgreSQL, budget up to 20 web connections per replica at the default

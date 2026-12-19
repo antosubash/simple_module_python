@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Annotated, Any
@@ -24,6 +25,13 @@ from simple_module_cli.tooling._module_host import (
 module_app = typer.Typer(help="Inspect and develop SimpleModule modules.")
 
 
+def _verify_host_env() -> dict[str, str]:
+    """Subprocess env for ``.smpy/verify-host`` with the caller's ``VIRTUAL_ENV`` removed."""
+    env = os.environ.copy()
+    env.pop("VIRTUAL_ENV", None)
+    return env
+
+
 def run_verify(info: ModuleInfo, *, fresh: bool = False, runner=subprocess.run) -> None:
     """Prove the module's TSX + CSS compile against a real scaffolded host.
 
@@ -33,6 +41,7 @@ def run_verify(info: ModuleInfo, *, fresh: bool = False, runner=subprocess.run) 
     host = ensure_verify_host(info, fresh=fresh)
     client_app = host / "client_app"
     uv, npm = require_binary("uv"), require_binary("npm")
+    env = _verify_host_env()
     steps: tuple[tuple[str, list[str], Path], ...] = (
         # The module's own node_modules first: esbuild resolves the module
         # tsconfig's `extends` (@simple-module-py/tsconfig) from there when
@@ -62,11 +71,12 @@ def run_verify(info: ModuleInfo, *, fresh: bool = False, runner=subprocess.run) 
             ],
             host,
         ),
-        ("frontend build (tsc + vite)", [npm, "run", "build"], client_app),
+        # Invoke Vite directly so `npm run build` does not re-run `typecheck`.
+        ("frontend build (vite)", [npm, "exec", "--no", "--", "vite", "build"], client_app),
     )
     for label, cmd, cwd in steps:
         typer.echo(f"[verify] {label}")
-        if runner(cmd, cwd=cwd).returncode != 0:
+        if runner(cmd, cwd=cwd, env=env).returncode != 0:
             typer.echo(f"[verify] FAILED at: {label}", err=True)
             raise typer.Exit(code=1)
     typer.echo("[verify] OK — module frontend builds against a scaffolded host")

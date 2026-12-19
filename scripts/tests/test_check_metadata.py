@@ -124,6 +124,45 @@ def test_npm_package_publish_config_required(tmp_pkg_dir: Path, writer) -> None:
     assert any("publishConfig" in e for e in errors)
 
 
+def test_npm_package_install_script_rejected(tmp_pkg_dir: Path, writer) -> None:
+    pkg = writer(
+        tmp_pkg_dir / "package.json",
+        """{
+  "name": "@simple-module-py/foo",
+  "version": "0.0.1",
+  "description": "Real desc",
+  "license": "MIT",
+  "keywords": ["simple-module"],
+  "repository": "https://github.com/antosubash/simple_module_python",
+  "publishConfig": {"access": "public"},
+  "scripts": {"prepare": "npm run build"}
+}
+""",
+    )
+    errors = check_npm_package(pkg)
+    assert any("install script 'prepare'" in e for e in errors)
+
+
+def test_npm_package_src_tests_must_be_excluded_from_files(tmp_pkg_dir: Path, writer) -> None:
+    writer(tmp_pkg_dir / "src/index.test.ts", "export {};\n")
+    pkg = writer(
+        tmp_pkg_dir / "package.json",
+        """{
+  "name": "@simple-module-py/foo",
+  "version": "0.0.1",
+  "description": "Real desc",
+  "license": "MIT",
+  "keywords": ["simple-module"],
+  "repository": "https://github.com/antosubash/simple_module_python",
+  "publishConfig": {"access": "public"},
+  "files": ["src", "README.md"]
+}
+""",
+    )
+    errors = check_npm_package(pkg)
+    assert any("!src/**/*.test.*" in e for e in errors)
+
+
 def test_main_exits_zero_on_clean_repo(tmp_path: Path, monkeypatch, writer) -> None:
     repo = tmp_path
     writer(

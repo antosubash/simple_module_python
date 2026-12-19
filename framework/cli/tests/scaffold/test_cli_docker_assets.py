@@ -264,11 +264,8 @@ def test_web_workers_default_by_database(tmp_path, layout, db):
         _create(target, db=db, flat=layout == "flat")
         dockerfile = target / "docker/host.Dockerfile"
     runtime = dockerfile.read_text().split(" AS runtime", 1)[1]
-    assert "ENV WEB_CONCURRENCY=2" in runtime
+    expected_workers = "1" if (layout != "repo" and db == "sqlite") else "2"
+    assert f"ENV WEB_CONCURRENCY={expected_workers}" in runtime
     assert "--workers" not in runtime
-    expected = (
-        "${WEB_CONCURRENCY:-1}"
-        if (layout != "repo" and db == "sqlite")
-        else "${WEB_CONCURRENCY:-2}"
-    )
+    expected = f"${{WEB_CONCURRENCY:-{expected_workers}}}"
     assert expected in (target / "docker-compose.yml").read_text()

@@ -31,7 +31,7 @@ builds `docker/host.Dockerfile` and runs the full stack from
 `docker-compose.yml` (services match your `--db` choice), applying
 migrations on container start.
 
-Non-reloading Python launches and Compose default `WEB_CONCURRENCY` to one
+Non-reloading Python launches, Docker images and Compose default `WEB_CONCURRENCY` to one
 Uvicorn worker on SQLite (avoiding multi-process write contention) and two on
 PostgreSQL. Override `WEB_CONCURRENCY` in the process environment as needed.
 For PostgreSQL, budget up to 20 web connections per replica at the default
