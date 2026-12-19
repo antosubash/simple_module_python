@@ -48,6 +48,7 @@ class CacheManager:
         self.prefix = prefix
         self.tenancy_mode = tenancy_mode
         self.default_tenant_id = default_tenant_id
+        self._pid = os.getpid()
         self._coord_lock = threading.Lock()
         self._loop_coord: dict[tuple[str, int, int], tuple[SingleFlight, set[str]]] = {}
         self._bg_tasks: set[asyncio.Task[Any]] = set()
@@ -78,7 +79,12 @@ class CacheManager:
     def store_names(self) -> tuple[str, ...]:
         return tuple(self._stores)
 
+    def _ensure_pid(self) -> None:
+        if os.getpid() != self._pid:
+            self._reset_forked()
+
     def _coordination_for(self, target: str) -> tuple[SingleFlight, set[str]]:
+        self._ensure_pid()
         key = (target, os.getpid(), id(asyncio.get_running_loop()))
         with self._coord_lock:
             pair = self._loop_coord.get(key)
@@ -88,10 +94,12 @@ class CacheManager:
             return pair
 
     def _track_task(self, task: asyncio.Task[Any]) -> None:
+        self._ensure_pid()
         with self._coord_lock:
             self._bg_tasks.add(task)
 
         def _done(done: asyncio.Task[Any]) -> None:
+            self._ensure_pid()
             with self._coord_lock:
                 self._bg_tasks.discard(done)
             if not done.cancelled():
@@ -102,6 +110,7 @@ class CacheManager:
         task.add_done_callback(_done)
 
     def _reset_forked(self) -> None:
+        self._pid = os.getpid()
         self._coord_lock = threading.Lock()
         self._loop_coord.clear()
         self._bg_tasks.clear()

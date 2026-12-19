@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import math
+import os
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -74,6 +75,15 @@ class StoredEntry:
 
 _STAMP_LOCK = threading.Lock()
 _LAST_WRITE_STAMP = 0
+
+
+def _reset_stamp_lock_after_fork() -> None:
+    global _STAMP_LOCK
+    _STAMP_LOCK = threading.Lock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_stamp_lock_after_fork)
 
 
 def next_local_stamp() -> int:

@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-import itertools
 import json
+import os
 import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import timedelta
 
 from simple_module_core.cache._codec import check_counter_range, parse_counter
+from simple_module_core.cache._coord import register_fork_reset
 from simple_module_core.cache._types import StoredEntry
 from simple_module_core.runtime.datetimes import utcnow
 
@@ -18,17 +19,44 @@ class MemoryCacheStore:
     """Process-local cache store backed by a dict and ``utcnow()`` timestamps."""
 
     def __init__(self) -> None:
+        self._pid = os.getpid()
         self._lock = threading.RLock()
         self._entries: dict[str, StoredEntry] = {}
         self._stamps: dict[str, int] = {}
-        self._seq = itertools.count(1)
+        self._last_stamp = 0
+        register_fork_reset(self)
+
+    def _reset_forked(self) -> None:
+        self._pid = os.getpid()
+        self._lock = threading.RLock()
+
+    def _ensure_pid(self) -> None:
+        if os.getpid() != self._pid:
+            self._reset_forked()
+
+    def _next_stamp_locked(self) -> int:
+        self._last_stamp += 1
+        return self._last_stamp
+
+    def peek_write_stamp(self) -> int:
+        """Non-failing next stamp floor usable during backoff without mutating store state."""
+        self._ensure_pid()
+        with self._lock:
+            return self._last_stamp + 1
+
+    def backoff_write_stamp(self, last_stamp: int | None, elapsed_us: int) -> int:
+        """Return an exact non-failing cutoff while this member is in failover backoff."""
+        del last_stamp, elapsed_us
+        return self.peek_write_stamp()
 
     async def acquire_write_stamp(self) -> int:
         """Reserve the next monotonic write stamp in this store's local sequence."""
+        self._ensure_pid()
         with self._lock:
-            return next(self._seq)
+            return self._next_stamp_locked()
 
     async def get_entry(self, key: str) -> StoredEntry | None:
+        self._ensure_pid()
         now = utcnow()
         with self._lock:
             entry = self._entries.get(key)
@@ -43,19 +71,20 @@ class MemoryCacheStore:
     async def put_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> None:
+        self._ensure_pid()
         now = utcnow()
         expires_at = now + timedelta(seconds=ttl)
         stale_until = now + timedelta(seconds=stale_ttl) if stale_ttl is not None else None
         with self._lock:
-            stamp = next(self._seq)
             self._entries[key] = StoredEntry(
                 raw=raw, expires_at=expires_at, stale_until=stale_until
             )
-            self._stamps[key] = stamp
+            self._stamps[key] = self._next_stamp_locked()
 
     async def add_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> bool:
+        self._ensure_pid()
         now = utcnow()
         with self._lock:
             existing = self._entries.get(key)
@@ -66,10 +95,11 @@ class MemoryCacheStore:
             self._entries[key] = StoredEntry(
                 raw=raw, expires_at=expires_at, stale_until=stale_until
             )
-            self._stamps[key] = next(self._seq)
+            self._stamps[key] = self._next_stamp_locked()
             return True
 
     async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
+        self._ensure_pid()
         now = utcnow()
         out: dict[str, StoredEntry] = {}
         with self._lock:
@@ -87,14 +117,16 @@ class MemoryCacheStore:
     async def put_many_entries(self, items: Mapping[str, str], ttl: float) -> None:
         if not items:
             return
+        self._ensure_pid()
         expires_at = utcnow() + timedelta(seconds=ttl)
         with self._lock:
-            stamp = next(self._seq)
+            stamp = self._next_stamp_locked()
             for key, raw in items.items():
                 self._entries[key] = StoredEntry(raw=raw, expires_at=expires_at)
                 self._stamps[key] = stamp
 
     async def pull_entry(self, key: str) -> StoredEntry | None:
+        self._ensure_pid()
         now = utcnow()
         with self._lock:
             entry = self._entries.pop(key, None)
@@ -104,6 +136,7 @@ class MemoryCacheStore:
             return entry
 
     async def touch(self, key: str, ttl: float) -> bool:
+        self._ensure_pid()
         now = utcnow()
         with self._lock:
             entry = self._entries.get(key)
@@ -119,11 +152,12 @@ class MemoryCacheStore:
             self._entries[key] = StoredEntry(
                 raw=entry.raw, expires_at=new_expires, stale_until=new_stale
             )
-            self._stamps[key] = next(self._seq)
+            self._stamps[key] = self._next_stamp_locked()
             return True
 
     async def increment(self, key: str, amount: int = 1) -> int | None:
         check_counter_range(amount)
+        self._ensure_pid()
         now = utcnow()
         with self._lock:
             entry = self._entries.get(key)
@@ -134,25 +168,27 @@ class MemoryCacheStore:
                 return None
             updated = check_counter_range(parse_counter(entry.raw) + amount)
             self._entries[key] = replace(entry, raw=json.dumps(updated))
-            self._stamps[key] = next(self._seq)
+            self._stamps[key] = self._next_stamp_locked()
             return updated
 
     async def increment_or_add(self, key: str, amount: int = 1, *, ttl: float) -> int:
         check_counter_range(amount)
+        self._ensure_pid()
         now = utcnow()
         with self._lock:
             entry = self._entries.get(key)
             if entry is None or not entry.is_fresh(now):
                 expires_at = now + timedelta(seconds=ttl)
                 self._entries[key] = StoredEntry(raw=json.dumps(amount), expires_at=expires_at)
-                self._stamps[key] = next(self._seq)
+                self._stamps[key] = self._next_stamp_locked()
                 return amount
             updated = check_counter_range(parse_counter(entry.raw) + amount)
             self._entries[key] = replace(entry, raw=json.dumps(updated))
-            self._stamps[key] = next(self._seq)
+            self._stamps[key] = self._next_stamp_locked()
             return updated
 
     async def forget(self, key: str) -> bool:
+        self._ensure_pid()
         now = utcnow()
         with self._lock:
             entry = self._entries.pop(key, None)
@@ -160,6 +196,7 @@ class MemoryCacheStore:
             return entry is not None and entry.is_alive(now)
 
     async def forget_if_stale(self, key: str, before_stamp: int) -> bool:
+        self._ensure_pid()
         now = utcnow()
         with self._lock:
             if self._stamps.get(key, 0) >= before_stamp:
@@ -169,6 +206,7 @@ class MemoryCacheStore:
             return entry is not None and entry.is_alive(now)
 
     async def flush(self, *, prefix: str | None = None) -> int:
+        self._ensure_pid()
         with self._lock:
             if prefix is None:
                 count = len(self._entries)
@@ -182,6 +220,7 @@ class MemoryCacheStore:
             return len(keys)
 
     async def flush_if_stale(self, *, prefix: str | None = None, before_stamp: int) -> int:
+        self._ensure_pid()
         with self._lock:
             keys = [
                 k
@@ -195,6 +234,7 @@ class MemoryCacheStore:
             return len(keys)
 
     async def prune(self) -> int:
+        self._ensure_pid()
         now = utcnow()
         with self._lock:
             expired = [k for k, entry in self._entries.items() if not entry.is_alive(now)]
@@ -205,6 +245,3 @@ class MemoryCacheStore:
 
     async def aclose(self) -> None:
         return None
-
-
-__all__ = ["MemoryCacheStore"]

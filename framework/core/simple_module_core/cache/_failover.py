@@ -10,9 +10,11 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from concurrent.futures import Future
 from typing import TypeVar
 
+from simple_module_core.cache._coord import register_fork_reset
 from simple_module_core.cache._failover_link import (
     bound_member_overflow,
     close_stores,
+    propagate_member_invalidations,
     reserve_store_stamps,
 )
 from simple_module_core.cache._failover_replay import (
@@ -52,6 +54,8 @@ class FailoverCacheStore:
         self._pid = os.getpid()
         self._down_until = [float("-inf")] * n
         self._last_warn = [float("-inf")] * n
+        self._last_stamps: list[int | None] = [None] * n
+        self._last_stamp_mono: list[int | None] = [None] * n
         self._state_lock = threading.Lock()
         self._pending_forgets: list[dict[str, int | None]] = [{} for _ in range(n)]
         self._pending_flushes: list[list[str | None]] = [[] for _ in range(n)]
@@ -59,6 +63,7 @@ class FailoverCacheStore:
         self._active_replays: list[Future[None] | None] = [None] * n
         self._in_flight_items: list[InFlightReplay | None] = [None] * n
         self._memo_targets: tuple[object, ...] = ()
+        register_fork_reset(self)
 
     @property
     def stores(self) -> tuple[CacheStore, ...]:
@@ -77,6 +82,10 @@ class FailoverCacheStore:
             self._active_replays,
             self._in_flight_items,
         )
+        for member in self._stores:
+            reset = getattr(member, "_reset_forked", None)
+            if callable(reset):
+                reset()
 
     def _ensure_pid(self) -> None:
         if os.getpid() != self._pid:
@@ -143,11 +152,7 @@ class FailoverCacheStore:
             self._record_failure(idx, store, exc)
             return None, exc
         if mutate_keys and (mark_if is None or mark_if(result)):
-            for other_idx in range(len(self._stores)):
-                if other_idx != idx:
-                    self._mark_stale_keys(
-                        other_idx, mutate_keys, stamp=stamps.get(other_idx), compact=False
-                    )
+            await propagate_member_invalidations(self, idx, mutate_keys, stamps, _TRANSIENT_ERRORS)
             await bound_member_overflow(self, idx, _TRANSIENT_ERRORS)
         return (result,), None
 

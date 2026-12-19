@@ -7,10 +7,30 @@ local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 """
 
-_WRITE_ENTRY = """
+_GEN_WT = """
+local g = redis.call('HGET', KEYS[2], 'g')
+if not g then
+  g = string.format('%.0f', tonumber(t[1]) * 1000000 + tonumber(t[2]))
+  redis.call('HSET', KEYS[2], 'g', g, 's', 0)
+end
+local wt = string.format('%.0f', redis.call('HINCRBY', KEYS[2], 's', 1))
+"""
+
+_SEQ_NEXT = (
+    """
+local t = redis.call('TIME')
+"""
+    + _GEN_WT
+    + """
+return {g, wt}
+"""
+)
+
+_WRITE_ENTRY = (
+    _GEN_WT
+    + """
 local ttl_ms = tonumber(ARGV[2])
 local stale_ms = tonumber(ARGV[3])
-local wt = string.format('%.0f', redis.call('INCR', KEYS[2]))
 local e = now + ttl_ms
 local s = cjson.null
 local px = ttl_ms
@@ -18,10 +38,11 @@ if stale_ms and stale_ms > 0 then
   s = now + stale_ms
   if s > e then px = stale_ms end
 end
-local doc = cjson.encode({v = ARGV[1], e = e, s = s, wt = wt})
+local doc = cjson.encode({v = ARGV[1], e = e, s = s, g = g, wt = wt})
 redis.call('SET', KEYS[1], doc, 'PX', math.max(1, px))
 return 1
 """
+)
 
 _GET = (
     _NOW_MS
@@ -68,6 +89,7 @@ return {now, existing}
 
 _TOUCH = (
     _NOW_MS
+    + _GEN_WT
     + """
 local existing = redis.call('GET', KEYS[1])
 if not existing then return 0 end
@@ -86,7 +108,8 @@ if doc.s and doc.s ~= cjson.null and tonumber(doc.s) then
   end
   if s > limit then limit = s end
 end
-doc.wt = string.format('%.0f', redis.call('INCR', KEYS[2]))
+doc.g = g
+doc.wt = wt
 local px = math.max(1, limit - now)
 redis.call('SET', KEYS[1], cjson.encode(doc), 'PX', px)
 return 1
@@ -98,8 +121,10 @@ local existing = redis.call('GET', KEYS[1])
 if not existing then return 0 end
 local ok, doc = pcall(cjson.decode, existing)
 if ok and type(doc) == 'table' and doc.wt ~= nil then
-  local wt = tonumber(doc.wt)
-  if wt and wt >= tonumber(ARGV[1]) then
+  local cg, cs = tonumber(ARGV[1]), tonumber(ARGV[2])
+  local dg = tonumber(doc.g or 0)
+  local ds = tonumber(doc.wt)
+  if dg and ds and (dg > cg or (dg == cg and ds >= cs)) then
     return 0
   end
 end
@@ -129,8 +154,10 @@ if not doc then
     return {'NIL'}
   end
   local val = string.format('%.0f', amount)
-  local wt = string.format('%.0f', redis.call('INCR', KEYS[2]))
-  local payload = cjson.encode({v = val, e = now + ttl_ms, s = cjson.null, wt = wt})
+  """
+    + _GEN_WT
+    + """
+  local payload = cjson.encode({v = val, e = now + ttl_ms, s = cjson.null, g = g, wt = wt})
   redis.call('SET', KEYS[1], payload, 'PX', math.max(1, ttl_ms))
   return {'OK', val}
 end
@@ -145,8 +172,12 @@ if (amount > 0 and cur > MAX_SAFE - amount) or (amount < 0 and cur < -MAX_SAFE -
   return {'ERR_OVERFLOW'}
 end
 local updated = string.format('%.0f', cur + amount)
+"""
+    + _GEN_WT
+    + """
 doc.v = updated
-doc.wt = string.format('%.0f', redis.call('INCR', KEYS[2]))
+doc.g = g
+doc.wt = wt
 local limit = tonumber(doc.e)
 if doc.s and doc.s ~= cjson.null and tonumber(doc.s) and tonumber(doc.s) > limit then
   limit = tonumber(doc.s)
@@ -157,4 +188,14 @@ return {'OK', updated}
 """
 )
 
-__all__ = ["_ADD", "_FORGET_BEFORE", "_GET", "_INCREMENT", "_MGET", "_PULL", "_PUT", "_TOUCH"]
+__all__ = [
+    "_ADD",
+    "_FORGET_BEFORE",
+    "_GET",
+    "_INCREMENT",
+    "_MGET",
+    "_PULL",
+    "_PUT",
+    "_SEQ_NEXT",
+    "_TOUCH",
+]

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 from simple_module_core.cache._coord import InvalidationTracker
 from simple_module_core.cache._failover_replay import _MAX_PENDING_KEYS, compact_stale_keys_locked
 from simple_module_core.cache._types import CacheStore, StoredEntry
+
+logger = logging.getLogger(__name__)
 
 
 class _FailoverSyncParent(Protocol):
@@ -108,25 +112,97 @@ def build_store_links(
     return resolved_links, trackers, synced
 
 
+def _backoff_stamp(owner: Any, idx: int, store: Any, mono_us: int) -> int | None:
+    peek_fn = getattr(store, "peek_write_stamp", None)
+    if callable(peek_fn):
+        return int(peek_fn())
+    last = owner._last_stamps[idx]
+    backoff_fn = getattr(store, "backoff_write_stamp", None)
+    if callable(backoff_fn):
+        last_mono = owner._last_stamp_mono[idx]
+        elapsed_us = 0 if last_mono is None else max(0, mono_us - last_mono)
+        res = backoff_fn(last, elapsed_us)
+        return int(res) if res is not None else None
+    return None
+
+
+async def _sample_stamp(
+    owner: Any,
+    idx: int,
+    store: Any,
+    mono_us: int,
+    transient_errors: tuple[type[BaseException], ...],
+    *,
+    record_failure: bool = True,
+) -> int | None:
+    fn = getattr(store, "acquire_write_stamp", None)
+    if not callable(fn):
+        return None
+    try:
+        stamp = int(await fn())
+    except transient_errors as exc:
+        if record_failure:
+            owner._record_failure(idx, store, exc)
+        return _backoff_stamp(owner, idx, store, mono_us)
+    owner._last_stamps[idx] = stamp
+    owner._last_stamp_mono[idx] = mono_us
+    return stamp
+
+
 async def reserve_store_stamps(
     owner: Any, skip_idx: int, transient_errors: tuple[type[BaseException], ...]
 ) -> dict[int, int | None]:
     now = owner._clock()
+    mono_us = time.monotonic_ns() // 1000
     stamps: dict[int, int | None] = {}
-    for other_idx, other in enumerate(owner._stores):
-        if other_idx == skip_idx or now < owner._down_until[other_idx]:
-            stamps[other_idx] = None
+    for idx, store in enumerate(owner._stores):
+        if idx == skip_idx:
+            if owner._last_stamps[idx] is None and now >= owner._down_until[idx]:
+                await _sample_stamp(
+                    owner, idx, store, mono_us, transient_errors, record_failure=False
+                )
+            stamps[idx] = None
             continue
-        fn = getattr(other, "acquire_write_stamp", None)
-        if not callable(fn):
-            stamps[other_idx] = None
+        if now < owner._down_until[idx]:
+            stamps[idx] = _backoff_stamp(owner, idx, store, mono_us)
             continue
-        try:
-            stamps[other_idx] = int(await fn())
-        except transient_errors as exc:
-            owner._record_failure(other_idx, other, exc)
-            stamps[other_idx] = None
+        stamps[idx] = await _sample_stamp(owner, idx, store, mono_us, transient_errors)
     return stamps
+
+
+async def propagate_member_invalidations(
+    owner: Any,
+    skip_idx: int,
+    keys: Sequence[str],
+    stamps: Mapping[int, int | None],
+    transient_errors: tuple[type[BaseException], ...],
+) -> None:
+    """Invalidate reachable siblings right away so other workers never read stale fallback."""
+    now = owner._clock()
+    for other_idx, other in enumerate(owner._stores):
+        if other_idx == skip_idx:
+            continue
+        stamp = stamps.get(other_idx)
+        if now < owner._down_until[other_idx]:
+            owner._mark_stale_keys(other_idx, keys, stamp=stamp, compact=False)
+            continue
+        forget_stale = getattr(other, "forget_if_stale", None)
+        for pos, key in enumerate(keys):
+            try:
+                if callable(forget_stale):
+                    if stamp is not None:
+                        await forget_stale(key, stamp)
+                    else:
+                        logger.warning(
+                            "Skipping unstamped invalidation on %s to protect newer writes",
+                            type(other).__name__,
+                        )
+                else:
+                    await other.forget(key)
+            except transient_errors as exc:
+                owner._record_failure(other_idx, other, exc)
+                owner._mark_stale_keys(other_idx, keys[pos:], stamp=stamp, compact=False)
+                break
 
 
 async def bound_member_overflow(
@@ -165,5 +241,6 @@ __all__ = [
     "bound_member_overflow",
     "build_store_links",
     "close_stores",
+    "propagate_member_invalidations",
     "reserve_store_stamps",
 ]

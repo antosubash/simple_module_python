@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 from collections.abc import Sequence
 from concurrent.futures import Future
@@ -12,13 +13,17 @@ from simple_module_core.cache._keys import scope_prefix_of
 from simple_module_core.cache._memo import invalidate_memo_keys, invalidate_memo_prefixes
 from simple_module_core.cache._types import CacheStore
 
+logger = logging.getLogger(__name__)
+
 _MAX_PENDING_KEYS = 1000
 InFlightReplay = tuple[list[tuple[str | None, int | None]], list[tuple[str, int | None]]]
 
 
 def _merge_stamp(prev: int | None, new: int | None) -> int | None:
-    if prev is None or new is None:
-        return None
+    if prev is None:
+        return new
+    if new is None:
+        return prev
     return max(prev, new)
 
 
@@ -52,8 +57,7 @@ def compact_stale_keys_locked(
         )
     pending_forgets.clear()
     for scope in sorted(scope_cutoffs):
-        target: str | None = None if None in pending_flushes else scope
-        _merge_flush_locked(pending_flushes, flush_cutoffs, target, scope_cutoffs[scope])
+        _merge_flush_locked(pending_flushes, flush_cutoffs, scope, scope_cutoffs[scope])
 
 
 def mark_stale_keys(
@@ -81,14 +85,21 @@ def mark_stale_flush(
     stamp: int | None,
 ) -> None:
     if prefix is None:
-        pending_forgets.clear()
-        prev_global = flush_cutoffs.get(None) if None in pending_flushes else stamp
-        flush_cutoffs.clear()
-        pending_flushes[:] = [None]
-        flush_cutoffs[None] = _merge_stamp(prev_global, stamp)
+        _merge_flush_locked(pending_flushes, flush_cutoffs, None, stamp)
+        gcut = flush_cutoffs[None]
+        if gcut is not None:
+            for k in [k for k, st in pending_forgets.items() if st is not None and st <= gcut]:
+                del pending_forgets[k]
+            keep: list[str | None] = []
+            for pfx in pending_flushes:
+                pcut = flush_cutoffs.get(pfx)
+                if pfx is None or pcut is None or pcut > gcut:
+                    keep.append(pfx)
+                else:
+                    flush_cutoffs.pop(pfx, None)
+            pending_flushes[:] = keep
         return
-    target: str | None = None if None in pending_flushes else prefix
-    _merge_flush_locked(pending_flushes, flush_cutoffs, target, stamp)
+    _merge_flush_locked(pending_flushes, flush_cutoffs, prefix, stamp)
 
 
 async def replay_member_queue(
@@ -107,8 +118,14 @@ async def replay_member_queue(
     forget_stale = getattr(store, "forget_if_stale", None)
     for i, (prefix, cutoff) in enumerate(flushes):
         try:
-            if cutoff is not None and callable(flush_stale):
-                await flush_stale(prefix=prefix, before_stamp=cutoff)
+            if callable(flush_stale):
+                if cutoff is not None:
+                    await flush_stale(prefix=prefix, before_stamp=cutoff)
+                else:
+                    logger.warning(
+                        "Skipping unstamped cache flush replay on %s to protect newer writes",
+                        type(store).__name__,
+                    )
             else:
                 await store.flush(prefix=prefix)
         except BaseException:
@@ -123,8 +140,14 @@ async def replay_member_queue(
         invalidate_memo_prefixes(memo_targets, prefix)
     for i, (key, cutoff) in enumerate(keys):
         try:
-            if cutoff is not None and callable(forget_stale):
-                await forget_stale(key, cutoff)
+            if callable(forget_stale):
+                if cutoff is not None:
+                    await forget_stale(key, cutoff)
+                else:
+                    logger.warning(
+                        "Skipping unstamped cache key replay on %s to protect newer writes",
+                        type(store).__name__,
+                    )
             else:
                 await store.forget(key)
         except BaseException:

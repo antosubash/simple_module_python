@@ -12,51 +12,11 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import Any
 
-
-async def await_cross_loop_future(fut: Future[None]) -> None:
-    """Await a thread-safe :class:`concurrent.futures.Future` without cancelling it."""
-    if fut.done():
-        return
-    loop = asyncio.get_running_loop()
-    done_ev = asyncio.Event()
-
-    def _notify(
-        _f: Future[None],
-        lp: asyncio.AbstractEventLoop = loop,
-        ev: asyncio.Event = done_ev,
-    ) -> None:
-        if not lp.is_closed():
-            lp.call_soon_threadsafe(ev.set)
-
-    fut.add_done_callback(_notify)
-    await done_ev.wait()
-
-
-class CrossLoopLock:
-    """Thread-safe async mutex usable across multiple event loops via FIFO futures."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._queue: deque[Future[None]] = deque()
-
-    @contextlib.asynccontextmanager
-    async def acquire(self) -> AsyncGenerator[None]:
-        mine: Future[None] = Future()
-        with self._lock:
-            self._queue.append(mine)
-        try:
-            while True:
-                with self._lock:
-                    if self._queue[0] is mine:
-                        break
-                    head = self._queue[0]
-                await await_cross_loop_future(head)
-            yield
-        finally:
-            with self._lock, contextlib.suppress(ValueError):
-                self._queue.remove(mine)
-            if not mine.done():
-                mine.set_result(None)
+from simple_module_core.cache._coord_locks import (
+    CrossLoopLock,
+    await_cross_loop_future,
+    register_fork_reset,
+)
 
 
 @dataclass(slots=True)
@@ -74,18 +34,22 @@ class InvalidationTracker:
         self._active: dict[str, _ActiveFill] = {}
         self._key_queues: dict[str, deque[Future[None]]] = {}
         self._flushes: list[tuple[str | None, Future[None]]] = []
+        register_fork_reset(self)
 
-    def _reset_if_forked_locked(self) -> None:
-        cur = os.getpid()
-        if cur != self._pid:
-            self._pid = cur
-            self._active.clear()
-            self._key_queues.clear()
-            self._flushes.clear()
+    def _reset_forked(self) -> None:
+        self._pid = os.getpid()
+        self._lock = threading.Lock()
+        self._active = {}
+        self._key_queues = {}
+        self._flushes = []
+
+    def _ensure_pid(self) -> None:
+        if os.getpid() != self._pid:
+            self._reset_forked()
 
     def begin(self, full_key: str) -> int:
+        self._ensure_pid()
         with self._lock:
-            self._reset_if_forked_locked()
             slot = self._active.get(full_key)
             if slot is None:
                 slot = _ActiveFill(epoch=0, waiters=0)
@@ -94,6 +58,7 @@ class InvalidationTracker:
             return slot.epoch
 
     def end(self, full_key: str) -> None:
+        self._ensure_pid()
         with self._lock:
             slot = self._active.get(full_key)
             if slot is None:
@@ -103,17 +68,20 @@ class InvalidationTracker:
                 del self._active[full_key]
 
     def is_valid(self, full_key: str, started_epoch: int) -> bool:
+        self._ensure_pid()
         with self._lock:
             slot = self._active.get(full_key)
             return slot is not None and slot.epoch == started_epoch
 
     def bump_key(self, full_key: str) -> None:
+        self._ensure_pid()
         with self._lock:
             slot = self._active.get(full_key)
             if slot is not None:
                 slot.epoch += 1
 
     def bump_prefix(self, prefix: str | None) -> None:
+        self._ensure_pid()
         with self._lock:
             self._bump_prefix_locked(prefix)
 
@@ -124,13 +92,14 @@ class InvalidationTracker:
 
     @contextlib.asynccontextmanager
     async def publish_many_guard(self, full_keys: Sequence[str]) -> AsyncGenerator[None]:
+        self._ensure_pid()
         ordered = sorted(set(full_keys))
         if not ordered:
             yield
             return
         while True:
+            self._ensure_pid()
             with self._lock:
-                self._reset_if_forked_locked()
                 blocking = [
                     fut
                     for pfx, fut in self._flushes
@@ -147,6 +116,7 @@ class InvalidationTracker:
         try:
             for fk, mine in claims:
                 while True:
+                    self._ensure_pid()
                     with self._lock:
                         q = self._key_queues[fk]
                         if q[0] is mine:
@@ -155,6 +125,7 @@ class InvalidationTracker:
                     await await_cross_loop_future(head)
             yield
         finally:
+            self._ensure_pid()
             with self._lock:
                 for fk, mine in claims:
                     q = self._key_queues.get(fk)
@@ -169,10 +140,10 @@ class InvalidationTracker:
 
     @contextlib.asynccontextmanager
     async def flush_guard(self, prefix: str | None) -> AsyncGenerator[None]:
+        self._ensure_pid()
         flush_fut: Future[None] = Future()
         entry = (prefix, flush_fut)
         with self._lock:
-            self._reset_if_forked_locked()
             self._flushes.append(entry)
             self._bump_prefix_locked(prefix)
             wait_futures = [
@@ -186,6 +157,7 @@ class InvalidationTracker:
                 await asyncio.gather(*(await_cross_loop_future(f) for f in wait_futures))
             yield
         finally:
+            self._ensure_pid()
             with self._lock:
                 self._bump_prefix_locked(prefix)
                 with contextlib.suppress(ValueError):
@@ -280,4 +252,5 @@ __all__ = [
     "RepoRuntime",
     "await_cross_loop_future",
     "drain_tracked_tasks",
+    "register_fork_reset",
 ]

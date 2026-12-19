@@ -142,26 +142,26 @@ class DbCacheStore:
                 return await db_write_stamp(conn)
         return next_local_stamp()
 
+    def backoff_write_stamp(self, last_stamp: int | None, elapsed_us: int) -> int | None:
+        """Approximate DB clock progression (or local SQLite stamp) during failover backoff."""
+        if self._sqlite:
+            return next_local_stamp()
+        return None if last_stamp is None else last_stamp + max(1, elapsed_us)
+
     async def put_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> None:
         async with self._tx(write=True) as (conn, now, _mono):
-            expires_at = now + timedelta(seconds=ttl)
-            stale_until = now + timedelta(seconds=stale_ttl) if stale_ttl is not None else None
-            stamp = await db_write_stamp(conn)
-            await upsert_rows(
-                conn,
-                _T,
-                [
-                    {
-                        "key": key,
-                        "value": raw,
-                        "expires_at": expires_at,
-                        "stale_until": stale_until,
-                        "written_at": stamp,
-                    }
-                ],
-            )
+            row = {
+                "key": key,
+                "value": raw,
+                "expires_at": now + timedelta(seconds=ttl),
+                "stale_until": now + timedelta(seconds=stale_ttl)
+                if stale_ttl is not None
+                else None,
+                "written_at": await db_write_stamp(conn),
+            }
+            await upsert_rows(conn, _T, [row])
             await self._maybe_prune(conn, now)
 
     async def add_entry(
@@ -206,17 +206,10 @@ class DbCacheStore:
         if not items:
             return
         async with self._tx(write=True) as (conn, now, _mono):
-            expires_at = now + timedelta(seconds=ttl)
-            stamp = await db_write_stamp(conn)
+            exp, stamp = now + timedelta(seconds=ttl), await db_write_stamp(conn)
             rows = [
-                {
-                    "key": key,
-                    "value": raw,
-                    "expires_at": expires_at,
-                    "stale_until": None,
-                    "written_at": stamp,
-                }
-                for key, raw in items.items()
+                {"key": k, "value": v, "expires_at": exp, "stale_until": None, "written_at": stamp}
+                for k, v in items.items()
             ]
             await upsert_rows(conn, _T, rows)
             await self._maybe_prune(conn, now)

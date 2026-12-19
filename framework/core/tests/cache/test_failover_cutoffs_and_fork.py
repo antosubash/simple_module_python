@@ -60,9 +60,11 @@ async def test_failed_compacted_flush_replay_preserves_cutoff_for_newer_writes()
     mgr1 = CacheManager({"default": fo})
     mgr2 = CacheManager({"default": secondary})
 
+    fo._down_until[1] = now + 10.0
     for i in range(1000):
         await mgr1.default().platform().put(f"k{i}", i, 60)
     # Trigger overflow compaction with preserved cutoffs when secondary fails mid-drain.
+    now += 11.0
     secondary.fail = True
     await mgr1.default().platform().put("k1000", 1000, 60)
     assert fo._pending_flushes[1] == ["p:"]
@@ -168,9 +170,10 @@ def test_fork_during_active_failover_replay_does_not_deadlock_child() -> None:
     fo = FailoverCacheStore([primary, secondary])
 
     # Simulate an active replay holding _state_lock and an unfinished owner Future across fork.
+    stamp = asyncio.run(secondary.acquire_write_stamp())
     assert fo._state_lock.acquire(timeout=1.0)
     fo._active_replays[1] = Future()
-    fo._in_flight_items[1] = ([], [("p:stale", None)])
+    fo._in_flight_items[1] = ([], [("p:stale", stamp)])
 
     pid = os.fork()
     if pid == 0:
@@ -186,3 +189,78 @@ def test_fork_during_active_failover_replay_does_not_deadlock_child() -> None:
         fo._state_lock.release()
         _, status = os.waitpid(pid, 0)
         assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
+
+
+@pytest.mark.parametrize("compacted", [False, True])
+async def test_global_flush_then_scoped_flush_preserves_other_tenant_newer_write(
+    compacted: bool,
+) -> None:
+    now = 100.0
+    s0, s1 = _FlakyStore(fail=False), _FlakyStore(fail=False)
+    fo = FailoverCacheStore([s0, s1], backoff=5.0, clock=lambda: now)
+    mgr1 = CacheManager({"default": fo}, prefix="app")
+    mgr2 = CacheManager({"default": s1}, prefix="app")
+
+    await mgr2.for_tenant("tB").put("item", "old-b", 60)
+    s1.fail_flush = True
+    await mgr1.flush_all()
+
+    s1.fail_flush = False
+    await mgr2.for_tenant("tB").put("item", "fresh-b", 60)
+
+    if compacted:
+        fo._down_until[1] = now + 20.0
+        for i in range(1001):
+            await mgr1.for_tenant("tA").put(f"k{i}", i, 60)
+    else:
+        s1.fail_flush = True
+        await mgr1.for_tenant("tA").flush()
+        s1.fail_flush = False
+
+    s0.fail = True
+    now += 25.0
+    assert await mgr1.for_tenant("tB").get("item") == "fresh-b"
+
+
+async def test_backoff_key_and_scoped_invalidations_preserve_independent_writes(tmp_path) -> None:
+    from simple_module_db.engine.cache import CacheRow, DbCacheStore
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    now = 100.0
+    p1 = _FlakyStore(fail=False)
+    eng = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'cache.db'}")
+    try:
+        async with eng.begin() as conn:
+            await conn.run_sync(lambda sync: CacheRow.__table__.create(sync, checkfirst=True))
+        sec = DbCacheStore(eng, prune_interval=None)
+        await sec.put_entry("a:app:p:k1", '"stale-k1"', 60)
+        await sec.put_entry("a:app:t:t1:old", '"stale-t1"', 60)
+        fo = FailoverCacheStore([p1, sec], backoff=10.0, clock=lambda: now)
+        mgr1 = CacheManager({"default": fo}, prefix="app")
+        mgr2 = CacheManager({"default": sec}, prefix="app")
+
+        fo._down_until[1] = now + 10.0
+        await mgr1.platform().forget("k1")
+        await mgr1.for_tenant("t1").flush()
+
+        await mgr2.platform().put("k1", "fresh-k1", 60)
+        await mgr2.for_tenant("t1").put("item", "fresh-t1", 60)
+        p1.fail = True
+        now += 15.0
+        assert await mgr1.platform().get("k1") == "fresh-k1"
+        assert await mgr1.for_tenant("t1").get("item") == "fresh-t1"
+        assert await mgr1.for_tenant("t1").get("old") is None
+    finally:
+        await eng.dispose()
+
+
+async def test_two_failover_managers_immediately_invalidate_reachable_secondary() -> None:
+    p1, p2 = _FlakyStore(fail=False), _FlakyStore(fail=False)
+    shared = MemoryCacheStore()
+    await shared.put_entry("p:k", '"stale-1"', 60)
+    mgr_a = CacheManager({"default": FailoverCacheStore([p1, shared])})
+    mgr_b = CacheManager({"default": FailoverCacheStore([p2, shared])})
+
+    await mgr_a.default().platform().put("k", "fresh-2", 60)
+    p2.fail = True
+    assert await mgr_b.default().platform().get("k") is None

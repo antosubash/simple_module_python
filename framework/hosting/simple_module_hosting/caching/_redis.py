@@ -110,8 +110,18 @@ class RedisCacheStore:
         return f"{self._key_prefix}{key}"
 
     async def acquire_write_stamp(self) -> int:
-        """Reserve the next monotonic write stamp from Redis's shared sequence counter."""
-        return int(await self._call(lambda r: r.incr(self._seq_key)))
+        """Reserve the next monotonic write stamp from Redis's shared sequence hash."""
+        res = await self._call(
+            lambda r: r.eval(_scripts._SEQ_NEXT, 2, self._seq_key, self._seq_key)
+        )
+        gen = int(_decode_text(res[0]))
+        seq = int(_decode_text(res[1]))
+        return (gen << 53) | (seq & ((1 << 53) - 1))
+
+    def backoff_write_stamp(self, last_stamp: int | None, elapsed_us: int) -> int | None:
+        """Keep the last Redis cutoff intact so backoff never overtakes concurrent writers."""
+        del elapsed_us
+        return last_stamp
 
     async def _call(self, fn: Any) -> Any:
         try:
@@ -218,8 +228,9 @@ class RedisCacheStore:
         return entry is not None and entry.is_alive(entry.effective_now(utcnow()))
 
     async def forget_if_stale(self, key: str, before_stamp: int) -> bool:
+        cut_gen, cut_seq = before_stamp >> 53, before_stamp & ((1 << 53) - 1)
         res = await self._call(
-            lambda r: r.eval(_scripts._FORGET_BEFORE, 1, self._rkey(key), before_stamp)
+            lambda r: r.eval(_scripts._FORGET_BEFORE, 1, self._rkey(key), cut_gen, cut_seq)
         )
         return bool(int(res))
 
@@ -229,6 +240,7 @@ class RedisCacheStore:
             if prefix is None
             else f"{self._key_prefix}{_escape_glob(prefix)}*"
         )
+        cut_gen, cut_seq = before_stamp >> 53, before_stamp & ((1 << 53) - 1)
 
         async def _op(r: Any) -> int:
             deleted = 0
@@ -236,7 +248,9 @@ class RedisCacheStore:
             while True:
                 cursor, batch = await r.scan(cursor=cursor, match=pattern, count=_SCAN_COUNT)
                 for raw_key in batch:
-                    deleted += int(await r.eval(_scripts._FORGET_BEFORE, 1, raw_key, before_stamp))
+                    deleted += int(
+                        await r.eval(_scripts._FORGET_BEFORE, 1, raw_key, cut_gen, cut_seq)
+                    )
                 if int(cursor) == 0:
                     break
             return deleted

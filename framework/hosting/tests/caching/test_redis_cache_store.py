@@ -43,6 +43,7 @@ class _FakeRedis:
     def __init__(self, *, time_offset_ms: int = 0) -> None:
         self.data: dict[str, str | bytes] = {}
         self.seqs: dict[str, int] = {}
+        self.seq_gens: dict[str, int] = {}
         self.calls: list[tuple[str, ...]] = []
         self.fail: Exception | None = None
         self.time_offset_ms = time_offset_ms
@@ -51,10 +52,12 @@ class _FakeRedis:
         if self.fail is not None:
             raise self.fail
 
-    async def incr(self, key: str) -> int:
-        self._check()
+    def _next_gen_wt(self, key: str, now_ms: int) -> tuple[str, str]:
+        if key not in self.seq_gens:
+            self.seq_gens[key] = now_ms * 1000
+            self.seqs.setdefault(key, 0)
         self.seqs[key] = self.seqs.get(key, 0) + 1
-        return self.seqs[key]
+        return str(self.seq_gens[key]), str(self.seqs[key])
 
     async def eval(self, script: str, numkeys: int, *args):
         self._check()
@@ -62,6 +65,8 @@ class _FakeRedis:
         argv = args[numkeys:]
         now_ms = int(datetime.now(UTC).timestamp() * 1000) + self.time_offset_ms
         self.calls.append((keys[0], str(numkeys)))
+        if "return {g, wt}" in script:
+            return list(self._next_gen_wt(keys[1], now_ms))
         if "redis.call('MGET'" in script:
             return [now_ms, [self.data.get(k) for k in keys]]
         key = keys[0]
@@ -72,8 +77,12 @@ class _FakeRedis:
             if raw is None:
                 return 0
             doc = json.loads(raw)
-            if doc.get("wt") is not None and int(doc["wt"]) >= int(argv[0]):
-                return 0
+            if doc.get("wt") is not None:
+                cg, cs = int(argv[0]), int(argv[1])
+                dg = int(doc.get("g") or 0)
+                ds = int(doc["wt"])
+                if dg > cg or (dg == cg and ds >= cs):
+                    return 0
             self.data.pop(key, None)
             return 1
         if "redis.call('DEL', KEYS[1])" in script:
@@ -85,24 +94,25 @@ class _FakeRedis:
             amount = int(argv[0])
             if abs(amount) > MAX_SAFE_COUNTER:
                 return [b"ERR_OVERFLOW"]
-            wt = str(await self.incr(keys[1]))
+            g, wt = self._next_gen_wt(keys[1], now_ms)
             if raw is not None:
                 doc = json.loads(raw)
                 cur = int(doc["v"])
                 if abs(cur) > MAX_SAFE_COUNTER or abs(cur + amount) > MAX_SAFE_COUNTER:
                     return [b"ERR_OVERFLOW"]
                 doc["v"] = str(cur + amount)
+                doc["g"] = g
                 doc["wt"] = wt
                 self.data[key] = json.dumps(doc)
                 return [b"OK", doc["v"].encode()]
             self.data[key] = json.dumps(
-                {"v": str(amount), "e": now_ms + int(argv[1]), "s": None, "wt": wt}
+                {"v": str(amount), "e": now_ms + int(argv[1]), "s": None, "g": g, "wt": wt}
             )
             return [b"OK", str(amount).encode()]
         if "cjson.encode({v = ARGV[1]" in script:
-            wt = str(await self.incr(keys[1]))
+            g, wt = self._next_gen_wt(keys[1], now_ms)
             self.data[key] = json.dumps(
-                {"v": argv[0], "e": now_ms + int(argv[1]), "s": None, "wt": wt}
+                {"v": argv[0], "e": now_ms + int(argv[1]), "s": None, "g": g, "wt": wt}
             )
             return 1
         return 1
@@ -237,3 +247,30 @@ async def test_redis_skewed_clocks_and_decimal_string_precision(clock) -> None:
     p1.get_entry = fail_get  # type: ignore[method-assign]
     assert await fo1.get_entry("p:stale") is None
     assert (await fo1.get_entry("p:k")).raw == '"newer-p2"'  # type: ignore[union-attr]
+
+
+async def test_redis_sequence_eviction_preserves_newer_and_removes_older() -> None:
+    fake = _FakeRedis()
+    store = RedisCacheStore("redis://unused/0", factory=lambda: fake)
+
+    await store.put_entry("t:1:old", '"gen1-old"', ttl=60)
+    await store.put_entry("t:1:k", '"gen1-k"', ttl=60)
+    cutoff_gen1 = await store.acquire_write_stamp()
+
+    # Evict the sequence hash (e.g. Redis allkeys-* maxmemory policy); sequence resets to wt="1".
+    fake.seq_gens.pop(store._seq_key, None)
+    fake.seqs.pop(store._seq_key, None)
+    fake.time_offset_ms += 5
+    await store.put_entry("t:1:k", '"gen2-newer"', ttl=60)
+
+    # Gen1 cutoff must NOT evict the post-eviction gen2 write even though gen2 wt=="1" < cutoff seq.
+    assert await store.forget_if_stale("t:1:k", cutoff_gen1) is False
+    assert (await store.get_entry("t:1:k")).raw == '"gen2-newer"'  # type: ignore[union-attr]
+
+    # Gen2 cutoff removes older gen1 entry while preserving writes after cutoff_gen2.
+    cutoff_gen2 = await store.acquire_write_stamp()
+    await store.put_entry("t:1:after", '"gen2-after"', ttl=60)
+    assert await store.flush_if_stale(prefix="t:1:", before_stamp=cutoff_gen2) == 2
+    assert await store.get_entry("t:1:old") is None
+    assert await store.get_entry("t:1:k") is None
+    assert (await store.get_entry("t:1:after")).raw == '"gen2-after"'  # type: ignore[union-attr]
