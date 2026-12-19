@@ -124,11 +124,21 @@ async def cache_tx(
         raise
 
 
+def _is_in_memory_sqlite(engine: AsyncEngine) -> bool:
+    if getattr(getattr(engine, "dialect", None), "name", None) != "sqlite":
+        return False
+    url = getattr(engine, "url", None)
+    if url is None:
+        return True
+    db = getattr(url, "database", None)
+    return db in (None, "", ":memory:") or "mode=memory" in str(url)
+
+
 def resolve_cache_engine(
     engine: AsyncEngine, *, owns_engine: bool
 ) -> tuple[AsyncEngine, bool, bool]:
-    """Give ``StaticPool`` engines an isolated ``:memory:`` engine to avoid shared-tx commits."""
-    if isinstance(getattr(engine, "pool", None), StaticPool):
+    """Give in-memory ``StaticPool`` SQLite engines an isolated ``:memory:`` engine."""
+    if isinstance(getattr(engine, "pool", None), StaticPool) and _is_in_memory_sqlite(engine):
         isolated = create_async_engine(
             "sqlite+aiosqlite:///:memory:", connect_args={"check_same_thread": False}
         )

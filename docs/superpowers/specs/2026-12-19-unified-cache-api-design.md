@@ -110,7 +110,7 @@ to fail closed with `MissingTenantError` without importing `simple_module_db`.
   SQL helpers in `_cache_sql.py`) stores entries in `sm_cache` (`key` PK
   `VARCHAR(512)`, `value` `TEXT`, `expires_at` indexed `AwareDateTime`,
   `stale_until` nullable indexed `AwareDateTime`).
-- Uses non-blocking `AUTOCOMMIT` reads on pooled engines, independent write transactions on PostgreSQL/file SQLite (and savepoint-guarded writes when `StaticPool` already has an open outer transaction), case-sensitive prefix flushes, `INSERT ... ON CONFLICT DO NOTHING` + `FOR UPDATE` counter initialization, and backend clock observation (`observed_at`).
+- Uses non-blocking `AUTOCOMMIT` reads on pooled engines, independent write transactions on PostgreSQL/file SQLite (and an isolated private `:memory:` SQLite engine when given an in-memory `StaticPool` engine), case-sensitive prefix flushes, `INSERT ... ON CONFLICT DO NOTHING` + `FOR UPDATE` counter initialization, and backend clock observation (`observed_at`).
 - Maps transport/busy/outage errors to `CacheUnavailableError`, while letting
   `ProgrammingError` / missing-table errors propagate so first-run `/setup` is never masked.
 - Runs throttled opportunistic pruning on writes (default interval 3600 s; `None`

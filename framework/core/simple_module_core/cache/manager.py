@@ -11,13 +11,12 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from simple_module_core.access.tenancy import DEFAULT_TENANT_ID, TenancyMode
-from simple_module_core.cache._keys import (
-    InvalidationTracker,
+from simple_module_core.cache._coord import (
     RepoRuntime,
-    app_scope_prefixes,
-    build_memo_links,
+    build_store_links,
     drain_tracked_tasks,
 )
+from simple_module_core.cache._keys import app_scope_prefixes
 from simple_module_core.cache._memo import invalidate_memo_prefixes
 from simple_module_core.cache._memory import MemoryCacheStore
 from simple_module_core.cache._types import CacheStore
@@ -46,15 +45,14 @@ class CacheManager:
             raise ValueError(f"Default cache store {default_store!r} is not in {sorted(stores)}")
         self._stores = dict(stores)
         self._default_store = default_store
-        self.prefix = prefix.strip(":")
+        self.prefix = prefix
         self.tenancy_mode = tenancy_mode
         self.default_tenant_id = default_tenant_id
         self._coord_lock = threading.Lock()
         self._loop_coord: dict[tuple[str, int, int], tuple[SingleFlight, set[str]]] = {}
         self._bg_tasks: set[asyncio.Task[Any]] = set()
-        self._trackers: dict[str, InvalidationTracker] = {}
         self._repos: dict[str, CacheRepository] = {}
-        self._memo_links = build_memo_links(self._stores)
+        self._memo_links, self._store_trackers = build_store_links(self._stores)
         _MANAGERS.add(weakref.ref(self, _MANAGERS.discard))
 
     @classmethod
@@ -114,7 +112,7 @@ class CacheManager:
         repo = self._repos.get(target)
         if repo is None:
             store = self._stores[target]
-            tracker = self._trackers.setdefault(target, InvalidationTracker())
+            tracker = self._store_trackers[id(store)]
             runtime = RepoRuntime(
                 store=store,
                 tracker=tracker,

@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from simple_module_core.access.tenancy import DEFAULT_TENANT_ID, TenancyMode
 from simple_module_core.cache._discard import DiscardCacheStore
 from simple_module_core.cache._failover import FailoverCacheStore
+from simple_module_core.cache._keys import validate_failover_stores
 from simple_module_core.cache._memory import MemoryCacheStore
 from simple_module_core.cache._types import VALID_CACHE_STORES, CacheStore
 from simple_module_core.cache.manager import CacheManager, configure_cache
@@ -81,12 +82,7 @@ def _resolve_failover_chain(
     auto_db: bool,
 ) -> tuple[str, ...]:
     if configured:
-        for item in configured:
-            if item in {"auto", "failover"} or item not in VALID_CACHE_STORES:
-                raise ValueError(
-                    f"Invalid failover store {item!r}; use memory, database, redis, or discard"
-                )
-        return tuple(configured)
+        return validate_failover_stores(list(configured))
     if redis_url and _redis_installed():
         return ("redis", "database") if auto_db else ("redis", "memory")
     return ("database", "memory") if auto_db else ("memory",)

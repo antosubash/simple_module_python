@@ -190,3 +190,15 @@ async def test_colon_tenant_isolation_key_limits_and_remote_tenant_invalidation(
     await store.put_entry("a:other:p:keep", '"stay"', 60)
     assert await mgr.flush_app() >= 1
     assert await store.get_entry("a:other:p:keep") is not None
+
+    # Distinct app prefixes including colons never collide or cross-flush.
+    prefixes = ("app", "app:", ":app", ":", "")
+    repos = [CacheManager({"default": store}, prefix=p).platform() for p in prefixes]
+    for idx, r in enumerate(repos):
+        await r.put("k", idx, 60)
+    for idx, r in enumerate(repos):
+        assert await r.get("k") == idx
+    assert await repos[0].flush() == 1
+    assert await repos[0].get("k") is None
+    for idx in range(1, len(repos)):
+        assert await repos[idx].get("k") == idx

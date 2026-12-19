@@ -23,6 +23,7 @@ from typing import Annotated, Any
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from simple_module_core.cache._keys import validate_failover_stores
 from simple_module_core.cache._types import VALID_CACHE_STORES
 from simple_module_core.settings.dotenv import absolutize_sqlite_url, find_env_file
 from simple_module_core.settings.environments import NON_PROD_ENVIRONMENTS
@@ -146,18 +147,7 @@ class BootstrapSettings(BaseSettings):
             raise ValueError("cache_failover_stores must be a list of store names")
         if not isinstance(items, list):
             raise ValueError("cache_failover_stores JSON value must be a list of strings")
-        allowed = VALID_CACHE_STORES - {"auto", "failover"}
-        out: list[str] = []
-        for item in items:
-            if not isinstance(item, str) or not item.strip():
-                raise ValueError("cache_failover_stores entries must be non-empty strings")
-            normalized = item.strip().lower()
-            if normalized not in allowed:
-                raise ValueError(
-                    f"Invalid cache failover store {item!r}; expected one of {sorted(allowed)}"
-                )
-            out.append(normalized)
-        return tuple(out)
+        return validate_failover_stores(items)
 
     @property
     def is_development(self) -> bool:

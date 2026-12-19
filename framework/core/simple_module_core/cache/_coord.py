@@ -1,0 +1,187 @@
+"""Per-loop coordination, invalidation epoch tracking, and background task draining."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import threading
+from collections.abc import AsyncGenerator, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass(slots=True)
+class _ActiveFill:
+    epoch: int
+    waiters: int = 0
+
+
+class InvalidationTracker:
+    """Tracks per-key invalidation epochs and per-loop publish guards."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._active: dict[str, _ActiveFill] = {}
+        self._guards: dict[tuple[int, int, str], tuple[asyncio.Lock, int]] = {}
+
+    def begin(self, full_key: str) -> int:
+        with self._lock:
+            slot = self._active.get(full_key)
+            if slot is None:
+                slot = _ActiveFill(epoch=0, waiters=0)
+                self._active[full_key] = slot
+            slot.waiters += 1
+            return slot.epoch
+
+    def end(self, full_key: str) -> None:
+        with self._lock:
+            slot = self._active.get(full_key)
+            if slot is None:
+                return
+            slot.waiters -= 1
+            if slot.waiters <= 0:
+                del self._active[full_key]
+
+    def is_valid(self, full_key: str, started_epoch: int) -> bool:
+        with self._lock:
+            slot = self._active.get(full_key)
+            return slot is not None and slot.epoch == started_epoch
+
+    def bump_key(self, full_key: str) -> None:
+        with self._lock:
+            slot = self._active.get(full_key)
+            if slot is not None:
+                slot.epoch += 1
+
+    def bump_prefix(self, prefix: str | None) -> None:
+        with self._lock:
+            for full_key, slot in self._active.items():
+                if prefix is None or full_key.startswith(prefix):
+                    slot.epoch += 1
+
+    @contextlib.asynccontextmanager
+    async def publish_guard(self, full_key: str) -> AsyncGenerator[None]:
+        gkey = (os.getpid(), id(asyncio.get_running_loop()), full_key)
+        with self._lock:
+            entry = self._guards.get(gkey)
+            if entry is None:
+                lock, count = asyncio.Lock(), 0
+            else:
+                lock, count = entry
+            self._guards[gkey] = (lock, count + 1)
+        try:
+            async with lock:
+                yield
+        finally:
+            with self._lock:
+                cur_lock, cur_count = self._guards[gkey]
+                if cur_count <= 1:
+                    del self._guards[gkey]
+                else:
+                    self._guards[gkey] = (cur_lock, cur_count - 1)
+
+
+@dataclass
+class RepoRuntime:
+    """Shared coordination, invalidation epoch, and memo wiring across cloned repo views."""
+
+    store: Any
+    tracker: InvalidationTracker = field(default_factory=InvalidationTracker)
+    task_tracker: Any = None
+    memo_ns: object = field(default=None)
+    memo_targets: tuple[object, ...] = field(default=())
+    coord_fn: Any = None
+    _loop_state: dict[tuple[int, int], tuple[Any, set[str]]] = field(default_factory=dict)
+    _local_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
+
+    def __post_init__(self) -> None:
+        if self.memo_ns is None:
+            self.memo_ns = ("sm_cache", id(self.store))
+        if not self.memo_targets:
+            self.memo_targets = (self.memo_ns,)
+
+    def coordination(self) -> tuple[Any, set[str]]:
+        if self.coord_fn is not None:
+            return self.coord_fn()
+        from simple_module_core.runtime.singleflight import SingleFlight
+
+        key = (os.getpid(), id(asyncio.get_running_loop()))
+        pair = self._loop_state.get(key)
+        if pair is None:
+            pair = (SingleFlight(), set())
+            self._loop_state[key] = pair
+        return pair
+
+    def spawn_task(self, task: asyncio.Task[Any]) -> None:
+        if self.task_tracker is not None:
+            self.task_tracker(task)
+            return
+        self._local_tasks.add(task)
+        task.add_done_callback(self._local_tasks.discard)
+
+
+def build_store_links(
+    stores: Mapping[str, Any],
+) -> tuple[dict[int, tuple[object, ...]], dict[int, InvalidationTracker]]:
+    ns_by_id = {id(s): ("sm_cache", id(s)) for s in stores.values()}
+    links: dict[int, set[object]] = {sid: {ns} for sid, ns in ns_by_id.items()}
+    trackers: dict[int, InvalidationTracker] = {
+        id(s): InvalidationTracker() for s in stores.values()
+    }
+    for store in stores.values():
+        members = getattr(store, "stores", ())
+        if not members:
+            continue
+        parent_ns = ns_by_id[id(store)]
+        shared_tracker = trackers[id(store)]
+        for member in members:
+            if id(member) in links:
+                links[id(store)].add(ns_by_id[id(member)])
+                links[id(member)].add(parent_ns)
+                trackers[id(member)] = shared_tracker
+    return {sid: tuple(targets) for sid, targets in links.items()}, trackers
+
+
+async def drain_tracked_tasks(
+    lock: threading.Lock, tasks: set[asyncio.Task[Any]], *, cancel: bool
+) -> None:
+    current = asyncio.get_running_loop()
+    while True:
+        with lock:
+            pending = tuple(tasks)
+        if not pending:
+            return
+        same_loop = [t for t in pending if t.get_loop() is current]
+        foreign = [t for t in pending if t.get_loop() is not current]
+        if same_loop:
+            if cancel:
+                for task in same_loop:
+                    task.cancel()
+            await asyncio.gather(*same_loop, return_exceptions=True)
+        for task in foreign:
+            task_loop = task.get_loop()
+            if task_loop.is_closed():
+                with lock:
+                    tasks.discard(task)
+                continue
+            if cancel:
+                try:
+                    task_loop.call_soon_threadsafe(task.cancel)
+                except RuntimeError:
+                    with lock:
+                        tasks.discard(task)
+                    continue
+            if not task_loop.is_running():
+                with lock:
+                    tasks.discard(task)
+                continue
+            await asyncio.sleep(0.01)
+
+
+__all__ = [
+    "InvalidationTracker",
+    "RepoRuntime",
+    "build_store_links",
+    "drain_tracked_tasks",
+]

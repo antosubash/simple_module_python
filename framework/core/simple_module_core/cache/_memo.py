@@ -14,6 +14,7 @@ from simple_module_core.runtime.datetimes import utcnow
 from simple_module_core.runtime.memo import get_memo_namespace
 
 _UNSET = object()
+_MEMO_GENS_KEY = object()
 
 
 @dataclass(slots=True)
@@ -22,14 +23,28 @@ class MemoSlot:
     decoded: dict[Any, Any] = field(default_factory=dict)
 
 
-def memo_dict(memo_ns: object) -> dict[str, MemoSlot] | None:
+def memo_dict(memo_ns: object) -> dict[Any, Any] | None:
     return get_memo_namespace(memo_ns)
+
+
+def _gens(ns: dict[Any, Any]) -> dict[str, int]:
+    gens = ns.get(_MEMO_GENS_KEY)
+    if gens is None:
+        gens = {}
+        ns[_MEMO_GENS_KEY] = gens
+    return gens
+
+
+def _bump_memo_gen(ns: dict[Any, Any], full_key: str) -> None:
+    gens = _gens(ns)
+    gens[full_key] = gens.get(full_key, 0) + 1
 
 
 def invalidate_memo_keys(memo_targets: Sequence[object], full_key: str) -> None:
     for target in memo_targets:
         ns = memo_dict(target)
         if ns is not None:
+            _bump_memo_gen(ns, full_key)
             ns.pop(full_key, None)
 
 
@@ -39,10 +54,27 @@ def invalidate_memo_prefixes(memo_targets: Sequence[object], prefix: str | None)
         if ns is None:
             continue
         if prefix is None:
+            old_gens = ns.get(_MEMO_GENS_KEY, {})
             ns.clear()
+            bumped = {k: v + 1 for k, v in old_gens.items()}
+            bumped["*"] = old_gens.get("*", 0) + 1
+            ns[_MEMO_GENS_KEY] = bumped
             continue
-        for key in [k for k in ns if k.startswith(prefix)]:
+        gens = _gens(ns)
+        gens[f"prefix:{prefix}"] = gens.get(f"prefix:{prefix}", 0) + 1
+        for key in [k for k in ns if isinstance(k, str) and k.startswith(prefix)]:
+            _bump_memo_gen(ns, key)
             del ns[key]
+
+
+def _gen_token(ns: dict[Any, Any], full_key: str) -> tuple[int, int]:
+    gens = _gens(ns)
+    prefix_sum = sum(
+        v
+        for k, v in gens.items()
+        if k == "*" or (k.startswith("prefix:") and full_key.startswith(k[7:]))
+    )
+    return gens.get(full_key, 0), prefix_sum
 
 
 def update_memo_entry(
@@ -56,6 +88,7 @@ def update_memo_entry(
     ns = memo_dict(memo_ns)
     if ns is None:
         return
+    _bump_memo_gen(ns, full_key)
     decoded_map = {} if decoded is _UNSET else {as_type: decoded}
     ns[full_key] = MemoSlot(entry=entry, decoded=decoded_map)
 
@@ -71,8 +104,9 @@ async def read_entry_with_memo(
         if slot.entry.is_fresh(slot.entry.effective_now(utcnow())):
             return slot.entry
         ns.pop(full_key, None)
+    gen_before = _gen_token(ns, full_key) if ns is not None else None
     entry = await store.get_entry(full_key)
-    if ns is not None:
+    if ns is not None and _gen_token(ns, full_key) == gen_before:
         ns[full_key] = MemoSlot(entry=entry)
     return entry
 
@@ -96,13 +130,14 @@ async def get_value_with_memo(
                 slot.decoded[as_type] = decode_value(slot.entry.raw, as_type=as_type)
             return slot.decoded[as_type]
         ns.pop(full_key, None)
+    gen_before = _gen_token(ns, full_key) if ns is not None else None
     entry = await store.get_entry(full_key)
     if entry is None or not entry.is_fresh(entry.effective_now(utcnow())):
-        if ns is not None:
+        if ns is not None and _gen_token(ns, full_key) == gen_before:
             ns[full_key] = MemoSlot(entry=entry)
         return default
     value = decode_value(entry.raw, as_type=as_type)
-    if ns is not None:
+    if ns is not None and _gen_token(ns, full_key) == gen_before:
         ns[full_key] = MemoSlot(entry=entry, decoded={as_type: value})
     return value
 
@@ -138,6 +173,7 @@ async def put_many_values(
         ns = memo_dict(target)
         if ns is not None:
             for full_key in encoded:
+                _bump_memo_gen(ns, full_key)
                 ns.pop(full_key, None)
     return list(encoded)
 

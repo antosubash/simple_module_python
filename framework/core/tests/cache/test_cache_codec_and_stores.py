@@ -177,7 +177,58 @@ async def test_failover_broadcasts_invalidations_and_replays_on_recovery() -> No
     assert await store.flush(prefix="p:") == 1
     assert await secondary.get_entry("p:1") is None
 
-    # Memory store enforces exact 53-bit signed range.
+    # Memory store enforces exact 53-bit signed range on both result and stored value.
     await secondary.put_entry("big", str(MAX_SAFE_COUNTER), ttl=60)
     with pytest.raises(OverflowError):
         await secondary.increment("big", 1)
+    await secondary.put_entry("too-big", str(MAX_SAFE_COUNTER + 1), ttl=60)
+    with pytest.raises(OverflowError):
+        await secondary.increment("too-big", -1)
+
+
+async def test_failover_compaction_concurrent_replay_and_second_outage() -> None:
+    import asyncio
+
+    now = 100.0
+    primary = _FlakyStore(fail=True)
+    secondary = MemoryCacheStore()
+    store = FailoverCacheStore([primary, secondary], backoff=5.0, clock=lambda: now)
+
+    # 1. Second outage after primary recovery must not resurrect stale fallback values.
+    await store.put_entry("t:1:k", '"v1"', ttl=60)
+    primary.fail = False
+    now += 6.0
+    await store.put_entry("t:1:k", '"v2"', ttl=60)
+    primary.fail = True
+    assert await store.get_entry("t:1:k") is None
+
+    # 2. >1000 missed invalidations compact by scope without erasing unrelated apps.
+    primary.fail = False
+    now += 6.0
+    await primary.put_entry("a:other:p:keep", '"stay"', ttl=60)
+    primary.fail = True
+    for i in range(1005):
+        await store.forget(f"a:app1:t:1:k{i}")
+    primary.fail = False
+    now += 6.0
+
+    # 3. Concurrent reads during pending flush replay do not raise IndexError.
+    orig_flush = primary.flush
+    gate = asyncio.Event()
+    started = asyncio.Event()
+
+    async def gated_flush(*, prefix: str | None = None) -> int:
+        started.set()
+        await gate.wait()
+        return await orig_flush(prefix=prefix)
+
+    primary.flush = gated_flush  # type: ignore[method-assign]
+    await store.get_entry("a:other:p:keep")  # Ensure prior state is clean before queueing.
+    store._mark_stale_flush(0, "a:app1:t:1:")
+    t1 = asyncio.create_task(store.get_entry("a:other:p:keep"))
+    t2 = asyncio.create_task(store.get_entry("a:other:p:keep"))
+    await started.wait()
+    gate.set()
+    r1, r2 = await asyncio.gather(t1, t2)
+    assert r1 is not None and r1.raw == '"stay"'
+    assert r2 is not None and r2.raw == '"stay"'

@@ -72,7 +72,7 @@ class _FakeRedis:
             if raw is not None:
                 doc = json.loads(raw)
                 cur = int(doc["v"])
-                if abs(cur + amount) > MAX_SAFE_COUNTER:
+                if abs(cur) > MAX_SAFE_COUNTER or abs(cur + amount) > MAX_SAFE_COUNTER:
                     return [b"ERR_OVERFLOW"]
                 doc["v"] = str(cur + amount)
                 self.data[key] = json.dumps(doc)
@@ -117,6 +117,11 @@ async def test_redis_cache_store_unit_envelope_errors_and_flush() -> None:
         await store.increment("bad")
     with pytest.raises(OverflowError):
         await store.increment_or_add("big", MAX_SAFE_COUNTER + 1, ttl=10)
+    fake.data["sm:cache:too-big"] = json.dumps(
+        {"v": str(MAX_SAFE_COUNTER + 1), "e": 9999999999999, "s": None}
+    )
+    with pytest.raises(OverflowError):
+        await store.increment("too-big", -1)
 
     # Malformed envelopes raise CacheDecodeError on direct get(), but remember/flexible recover.
     for raw_bad in (b"\xff\xfe", b"not-json", '{"v": "x"}', '{"v": 1, "e": 9999999999999}'):

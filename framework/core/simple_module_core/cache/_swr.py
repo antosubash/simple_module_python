@@ -9,7 +9,8 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from simple_module_core.cache._codec import decode_value, encode_validated
-from simple_module_core.cache._keys import InvalidationTracker, lease_name_for_cache
+from simple_module_core.cache._coord import InvalidationTracker
+from simple_module_core.cache._keys import lease_name_for_cache
 from simple_module_core.cache._types import (
     DEFAULT_LOCK_TTL,
     CacheDecodeError,
@@ -37,6 +38,7 @@ async def _run_background_refresh(
     factory: Callable[[], Awaitable[Any] | Any],
     as_type: Any,
     tracker: InvalidationTracker,
+    started_epoch: int,
     inflight: set[str],
 ) -> None:
     try:
@@ -45,14 +47,13 @@ async def _run_background_refresh(
             if not await guard.acquire():
                 return
             try:
-                started_epoch = tracker.begin(full_key)
-                try:
-                    value = await invoke_factory(factory)
-                    _, raw = encode_validated(value, as_type=as_type)
+                if not tracker.is_valid(full_key, started_epoch):
+                    return
+                value = await invoke_factory(factory)
+                _, raw = encode_validated(value, as_type=as_type)
+                async with tracker.publish_guard(full_key):
                     if tracker.is_valid(full_key, started_epoch):
                         await store.put_entry(full_key, raw, fresh_s, stale_ttl=grace_s)
-                finally:
-                    tracker.end(full_key)
             finally:
                 await guard.release()
     except asyncio.CancelledError:
@@ -60,6 +61,7 @@ async def _run_background_refresh(
     except Exception:
         logger.warning("Cache SWR refresh failed for key %r", full_key, exc_info=True)
     finally:
+        tracker.end(full_key)
         inflight.discard(full_key)
 
 
@@ -79,6 +81,7 @@ def _schedule_refresh(
     if full_key in inflight:
         return
     inflight.add(full_key)
+    started_epoch = tracker.begin(full_key)
     ctx = contextvars.copy_context()
     coro = _run_background_refresh(
         store=store,
@@ -89,6 +92,7 @@ def _schedule_refresh(
         factory=factory,
         as_type=as_type,
         tracker=tracker,
+        started_epoch=started_epoch,
         inflight=inflight,
     )
     try:
@@ -96,6 +100,7 @@ def _schedule_refresh(
         task = loop.create_task(coro, context=ctx)
     except Exception:
         coro.close()
+        tracker.end(full_key)
         inflight.discard(full_key)
         raise
     spawn_task(task)
@@ -164,10 +169,11 @@ async def flexible_get(
             try:
                 value = await invoke_factory(factory)
                 validated, raw = encode_validated(value, as_type=as_type)
-                if tracker.is_valid(full_key, started_epoch):
-                    await store.put_entry(full_key, raw, fresh_s, stale_ttl=grace_s)
-                    invalidate_memo(full_key)
-                    return validated
+                async with tracker.publish_guard(full_key):
+                    if tracker.is_valid(full_key, started_epoch):
+                        await store.put_entry(full_key, raw, fresh_s, stale_ttl=grace_s)
+                        invalidate_memo(full_key)
+                        return validated
                 if attempt + 1 >= MAX_FILL_ATTEMPTS:
                     return validated
             finally:

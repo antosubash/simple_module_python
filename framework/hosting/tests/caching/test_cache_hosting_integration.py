@@ -39,6 +39,10 @@ def test_bootstrap_settings_cache_validation() -> None:
         BootstrapSettings(_env_file=None, cache_failover_stores="[123]")
     with pytest.raises(ValueError, match="failover"):
         BootstrapSettings(_env_file=None, cache_failover_stores='["auto"]')
+    with pytest.raises(ValueError, match="Duplicate"):
+        BootstrapSettings(_env_file=None, cache_failover_stores="redis,redis")
+    with pytest.raises(ValueError, match="Duplicate"):
+        BootstrapSettings(_env_file=None, cache_failover_stores='["memory", "memory"]')
 
 
 def test_auto_selection_and_explicit_errors(engine, monkeypatch) -> None:
@@ -68,6 +72,8 @@ def test_auto_selection_and_explicit_errors(engine, monkeypatch) -> None:
 
     mgr_fo = build_cache_manager(store="failover", failover_stores=("memory", "discard"))
     assert isinstance(mgr_fo.default().store, FailoverCacheStore)
+    with pytest.raises(ValueError, match="Duplicate"):
+        build_cache_manager(store="failover", failover_stores=("memory", "memory"))
 
     with pytest.raises(ValueError, match="SM_REDIS_URL"):
         build_cache_manager(store="redis", redis_url=None)

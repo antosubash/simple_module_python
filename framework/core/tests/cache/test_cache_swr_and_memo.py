@@ -168,9 +168,10 @@ async def test_memo_remember_coalesces_epoch_invalidations_and_failover_aliases(
     source_val = "stale"
 
     async def read_source() -> str:
+        captured = source_val
         fill_started.set()
         await release_fill.wait()
-        return source_val
+        return captured
 
     task = asyncio.create_task(mgr.default().remember("race", 60, read_source))
     await fill_started.wait()
@@ -179,6 +180,41 @@ async def test_memo_remember_coalesces_epoch_invalidations_and_failover_aliases(
     release_fill.set()
     assert await task == "fresh"
     assert await mgr.default().get("race") == "fresh"
+
+    # Delayed store.put_entry cannot overwrite a concurrent forget() via publish_guard.
+    put_entered = asyncio.Event()
+    release_put = asyncio.Event()
+    orig_put = store.put_entry
+
+    async def delayed_put(key: str, raw: str, ttl: float, *, stale_ttl=None) -> None:
+        if key.endswith(":delayed"):
+            put_entered.set()
+            await release_put.wait()
+        await orig_put(key, raw, ttl, stale_ttl=stale_ttl)
+
+    store.put_entry = delayed_put  # type: ignore[method-assign]
+    fill_task = asyncio.create_task(mgr.default().remember("delayed", 60, lambda: "old"))
+    await put_entered.wait()
+    forget_task = asyncio.create_task(mgr.default().forget("delayed"))
+    await asyncio.sleep(0)
+    release_put.set()
+    await asyncio.gather(fill_task, forget_task)
+    store.put_entry = orig_put  # type: ignore[method-assign]
+    assert await mgr.default().get("delayed") is None
+
+    # Pre-scheduled SWR refresh yields to an immediate explicit put().
+    await store.put_entry("p:swr-race", '"v1"', ttl=10, stale_ttl=30)
+    from datetime import UTC, datetime, timedelta
+
+    store._entries["p:swr-race"] = store._entries["p:swr-race"].__class__(
+        raw='"v1"',
+        expires_at=datetime.now(UTC) - timedelta(seconds=1),
+        stale_until=datetime.now(UTC) + timedelta(seconds=20),
+    )
+    assert await mgr.platform().flexible("swr-race", 10, 30, lambda: "stale-refresh") == "v1"
+    await mgr.platform().put("swr-race", "explicit", 60)
+    await mgr.drain_background()
+    assert await mgr.platform().get("swr-race") == "explicit"
 
     # Invalid as_type factory output raises without caching; failover aliases share
     # memo + single close.
@@ -201,6 +237,29 @@ async def test_memo_remember_coalesces_epoch_invalidations_and_failover_aliases(
         assert await fo_mgr.default().memo().get("alias") == 1
         await fo_mgr.store("memory").put("alias", 2, 60)
         assert await fo_mgr.default().memo().get("alias") == 2
+
+        # Concurrent memo read suspended during forget() never repopulates stale value.
+        read_gate = asyncio.Event()
+        read_started = asyncio.Event()
+        orig_mget = member.get_entry
+
+        async def slow_mget(key: str):
+            if key.endswith(":conc"):
+                res = await orig_mget(key)
+                read_started.set()
+                await read_gate.wait()
+                return res
+            return await orig_mget(key)
+
+        await fo_mgr.default().put("conc", "old", 60)
+        member.get_entry = slow_mget  # type: ignore[method-assign]
+        r_task = asyncio.create_task(fo_mgr.default().memo().get("conc"))
+        await read_started.wait()
+        await fo_mgr.default().forget("conc")
+        read_gate.set()
+        await r_task
+        member.get_entry = orig_mget  # type: ignore[method-assign]
+        assert await fo_mgr.default().memo().get("conc") is None
     await fo_mgr.aclose()
     assert closes == 1
 

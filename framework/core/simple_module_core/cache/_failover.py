@@ -1,12 +1,16 @@
-"""Ordered multi-store failover wrapper with recovery invalidation replay."""
+"""Ordered multi-store failover wrapper with serialized, scoped recovery replay."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
+import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TypeVar
 
+from simple_module_core.cache._keys import scope_prefix_of
 from simple_module_core.cache._types import CacheStore, CacheUnavailableError, StoredEntry
 
 logger = logging.getLogger(__name__)
@@ -39,46 +43,72 @@ class FailoverCacheStore:
         n = len(self._stores)
         self._down_until = [float("-inf")] * n
         self._last_warn = [float("-inf")] * n
+        self._state_lock = threading.Lock()
         self._pending_forgets: list[set[str]] = [set() for _ in range(n)]
         self._pending_flushes: list[list[str | None]] = [[] for _ in range(n)]
-        self._pending_full_flush: list[bool] = [False] * n
+        self._replay_locks: dict[tuple[int, int, int], asyncio.Lock] = {}
 
     @property
     def stores(self) -> tuple[CacheStore, ...]:
         return self._stores
 
+    def _replay_lock(self, idx: int) -> asyncio.Lock:
+        lkey = (os.getpid(), id(asyncio.get_running_loop()), idx)
+        with self._state_lock:
+            lock = self._replay_locks.get(lkey)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._replay_locks[lkey] = lock
+            return lock
+
     def _mark_stale_keys(self, idx: int, keys: Sequence[str]) -> None:
-        if self._pending_full_flush[idx]:
+        if not keys:
             return
-        pending = self._pending_forgets[idx]
-        pending.update(keys)
-        if len(pending) > _MAX_PENDING_KEYS:
-            pending.clear()
-            self._pending_flushes[idx].clear()
-            self._pending_full_flush[idx] = True
+        with self._state_lock:
+            pending = self._pending_forgets[idx]
+            pending.update(keys)
+            if len(pending) > _MAX_PENDING_KEYS:
+                scopes = {scope_prefix_of(k) for k in pending}
+                pending.clear()
+                flushes = self._pending_flushes[idx]
+                for scope in sorted(scopes):
+                    if scope not in flushes and None not in flushes:
+                        flushes.append(scope)
 
     def _mark_stale_flush(self, idx: int, prefix: str | None) -> None:
-        if prefix is None:
-            self._pending_full_flush[idx] = True
-            self._pending_forgets[idx].clear()
-            self._pending_flushes[idx].clear()
-        elif not self._pending_full_flush[idx]:
-            self._pending_flushes[idx].append(prefix)
+        with self._state_lock:
+            flushes = self._pending_flushes[idx]
+            if prefix is None:
+                self._pending_forgets[idx].clear()
+                flushes[:] = [None]
+            elif None not in flushes and prefix not in flushes:
+                flushes.append(prefix)
 
     async def _replay_pending(self, idx: int, store: CacheStore) -> None:
-        if self._pending_full_flush[idx]:
-            await store.flush(prefix=None)
-            self._pending_full_flush[idx] = False
-            self._pending_flushes[idx].clear()
-            self._pending_forgets[idx].clear()
-            return
-        while self._pending_flushes[idx]:
-            prefix = self._pending_flushes[idx][0]
-            await store.flush(prefix=prefix)
-            self._pending_flushes[idx].pop(0)
-        for key in tuple(self._pending_forgets[idx]):
-            await store.forget(key)
-            self._pending_forgets[idx].discard(key)
+        with self._state_lock:
+            if not self._pending_flushes[idx] and not self._pending_forgets[idx]:
+                return
+        async with self._replay_lock(idx):
+            with self._state_lock:
+                flushes = list(self._pending_flushes[idx])
+                self._pending_flushes[idx].clear()
+                keys = list(self._pending_forgets[idx])
+                self._pending_forgets[idx].clear()
+            for i, prefix in enumerate(flushes):
+                try:
+                    await store.flush(prefix=prefix)
+                except BaseException:
+                    with self._state_lock:
+                        self._pending_flushes[idx] = flushes[i:] + self._pending_flushes[idx]
+                        self._pending_forgets[idx].update(keys)
+                    raise
+            for i, key in enumerate(keys):
+                try:
+                    await store.forget(key)
+                except BaseException:
+                    with self._state_lock:
+                        self._pending_forgets[idx].update(keys[i:])
+                    raise
 
     async def _call(
         self,
@@ -88,10 +118,8 @@ class FailoverCacheStore:
     ) -> _T:
         last_exc: Exception | None = None
         now = self._clock()
-        failed_indices: list[int] = []
         for idx, store in enumerate(self._stores):
             if now < self._down_until[idx]:
-                failed_indices.append(idx)
                 continue
             try:
                 await self._replay_pending(idx, store)
@@ -99,13 +127,13 @@ class FailoverCacheStore:
             except _TRANSIENT_ERRORS as exc:
                 last_exc = exc
                 self._record_failure(idx, store, exc)
-                failed_indices.append(idx)
             else:
-                for failed_idx in failed_indices:
-                    self._mark_stale_keys(failed_idx, mutate_keys)
+                if mutate_keys:
+                    for other_idx in range(len(self._stores)):
+                        if other_idx != idx:
+                            self._mark_stale_keys(other_idx, mutate_keys)
                 return result
         if last_exc is None:
-            failed_indices.clear()
             for idx, store in enumerate(self._stores):
                 try:
                     await self._replay_pending(idx, store)
@@ -113,10 +141,11 @@ class FailoverCacheStore:
                 except _TRANSIENT_ERRORS as exc:
                     last_exc = exc
                     self._record_failure(idx, store, exc)
-                    failed_indices.append(idx)
                 else:
-                    for failed_idx in failed_indices:
-                        self._mark_stale_keys(failed_idx, mutate_keys)
+                    if mutate_keys:
+                        for other_idx in range(len(self._stores)):
+                            if other_idx != idx:
+                                self._mark_stale_keys(other_idx, mutate_keys)
                     return result
         assert last_exc is not None
         raise CacheUnavailableError(f"All cache failover stores unavailable: {last_exc}") from (

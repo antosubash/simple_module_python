@@ -154,8 +154,30 @@ async def test_db_cache_sqlite_case_flush_static_pool_autocommit_and_skewed_cloc
 
         with pytest.raises(OverflowError):
             await store.increment_or_add("overflow", MAX_SAFE_COUNTER + 1, ttl=10)
+        await store.put_entry("too-big", str(MAX_SAFE_COUNTER + 1), ttl=30)
+        with pytest.raises(OverflowError):
+            await store.increment("too-big", -1)
     finally:
         await engine.dispose()
+
+    # File-backed StaticPool shares the configured database across stores.
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import StaticPool
+
+    sp_engine = create_async_engine(
+        f"sqlite+aiosqlite:///{tmp_path / 'sp.db'}", poolclass=StaticPool
+    )
+    async with sp_engine.begin() as conn:
+        await conn.run_sync(lambda sync: CacheRow.__table__.create(sync))
+    s1, s2 = (
+        DbCacheStore(sp_engine, prune_interval=None),
+        DbCacheStore(sp_engine, prune_interval=None),
+    )
+    try:
+        await s1.put_entry("shared", '"ok"', ttl=30)
+        assert (await s2.get_entry("shared")) is not None
+    finally:
+        await sp_engine.dispose()
 
     # 2. StaticPool (:memory:) cache ops never commit or roll back an outer caller transaction.
     mem_db = init_db("sqlite+aiosqlite:///:memory:")

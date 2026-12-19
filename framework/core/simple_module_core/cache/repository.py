@@ -7,8 +7,8 @@ from typing import Any
 
 from simple_module_core.access.tenancy import DEFAULT_TENANT_ID, TenancyMode, is_valid_tenant_id
 from simple_module_core.cache._codec import decode_value, encode_value
+from simple_module_core.cache._coord import RepoRuntime
 from simple_module_core.cache._keys import (
-    RepoRuntime,
     build_full_key,
     lease_name_for_cache,
     resolve_scope_prefix,
@@ -56,7 +56,7 @@ class CacheRepository:
         if tenant_id is not None and not is_valid_tenant_id(tenant_id):
             raise ValueError(f"Invalid tenant_id for cache scope: {tenant_id!r}")
         self._store = store
-        self._prefix = prefix.strip(":")
+        self._prefix = prefix
         self._tenancy_mode = tenancy_mode
         self._default_tenant_id = default_tenant_id
         self._scope: Scope = scope
@@ -144,10 +144,19 @@ class CacheRepository:
         entry = await self._read_entry(self._full_key(key))
         return entry is not None and entry.is_fresh(entry.effective_now(utcnow()))
 
-    async def pull(self, key: str, default: Any = None, *, as_type: Any = None) -> Any:
+    async def _guarded_write(
+        self, key: str, op: Callable[[str], Awaitable[Any]], *, bump_before: bool = False
+    ) -> Any:
         full_key = self._full_key(key)
-        entry = await self._store.pull_entry(full_key)
-        self._invalidate_local(full_key)
+        async with self._runtime.tracker.publish_guard(full_key):
+            if bump_before:
+                self._invalidate_local(full_key)
+            result = await op(full_key)
+            self._invalidate_local(full_key)
+            return result
+
+    async def pull(self, key: str, default: Any = None, *, as_type: Any = None) -> Any:
+        entry = await self._guarded_write(key, self._store.pull_entry, bump_before=True)
         if entry is None or not entry.is_fresh(entry.effective_now(utcnow())):
             return default
         return decode_value(entry.raw, as_type=as_type)
@@ -156,16 +165,19 @@ class CacheRepository:
         return await many_values(self._store, self._scope_prefix(), keys, as_type=as_type)
 
     async def put(self, key: str, value: Any, ttl: Duration) -> None:
-        full_key = self._full_key(key)
-        await self._store.put_entry(full_key, encode_value(value), coerce_seconds(ttl))
-        self._invalidate_local(full_key)
+        raw, ttl_s = encode_value(value), coerce_seconds(ttl)
+        await self._guarded_write(
+            key, lambda fk: self._store.put_entry(fk, raw, ttl_s), bump_before=True
+        )
 
     async def add(self, key: str, value: Any, ttl: Duration) -> bool:
+        raw, ttl_s = encode_value(value), coerce_seconds(ttl)
         full_key = self._full_key(key)
-        stored = await self._store.add_entry(full_key, encode_value(value), coerce_seconds(ttl))
-        if stored:
-            self._invalidate_local(full_key)
-        return stored
+        async with self._runtime.tracker.publish_guard(full_key):
+            stored = await self._store.add_entry(full_key, raw, ttl_s)
+            if stored:
+                self._invalidate_local(full_key)
+            return stored
 
     async def put_many(self, items: Mapping[str, Any], ttl: Duration) -> None:
         for full_key in await put_many_values(
@@ -174,31 +186,26 @@ class CacheRepository:
             self._runtime.tracker.bump_key(full_key)
 
     async def touch(self, key: str, ttl: Duration) -> bool:
-        full_key = self._full_key(key)
-        updated = await self._store.touch(full_key, coerce_seconds(ttl))
-        self._invalidate_local(full_key)
-        return updated
+        ttl_s = coerce_seconds(ttl)
+        return bool(await self._guarded_write(key, lambda fk: self._store.touch(fk, ttl_s)))
 
     async def increment(self, key: str, amount: int = 1) -> int | None:
-        full_key = self._full_key(key)
-        value = await self._store.increment(full_key, amount)
-        self._invalidate_local(full_key)
-        return value
+        return await self._guarded_write(key, lambda fk: self._store.increment(fk, amount))
 
     async def increment_or_add(self, key: str, amount: int = 1, *, ttl: Duration) -> int:
-        full_key = self._full_key(key)
-        value = await self._store.increment_or_add(full_key, amount, ttl=coerce_seconds(ttl))
-        self._invalidate_local(full_key)
-        return value
+        ttl_s = coerce_seconds(ttl)
+        return int(
+            await self._guarded_write(
+                key, lambda fk: self._store.increment_or_add(fk, amount, ttl=ttl_s)
+            )
+        )
 
     async def forget(self, key: str) -> bool:
-        full_key = self._full_key(key)
-        removed = await self._store.forget(full_key)
-        self._invalidate_local(full_key)
-        return removed
+        return bool(await self._guarded_write(key, self._store.forget, bump_before=True))
 
     async def flush(self) -> int:
         prefix = self._scope_prefix()
+        self._runtime.tracker.bump_prefix(prefix)
         deleted = await self._store.flush(prefix=prefix)
         self._runtime.tracker.bump_prefix(prefix)
         invalidate_memo_prefixes(self._runtime.memo_targets, prefix)

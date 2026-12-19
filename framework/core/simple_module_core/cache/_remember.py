@@ -6,7 +6,8 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from simple_module_core.cache._codec import decode_value, encode_validated
-from simple_module_core.cache._keys import InvalidationTracker, lease_name_for_cache
+from simple_module_core.cache._coord import InvalidationTracker
+from simple_module_core.cache._keys import lease_name_for_cache
 from simple_module_core.cache._memo import update_memo_entry
 from simple_module_core.cache._types import (
     DEFAULT_LOCK_TTL,
@@ -71,10 +72,11 @@ async def remember_value(
             try:
                 value = await invoke_factory(factory)
                 validated, raw = encode_validated(value, as_type=as_type)
-                if tracker.is_valid(full_key, started_epoch):
-                    await store.put_entry(full_key, raw, ttl_s)
-                    invalidate_memo(full_key)
-                    return validated
+                async with tracker.publish_guard(full_key):
+                    if tracker.is_valid(full_key, started_epoch):
+                        await store.put_entry(full_key, raw, ttl_s)
+                        invalidate_memo(full_key)
+                        return validated
                 if attempt + 1 >= MAX_FILL_ATTEMPTS:
                     return validated
             finally:

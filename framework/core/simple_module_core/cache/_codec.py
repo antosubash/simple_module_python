@@ -91,7 +91,7 @@ def parse_counter(raw: str) -> int:
         raise CacheDecodeError(f"Cached counter is not valid JSON integer: {exc}") from exc
     if isinstance(value, bool) or not isinstance(value, int):
         raise CacheDecodeError(f"Cached counter must be an integer, got {type(value).__name__}")
-    return value
+    return check_counter_range(value)
 
 
 __all__ = [
