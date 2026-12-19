@@ -79,6 +79,8 @@ class _FakeRedis:
             raise self.fail
         keys, argv = args[:numkeys], args[numkeys:]
         now_ms = int(datetime.now(UTC).timestamp() * 1000) + self.time_offset_ms
+        if "HGET', KEYS[1], 'ep'" in script:
+            return self.seq_state[keys[0]][0] if keys[0] in self.seq_state else False
         if "return {ep, g_str, wt}" in script:
             return list(self._next_gen_wt(keys[1], now_ms))
         key = keys[0]
@@ -167,27 +169,72 @@ async def test_redis_cold_start_epoch_eviction_and_atomic_counter_quarantine() -
     await redis_prim.put_entry("p:k", '"old"', ttl=60)
     await redis_prim.put_entry("p:cnt", "100", ttl=60)
 
-    # Cold-start outage triggers prefix quarantine in epA (after ep0 eviction).
+    # Cold-start outage establishes prefix quarantine in epA, then sequence evicts to epB.
     fake.fail = CacheUnavailableError("down")
     fo = FailoverCacheStore([redis_prim, MemoryCacheStore()], backoff=5.0, clock=lambda: now)
     mgr1 = CacheManager({"default": fo})
-    mgr2 = CacheManager({"default": RedisCacheStore("redis://unused/0", factory=lambda: fake)})
+    redis_w2 = RedisCacheStore("redis://unused/0", factory=lambda: fake)
+    mgr2 = CacheManager({"default": redis_w2})
     await mgr1.default().platform().flush()
 
+    # Recover in epA: verify quarantine works on ep0 entries & counter resets atomically.
     fake.fail = None
     fake.seq_state.pop(redis_prim._seq_key, None)
     fake.seqs.pop(redis_prim._seq_key, None)
     now += 6.0
-
-    # Quarantined counter from ep0 must reset atomically rather than incrementing 100 -> 101.
     assert await mgr1.default().platform().get("k") is None
     assert await mgr1.default().platform().increment_or_add("cnt", 1, ttl=60) == 1
 
-    # Fresh writes in epB (both through fo and independent mgr2) must not stay hidden under epA!
-    await mgr1.default().platform().put("w1", "from-fo-epB", 60)
-    await mgr2.default().platform().put("w2", "from-mgr2-epB", 60)
-    assert await mgr1.default().platform().get("w1") == "from-fo-epB"
-    assert await mgr1.default().platform().get("w2") == "from-mgr2-epB"
+    # Evict sequence a SECOND time (epA -> epB) and write via mgr2 FIRST before mgr1 writes!
+    fake.seq_state.pop(redis_prim._seq_key, None)
+    fake.seqs.pop(redis_prim._seq_key, None)
+    await mgr2.default().platform().put("w_epB_first", "visible-epB", 60)
+    assert await mgr1.default().platform().get("w_epB_first") == "visible-epB"
+
+    # Overlapping key/prefix quarantine (e.g. w_epB_first=10, cnt_epB=20) picks strictest bound!
+    await mgr2.default().platform().put("cnt2", 100, 60)
+    st_mid = await redis_w2.acquire_write_stamp()
+    await mgr2.default().platform().put("cnt2", 200, 60)
+    st_strict = await redis_w2.acquire_write_stamp()
+    fo._quarantine.mark_prefix(0, redis_prim, "p:", st_mid)
+    fo._quarantine.mark_key(0, redis_prim, "p:cnt2", st_strict, cap=1000)
+    assert await mgr1.default().platform().increment_or_add("cnt2", 1, ttl=60) == 1
+
+    # Mixed-epoch compaction with regressed clock forces recovery watermark instead of numeric min!
+    from simple_module_core.cache._failover_replay import compact_stale_keys_locked
+
+    ep_a_st = st_strict
+    fake.seq_state.pop(redis_prim._seq_key, None)
+    fake.seqs.pop(redis_prim._seq_key, None)
+    fake.time_offset_ms -= 10_000
+    ep_b_st1 = await redis_w2.acquire_write_stamp()
+    pending_k = {"t:A:k0": (ep_a_st, False), "t:A:k1": (ep_b_st1, False)}
+    pending_f: list[str | None] = []
+    cutoffs: dict[str | None, tuple[int | None, int | None, bool]] = {}
+    compact_stale_keys_locked(pending_k, pending_f, cutoffs, redis_prim)
+    assert cutoffs["t:A:"][2] is True
+
+    # Delayed response from retired epoch must not promote old epoch or overwrite _last_write.
+    await redis_prim._record_parts("1", "0", "999")
+    assert redis_prim._epoch_order.get(1) is None
+
+    # Failed refresh during read falls back cleanly to healthy secondary without poisoning cache.
+    mem_sec = MemoryCacheStore()
+    await mem_sec.put_entry("p:fb", '"from-sec"', 60)
+    fo_fb = FailoverCacheStore([redis_prim, mem_sec], backoff=5.0, clock=lambda: now)
+    fo_fb._quarantine.mark_key(0, redis_prim, "p:fb", st_strict, cap=1000)
+    fake.data["sm:cache:p:fb"] = json.dumps(
+        {"v": '"old-unknown-ep"', "e": 9999999999999, "s": None, "ep": "99999", "g": "0", "wt": "1"}
+    )
+    orig_acq = redis_prim.acquire_write_stamp
+
+    async def boom_acq():
+        raise CacheUnavailableError("temp")
+
+    redis_prim.acquire_write_stamp = boom_acq  # type: ignore[method-assign]
+    assert (await fo_fb.get_entry("p:fb")).raw == '"from-sec"'  # type: ignore[union-attr]
+    assert 99999 not in redis_prim._checked_epochs
+    redis_prim.acquire_write_stamp = orig_acq  # type: ignore[method-assign]
 
 
 async def test_redis_clock_regression_on_eviction_and_sequence_rollover() -> None:

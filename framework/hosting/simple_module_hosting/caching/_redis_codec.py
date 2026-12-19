@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -89,7 +90,25 @@ def redis_unavailable_types() -> tuple[type[BaseException], ...]:
     return (RedisConnectionError, RedisTimeoutError, ConnectionError, TimeoutError, OSError)
 
 
+def build_allowed_args(
+    watermarks: Sequence[int], epoch_order: Mapping[int, int]
+) -> list[str | int]:
+    args: list[str | int] = []
+    min_rank: int | None = None
+    for wm in watermarks:
+        w_ep, w_g, w_s = _scripts.unpack_stamp(wm)
+        args.extend((str(w_ep), w_g, w_s))
+        if (r := epoch_order.get(w_ep)) is not None:
+            min_rank = r if min_rank is None else max(min_rank, r)
+    if min_rank is not None:
+        for ep, rank in epoch_order.items():
+            if rank > min_rank:
+                args.extend((str(ep), 0, 0))
+    return args
+
+
 __all__ = [
+    "build_allowed_args",
     "decode_envelope",
     "decode_text",
     "escape_glob",

@@ -17,6 +17,8 @@ from simple_module_core.cache._failover_quarantine import (
     max_opt,
     merge_flush_spec,
     merge_key_spec,
+    min_opt,
+    stamp_pair_order,
 )
 from simple_module_core.cache._keys import scope_prefix_of
 from simple_module_core.cache._memo import invalidate_memo_keys, invalidate_memo_prefixes
@@ -32,34 +34,36 @@ def _merge_flush_locked(
     flush_cutoffs: dict[str | None, FlushSpec],
     prefix: str | None,
     spec: FlushSpec,
+    store: object = None,
 ) -> None:
     if prefix not in pending_flushes:
         pending_flushes.append(prefix)
-    flush_cutoffs[prefix] = merge_flush_spec(flush_cutoffs.get(prefix), spec)
+    flush_cutoffs[prefix] = merge_flush_spec(flush_cutoffs.get(prefix), spec, store)
 
 
 def compact_stale_keys_locked(
     pending_forgets: dict[str, KeySpec],
     pending_flushes: list[str | None],
     flush_cutoffs: dict[str | None, FlushSpec],
+    store: object = None,
 ) -> None:
     """Compact overflowing keys per scope: flush conservatively at min, quarantine at max."""
     if not pending_forgets:
         return
-    scope_bounds: dict[str, tuple[int | None, int | None, bool]] = {}
+    scope_bounds: dict[str, FlushSpec] = {}
     for key, (stamp, need_q) in pending_forgets.items():
         scope = scope_prefix_of(key)
         if scope not in scope_bounds:
             scope_bounds[scope] = (stamp, stamp, need_q or stamp is None)
         else:
             lo, hi, rq = scope_bounds[scope]
-            new_lo = min(lo, stamp) if lo is not None and stamp is not None else max_opt(lo, stamp)
-            scope_bounds[scope] = (new_lo, max_opt(hi, stamp), rq or need_q or stamp is None)
+            new_lo, inc_lo = min_opt(lo, stamp, store)
+            new_hi, inc_hi = max_opt(hi, stamp, store)
+            scope_bounds[scope] = (new_lo, new_hi, rq or need_q or inc_lo or inc_hi)
     pending_forgets.clear()
     for scope in sorted(scope_bounds):
-        lo, hi, rq = scope_bounds[scope]
         # Keep q_cut=hi on compacted scopes so repeated compactions preserve min deletion cutoff.
-        _merge_flush_locked(pending_flushes, flush_cutoffs, scope, (lo, hi, rq))
+        _merge_flush_locked(pending_flushes, flush_cutoffs, scope, scope_bounds[scope], store)
 
 
 def mark_stale_keys(
@@ -69,14 +73,15 @@ def mark_stale_keys(
     keys: Sequence[str],
     stamp: int | None,
     *,
+    store: object = None,
     uncertain: bool = False,
     compact: bool,
 ) -> None:
     spec: KeySpec = (stamp, stamp is None or uncertain)
     for key in keys:
-        pending_forgets[key] = merge_key_spec(pending_forgets.get(key), spec)
+        pending_forgets[key] = merge_key_spec(pending_forgets.get(key), spec, store)
     if compact and len(pending_forgets) > _MAX_PENDING_KEYS:
-        compact_stale_keys_locked(pending_forgets, pending_flushes, flush_cutoffs)
+        compact_stale_keys_locked(pending_forgets, pending_flushes, flush_cutoffs, store)
 
 
 def mark_stale_flush(
@@ -86,16 +91,21 @@ def mark_stale_flush(
     prefix: str | None,
     stamp: int | None,
     *,
+    store: object = None,
     uncertain: bool = False,
 ) -> None:
     spec: FlushSpec = (stamp, None, stamp is None or uncertain)
-    _merge_flush_locked(pending_flushes, flush_cutoffs, prefix, spec)
+    _merge_flush_locked(pending_flushes, flush_cutoffs, prefix, spec, store)
     if prefix is not None:
         return
     gd, gq, gr = flush_cutoffs[None]
     if gd is None or gq is not None or gr:
         return
-    for k in [k for k, (st, q) in pending_forgets.items() if not q and st is not None and st <= gd]:
+    for k in [
+        k
+        for k, (st, q) in pending_forgets.items()
+        if not q and st is not None and stamp_pair_order(store, st, gd)[1] == gd
+    ]:
         del pending_forgets[k]
     keep: list[str | None] = []
     for pfx in pending_flushes:
@@ -103,7 +113,9 @@ def mark_stale_flush(
             keep.append(pfx)
             continue
         pd, pq, pr = flush_cutoffs[pfx]
-        covered = pq is None and not pr and pd is not None and pd <= gd
+        covered = (
+            pq is None and not pr and pd is not None and stamp_pair_order(store, pd, gd)[1] == gd
+        )
         if covered:
             del flush_cutoffs[pfx]
         else:
@@ -154,9 +166,9 @@ async def replay_member_queue(
         except BaseException:
             with lock:
                 for pfx, spec in flushes[i:]:
-                    _merge_flush_locked(pending_flushes, flush_cutoffs, pfx, spec)
+                    _merge_flush_locked(pending_flushes, flush_cutoffs, pfx, spec, store)
                 for k, kspec in keys:
-                    pending_forgets[k] = merge_key_spec(pending_forgets.get(k), kspec)
+                    pending_forgets[k] = merge_key_spec(pending_forgets.get(k), kspec, store)
             raise
         invalidate_memo_prefixes(memo_targets, prefix)
     for i, (key, (d_cut, need_w)) in enumerate(keys):
@@ -175,7 +187,7 @@ async def replay_member_queue(
         except BaseException:
             with lock:
                 for k, kspec in keys[i:]:
-                    pending_forgets[k] = merge_key_spec(pending_forgets.get(k), kspec)
+                    pending_forgets[k] = merge_key_spec(pending_forgets.get(k), kspec, store)
             raise
         invalidate_memo_keys(memo_targets, key)
 
@@ -258,6 +270,7 @@ def restore_forked_replays(
     pending_forgets: list[dict[str, KeySpec]],
     active_replays: list[Future[None] | None],
     in_flight_items: list[InFlightReplay | None],
+    stores: Sequence[object] = (),
 ) -> None:
     """Clear inherited parent replay ownership in a forked child and restore its work."""
     for idx, snapshot in enumerate(in_flight_items):
@@ -266,10 +279,11 @@ def restore_forked_replays(
             continue
         flushes, keys = snapshot
         in_flight_items[idx] = None
+        store = stores[idx] if idx < len(stores) else None
         for pfx, spec in flushes:
-            _merge_flush_locked(pending_flushes[idx], flush_cutoffs[idx], pfx, spec)
+            _merge_flush_locked(pending_flushes[idx], flush_cutoffs[idx], pfx, spec, store)
         for k, kspec in keys:
-            pending_forgets[idx][k] = merge_key_spec(pending_forgets[idx].get(k), kspec)
+            pending_forgets[idx][k] = merge_key_spec(pending_forgets[idx].get(k), kspec, store)
 
 
 __all__ = [

@@ -33,6 +33,8 @@ local g_str = string.format('%.0f', g)
 local wt = string.format('%.0f', s_num)
 """
 
+_CURRENT_EP = "return redis.call('HGET', KEYS[1], 'ep')"
+
 _SEQ_NEXT = (
     """
 local t = redis.call('TIME')
@@ -259,6 +261,7 @@ def next_backoff_stamp(stamp: int) -> int:
 
 __all__ = [
     "_ADD",
+    "_CURRENT_EP",
     "_FORGET_BEFORE",
     "_FORGET_UNLESS_ALLOWED",
     "_GET",

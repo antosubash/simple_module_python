@@ -10,26 +10,17 @@ from simple_module_core.cache._codec import check_counter_range
 from simple_module_core.cache._types import CacheDecodeError, CacheUnavailableError, StoredEntry
 from simple_module_core.runtime.datetimes import utcnow
 
+from simple_module_hosting.caching import _redis_codec as _codec
 from simple_module_hosting.caching import _redis_scripts as _scripts
-from simple_module_hosting.caching._redis_codec import (
-    decode_envelope as _decode_envelope,
-)
-from simple_module_hosting.caching._redis_codec import (
-    decode_text as _decode_text,
-)
-from simple_module_hosting.caching._redis_codec import (
-    escape_glob as _escape_glob,
-)
-from simple_module_hosting.caching._redis_codec import (
-    ms as _ms,
-)
-from simple_module_hosting.caching._redis_codec import (
-    redis_unavailable_types as _redis_unavailable_types,
-)
-from simple_module_hosting.caching._redis_codec import (
-    ts_from_ms as _ts_from_ms,
-)
 from simple_module_hosting.locking._redis_pool import RedisClientPool
+
+_build_allowed_args = _codec.build_allowed_args
+_decode_envelope = _codec.decode_envelope
+_decode_text = _codec.decode_text
+_escape_glob = _codec.escape_glob
+_ms = _codec.ms
+_redis_unavailable_types = _codec.redis_unavailable_types
+_ts_from_ms = _codec.ts_from_ms
 
 _KEY_PREFIX = "sm:cache:"
 _SCAN_COUNT = 200
@@ -46,17 +37,33 @@ class RedisCacheStore:
         self._seq_key = f"__sm_seq_v2__:{key_prefix}"
         self._pool = RedisClientPool(url, factory=factory, socket_timeout=1.0, retry_attempts=0)
         self._last_write: tuple[int, int] | None = None
+        self._active_ep: int | None = None
         self._epoch_order: dict[int, int] = {}
         self._checked_epochs: set[int] = set()
 
     def _rkey(self, key: str) -> str:
         return f"{self._key_prefix}{key}"
 
-    def _record_parts(self, ep: Any, gen: Any, wt: Any) -> int:
-        ep_int = int(_decode_text(ep))
+    async def _current_ep(self) -> int | None:
+        raw = await self._call(lambda r: r.eval(_scripts._CURRENT_EP, 1, self._seq_key))
+        return None if raw is None or raw is False else int(_decode_text(raw))
+
+    def _promote_epoch(self, ep_int: int) -> None:
         if ep_int not in self._epoch_order:
             self._epoch_order[ep_int] = len(self._epoch_order) + 1
+        self._active_ep = ep_int
+
+    async def _record_parts(self, ep: Any, gen: Any, wt: Any) -> int:
+        ep_int = int(_decode_text(ep))
         stamp = _scripts.pack_stamp(ep_int, int(_decode_text(gen)), int(_decode_text(wt)))
+        if self._active_ep is None:
+            self._promote_epoch(ep_int)
+        elif ep_int != self._active_ep:
+            live_ep = await self._current_ep()
+            if live_ep != ep_int:
+                # Delayed response from a retired epoch: never promote it or regress _last_write.
+                return stamp
+            self._promote_epoch(ep_int)
         if self._last_write is None or self.is_stamp_after_or_equal(stamp, self._last_write[0]):
             self._last_write = (stamp, time.monotonic_ns() // 1000)
         return stamp
@@ -69,7 +76,7 @@ class RedisCacheStore:
         res = await self._call(
             lambda r: r.eval(_scripts._SEQ_NEXT, 2, self._seq_key, self._seq_key)
         )
-        return self._record_parts(res[0], res[1], res[2])
+        return await self._record_parts(res[0], res[1], res[2])
 
     def backoff_write_stamp(self, last_stamp: int | None, elapsed_us: int) -> int | None:
         """Advance past the last observed Redis write without overtaking newer writes."""
@@ -91,21 +98,12 @@ class RedisCacheStore:
             return
         ep, _, _ = _scripts.unpack_stamp(entry_stamp)
         if ep not in self._epoch_order and ep not in self._checked_epochs:
-            self._checked_epochs.add(ep)
             await self.acquire_write_stamp()
+            if ep not in self._epoch_order:
+                self._checked_epochs.add(ep)
 
     async def forget_unless_allowed(self, key: str, watermarks: Sequence[int]) -> bool:
-        args: list[str | int] = []
-        min_rank: int | None = None
-        for wm in watermarks:
-            w_ep, w_g, w_s = _scripts.unpack_stamp(wm)
-            args.extend((str(w_ep), w_g, w_s))
-            if (r := self._epoch_order.get(w_ep)) is not None:
-                min_rank = r if min_rank is None else max(min_rank, r)
-        if min_rank is not None:
-            for ep, rank in self._epoch_order.items():
-                if rank > min_rank:
-                    args.extend((str(ep), 0, 0))
+        args = _build_allowed_args(watermarks, self._epoch_order)
         if not args:
             return await self.forget(key)
         res = await self._call(
@@ -138,7 +136,7 @@ class RedisCacheStore:
             )
         )
         if isinstance(res, (list, tuple)) and len(res) >= 4:
-            self._record_parts(res[1], res[2], res[3])
+            await self._record_parts(res[1], res[2], res[3])
 
     async def add_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
@@ -151,7 +149,7 @@ class RedisCacheStore:
         )
         ok = bool(int(res[0] if isinstance(res, (list, tuple)) else res))
         if ok and isinstance(res, (list, tuple)) and len(res) >= 4:
-            self._record_parts(res[1], res[2], res[3])
+            await self._record_parts(res[1], res[2], res[3])
         return ok
 
     async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
@@ -183,7 +181,7 @@ class RedisCacheStore:
 
         results = await self._call(_op)
         if results and isinstance(results[-1], (list, tuple)) and len(results[-1]) >= 4:
-            self._record_parts(results[-1][1], results[-1][2], results[-1][3])
+            await self._record_parts(results[-1][1], results[-1][2], results[-1][3])
 
     async def pull_entry(self, key: str) -> StoredEntry | None:
         res = await self._call(lambda r: r.eval(_scripts._PULL, 1, self._rkey(key)))
@@ -200,7 +198,7 @@ class RedisCacheStore:
         )
         ok = bool(int(res[0] if isinstance(res, (list, tuple)) else res))
         if ok and isinstance(res, (list, tuple)) and len(res) >= 4:
-            self._record_parts(res[1], res[2], res[3])
+            await self._record_parts(res[1], res[2], res[3])
         return ok
 
     async def _run_increment(self, key: str, amount: int, ttl_ms: int) -> int | None:
@@ -216,7 +214,7 @@ class RedisCacheStore:
         if status == "ERR_OVERFLOW":
             raise OverflowError("Cache counter value exceeds exact 53-bit signed range")
         if len(res) >= 5:
-            self._record_parts(res[2], res[3], res[4])
+            await self._record_parts(res[2], res[3], res[4])
         return int(_decode_text(res[1]))
 
     async def increment(self, key: str, amount: int = 1) -> int | None:

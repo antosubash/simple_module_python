@@ -71,6 +71,7 @@ class FailoverCacheStore:
             self._pending_forgets,
             self._active_replays,
             self._in_flight_items,
+            self._stores,
         )
         for member in self._stores:
             reset = getattr(member, "_reset_forked", None)
@@ -98,6 +99,7 @@ class FailoverCacheStore:
                 self._flush_cutoffs[idx],
                 keys,
                 stamp,
+                store=self._stores[idx],
                 uncertain=uncertain,
                 compact=compact,
             )
@@ -113,6 +115,7 @@ class FailoverCacheStore:
                 self._flush_cutoffs[idx],
                 prefix,
                 stamp,
+                store=self._stores[idx],
                 uncertain=uncertain,
             )
 

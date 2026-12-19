@@ -12,13 +12,49 @@ type FlushSpec = tuple[int | None, int | None, bool]
 type InFlightReplay = tuple[list[tuple[str | None, FlushSpec]], list[tuple[str, KeySpec]]]
 
 
-def max_opt(a: int | None, b: int | None) -> int | None:
+def _cmp_ge(store: object, a: int, b: int) -> bool:
+    checker = getattr(store, "is_stamp_after_or_equal", None)
+    return bool(checker(a, b)) if callable(checker) else a >= b
+
+
+def stamp_pair_order(
+    store: object, a: int | None, b: int | None
+) -> tuple[int | None, int | None, bool]:
+    """Return ``(min, max, need_recover)`` using store-aware stamp ordering."""
+    if a is None and b is None:
+        return (None, None, True)
     if a is None:
-        return b
-    return a if b is None else max(a, b)
+        return (b, b, True)
+    if b is None:
+        return (a, a, True)
+    a_ge_b = _cmp_ge(store, a, b)
+    b_ge_a = _cmp_ge(store, b, a)
+    if a_ge_b and b_ge_a:
+        return (a, a, False)
+    if a_ge_b:
+        return (b, a, False)
+    if b_ge_a:
+        return (a, b, False)
+    return (None, None, True)
 
 
-def merge_key_spec(prev: KeySpec | None, new: KeySpec) -> KeySpec:
+def max_opt(a: int | None, b: int | None, store: object = None) -> tuple[int | None, bool]:
+    if a is None:
+        return b, b is not None
+    if b is None:
+        return a, True
+    _, hi, need_r = stamp_pair_order(store, a, b)
+    return hi, need_r
+
+
+def min_opt(a: int | None, b: int | None, store: object = None) -> tuple[int | None, bool]:
+    if a is None or b is None:
+        return (a if b is None else b), True
+    lo, _, need_r = stamp_pair_order(store, a, b)
+    return lo, need_r
+
+
+def merge_key_spec(prev: KeySpec | None, new: KeySpec, store: object = None) -> KeySpec:
     if prev is None:
         return new
     s1, q1 = prev
@@ -27,24 +63,29 @@ def merge_key_spec(prev: KeySpec | None, new: KeySpec) -> KeySpec:
         return (s2, True)
     if s2 is None:
         return (s1, True)
-    return (max(s1, s2), q1 or q2)
+    hi, inc = max_opt(s1, s2, store)
+    return (hi, q1 or q2 or inc)
 
 
-def merge_flush_spec(prev: FlushSpec | None, new: FlushSpec) -> FlushSpec:
+def merge_flush_spec(prev: FlushSpec | None, new: FlushSpec, store: object = None) -> FlushSpec:
     if prev is None:
         return new
     d1, q1, r1 = prev
     d2, q2, r2 = new
     if q1 is None and q2 is None:
-        return (max_opt(d1, d2), None, r1 or r2 or d1 is None or d2 is None)
+        hi, inc = max_opt(d1, d2, store)
+        return (hi, None, r1 or r2 or inc or d1 is None or d2 is None)
     if q2 is None:
-        if d2 is not None and (q1 is None or d2 >= q1):
+        if d2 is not None and (q1 is None or _cmp_ge(store, d2, q1)):
             return (d2, None, r1 or r2)
-        return (max_opt(d1, d2), q1, r1 or r2 or d2 is None)
+        hi, inc = max_opt(d1, d2, store)
+        return (hi, q1, r1 or r2 or inc or d2 is None)
     if q1 is None:
-        return (max_opt(d1, d2), q2, r1 or r2)
-    d = min(d1, d2) if d1 is not None and d2 is not None else max_opt(d1, d2)
-    return (d, max_opt(q1, q2), r1 or r2)
+        hi, inc = max_opt(d1, d2, store)
+        return (hi, q2, r1 or r2 or inc)
+    d, inc_d = min_opt(d1, d2, store)
+    q, inc_q = max_opt(q1, q2, store)
+    return (d, q, r1 or r2 or inc_d or inc_q)
 
 
 class QuarantineState:
@@ -163,13 +204,13 @@ class QuarantineState:
                     watermarks.append(pw)
             if not watermarks:
                 continue
+            strict: int | None = None
+            for wm in watermarks:
+                strict = self._stricter(store, strict, wm)
+            assert strict is not None
             if callable(forget_unless):
-                await forget_unless(key, watermarks)
+                await forget_unless(key, (strict,))
             elif callable(forget_stale):
-                strict: int | None = None
-                for wm in watermarks:
-                    strict = self._stricter(store, strict, wm)
-                assert strict is not None
                 await forget_stale(key, strict)
 
 
@@ -181,4 +222,6 @@ __all__ = [
     "max_opt",
     "merge_flush_spec",
     "merge_key_spec",
+    "min_opt",
+    "stamp_pair_order",
 ]

@@ -34,6 +34,14 @@ class _FlakyStore(MemoryCacheStore):
         self._check()
         await super().put_entry(key, raw, ttl, stale_ttl=stale_ttl)
 
+    async def forget(self, key: str) -> bool:
+        self._check()
+        return await super().forget(key)
+
+    async def flush(self, *, prefix: str | None = None) -> int:
+        self._check()
+        return await super().flush(prefix=prefix)
+
     async def forget_if_stale(self, key: str, before_stamp: int) -> bool:
         self._check()
         return await super().forget_if_stale(key, before_stamp)
@@ -130,6 +138,8 @@ async def test_repeated_uniform_compactions_preserve_inter_batch_independent_wri
     sec.peek_write_stamp = lambda: fixed  # type: ignore[method-assign]
     for i in range(1001):
         await mgr1.for_tenant("A").forget(f"b1_{i}")
+    assert fo._pending_flushes[1] == ["t:A:"]
+    assert fo._flush_cutoffs[1]["t:A:"] == (10, 10, False)
     sec.peek_write_stamp = orig_peek  # type: ignore[method-assign]
 
     sec.fail = False
@@ -142,11 +152,14 @@ async def test_repeated_uniform_compactions_preserve_inter_batch_independent_wri
     sec.peek_write_stamp = lambda: fixed  # type: ignore[method-assign]
     for i in range(1001):
         await mgr1.for_tenant("A").forget(f"b2_{i}")
+    assert fo._flush_cutoffs[1]["t:A:"] == (10, 20, False)
     sec.peek_write_stamp = orig_peek  # type: ignore[method-assign]
 
+    # Replay through fo first, then check mgr2 still keeps its inter-batch write.
     sec.fail = False
     p1.fail = True
     now += 6.0
+    assert await mgr1.for_tenant("A").get("b1_0") is None
     assert await mgr2.for_tenant("A").get("b1_0") == "fresh-mid"
 
 
@@ -154,25 +167,34 @@ async def test_quarantined_pull_and_named_member_quarantine_and_watermark_order(
     now = 100.0
     prim = _FlakyStore(fail=False)
     sec = MemoryCacheStore()
-    await prim.put_entry("p:k", '"stale"', 60)
+    await prim.put_entry("p:pull_k", '"stale-pull"', 60)
+    await prim.put_entry("p:named_k", '"stale-named"', 60)
     await prim.put_entry("p:cnt", "100", 60)
 
-    # Cold-start outage triggers quarantine without deleting underlying rows.
+    # Cold-start outage + no peek stamp queues unresolved invalidations keeping raw rows on prim.
     prim.fail = True
+    prim.peek_write_stamp = None  # type: ignore[assignment]
+    prim.backoff_write_stamp = lambda _last, _elapsed: None  # type: ignore[method-assign, assignment]
     fo = FailoverCacheStore([prim, sec], backoff=5.0, clock=lambda: now)
     mgr = CacheManager({"default": fo, "primary": prim, "secondary": sec})
-    await mgr.default().platform().forget("k")
+    await mgr.default().platform().forget("pull_k")
+    await mgr.default().platform().forget("named_k")
     await mgr.default().platform().forget("cnt")
+    assert len(fo._pending_forgets[0]) == 3
 
-    # Secondary gets fresh value; prim recovers. Quarantined pull returns None & keeps sec intact.
-    await sec.put_entry("p:k", '"valid-fallback"', 60)
+    # Secondary gets valid fallback for pull_k; prim recovers with stale rows still in place.
+    await sec.put_entry("p:pull_k", '"valid-fallback"', 60)
     prim.fail = False
+    del prim.peek_write_stamp
+    del prim.backoff_write_stamp
     now += 6.0
-    assert await fo.pull_entry("p:k") is None
-    assert (await sec.get_entry("p:k")).raw == '"valid-fallback"'  # type: ignore[union-attr]
+    assert "p:pull_k" in prim._entries and "p:named_k" in prim._entries and "p:cnt" in prim._entries
+    assert await fo.pull_entry("p:pull_k") is None
+    assert (await sec.get_entry("p:pull_k")).raw == '"valid-fallback"'  # type: ignore[union-attr]
 
-    # Named member reads & counters also honor parent quarantine!
-    assert await mgr.store("primary").platform().get("k") is None
+    # Named member reads & counters enforce parent quarantine while stale raw rows sit in prim.
+    assert "p:named_k" in prim._entries and "p:cnt" in prim._entries
+    assert await mgr.store("primary").platform().get("named_k") is None
     assert await mgr.store("primary").platform().increment_or_add("cnt", 1, ttl=60) == 1
 
     # Out-of-order completion must not regress _last_stamps[0].

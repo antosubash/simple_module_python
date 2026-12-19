@@ -76,6 +76,8 @@ class _FakeRedis:
         argv = args[numkeys:]
         now_ms = int(datetime.now(UTC).timestamp() * 1000) + self.time_offset_ms
         self.calls.append((keys[0], str(numkeys)))
+        if "HGET', KEYS[1], 'ep'" in script:
+            return self.seq_state[keys[0]][0] if keys[0] in self.seq_state else False
         if "return {ep, g_str, wt}" in script:
             return list(self._next_gen_wt(keys[1], now_ms))
         if "redis.call('MGET'" in script:

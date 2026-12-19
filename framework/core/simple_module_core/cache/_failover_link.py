@@ -150,7 +150,10 @@ async def bound_member_overflow(
         owner._ensure_pid()
         with owner._state_lock:
             compact_stale_keys_locked(
-                owner._pending_forgets[idx], owner._pending_flushes[idx], owner._flush_cutoffs[idx]
+                owner._pending_forgets[idx],
+                owner._pending_flushes[idx],
+                owner._flush_cutoffs[idx],
+                store,
             )
 
 
@@ -180,13 +183,13 @@ async def try_member(
         if purge_q and mutate_keys:
             await owner._quarantine.purge_before_mutation(idx, store, mutate_keys)
         result = await op(store)
+        if post_filter is not None:
+            result = await post_filter(idx, store, result)
     except owner._transient_errors as exc:
         owner._record_failure(idx, store, exc)
         return None, exc
     if mutate_keys:
         sync_member_stamp(owner, idx, store)
-    if post_filter is not None:
-        result = await post_filter(idx, store, result)
     should_mark = mark_if is None or mark_if(result)
     if clear_q and should_mark:
         for key in mutate_keys:
