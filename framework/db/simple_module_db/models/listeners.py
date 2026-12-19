@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from simple_module_db.auditing.audit_redaction import AUDIT_REDACTED, pk_is_redacted
 from simple_module_db.auditing.bulk_audit import audit_statement
+from simple_module_db.auditing.suppress import is_audit_suppressed
 from simple_module_db.engine.session import DatabaseState
 from simple_module_db.engine.writes import (
     _HARD_DELETE_KEY,
@@ -262,7 +263,7 @@ def _before_flush_listener(
     # Audit phase 1: snapshot diffs while attribute history is still available.
     # entity_id resolution is deferred to after_flush_postexec because
     # DB-assigned integer PKs aren't populated until the INSERT executes.
-    if _audit_callback(session) is not None:
+    if _audit_callback(session) is not None and not is_audit_suppressed(session):
         from simple_module_db.auditing.audit import snapshot_changes
 
         correlation_id_val = correlation_id.get("") or None

@@ -11,6 +11,8 @@ export interface EntityRef {
   display: string;
   /** `__tablename__`, shown as the muted tag beside the name. */
   table_name: string;
+  /** True when the audited model uses a multi-column primary key. */
+  composite_pk?: boolean;
 }
 
 export interface AuditEntryRef {
@@ -40,15 +42,15 @@ function short(id: string): string {
  *
  * Where the row has a link the id rides along as the cell's title — the link
  * itself carries it, so following it is how you get there. Where nothing
- * claims the table there is no link, and the id is the only handle the reader
- * has for querying it elsewhere, so it stays visible and copyable rather than
- * hidden behind a hover.
+ * claims the table there is no link, and the id stays visible and copyable
+ * unless a composite primary key already has a human-readable display name.
  */
 export function EntityCell({ entry }: { entry: AuditEntryRef }) {
   const display = entry.entity?.display || entry.entity_id;
   const url = entry.entity?.url ?? null;
   const tableName = entry.entity?.table_name || entry.entity_type;
   const named = display !== entry.entity_id;
+  const isCompositePk = Boolean(entry.entity?.composite_pk);
 
   return (
     <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
@@ -62,8 +64,17 @@ export function EntityCell({ entry }: { entry: AuditEntryRef }) {
         </Link>
       ) : (
         <>
-          {named && <span className="text-sm break-words">{display}</span>}
-          <CopyableId value={entry.entity_id} label={short(entry.entity_id)} />
+          {named && (
+            <span
+              className="text-sm break-words"
+              title={isCompositePk ? entry.entity_id : undefined}
+            >
+              {display}
+            </span>
+          )}
+          {!(named && isCompositePk) && (
+            <CopyableId value={entry.entity_id} label={short(entry.entity_id)} />
+          )}
         </>
       )}
       <span className="text-xs text-muted-foreground">{tableName}</span>

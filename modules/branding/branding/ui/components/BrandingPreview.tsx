@@ -1,4 +1,3 @@
-import { BRAND_FOOTER_LINKS } from '@simple-module-py/ui/lib/brand';
 import { deriveBrandRamp } from '@simple-module-py/ui/lib/color';
 import type { FooterLink } from './dirty';
 
@@ -30,10 +29,10 @@ export function previewInk(accent: string): string {
 const MAX_NAV_ROWS = 4;
 const PREVIEW_YEAR = new Date().getFullYear();
 
-export function previewFooterLinks(brand: PreviewBrand): FooterLink[] {
-  // Same rule as BrandingFooter: an empty list falls back to the framework's
-  // own links rather than rendering an empty row.
-  return brand.footerLinks.length > 0 ? brand.footerLinks : BRAND_FOOTER_LINKS;
+export function formatFooterLinks(brand: PreviewBrand): string | null {
+  return brand.footerLinks.length > 0
+    ? brand.footerLinks.map((link) => link.label).join(' · ')
+    : null;
 }
 
 /**
@@ -73,16 +72,13 @@ function BrandBadge({ brand, size }: { brand: PreviewBrand; size: string }) {
 }
 
 function FooterStrip({ brand }: { brand: PreviewBrand }) {
+  const formattedLinks = formatFooterLinks(brand);
   return (
     <div className="flex items-center justify-between gap-2 border-t border-border bg-card px-2.5 py-1 text-[8px] text-muted-foreground">
       <span className="truncate">
         {brand.footerText.trim() || `© ${PREVIEW_YEAR} ${brand.appName}`}
       </span>
-      <span className="truncate">
-        {previewFooterLinks(brand)
-          .map((link) => link.label)
-          .join(' · ')}
-      </span>
+      {formattedLinks && <span className="truncate">{formattedLinks}</span>}
     </div>
   );
 }

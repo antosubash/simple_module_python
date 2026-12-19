@@ -53,8 +53,7 @@ class BrandingSettings(DbBackedSettings):
     banner_severity: str = BANNER_SEVERITY_INFO
     # "" = show the framework's own `© {year} · MIT` caption.
     footer_text: str = ""
-    # [] = show the framework's own links, so a deployment that never touches
-    # this keeps the footer it has today.
+    # [] = render no footer navigation links.
     footer_links: list[FooterLink] = Field(default_factory=list)
     # "" = show the users module's default login aside heading / tagline (#1340).
     login_heading: str = ""

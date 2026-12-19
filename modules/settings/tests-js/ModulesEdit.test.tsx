@@ -25,14 +25,15 @@ vi.mock('@simple-module-py/ui/layouts/AdminLayout', () => ({ AdminLayout: () => 
 import ModulesEdit from '../settings/pages/ModulesEdit';
 
 describe('ModulesEdit', () => {
-  test('has one level-1 heading naming the screen, even with no modules', () => {
+  test('has one level-1 heading even with no modules, while eyebrow stays non-heading text', () => {
     render(<ModulesEdit modules={[]} />);
 
     const h1 = screen.getAllByRole('heading', { level: 1 });
     expect(h1).toHaveLength(1);
-    expect(h1[0]).toHaveTextContent('Module Settings');
+    expect(h1[0]).toHaveTextContent('No modules with settings');
     // Visible, like the other admin pages' headings (#422), not screen-reader-only.
     expect(h1[0]).not.toHaveClass('sr-only');
+    expect(screen.getByText('Module Settings').tagName).toBe('P');
   });
 
   test('keeps the single h1 when a module is managed elsewhere', () => {
@@ -49,7 +50,28 @@ describe('ModulesEdit', () => {
       />,
     );
 
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    const h1 = screen.getAllByRole('heading', { level: 1 });
+    expect(h1).toHaveLength(1);
+    expect(h1[0]).toHaveTextContent('Managed on its own page');
+  });
+
+  test('promotes the active module title to the single h1', () => {
+    render(
+      <ModulesEdit
+        modules={[
+          {
+            package: 'beta',
+            module_name: 'Beta',
+            manage_url: null,
+            fields: [{ name: 'x', db_override: false }],
+          } as never,
+        ]}
+      />,
+    );
+
+    const h1 = screen.getAllByRole('heading', { level: 1 });
+    expect(h1).toHaveLength(1);
+    expect(h1[0]).toHaveTextContent('Beta');
   });
   test('does not list a module with no fields and no manage_url, and skips it initially', () => {
     render(

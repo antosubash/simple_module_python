@@ -83,6 +83,21 @@ describe('LoginForm', () => {
     expect(container.querySelector('#remember')?.parentElement).toHaveClass('pt-1');
   });
 
+  test('associates the remember-me checkbox with an explicit label id and accessible name', () => {
+    configureI18n({
+      locale: 'en',
+      messages: { [keys.users.login.remember_me]: 'Keep me signed in for {days} days' },
+    });
+    render(<LoginForm {...baseProps} error={null} />);
+    const checkbox = screen.getByRole('checkbox', { name: 'Keep me signed in for 30 days' });
+    expect(checkbox).toHaveAttribute('id', 'remember');
+    expect(checkbox).toHaveAttribute('aria-labelledby', 'remember-label');
+    const label = document.getElementById('remember-label');
+    expect(label).toHaveAttribute('for', 'remember');
+    expect(label).toHaveClass('min-h-11');
+    configureI18n({ locale: 'en', messages: {} });
+  });
+
   test('renders no alert without an error', () => {
     render(<LoginForm {...baseProps} error={null} />);
     expect(screen.queryByRole('alert')).toBeNull();

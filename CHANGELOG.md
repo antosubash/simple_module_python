@@ -21,6 +21,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- Audit log / Permissions / DB: add ref-counted `suppress_audit(session)` and `is_audit_suppressed(session)` in `simple_module_db` and wrap `PermissionsModule.on_startup` admin permission backfill so boot-time seeding writes no `audit_log` rows; hide redundant truncated composite-PK `<CopyableId>` when a resolved entity label is shown (`title` still carries the full key); omit the `Tenant` filter and table column in single-tenant mode (`multi_tenant` prop); and add `aria-labelledby` wiring on `<SelectTrigger>` filter controls (#1466, `UI-04`).
+- Hosting / Users / UI: humanize `/setup` connection labels (`host.database` → `Database`, `background_tasks.redis` → `Redis`, plus clean dotted-key fallback), return FastAPI-compatible 422 `detail` arrays from `users` setup validation, filter blank validation messages while keeping the last nonblank message per field in `apiResult` / `partitionValidationErrors`, and place field-level 422 errors beneath their matching `<Input>` with `aria-invalid` and `aria-describedby` in `StepForm` (#1466, `UI-01`).
+- UI: remove the default fallback to hardcoded `BRAND_FOOTER_LINKS` in `BrandingFooter` and omit `<nav>` when no footer links are configured (#1466, `UI-02`).
+- UI: move `Toaster` notifications to `bottom-right` across `SidebarLayout`, `PublicLayout`, and `AuthCardShell`, and suppress `topbar.actions` in `MobileBar` when `PageShell.mobileAction` is present (#1466, `UI-03`).
+- Users / Branding / Settings: associate the login `remember` checkbox with `#remember-label` and an enlarged label hit target, add `aria-label` to `ImageDropzones` file inputs, stack `LoginCopyField` inputs vertically so the tagline input gets full row width, and make the active module / managed-module / empty-state heading the single `<h1>` in `ModulesEdit` (#1466, `UI-05`).
+- UI: add `"box"` to `NavIcon` (`ICON_MAP`) (#1466, `UI-06`).
+- API tokens: hide `TokenPagination` when on the first page with no more results (`offset === 0 && !has_more`) and omit it on `/admin/api-tokens/` when `tenant_required` is true (#1466, `UI-07`).
+
 ## [0.0.54] — 2026-12-14
 
 ### Added

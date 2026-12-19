@@ -3,12 +3,13 @@ import { describe, expect, test } from 'vitest';
 import { BrandingFooter } from './BrandingFooter';
 
 describe('BrandingFooter', () => {
-  test('renders the app name and framework links', () => {
+  test('renders the app name without framework links by default', () => {
     render(<BrandingFooter appName="Acme" />);
     expect(screen.getByText('Acme')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Docs' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'GitHub' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Changelog' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Docs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'GitHub' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Changelog' })).not.toBeInTheDocument();
   });
 
   test('shows the current year and app name in the caption, not a licence', () => {
@@ -42,10 +43,10 @@ describe('BrandingFooter', () => {
     ['null', null],
     ['undefined', undefined],
     ['an empty list', []],
-  ])('falls back to the framework links when links is %s', (_name, links) => {
+  ])('renders no links or nav landmark when links is %s', (_name, links) => {
     render(<BrandingFooter appName="Acme" links={links} />);
-    expect(screen.getByRole('link', { name: 'Docs' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'GitHub' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   test('renders two links sharing a href', () => {

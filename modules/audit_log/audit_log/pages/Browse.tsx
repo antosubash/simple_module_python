@@ -25,6 +25,7 @@ interface Props {
   page_size: number;
   entity_types: EntityTypeOption[];
   tenant_ids: string[];
+  multi_tenant?: boolean;
   platform_tenant_value: string;
   /** Where the CSV lives; the current filters are appended to it. */
   export_url: string;
@@ -73,6 +74,7 @@ function Browse({
   page_size,
   entity_types,
   tenant_ids,
+  multi_tenant = true,
   platform_tenant_value,
   export_url,
   target_user_label,
@@ -151,6 +153,7 @@ function Browse({
           state={state}
           entity_types={entity_types}
           tenant_ids={tenant_ids}
+          multi_tenant={multi_tenant}
           platform_tenant_value={platform_tenant_value}
           onChange={setState}
           onSubmit={() => navigate(state)}
@@ -191,6 +194,7 @@ function Browse({
           ) : (
             <EntriesTable
               items={items}
+              multi_tenant={multi_tenant}
               correlationId={filters.correlation_id}
               onCorrelationSelect={handleCorrelationSelect}
             />

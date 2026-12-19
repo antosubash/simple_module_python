@@ -39,6 +39,7 @@ class TestEntityLink:
             "label": "User",
             "display": "a91",
             "table_name": "users_user",
+            "composite_pk": False,
         }
 
     def test_a_resolved_name_titles_the_cell(self):

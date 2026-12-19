@@ -163,7 +163,7 @@ remains a platform screen; `target_user_id` grants no additional access.
 |---|---|---|
 | `GET /admin/audit-log/` | `AuditLog/Browse` | `audit_log.view` |
 
-The browse route takes the same filter set as the API. It additionally returns the list of distinct `entity_type` values seen so far, to populate the filter dropdown. Pagination params are sanitised rather than validated — a bad `page` / `page_size` falls back to the default instead of erroring.
+The browse route takes the same filter set as the API, except in single-tenant mode (`TenancyMode.SINGLE`), where it omits the *Tenant* filter dropdown and table column and ignores any `tenant_id` query parameter (direct JSON and CSV endpoints continue accepting `tenant_id`). It additionally returns the list of distinct `entity_type` values seen so far, to populate the filter dropdown. Pagination params are sanitised rather than validated — a bad `page` / `page_size` falls back to the default instead of erroring.
 
 ## Public contracts
 
@@ -197,10 +197,12 @@ The table itself carries `__audit_exclude__ = True` so audit writes never re-ent
 ## Multi-tenancy
 
 Each entry records the tenant bound when its write flushed (#372). The table is
-deliberately **not** `MultiTenantMixin`: the audit log is a platform screen over
-every tenant's entries, filtered by a *Tenant* control whose *Platform* choice
-selects the entries with no tenant (writes made with nothing bound, or inside
-`all_tenants()`).
+deliberately **not** `MultiTenantMixin`: in multi-tenant mode, the audit log is a
+platform screen over every tenant's entries, filtered by a *Tenant* control
+whose *Platform* choice selects the entries with no tenant (writes made with
+nothing bound, or inside `all_tenants()`). In single-tenant mode, the browse UI
+hides the *Tenant* filter and column and clears `tenant_id` from applied page
+filters.
 
 The CSV export carries the tenant after `changes`, followed by `auth_kind` (the
 credential that made the change: `session`, `bearer`, `pat` or `service`) and

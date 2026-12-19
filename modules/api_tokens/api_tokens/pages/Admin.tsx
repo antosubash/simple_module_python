@@ -70,7 +70,7 @@ function Admin(props: Props) {
             onRevoke={actions.setPendingRevoke}
           />
         )}
-        <TokenPagination {...props.pagination} />
+        {!props.tenant_required && <TokenPagination {...props.pagination} />}
       </PageShell>
 
       <CreateTokenDialog

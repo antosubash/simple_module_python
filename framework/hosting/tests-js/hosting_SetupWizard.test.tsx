@@ -5,21 +5,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 configureI18n({ locale: 'en', messages: {} });
 
-import { ConnectionList } from '../simple_module_hosting/setup_wizard/components/ConnectionList';
-import { StepForm } from '../simple_module_hosting/setup_wizard/components/StepForm';
+import { StepForm, type StepAction } from '../simple_module_hosting/setup_wizard/components/StepForm';
 import Wizard from '../simple_module_hosting/setup_wizard/pages/Wizard';
+import { stubSetupFetch as stub } from './hosting_setup_fixtures';
 
 const { page } = vi.hoisted(() => ({ page: { props: {} } }));
 vi.mock('@inertiajs/react', () => ({
   usePage: () => page,
   Head: () => null,
 }));
-
-function stub(status: number, body: unknown) {
-  const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }));
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
 
 const action = {
   submitLabel: 'Create admin',
@@ -115,7 +109,7 @@ describe('StepForm', () => {
     fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const [req] = fetchMock.mock.calls[0] as unknown as [Request];
+    const [req] = fetchMock.mock.calls[0];
     expect(req.method).toBe('POST');
     expect(new URL(req.url).pathname).toBe('/setup/steps/admin%20user');
     expect(req.headers.get('X-CSRF-Token')).toBe('page-token');
@@ -123,40 +117,164 @@ describe('StepForm', () => {
     expect(await req.json()).toEqual({ email: 'a@b.co', note: null });
   });
 
-  it('joins the messages of a 422 detail list', async () => {
+  it('joins the messages of a 422 detail list without field locs', async () => {
     stub(422, { detail: [{ msg: 'too short' }, { msg: 'bad address' }] });
     render(<StepForm stepId="s" action={action} csrfToken="t" />);
     fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
-    expect(await screen.findByText('too short; bad address')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('too short; bad address');
   });
 
-  it('falls back to a translated line when the body has no detail', async () => {
-    stub(500, null);
+  it('places field-level 422 errors beneath the matching input with aria-invalid and aria-describedby', async () => {
+    stub(422, {
+      detail: [
+        {
+          loc: ['body', 'email'],
+          msg: 'value is not a valid email address',
+          type: 'value_error',
+        },
+        { loc: ['body', 'other'], msg: 'unexpected form error', type: 'value_error' },
+      ],
+    });
     render(<StepForm stepId="s" action={action} csrfToken="t" />);
     fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
-    expect(await screen.findByText(keys.hosting.setup.request_failed)).toBeInTheDocument();
+
+    const emailInput = screen.getByLabelText('Email');
+    await waitFor(() => expect(emailInput).toHaveAttribute('aria-invalid', 'true'));
+    expect(emailInput).toHaveAttribute('aria-describedby', 'setup-s-email-error');
+    expect(document.getElementById('setup-s-email-error')).toHaveTextContent(
+      'value is not a valid email address',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('unexpected form error');
+    expect(screen.getByLabelText('Note')).toHaveAttribute('aria-invalid', 'false');
   });
-});
 
-describe('ConnectionList', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('retests with the page-prop token and replaces the list', async () => {
-    const fetchMock = stub(200, {
-      checks: [{ name: 'redis', status: 'healthy', detail: 'ok' }],
+  it('focuses the first invalid input after accessible errors render and uses last-wins for repeated fields', async () => {
+    stub(422, {
+      detail: [
+        { loc: ['body', 'email'], msg: 'first error', type: 'value_error' },
+        { loc: ['body', 'email'], msg: 'final error', type: 'value_error' },
+      ],
     });
-    render(<ConnectionList initial={[]} csrfToken="page-token" />);
-    fireEvent.click(screen.getByRole('button', { name: keys.hosting.setup.connections.retest }));
-    expect(await screen.findByText('redis')).toBeInTheDocument();
-    const [req] = fetchMock.mock.calls[0] as unknown as [Request];
-    expect(new URL(req.url).pathname).toBe('/setup/test-connections');
-    expect(req.headers.get('X-CSRF-Token')).toBe('page-token');
+    render(<StepForm stepId="s" action={action} csrfToken="t" />);
+    const emailInput = screen.getByLabelText('Email');
+    let invalidOnFocus: string | null = null;
+    let errorOnFocus: string | null = null;
+    emailInput.addEventListener('focus', () => {
+      invalidOnFocus = emailInput.getAttribute('aria-invalid');
+      errorOnFocus = document.getElementById('setup-s-email-error')?.textContent ?? null;
+    });
+
+    fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
+
+    await waitFor(() => expect(emailInput).toHaveFocus());
+    expect(invalidOnFocus).toBe('true');
+    expect(errorOnFocus).toBe('final error');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows an error line when setup finished in another tab (404)', async () => {
-    stub(404, null);
-    render(<ConnectionList initial={[]} csrfToken="t" />);
-    fireEvent.click(screen.getByRole('button', { name: keys.hosting.setup.connections.retest }));
-    expect(await screen.findByText(keys.hosting.setup.request_failed)).toBeInTheDocument();
+  it('keeps the last nonblank message on trailing whitespace and ignores Object.prototype keys', async () => {
+    const actionWithProtoKey: StepAction = {
+      submitLabel: 'Create admin',
+      fields: [
+        {
+          name: 'constructor',
+          label: 'Constructor',
+          type: 'text',
+          required: false,
+          autocomplete: '',
+          minLength: null,
+        },
+        ...action.fields,
+      ],
+    };
+    stub(422, {
+      detail: [
+        { loc: ['body', 'email'], msg: 'valid email error', type: 'value_error' },
+        { loc: ['body', 'email'], msg: '   ', type: 'value_error' },
+      ],
+    });
+    render(<StepForm stepId="s" action={actionWithProtoKey} csrfToken="t" />);
+    const constructorInput = screen.getByLabelText('Constructor');
+    const emailInput = screen.getByLabelText('Email');
+    expect(constructorInput).toHaveAttribute('aria-invalid', 'false');
+
+    fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
+    await waitFor(() => expect(emailInput).toHaveFocus());
+    expect(document.getElementById('setup-s-email-error')).toHaveTextContent('valid email error');
+    expect(constructorInput).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('handles a field named __proto__ across submission, inline error, and focus', async () => {
+    const actionWithProto: StepAction = {
+      submitLabel: 'Create admin',
+      fields: [
+        {
+          name: '__proto__',
+          label: 'Proto field',
+          type: 'text',
+          required: false,
+          autocomplete: '',
+          minLength: null,
+        },
+      ],
+    };
+    const fetchMock = stub(422, {
+      detail: [{ loc: ['body', '__proto__'], msg: 'bad proto value', type: 'value_error' }],
+    });
+    render(<StepForm stepId="s" action={actionWithProto} csrfToken="t" />);
+    const protoInput = screen.getByLabelText('Proto field');
+    fireEvent.change(protoInput, { target: { value: 'hello' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
+
+    await waitFor(() => expect(protoInput).toHaveFocus());
+    expect(protoInput).toHaveAttribute('aria-invalid', 'true');
+    expect(document.getElementById('setup-s-__proto__-error')).toHaveTextContent(
+      'bad proto value',
+    );
+    const [req] = fetchMock.mock.calls[0];
+    expect(await req.text()).toBe('{"__proto__":"hello"}');
+  });
+
+  it('disables inputs while submission is in flight', async () => {
+    let resolveFetch!: (value: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFetch = resolve;
+          }),
+      ),
+    );
+    render(<StepForm stepId="s" action={action} csrfToken="t" />);
+    fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
+
+    const emailInput = screen.getByLabelText('Email');
+    await waitFor(() => expect(emailInput).toBeDisabled());
+    resolveFetch(
+      new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    await waitFor(() => expect(emailInput).toBeEnabled());
+  });
+
+  it('falls back to a translated line when the body has no detail or empty 422 details', async () => {
+    for (const body of [
+      null,
+      { detail: [] },
+      { detail: [{}] },
+      { detail: [{ loc: ['body', 'email'], msg: '' }] },
+      { detail: [{ loc: ['body', 'email'], msg: '   ' }] },
+      { detail: [{ msg: '   ' }] },
+    ]) {
+      stub(body === null ? 500 : 422, body);
+      const { unmount } = render(<StepForm stepId="s" action={action} csrfToken="t" />);
+      fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
+      expect(await screen.findByText(keys.hosting.setup.request_failed)).toBeInTheDocument();
+      expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'false');
+      unmount();
+    }
   });
 });
