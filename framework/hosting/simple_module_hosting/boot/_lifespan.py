@@ -191,7 +191,9 @@ def build_lifespan(modules: Sequence, *, dispose_database: bool = True) -> Calla
             # migrations (run_deferred_startup) rather than aborting the process.
             app.state.deferred_startup = []
             app.state.deferred_startup_complete = False
-            resolve_cross_module_foreign_keys()
+            # Bind cross-module FKs for host/module models registered after
+            # create_app() returned so on_startup hooks can flush them cleanly.
+            resolve_cross_module_foreign_keys(modules=modules)
             tolerate = not migration["is_current"]
             for mod in modules:
                 try:
@@ -208,7 +210,8 @@ def build_lifespan(modules: Sequence, *, dispose_database: bool = True) -> Calla
                     app.state.deferred_startup.append(mod)
                 else:
                     started.append(mod)
-            resolve_cross_module_foreign_keys()
+                # Bind models imported during this hook before dependent hooks run.
+                resolve_cross_module_foreign_keys(modules=modules)
             # Here rather than in create_app: the host includes its own routers
             # after create_app returns, and those should be guarded too.
             finalize_fallback_routes(app)

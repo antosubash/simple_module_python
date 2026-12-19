@@ -27,6 +27,7 @@ from simple_module_core.web.menu import MenuRegistry
 from simple_module_core.web.public_routes import PublicRouteRegistry
 from simple_module_core.web.setup_steps import SetupRegistry
 from simple_module_db.engine.session import DatabaseState
+from simple_module_db.schema._metadata import prepare_module_models
 from simple_module_db.scoping.tenant_cleanup import register_tenant_cleanup
 
 from simple_module_hosting.admin_overview import mount_admin_overview
@@ -36,7 +37,6 @@ from simple_module_hosting.boot._app_boot import (
     init_database,
     log_registration_summary,
     mount_host_static,
-    prepare_module_models,
 )
 from simple_module_hosting.boot._dev_boot import run_dev_boot
 from simple_module_hosting.boot._lifespan import build_lifespan
