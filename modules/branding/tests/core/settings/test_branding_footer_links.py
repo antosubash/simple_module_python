@@ -24,7 +24,7 @@ _LINKS = [
 
 
 class TestSettings:
-    def test_unset_is_empty_so_the_framework_links_stand(self) -> None:
+    def test_unset_is_empty(self) -> None:
         assert BrandingSettings().footer_links == []
 
     def test_links_hydrate_from_plain_dicts(self) -> None:
@@ -99,7 +99,7 @@ class TestHrefAllowList:
 
 
 class TestSharedProp:
-    def test_unset_sends_none_so_the_frontend_falls_back(self) -> None:
+    def test_unset_sends_none(self) -> None:
         assert branding_payload(BrandingSettings())["footerLinks"] is None
 
     def test_set_links_reach_the_frontend_in_order(self) -> None:
@@ -122,7 +122,7 @@ class TestUpdateDto:
         assert data.model_dump(exclude_unset=True)["footer_links"] == _LINKS
 
     def test_empty_list_is_a_real_value_not_an_omission(self) -> None:
-        """Clearing back to the framework defaults has to be expressible."""
+        """Clearing configured footer links has to be expressible."""
         data = BrandingUpdate(footer_links=[])
 
         assert data.model_dump(exclude_unset=True)["footer_links"] == []
@@ -147,7 +147,7 @@ class TestApi:
 
         assert res.status_code == 422
 
-    async def test_clearing_restores_the_framework_links(
+    async def test_clearing_removes_custom_footer_links(
         self, authenticated_client: AsyncClient
     ) -> None:
         await authenticated_client.put("/api/branding/", json={"footer_links": _LINKS})

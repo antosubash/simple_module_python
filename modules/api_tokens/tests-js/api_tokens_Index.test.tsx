@@ -223,4 +223,14 @@ describe('api_tokens Index', () => {
     expect(screen.queryByRole('button', { name: keys.ui.pagination.previous })).toBeNull();
     expect(screen.queryByRole('button', { name: keys.ui.pagination.next })).toBeNull();
   });
+
+  it('keeps pagination visible on the last page so users can navigate back', () => {
+    setProps({
+      tokens: [token()],
+      pagination: { limit: 10, offset: 10, has_more: false },
+    });
+    render(<Index {...state.props} />);
+    expect(screen.getByRole('button', { name: keys.ui.pagination.previous })).toBeEnabled();
+    expect(screen.getByRole('button', { name: keys.ui.pagination.next })).toBeDisabled();
+  });
 });

@@ -22,6 +22,7 @@ function Logo({ brand }: { brand: PreviewBrand }) {
  */
 export function SignInPreview({ brand }: { brand: PreviewBrand }) {
   const { t } = useT();
+  const links = previewFooterLinks(brand);
   return (
     // No `flex-1`: this frame is a small card and a login footer, and
     // stretching it to the form column's height left a 300px empty band under
@@ -44,11 +45,11 @@ export function SignInPreview({ brand }: { brand: PreviewBrand }) {
           {t(keys.branding.manage.preview_signin_action)}
         </div>
       </div>
-      <div className="text-[8px] text-muted-foreground">
-        {previewFooterLinks(brand)
-          .map((link) => link.label)
-          .join(' · ')}
-      </div>
+      {links.length > 0 && (
+        <div className="text-[8px] text-muted-foreground">
+          {links.map((link) => link.label).join(' · ')}
+        </div>
+      )}
     </div>
   );
 }

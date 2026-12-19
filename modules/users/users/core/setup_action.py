@@ -37,7 +37,16 @@ async def _validate_password(password: str, email: str) -> None:
     try:
         await UserManager.validate_password(UserManager, password, SimpleNamespace(email=email))  # ty: ignore[invalid-argument-type]
     except fu_exceptions.InvalidPasswordException as exc:
-        raise HTTPException(status_code=422, detail=exc.reason) from exc
+        raise HTTPException(
+            status_code=422,
+            detail=[
+                {
+                    "loc": ["body", "password"],
+                    "msg": str(exc.reason),
+                    "type": "value_error",
+                }
+            ],
+        ) from exc
 
 
 def _process_lock(app) -> asyncio.Lock:

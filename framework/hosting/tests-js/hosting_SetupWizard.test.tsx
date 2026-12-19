@@ -154,11 +154,33 @@ describe('StepForm', () => {
     expect(screen.getByLabelText('Note')).toHaveAttribute('aria-invalid', 'false');
   });
 
-  it('falls back to a translated line when the body has no detail', async () => {
-    stub(500, null);
+  it('focuses the first invalid input when a 422 maps solely to fields', async () => {
+    stub(422, {
+      detail: [
+        {
+          loc: ['body', 'email'],
+          msg: 'value is not a valid email address',
+          type: 'value_error',
+        },
+      ],
+    });
     render(<StepForm stepId="s" action={action} csrfToken="t" />);
     fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
-    expect(await screen.findByText(keys.hosting.setup.request_failed)).toBeInTheDocument();
+
+    const emailInput = screen.getByLabelText('Email');
+    await waitFor(() => expect(emailInput).toHaveFocus());
+    expect(emailInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('falls back to a translated line when the body has no detail or empty 422 details', async () => {
+    for (const body of [null, { detail: [] }, { detail: [{}] }]) {
+      stub(body === null ? 500 : 422, body);
+      const { unmount } = render(<StepForm stepId="s" action={action} csrfToken="t" />);
+      fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
+      expect(await screen.findByText(keys.hosting.setup.request_failed)).toBeInTheDocument();
+      unmount();
+    }
   });
 });
 

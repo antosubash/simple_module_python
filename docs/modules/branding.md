@@ -207,15 +207,13 @@ Severity colours are semantic, not brand-tinted: a warning wearing the deploymen
 
 ## Footer links
 
-The footer renders on every page — the app shell and the public site — so its links are outward-facing attribution on a deployed product. Setting `footer_links` replaces the framework's own *Docs / Changelog / GitHub* row, which points at `antosubash/simple_module_python`.
-
-Leaving the list empty keeps those framework links, so a deployment that never touches this looks exactly as it did. Clearing the list back to empty is how you return to them.
+Setting `footer_links` renders custom links on the right side of the footer. Leaving the list empty renders no footer navigation links, so an unconfigured install does not advertise external framework links. Clearing the list back to empty removes all footer navigation links.
 
 Each `href` must be `http://`, `https://`, `mailto:` or a site-relative path beginning with a single `/`. That is an allow-list rather than tidiness: the value is rendered straight into an `<a href>` on every page, signed-in or not, so `javascript:` and `data:` would make the branding screen a stored-XSS sink for anyone holding `branding.manage`. Scheme-relative `//host` is rejected too — it reads as a relative path but navigates off-site.
 
 Labels are trimmed, non-blank, ≤ 40 characters and reject control characters, on the same reasoning as `app_name`.
 
-On the frontend, `BrandingFooter` takes an optional `links` prop and falls back to `BRAND_FOOTER_LINKS` when it is absent, `null` or empty; `SidebarLayout` and `PublicLayout` pass the shared prop through, so a host gets the override without forking either layout.
+On the frontend, `BrandingFooter` takes an optional `links` prop and omits its `<nav>` landmark when it is absent, `null` or empty; `SidebarLayout` and `PublicLayout` pass the shared prop through, so a host gets the override without forking either layout.
 
 ## Dark-background logo
 
@@ -244,7 +242,7 @@ On startup the module registers a shared-props provider (`register_inertia_share
 }
 ```
 
-`primaryColor`, `designPack`, `loginHeading`, and `loginTagline` are `null` when unset; the three image URLs are `null` when no file is configured. `banner` is `null` when no message is set, so the frontend renders nothing at all rather than an empty bar. `footerLinks` is `null` when none are configured, which is what tells the frontend to keep the framework's own links rather than render an empty row.
+`primaryColor`, `designPack`, `loginHeading`, and `loginTagline` are `null` when unset; the three image URLs are `null` when no file is configured. `banner` is `null` when no message is set, so the frontend renders nothing at all rather than an empty bar. `footerLinks` is `null` when none are configured, in which case the frontend omits the footer navigation row.
 
 The provider is defensive — it returns `{}` if branding state isn't mounted yet, so a half-booted app never errors a render. Because changes go through the settings store, a save hot-reloads `app.state.branding.settings`; the next render reflects the new values without a restart.
 

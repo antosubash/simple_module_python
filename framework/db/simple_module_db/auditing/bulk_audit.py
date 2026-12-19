@@ -179,7 +179,7 @@ def audit_statement(execute_state: ORMExecuteState) -> Any:
     if not (execute_state.is_insert or execute_state.is_update or execute_state.is_delete):
         return None
     session = execute_state.session
-    if session.info.get(_ACTIVE_KEY) or is_audit_suppressed(session):
+    if session.info.get(_ACTIVE_KEY):
         return None
     cls = _target_class(execute_state)
     if cls is None or getattr(cls, "__audit_exclude__", False) is True:
@@ -190,6 +190,8 @@ def audit_statement(execute_state: ORMExecuteState) -> Any:
             raise UnauditedWriteError(
                 f"Unaudited {AUDIT_OPTION}=False write to audited model {cls.__name__}"
             )
+        return None
+    if is_audit_suppressed(session):
         return None
     callback = getattr(policy, "audit_callback", None)
     if callback is None:

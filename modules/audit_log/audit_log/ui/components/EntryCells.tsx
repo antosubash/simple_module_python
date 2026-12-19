@@ -48,7 +48,10 @@ export function EntityCell({ entry }: { entry: AuditEntryRef }) {
   const url = entry.entity?.url ?? null;
   const tableName = entry.entity?.table_name || entry.entity_type;
   const named = display !== entry.entity_id;
-  const isCompositePk = entry.entity_id.startsWith('(') && entry.entity_id.endsWith(')');
+  const isCompositePk =
+    entry.entity_id.startsWith('(') &&
+    entry.entity_id.endsWith(')') &&
+    entry.entity_id.includes(',');
 
   return (
     <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">

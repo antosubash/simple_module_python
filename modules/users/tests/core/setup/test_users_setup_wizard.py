@@ -175,9 +175,11 @@ async def test_weak_passwords_are_refused(setup_pending_app, password: str, why:
         )
 
     assert resp.status_code == 422, f"accepted a password that is {why}: {resp.text[:120]}"
-    # The wizard renders this straight into its error line.
     detail = resp.json().get("detail")
-    assert isinstance(detail, str) and detail, f"unusable error body: {resp.text[:200]}"
+    assert isinstance(detail, list) and detail, f"unusable error body: {resp.text[:200]}"
+    assert detail[0]["loc"] == ["body", "password"]
+    assert isinstance(detail[0].get("msg"), str) and detail[0]["msg"]
+    assert isinstance(detail[0].get("type"), str) and detail[0]["type"]
 
 
 async def test_malformed_payload_is_422(setup_pending_app) -> None:

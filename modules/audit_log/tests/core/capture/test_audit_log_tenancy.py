@@ -115,11 +115,22 @@ async def test_browse_view_exposes_tenant_ids(authenticated_client, seeded):
     assert props["multi_tenant"] is True
 
 
-async def test_browse_view_exposes_single_tenant_flag(app, authenticated_client, monkeypatch):
+async def test_browse_view_exposes_single_tenant_flag(
+    app, authenticated_client, seeded, monkeypatch
+):
     monkeypatch.setattr(app.state.sm.settings, "multi_tenant", False)
-    resp = await authenticated_client.get("/admin/audit-log/", headers=_INERTIA)
-    assert resp.status_code == 200
-    assert resp.json()["props"]["multi_tenant"] is False
+    for param in ("tenant-a", PLATFORM_TENANT_FILTER):
+        resp = await authenticated_client.get(
+            "/admin/audit-log/",
+            params={"tenant_id": param, "entity_type": "Widget"},
+            headers=_INERTIA,
+        )
+        assert resp.status_code == 200
+        props = resp.json()["props"]
+        assert props["multi_tenant"] is False
+        assert props["tenant_ids"] == []
+        assert props["filters"]["tenant_id"] is None
+        assert props["total"] == 4
 
 
 @pytest.mark.parametrize("role", list(TenantRole))

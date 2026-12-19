@@ -49,8 +49,8 @@ def branding_payload(settings: BrandingSettings) -> dict:
         # None when unset, so the frontend keeps the framework's own
         # `© {year} · MIT` caption rather than rendering a blank line.
         "footerText": settings.footer_text or None,
-        # None when the admin hasn't set any, so the frontend falls back to the
-        # framework's own BRAND_FOOTER_LINKS rather than rendering an empty row.
+        # None when the admin hasn't set any, so the frontend omits the footer
+        # navigation links.
         "footerLinks": (
             [{"label": link.label, "href": link.href} for link in settings.footer_links] or None
         ),

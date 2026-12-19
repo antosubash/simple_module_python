@@ -18,6 +18,8 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { toast } from 'sonner';
 import Manage from '../branding/pages/Manage';
+import { BrandingPreview, type PreviewBrand } from '../branding/ui/components/BrandingPreview';
+import { SignInPreview } from '../branding/ui/components/PreviewSurfaces';
 
 function props() {
   return {
@@ -133,5 +135,45 @@ describe('branding Manage publish', () => {
     expect(stack).toBeInTheDocument();
     expect(stack).toContainElement(taglineInput);
     expect(stack).not.toHaveClass('sm:grid-cols-2');
+  });
+
+  it('omits framework footer links in previews when footerLinks is empty', () => {
+    const baseBrand: PreviewBrand = {
+      appName: 'Acme',
+      accent: '#2563eb',
+      logoUrl: null,
+      logoDarkUrl: null,
+      bannerMessage: '',
+      footerText: '',
+      footerLinks: [],
+      menuLabels: [],
+    };
+    const { rerender } = render(
+      <>
+        <BrandingPreview brand={baseBrand} />
+        <SignInPreview brand={baseBrand} />
+      </>,
+    );
+    expect(screen.queryByText(/Docs · Changelog · GitHub/)).not.toBeInTheDocument();
+
+    const withLinks: PreviewBrand = {
+      ...baseBrand,
+      footerLinks: [{ label: 'Status', href: '/status' }],
+    };
+    rerender(
+      <>
+        <BrandingPreview brand={withLinks} />
+        <SignInPreview brand={withLinks} />
+      </>,
+    );
+    expect(screen.getAllByText('Status')).toHaveLength(2);
+
+    rerender(
+      <>
+        <BrandingPreview brand={baseBrand} />
+        <SignInPreview brand={baseBrand} />
+      </>,
+    );
+    expect(screen.queryByText('Status')).not.toBeInTheDocument();
   });
 });

@@ -144,9 +144,7 @@ def clean_footer_text(value: str) -> str:
 
 
 # ── Footer links ───────────────────────────────────────────────────────
-# An empty list means "use the framework's own links" (`BRAND_FOOTER_LINKS`
-# in @simple-module-py/ui), so an existing deployment that never sets these
-# keeps the footer it has today.
+# An empty list omits footer navigation links on both the live shell and preview.
 MAX_FOOTER_LINKS: Final = 6
 MAX_FOOTER_LINK_LABEL_LEN: Final = 40
 MAX_FOOTER_LINK_HREF_LEN: Final = 500

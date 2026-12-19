@@ -72,4 +72,25 @@ describe('EntityCell', () => {
     expect(screen.getByText('12345678…')).toBeInTheDocument();
     expect(screen.getByRole('button')).toBeInTheDocument();
   });
+
+  it('keeps CopyableId for a parenthesized scalar primary key', () => {
+    render(
+      <EntityCell
+        entry={entry({
+          entity_type: 'Widget',
+          entity_id: '(legacy)',
+          entity: {
+            url: null,
+            label: 'Widget',
+            display: 'Legacy widget',
+            table_name: 'widgets_widget',
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByText('Legacy widget')).toBeInTheDocument();
+    expect(screen.getByText('(legacy)')).toBeInTheDocument();
+    expect(screen.getByRole('button')).toBeInTheDocument();
+  });
 });

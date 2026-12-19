@@ -51,10 +51,6 @@ function splitErrors(
   fallback: string,
 ): { fieldErrors: Record<string, string>; formError: string | null } {
   const mappedFields: Record<string, string> = {};
-  for (const [name, msg] of Object.entries(result.fieldErrors)) {
-    if (fieldNames.has(name)) mappedFields[name] = msg;
-  }
-
   const bodyDetail = (result.error as { detail?: unknown } | null)?.detail;
   if (result.status === 422 && Array.isArray(bodyDetail)) {
     const formParts: string[] = [];
@@ -69,12 +65,16 @@ function splitErrors(
         formParts.push(msg);
       }
     }
+    const hasFieldErrors = Object.keys(mappedFields).length > 0;
     return {
       fieldErrors: mappedFields,
-      formError: formParts.length > 0 ? formParts.join('; ') : null,
+      formError: formParts.length > 0 ? formParts.join('; ') : hasFieldErrors ? null : fallback,
     };
   }
 
+  for (const [name, msg] of Object.entries(result.fieldErrors)) {
+    if (fieldNames.has(name)) mappedFields[name] = msg;
+  }
   return {
     fieldErrors: mappedFields,
     formError: errorMessage(result.error, fallback),
@@ -134,6 +134,10 @@ export function StepForm({
       const split = splitErrors(result, fieldNames, t(keys.hosting.setup.request_failed));
       setFieldErrors(split.fieldErrors);
       setError(split.formError);
+      const firstInvalid = action.fields.find((f) => split.fieldErrors[f.name]);
+      if (firstInvalid) {
+        document.getElementById(`setup-${stepId}-${firstInvalid.name}`)?.focus();
+      }
     } else {
       setDone(true);
       const body = result.data as { redirect?: string } | undefined;

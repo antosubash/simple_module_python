@@ -92,6 +92,10 @@ async def browse(
     # not a search: an all-spaces term means the box is empty, not that nobody
     # is called that.
     actor_term = (user_id or "").strip()
+    settings = getattr(request.app.state.sm, "settings", None)
+    multi_tenant = bool(getattr(settings, "multi_tenant", True))
+    effective_tenant_id = (tenant_id or None) if multi_tenant else None
+
     filters = EntryFilters.from_query(
         directory=directory,
         links=request.app.state.sm.audit_links,
@@ -104,7 +108,7 @@ async def browse(
         correlation_id=correlation_id,
         from_date=from_date,
         to_date=to_date,
-        tenant_id=tenant_id or None,
+        tenant_id=effective_tenant_id,
     )
 
     result = await service.list_filtered(filters, page=page_int, page_size=page_size_int)
@@ -157,7 +161,6 @@ async def browse(
         )
         items.append(payload)
 
-    settings = getattr(request.app.state.sm, "settings", None)
     return await inertia.render(
         PAGE_BROWSE,
         {
@@ -166,8 +169,8 @@ async def browse(
             "page": result.page,
             "page_size": result.page_size,
             "entity_types": entity_types,
-            "tenant_ids": await service.distinct_tenant_ids(),
-            "multi_tenant": bool(getattr(settings, "multi_tenant", True)),
+            "tenant_ids": await service.distinct_tenant_ids() if multi_tenant else [],
+            "multi_tenant": multi_tenant,
             "platform_tenant_value": PLATFORM_TENANT_FILTER,
             "export_url": f"{API_PREFIX}/export.csv",
             "target_user_label": labels.get(target_ref) if target_ref is not None else None,
@@ -180,7 +183,7 @@ async def browse(
                 "user_id": actor_term or None,
                 "target_user_id": (target_user_id or "").strip() or None,
                 "correlation_id": correlation_id,
-                "tenant_id": tenant_id or None,
+                "tenant_id": effective_tenant_id,
                 "from_date": from_date.date().isoformat() if from_date else None,
                 "to_date": to_date.date().isoformat() if to_date else None,
             },
