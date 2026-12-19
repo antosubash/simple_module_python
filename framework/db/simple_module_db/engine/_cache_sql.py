@@ -24,8 +24,6 @@ from simple_module_db.engine.leases import _is_unavailable_error
 
 _SQLITE_NOW: Final = text("strftime('%Y-%m-%d %H:%M:%f', 'now')")
 _PG_STAMP: Final = text("CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000 AS BIGINT)")
-_SQLITE_BEGIN: Final = text("BEGIN DEFERRED")
-_SQLITE_ROLLBACK: Final = text("ROLLBACK")
 _SQLITE_WRITE_LOCK: Final = text("UPDATE sm_cache SET expires_at = expires_at WHERE 1 = 0")
 
 
@@ -89,10 +87,8 @@ async def upsert_rows(conn: AsyncConnection, table: Any, rows: Sequence[dict[str
         ins.on_conflict_do_update(
             index_elements=[table.c.key],
             set_={
-                "value": ins.excluded.value,
-                "expires_at": ins.excluded.expires_at,
-                "stale_until": ins.excluded.stale_until,
-                "written_at": ins.excluded.written_at,
+                c: getattr(ins.excluded, c)
+                for c in ("value", "expires_at", "stale_until", "written_at")
             },
         ),
         list(rows),
@@ -230,16 +226,19 @@ async def cache_tx(
         if not write and not isolated_static:
             async with engine.connect() as conn:
                 ro_conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+                now, mono = await resolve_now(ro_conn, clock)
                 if sqlite_mode and snapshot:
-                    await ro_conn.execute(_SQLITE_BEGIN)
+                    if not ro_conn.in_transaction():
+                        await ro_conn.execute(text("SELECT 1"))
+                    raw = (await ro_conn.get_raw_connection()).driver_connection
+                    if not getattr(raw, "in_transaction", False):
+                        await ro_conn.execute(text("BEGIN DEFERRED"))
                     try:
-                        now, mono = await resolve_now(ro_conn, clock)
                         yield ro_conn, now, mono
                     finally:
                         with contextlib.suppress(Exception):
-                            await ro_conn.execute(_SQLITE_ROLLBACK)
+                            await ro_conn.execute(text("ROLLBACK"))
                 else:
-                    now, mono = await resolve_now(ro_conn, clock)
                     yield ro_conn, now, mono
         else:
             async with guard(), engine.begin() as conn:

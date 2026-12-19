@@ -275,6 +275,25 @@ async def test_sqlite_many_entries_supports_deque_and_single_snapshot(
                 assert len(nonblocking) == 5005
         finally:
             await db_state.engine.dispose()
+
+        naive_eng = create_async_engine(f"sqlite+aiosqlite:///{db_file}")
+
+        @event.listens_for(naive_eng.sync_engine, "connect")
+        def _naive_connect(dbapi_conn, _rec) -> None:
+            dbapi_conn.isolation_level = None
+
+        @event.listens_for(naive_eng.sync_engine, "begin")
+        def _naive_begin(dbapi_conn) -> None:
+            dbapi_conn.exec_driver_sql("BEGIN")
+
+        try:
+            naive_store = DbCacheStore(naive_eng, prune_interval=None)
+            naive_res = await naive_store.many_entries(deque([f"k:{i:04d}" for i in range(5005)]))
+            assert len(naive_res) == 5005
+            clocked = DbCacheStore(naive_eng, clock=lambda: naive_res["k:0000"].expires_at)
+            assert len(await clocked.many_entries(deque([f"k:{i:04d}" for i in range(5005)]))) == 0
+        finally:
+            await naive_eng.dispose()
     finally:
         await reader_eng.dispose()
         await writer_eng.dispose()
