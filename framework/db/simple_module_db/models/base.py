@@ -8,6 +8,8 @@ avoid collisions (e.g. ``users_user``).
 
 from __future__ import annotations
 
+import sys
+
 from sqlalchemy import MetaData
 from sqlmodel import SQLModel
 
@@ -35,6 +37,15 @@ def _register_base(base: type[SQLModel]) -> None:
         all_module_bases.append(base)
 
 
+def _caller_module_name() -> str | None:
+    try:
+        frame = sys._getframe(2)
+    except (AttributeError, ValueError):
+        return None
+    name = frame.f_globals.get("__name__")
+    return name if isinstance(name, str) else None
+
+
 def create_module_base(module_name: str) -> type[SQLModel]:
     """Create a SQLModel abstract base with its own ``MetaData`` for a module.
 
@@ -47,8 +58,12 @@ def create_module_base(module_name: str) -> type[SQLModel]:
     Returns a cached base on repeat calls for the same module name.
     """
     module_name = module_name.lower()
+    caller = _caller_module_name()
     if module_name in _base_cache:
-        return _base_cache[module_name]
+        existing = _base_cache[module_name]
+        if caller is not None:
+            existing._sm_owner_modules.add(caller)
+        return existing
 
     mod_metadata = MetaData(naming_convention=_naming_convention)
 
@@ -63,6 +78,7 @@ def create_module_base(module_name: str) -> type[SQLModel]:
     )
 
     ModuleBase.__module_name__ = module_name
+    ModuleBase._sm_owner_modules = {caller} if caller is not None else set()
 
     _base_cache[module_name] = ModuleBase
     _register_base(ModuleBase)

@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from simple_module_core.modules.app_state import get_deferred_startup, get_deferred_startup_lock
 from simple_module_core.settings.module_settings import get_module_settings_registry
 from simple_module_db.queries.stored_settings import SessionOverrideSource, settings_table_exists
+from simple_module_db.schema._metadata import resolve_foreign_keys_if_changed
 
 from simple_module_hosting.boot._hydrate_step import hydrate_all
 from simple_module_hosting.boot._table_coverage import add_table_coverage
@@ -65,6 +66,10 @@ async def run_deferred_startup(app: FastAPI) -> None:
             app.state.deferred_data_compatibility = []
         await hydrate_settings_from_db(app)
         deferred = get_deferred_startup(app)
+        participating = getattr(getattr(app.state, "sm", None), "modules", None) or tuple(
+            deferred or ()
+        )
+        resolve_foreign_keys_if_changed(app.state, modules=participating)
         while deferred:
             mod = deferred.pop(0)
             try:
@@ -74,6 +79,7 @@ async def run_deferred_startup(app: FastAPI) -> None:
                     started.append(mod)
             except Exception:
                 logger.exception("Deferred on_startup of %s failed after migrations", mod.meta.name)
+            resolve_foreign_keys_if_changed(app.state, modules=participating)
         app.state.deferred_startup_complete = True
         scheduler = getattr(app.state, "_in_process_scheduler", None)
         if scheduler is not None and not scheduler.running:

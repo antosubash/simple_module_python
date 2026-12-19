@@ -14,9 +14,9 @@ whether the module was installed via workspace path, PyPI wheel, or
 
 from __future__ import annotations
 
-import importlib
 import logging
 from collections.abc import Callable, Sequence
+from collections.abc import Set as AbstractSet
 from typing import Any, Literal
 
 from alembic.operations.ops import CreateIndexOp, CreateTableOp, DropIndexOp, DropTableOp
@@ -27,9 +27,12 @@ from sqlalchemy import Index, MetaData
 from sqlalchemy.exc import NoReferenceError
 from sqlalchemy.schema import SchemaItem
 
-from simple_module_db.models.base import all_module_bases
 from simple_module_db.models.extensions import (  # noqa: F401  (ensure_db_extensions re-exported)
     ensure_db_extensions,
+)
+from simple_module_db.schema._metadata import (
+    import_module_models,
+    merge_module_metadata,
 )
 from simple_module_db.schema._migration_render import render_item  # noqa: F401  (re-exported)
 from simple_module_db.schema._sqlite_index_compare import differs_only_in_sqlite_ordering
@@ -68,27 +71,8 @@ def build_module_metadata(modules: Sequence[ModuleBase] | None = None) -> MetaDa
     """
     if modules is None:
         modules = discover_modules()
-    # Framework-owned tables, plugin or not: settings_setting (#500), sm_lease (#539).
-    import simple_module_db.engine.leases
-    import simple_module_db.queries.stored_settings  # noqa: F401
-
-    for mod in modules:
-        pkg = get_module_package_name(mod)
-        models_module = f"{pkg}.models"
-        try:
-            importlib.import_module(models_module)
-        except ModuleNotFoundError as exc:
-            if exc.name is None or not (
-                exc.name == models_module or models_module.startswith(f"{exc.name}.")
-            ):
-                raise
-            logger.debug("No models submodule for module '%s' (pkg=%s)", mod.meta.name, pkg)
-
-    combined = MetaData()
-    for base in all_module_bases:
-        for table in base.metadata.tables.values():
-            table.to_metadata(combined)
-    return combined
+    import_module_models(modules, get_package_name=get_module_package_name)
+    return merge_module_metadata()
 
 
 def _fk_signature(fk: Any) -> tuple[str, frozenset[tuple[str, str]]] | None:
@@ -117,15 +101,28 @@ def _fk_replaced_in_model(metadata: MetaData, reflected_fk: SchemaItem) -> bool:
     return any(_fk_signature(fk) == signature for fk in modeled.foreign_key_constraints)
 
 
+def _table_key(table: Any, fallback_name: str | None = None) -> str | None:
+    """Return SQLAlchemy's schema-qualified table key (``schema.name`` or ``name``)."""
+    key = getattr(table, "key", None)
+    if isinstance(key, str):
+        return key
+    schema = getattr(table, "schema", None)
+    name = getattr(table, "name", fallback_name)
+    if name is None:
+        return None
+    return f"{schema}.{name}" if schema else name
+
+
 def make_include_object(
     metadata: MetaData,
     *,
     ignore_unmodeled_fks: bool = True,
+    allowed_tables: AbstractSet[str] | None = None,
 ) -> IncludeObjectFn:
     """Return an Alembic ``include_object`` filter scoped to the module tables.
 
     Call as ``context.configure(..., include_object=make_include_object(meta))``.
-    The filter accepts only table names present in ``metadata``, preventing
+    The filter accepts only table keys present in ``metadata``, preventing
     autogenerate from diffing — and potentially dropping — tables that exist
     in the database but aren't owned by any installed module (e.g. a user
     table added by the host developer outside the module system).
@@ -139,7 +136,9 @@ def make_include_object(
         Alembic on every autogen run and would otherwise be silently dropped.
         Set to ``False`` to recover the prior, drop-on-sight behaviour.
     """
-    allowlist = {t.name for t in metadata.tables.values()}
+    allowlist = set(metadata.tables)
+    if allowed_tables is not None:
+        allowlist &= set(allowed_tables)
 
     def include_object(
         object: SchemaItem,
@@ -149,7 +148,7 @@ def make_include_object(
         compare_to: SchemaItem | None,
     ) -> bool:
         if type_ == "table":
-            return name in allowlist
+            return _table_key(object, name) in allowlist
         if type_ == "index" and differs_only_in_sqlite_ordering(object, compare_to):
             # SQLite reflects ``created_at DESC`` as a plain column (GH #869).
             return False
@@ -163,7 +162,7 @@ def make_include_object(
             return False
         parent_table = getattr(object, "table", None)
         if parent_table is not None:
-            return parent_table.name in allowlist
+            return _table_key(parent_table) in allowlist
         return True
 
     return include_object
@@ -209,11 +208,11 @@ def make_process_revision_directives(
         )
     """
     silence_expression_index_reflection_warnings(metadata)
-    expression_indexes: dict[str, list[Index]] = {}
+    expression_indexes: dict[tuple[str | None, str], list[Index]] = {}
     for table in metadata.tables.values():
         for index in table.indexes:
             if index_is_expression_based(index):
-                expression_indexes.setdefault(table.name, []).append(index)
+                expression_indexes.setdefault((table.schema, table.name), []).append(index)
 
     def process_revision_directives(context, revision, directives):
         dialect_name = getattr(getattr(context, "dialect", None), "name", None)
@@ -245,10 +244,10 @@ def _existing_sqlite_indexes(context) -> set[str]:
     return sqlite_index_names(connection)
 
 
-def _existing_index_names(container, op_type) -> set[str | None]:
-    """Names of every ``op_type`` index op already present anywhere under ``container``."""
+def _existing_index_names(container, op_type) -> set[tuple[str | None, str | None]]:
+    """``(schema, index_name)`` of every ``op_type`` index op already under ``container``."""
     return {
-        getattr(op, "index_name", None)
+        (getattr(op, "schema", None), getattr(op, "index_name", None))
         for op in iter_ops_recursive(container)
         if isinstance(op, op_type)
     }
@@ -261,11 +260,12 @@ def _inject_create_index_after_create_table(upgrade_ops, expression_indexes) -> 
         new_ops.append(op)
         if not isinstance(op, CreateTableOp):
             continue
-        for index in expression_indexes.get(op.table_name, []):
-            if index.name in existing_index_names:
+        for index in expression_indexes.get((op.schema, op.table_name), []):
+            key = (op.schema, index.name)
+            if key in existing_index_names:
                 continue
             new_ops.append(CreateIndexOp.from_index(index))
-            existing_index_names.add(index.name)
+            existing_index_names.add(key)
             logger.info(
                 "Re-emitting expression-based index %r on %r — autogenerate "
                 "skipped it (dialect can't reflect functional indexes).",
@@ -280,10 +280,11 @@ def _inject_drop_index_before_drop_table(downgrade_ops, expression_indexes) -> N
     new_ops: list = []
     for op in downgrade_ops.ops:
         if isinstance(op, DropTableOp):
-            for index in expression_indexes.get(op.table_name, []):
-                if index.name in existing_drop_names:
+            for index in expression_indexes.get((op.schema, op.table_name), []):
+                key = (op.schema, index.name)
+                if key in existing_drop_names:
                     continue
-                new_ops.append(DropIndexOp(index.name, table_name=op.table_name))
-                existing_drop_names.add(index.name)
+                new_ops.append(DropIndexOp(index.name, table_name=op.table_name, schema=op.schema))
+                existing_drop_names.add(key)
         new_ops.append(op)
     downgrade_ops.ops = new_ops

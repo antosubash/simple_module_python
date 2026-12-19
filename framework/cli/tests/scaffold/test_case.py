@@ -33,11 +33,15 @@ class TestToSnakeCase:
             ("simple", "simple"),
             ("simple-thing-name", "simple_thing_name"),
             ("Already_Snake_Mixed", "already_snake_mixed"),
+            ("My__Feature", "my_feature"),
             ("trailing-", "trailing_"),
         ],
     )
     def test_canonicalises(self, raw, expected):
+        from simple_module_core.modules.discovery import to_snake_case as core_to_snake_case
+
         assert to_snake_case(raw) == expected
+        assert core_to_snake_case(raw) == expected
 
 
 class TestToKebabCase:

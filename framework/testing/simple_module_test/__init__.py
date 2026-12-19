@@ -9,8 +9,9 @@ Primary exports:
 
 * :class:`FakeEventBus` — records every ``publish``/``publish_nowait`` call
   so tests can assert on emitted events without wiring real subscribers.
-* :func:`build_test_app` — return a minimal FastAPI app loading exactly
-  one module, with an in-memory SQLite DB.
+* :func:`build_test_app` — return a minimal FastAPI app loading one or more
+  modules in dependency order, registering module settings by default
+  (pass ``register_settings=False`` to skip).
 * :func:`inertia_page` / :class:`InertiaPage` — parse an Inertia document or
   ``X-Inertia`` response into fluent prop assertions and partial/deferred reloads.
 * :func:`inertia_headers` — default ``X-Inertia-Version`` header for clients.

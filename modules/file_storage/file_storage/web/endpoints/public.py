@@ -24,6 +24,8 @@ from file_storage.files.service import FileStorageService, StoredFileNotFoundErr
 from file_storage.models import StoredFile
 from file_storage.web.deps import get_file_storage_service
 from file_storage.web.serving import (
+    PUBLIC_DOWNLOAD_OPENAPI_RESPONSES,
+    PUBLIC_THUMBNAIL_OPENAPI_RESPONSES,
     _headers,
     _not_modified,
     etag_for,
@@ -56,7 +58,12 @@ async def _public_row(
 
 
 # Declared before the ``{filename}`` route so "thumbnail" is not read as a name.
-@router.get(constants.PATH_PUBLIC_THUMBNAIL, response_model=None)
+@router.get(
+    constants.PATH_PUBLIC_THUMBNAIL,
+    response_class=Response,
+    response_model=None,
+    responses=PUBLIC_THUMBNAIL_OPENAPI_RESPONSES,
+)
 async def public_thumbnail(
     file_id: uuid.UUID,
     request: Request,
@@ -114,7 +121,12 @@ async def _public_file_head(
 
 # Two functions, not stacked decorators: the operationId is derived from the
 # function name, so sharing one would give both routes the same id.
-@router.get(constants.PATH_PUBLIC, response_model=None)
+@router.get(
+    constants.PATH_PUBLIC,
+    response_class=Response,
+    response_model=None,
+    responses=PUBLIC_DOWNLOAD_OPENAPI_RESPONSES,
+)
 async def public_file(
     file_id: uuid.UUID,
     request: Request,
@@ -124,7 +136,12 @@ async def public_file(
     return await _serve_public(service, file_id, request, t)
 
 
-@router.get(constants.PATH_PUBLIC_NAMED, response_model=None)
+@router.get(
+    constants.PATH_PUBLIC_NAMED,
+    response_class=Response,
+    response_model=None,
+    responses=PUBLIC_DOWNLOAD_OPENAPI_RESPONSES,
+)
 async def public_file_named(
     file_id: uuid.UUID,
     request: Request,
