@@ -10,7 +10,12 @@ including the acronym edge cases the docstring promises.
 from __future__ import annotations
 
 import pytest
-from simple_module_cli.scaffold.case import to_kebab_case, to_pascal_case, to_snake_case
+from simple_module_cli.scaffold.case import (
+    to_kebab_case,
+    to_pascal_case,
+    to_snake_case,
+    to_title_case,
+)
 
 
 class TestToSnakeCase:
@@ -65,3 +70,17 @@ class TestToPascalCase:
     )
     def test_canonicalises(self, raw, expected):
         assert to_pascal_case(raw) == expected
+
+
+class TestToTitleCase:
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("invoice-manager", "Invoice Manager"),
+            ("invoice_manager", "Invoice Manager"),
+            ("demo", "Demo"),
+            ("my_acme_app", "My Acme App"),
+        ],
+    )
+    def test_canonicalises(self, raw, expected):
+        assert to_title_case(raw) == expected

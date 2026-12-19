@@ -53,3 +53,11 @@ def test_cut_and_notes_accept_existing_heading_separators(
 def test_release_docs_match_generated_heading_format() -> None:
     docs = (REPO_ROOT / "docs/release.md").read_text(encoding="utf-8")
     assert "`## [X.Y.Z] — YYYY-MM-DD`" in docs
+
+
+def test_release_bump_skips_scripts_during_lockfile_only_install() -> None:
+    """Clean-checkout lockfile bumps must pass --ignore-scripts when root defines `prepare`."""
+    action = (REPO_ROOT / ".github/actions/bump-version/action.yml").read_text(encoding="utf-8")
+    assert "npm install --package-lock-only --ignore-scripts" in action
+    docs = (REPO_ROOT / "docs/release.md").read_text(encoding="utf-8")
+    assert "npm install --package-lock-only --ignore-scripts" in docs

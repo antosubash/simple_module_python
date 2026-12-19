@@ -1,7 +1,5 @@
 """SQLModel tables for the {{MODULE_NAME}} module."""
 
-from __future__ import annotations
-
 from simple_module_db.models.base import create_module_base
 from simple_module_db.models.mixins import AuditMixin
 from sqlmodel import Field

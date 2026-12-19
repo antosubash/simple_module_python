@@ -154,7 +154,7 @@ def test_export_app_works_on_scaffolded_host_main(tmp_path: Path, monkeypatch) -
     )
     assert res.exit_code == 0, res.output
     schema = json.loads(out.read_text())
-    assert schema["info"]["title"] == "demo"
+    assert schema["info"]["title"] == "Demo"
     assert schema["paths"]
 
 

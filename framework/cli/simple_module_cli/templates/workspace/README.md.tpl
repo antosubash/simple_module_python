@@ -6,13 +6,13 @@ A SimpleModule application, scaffolded by `smpy new`.
 
 ```
 {{HOST_NAME}}/
-├── host/              # FastAPI host application (workspace member)
+{{CLI_TREE_ENTRY}}├── host/              # FastAPI host application (workspace member)
 │   ├── main.py
 │   ├── client_app/    # Inertia.js + React + Vite frontend
 │   ├── alembic.ini
 │   └── migrations/
 └── modules/           # Your feature modules (each is a uv + npm workspace member)
-    └── hello/         # Sample module — copy and rename to add your own.
+    └── hello/         # Sample module — add more with `uv run smpy create-module`.
 ```
 
 ## Quick start
@@ -46,32 +46,35 @@ make docker-down   # stop it
 ```
 
 The container builds the frontend, applies migrations on start, and serves
-on http://localhost:8000 with `SM_ENVIRONMENT=production`. The compose
+on http://localhost:8000 with `SM_ENVIRONMENT=production`. Set
+`SM_PUBLIC_BASE_URL` to your public `https://` origin before deploying to a
+real domain (replacing the local `http://localhost:8000` default in `.env`).
+The compose
 services match the database you scaffolded with: SQLite apps run the app
 container alone (DB on a named volume), `--db postgres` apps also get a
 `postgres` service you can reuse as a local dev database
 (`docker compose up -d postgres`).
 
-The container and non-reloading Python entry point use two Uvicorn workers.
-Set `WEB_CONCURRENCY=1` in the process environment to run a single worker.
-For PostgreSQL, budget up to 60 web connections per replica at the default
+Non-reloading Python launches, Docker images and Compose default `WEB_CONCURRENCY` to one
+Uvicorn worker on SQLite (avoiding multi-process write contention) and two on
+PostgreSQL. Override `WEB_CONCURRENCY` in the process environment as needed.
+For PostgreSQL, budget up to 20 web connections per replica at the default
 pool settings. Development hot reload uses one worker.
 
 ## Adding a module
 
 ```bash
-# Workspace mode — drops a new module under modules/<name>/
+# Workspace mode — drops a new module under modules/<name>/, wires it into
+# host/pyproject.toml, and syncs Python + JS workspace dependencies
 uv run smpy create-module my-feature --dest modules/my-feature
 
-# Wire it into the host: adds the dependency and a `{ workspace = true }`
-# source to host/pyproject.toml (the path is relative to host/)
-uv run smpy add ../modules/my-feature --path host
+# Generate and apply the new module's migration
 uv run smpy migrations new my_feature -m "add my-feature" && make migrate
 ```
 
 ## How the workspace fits together
 
-- **uv workspace** (`pyproject.toml` here): members are `host` and every
+- **uv workspace** (`pyproject.toml` here): members are `host`{{CLI_WORKSPACE_MEMBER}}and every
   directory under `modules/*`. `make install` (`uv sync --all-packages`)
   installs them all in editable mode in one venv. The root depends on the
   host, so a plain `uv sync` here installs the app too; never run `uv sync`

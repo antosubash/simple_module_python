@@ -21,8 +21,22 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
+  - `DX-13`: `sync-js-deps` now checks whether `client_app` is actually a member of the nearest `package.json` `workspaces` list (including globs and `!` negations) before passing `--workspace`, and both `sync-js-deps` and `smpy module verify` pass `--workspaces=false` when running `npm install` in a non-member nested `client_app` (such as `.smpy/verify-host/client_app`).
+  - `DX-02`: add a `typecheck-js` target (`smpy host typecheck`) to workspace and flat scaffold `Makefile`s and run it from `make lint` whenever `node_modules/.bin/tsc` is installed.
+  - `DX-05` / `NEW-03` / `NEW-04`: migrate `host/client_app/vite.config.ts` and the scaffolded `vite.config.ts` from deprecated `rollupOptions.output.advancedChunks` to Vite 8 / Rolldown `rolldownOptions.output.codeSplitting`, enable `build.emptyOutDir: true`, and split `react-vendor`, `radix-vendor`, `vendor` (excluding `@simple-module-py/*`), and lower-priority `ui` chunks so the host production build emits zero deprecation/`emptyOutDir` warnings and stays under Vite's 500 kB chunk warning threshold.
+  - `DX-06`: set `app_name` in scaffolded `host/main.py` to the title-cased app display name (`invoice-manager` → `Invoice Manager`) and include `.python-version` (`3.12`) in workspace and flat scaffolds.
+  - `DX-04`: seed `SM_PUBLIC_BASE_URL=http://localhost:8000` in scaffolded `.env.example` / `.env` so local `make doctor` and account-email origin checks start clean without `SM035`.
+  - `DX-14` / `NEW-06`: default `WEB_CONCURRENCY` to `1` on SQLite apps (in `host/main.py`, scaffolded `main.py`, `docker-compose.yml`, and `docker/host.Dockerfile` for both workspace and flat SQLite scaffolds) while keeping `2` on PostgreSQL, and document the per-database default in scaffold READMEs.
+  - `DOC-02` / `NEW-10`: update scaffolded workspace `README.md` and `Landing.tsx` to reference `host/client_app/pages/Landing.tsx`, document `smpy create-module` directly, drop the redundant `smpy add` step, include `cli/` in the workspace `README.md` directory tree when scaffolded, and link authenticated users to `/dashboard/`.
+  - `NEW-07`: move `@simple-module-py/vite-plugin`'s build lifecycle hook from `prepare` to `prepack` (building the workspace plugin from the private root `package.json` `prepare` script, and passing `--ignore-scripts` during release lockfile-only version bumps), exclude `src/**/*.test.*` from `@simple-module-py/i18n`'s published tarball, and enforce both in `scripts/check_metadata.py`.
+  - `NEW-08`: strip caller `VIRTUAL_ENV` from `smpy module verify` child subprocess environments targeting `.smpy/verify-host`, and run Vite directly (`npm exec --no -- vite build`) in the final verify step so `simple_module_hosting typecheck` runs once instead of twice.
+
 ### Fixed
 
+- CLI / Scaffolding: remove `from __future__ import annotations` from the module `models.py.tpl` scaffold so SQLModel `Relationship` forward references configure cleanly (`DX-11`, #1466), and replace `session.get()` + un-flushed `session.delete()` in `service.py.tpl` with `select(...).where(...)` and `await self.db.flush()` so `SoftDeleteMixin` hides deleted rows immediately in the same session (`DX-12`, #1466).
 - Testing / CLI / Hosting / OpenAPI (#1466):
   - `DX-09`: `simple_module_test.db._schema._create_all_tables` now resolves cross-module SQL foreign keys on original mapped tables (cached via `resolve_foreign_keys_if_changed`) and creates all module tables in a single topologically sorted DDL pass while preserving each module base's metadata events, standalone sequences, `.ddl_if(...)` rules, and per-module table ownership so ORM flushes and `create_all` succeed without `NoReferencedTableError`; `_ensure_models_imported` shares `simple_module_db.schema._metadata.import_module_models` and re-raises inner `ModuleNotFoundError`s inside `<pkg>.models`.
   - `DX-08`: `smpy migrations new` now passes `--depends-on <dep>@head` when creating a new module branch root whose `ModuleMeta.depends_on` targets existing branch labels (matching both package and normalized metadata names), fails loudly if module discovery errors or dependency labels are ambiguous, and sets `SM_MIGRATION_TARGET_MODULE` during autogenerate so `simple_module_hosting.boot.migrations_env.run_migrations` scopes `include_object` to that module's tables when its `Base` defines tables.

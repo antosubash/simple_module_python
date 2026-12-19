@@ -172,7 +172,7 @@ uv run python scripts/bump_version.py 0.0.2 --dry-run
 
 # 3. Actually bump inside the disposable worktree
 uv run python scripts/bump_version.py 0.0.2
-npm install --package-lock-only
+npm install --package-lock-only --ignore-scripts
 
 # 4. Validate metadata + READMEs
 uv run python scripts/check_metadata.py
