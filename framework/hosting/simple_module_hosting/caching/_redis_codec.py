@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -90,6 +91,48 @@ def redis_unavailable_types() -> tuple[type[BaseException], ...]:
     return (RedisConnectionError, RedisTimeoutError, ConnectionError, TimeoutError, OSError)
 
 
+def decode_entry_at(raw: Any, now_ms: Any) -> StoredEntry | None:
+    if raw is None or raw is False:
+        return None
+    return decode_envelope(
+        raw, observed_at=ts_from_ms(now_ms, field="TIME"), observed_mono=time.monotonic()
+    )
+
+
+async def scan_delete(call: Any, pattern: str, count: int, on_batch: Any) -> int:
+    async def _op(r: Any) -> int:
+        deleted, cursor = 0, 0
+        while True:
+            cursor, batch = await r.scan(cursor=cursor, match=pattern, count=count)
+            if batch:
+                deleted += int(await on_batch(r, batch))
+            if int(cursor) == 0:
+                break
+        return deleted
+
+    return int(await call(_op))
+
+
+def decode_many_into(chunk: Sequence[str], res: Sequence[Any], out: dict[str, StoredEntry]) -> None:
+    observed_at = ts_from_ms(res[0], field="TIME")
+    observed_mono = time.monotonic()
+    for key, raw in zip(chunk, res[1], strict=True):
+        entry = decode_envelope(raw, observed_at=observed_at, observed_mono=observed_mono)
+        if entry is not None:
+            out[key] = entry
+
+
+def decode_increment_status(res: Sequence[Any]) -> int | None:
+    status = decode_text(res[0])
+    if status == "NIL":
+        return None
+    if status == "ERR_DECODE":
+        raise CacheDecodeError("Cached counter must be a JSON integer")
+    if status == "ERR_OVERFLOW":
+        raise OverflowError("Cache counter value exceeds exact 53-bit signed range")
+    return int(decode_text(res[1]))
+
+
 def build_allowed_args(
     watermarks: Sequence[int], epoch_order: Mapping[int, int]
 ) -> list[str | int]:
@@ -109,10 +152,14 @@ def build_allowed_args(
 
 __all__ = [
     "build_allowed_args",
+    "decode_entry_at",
     "decode_envelope",
+    "decode_increment_status",
+    "decode_many_into",
     "decode_text",
     "escape_glob",
     "ms",
     "redis_unavailable_types",
+    "scan_delete",
     "ts_from_ms",
 ]

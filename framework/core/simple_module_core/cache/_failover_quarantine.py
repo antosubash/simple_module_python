@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from simple_module_core.cache._keys import scope_prefix_of
 from simple_module_core.cache._types import StoredEntry
@@ -34,15 +35,14 @@ def stamp_pair_order(
         return (b, b, True)
     if b is None:
         return (a, a, True)
-    cross = not _same_epoch(store, a, b)
     a_ge_b = _cmp_ge(store, a, b)
     b_ge_a = _cmp_ge(store, b, a)
     if a_ge_b and b_ge_a:
-        return (a, a, cross)
+        return (a, a, False)
     if a_ge_b:
-        return (b, a, cross)
+        return (b, a, False)
     if b_ge_a:
-        return (a, b, cross)
+        return (a, b, False)
     return (None, None, True)
 
 
@@ -86,15 +86,23 @@ def merge_flush_spec(prev: FlushSpec | None, new: FlushSpec, store: object = Non
     d2, q2, r2 = new
     if q1 is None and q2 is None:
         hi, inc = max_opt(d1, d2, store)
-        return (hi, None, r1 or r2 or inc or d1 is None or d2 is None)
+        q = None if _same_epoch(store, d1, d2) else hi
+        return (hi, q, r1 or r2 or inc or d1 is None or d2 is None)
     if q2 is None:
-        if d2 is not None and (q1 is None or _cmp_ge(store, d2, q1)):
-            return (d2, None, r1 or r2)
+        if d2 is not None and (
+            q1 is None or (_same_epoch(store, d2, q1) and _cmp_ge(store, d2, q1))
+        ):
+            q = None if _same_epoch(store, d1, d2) else d2
+            return (d2, q, r1 or r2)
         hi, inc = max_opt(d1, d2, store)
-        return (hi, q1, r1 or r2 or inc or d2 is None)
+        new_q, inc_q = max_opt(q1, d2, store)
+        return (hi, new_q, r1 or r2 or inc or inc_q or d2 is None)
     if q1 is None:
         hi, inc = max_opt(d1, d2, store)
-        return (hi, q2, r1 or r2 or inc)
+        if _same_epoch(store, d1, q2):
+            return (hi, q2, r1 or r2 or inc)
+        new_q, inc_q = max_opt(q2, d1, store)
+        return (hi, new_q, r1 or r2 or inc or inc_q)
     d, inc_d = min_opt(d1, d2, store)
     q, inc_q = max_opt(q1, q2, store)
     return (d, q, r1 or r2 or inc_d or inc_q)
@@ -226,15 +234,51 @@ class QuarantineState:
                 await forget_stale(key, strict)
 
 
+def merge_flush_locked(
+    pending_flushes: list[str | None],
+    flush_cutoffs: dict[str | None, FlushSpec],
+    prefix: str | None,
+    spec: FlushSpec,
+    store: object = None,
+) -> None:
+    if prefix not in pending_flushes:
+        pending_flushes.append(prefix)
+    flush_cutoffs[prefix] = merge_flush_spec(flush_cutoffs.get(prefix), spec, store)
+
+
+def restore_forked_replays(
+    pending_flushes: list[list[str | None]],
+    flush_cutoffs: list[dict[str | None, FlushSpec]],
+    pending_forgets: list[dict[str, KeySpec]],
+    active_replays: list[Any],
+    in_flight_items: list[InFlightReplay | None],
+    stores: Sequence[object] = (),
+) -> None:
+    """Clear inherited parent replay ownership in a forked child and restore its work."""
+    for idx, snapshot in enumerate(in_flight_items):
+        active_replays[idx] = None
+        if snapshot is None:
+            continue
+        flushes, keys = snapshot
+        in_flight_items[idx] = None
+        store = stores[idx] if idx < len(stores) else None
+        for pfx, spec in flushes:
+            merge_flush_locked(pending_flushes[idx], flush_cutoffs[idx], pfx, spec, store)
+        for k, kspec in keys:
+            pending_forgets[idx][k] = merge_key_spec(pending_forgets[idx].get(k), kspec, store)
+
+
 __all__ = [
     "FlushSpec",
     "InFlightReplay",
     "KeySpec",
     "QuarantineState",
     "max_opt",
+    "merge_flush_locked",
     "merge_flush_spec",
     "merge_key_spec",
     "min_opt",
+    "restore_forked_replays",
     "same_epoch_opt",
     "stamp_pair_order",
 ]

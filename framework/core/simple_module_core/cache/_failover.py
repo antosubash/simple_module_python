@@ -65,7 +65,7 @@ class FailoverCacheStore:
     def _reset_forked(self) -> None:
         self._pid = os.getpid()
         self._state_lock = threading.Lock()
-        _replay.restore_forked_replays(
+        _q.restore_forked_replays(
             self._pending_flushes,
             self._flush_cutoffs,
             self._pending_forgets,
