@@ -231,3 +231,12 @@ async def test_concurrent_clear_during_single_and_batch_reads_blocks_stale_entri
     prim.many_entries = seeded_many  # type: ignore[method-assign]
     prim.refresh_epoch_for_stamp = refresh_clears_b  # type: ignore[attr-defined]
     assert await fo.many_entries(["p:a", "p:b"]) == {}
+
+
+def test_fork_while_thread_holds_adapter_cache_lock() -> None:
+    from simple_module_core.cache._codec import _ADAPTER_CACHE, decode_value
+
+    def _child() -> None:
+        assert decode_value("42", as_type=int) == 42
+
+    _run_fork_with_held_lock(_ADAPTER_CACHE._lock, _child)

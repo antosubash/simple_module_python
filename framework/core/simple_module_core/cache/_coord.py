@@ -8,7 +8,7 @@ import os
 import threading
 import weakref
 from collections import deque
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -218,7 +218,7 @@ class RepoRuntime:
     task_tracker: Any = None
     memo_ns: object = field(default=None)
     memo_targets: tuple[object, ...] = field(default=())
-    coord_fn: Any = None
+    coord_fn: Callable[[], tuple[SingleFlight, set[str]]] | None = None
     _coord: LoopCoordination = field(default_factory=LoopCoordination)
     _local_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
 

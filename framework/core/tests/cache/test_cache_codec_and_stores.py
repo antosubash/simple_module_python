@@ -127,12 +127,11 @@ async def test_discard_store_misses_and_noops() -> None:
 
 
 async def test_union_type_order_preserved_in_codec_and_memo() -> None:
-    import os
     import typing
     from typing import Annotated
 
     from pydantic import Field
-    from simple_module_core.cache._codec import _ADAPTER_CACHE, decode_value
+    from simple_module_core.cache._codec import decode_value
     from simple_module_core.cache.manager import CacheManager
     from simple_module_core.runtime.memo import request_memo_scope
 
@@ -160,31 +159,3 @@ async def test_union_type_order_preserved_in_codec_and_memo() -> None:
         assert await memo.get("tup", as_type=untyped_tuple) == (1,)
         with pytest.raises(CacheDecodeError):
             await memo.get("tup", as_type=tuple[()])
-
-    if hasattr(os, "register_at_fork"):
-        import signal
-        import time
-
-        _ADAPTER_CACHE._lock.acquire()
-        try:
-            pid = os.fork()
-            if pid == 0:
-                try:
-                    assert decode_value("42", as_type=int) == 42
-                    os._exit(0)
-                except BaseException:
-                    os._exit(1)
-            deadline = time.monotonic() + 5.0
-            status = 0
-            waited = 0
-            while time.monotonic() < deadline:
-                waited, status = os.waitpid(pid, os.WNOHANG)
-                if waited == pid:
-                    break
-            if waited != pid:
-                os.kill(pid, signal.SIGKILL)
-                os.waitpid(pid, 0)
-                pytest.fail("Child deadlocked on inherited _ADAPTER_CACHE._lock")
-            assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
-        finally:
-            _ADAPTER_CACHE._lock.release()
