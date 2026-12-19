@@ -114,6 +114,22 @@ def check_npm_package(package_json: Path) -> list[str]:
             f"{rel}: publishConfig.access must be 'public' (scoped packages default to restricted)"
         )
 
+    scripts = data.get("scripts") or {}
+    errors.extend(
+        f"{rel}: published package must not declare install script '{hook}'"
+        for hook in ("preinstall", "install", "postinstall", "prepare")
+        if hook in scripts
+    )
+    files = data.get("files") or []
+    src_dir = package_json.parent / "src"
+    if (
+        "src" in files
+        and "!src/**/*.test.*" not in files
+        and src_dir.is_dir()
+        and any(src_dir.rglob("*.test.*"))
+    ):
+        errors.append(f"{rel}: files includes 'src' with test files; add '!src/**/*.test.*'")
+
     return errors
 
 
@@ -133,17 +149,14 @@ def discover_python_packages(root: Path) -> list[Path]:
 
 
 def discover_npm_packages(root: Path) -> list[Path]:
-    found: list[Path] = []
     packages_dir = root / "packages"
     if not packages_dir.is_dir():
-        return found
-    for child in sorted(packages_dir.iterdir()):
-        if not child.is_dir():
-            continue
-        pkg = child / "package.json"
-        if pkg.exists():
-            found.append(pkg)
-    return found
+        return []
+    return [
+        child / "package.json"
+        for child in sorted(packages_dir.iterdir())
+        if child.is_dir() and (child / "package.json").exists()
+    ]
 
 
 def parse_publish_matrix(workflow: Path) -> list[str]:

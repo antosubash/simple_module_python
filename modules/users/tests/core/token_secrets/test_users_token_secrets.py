@@ -44,6 +44,21 @@ def test_module_registration_uses_resolved_root_before_services_exist():
     )
 
 
+def test_build_test_app_reverse_order_populates_users_token_secrets():
+    from auth.module import AuthModule
+    from simple_module_test import build_test_app
+    from users.module import UsersModule
+
+    app = build_test_app(UsersModule, AuthModule)
+    assert isinstance(app.state.module, UsersModule)
+    assert app.state.users.token_secrets.reset_password_token_secret == (
+        resolve_token_secrets("test-secret-key").reset_password_token_secret
+    )
+    assert app.state.users.token_secrets.verification_token_secret == (
+        resolve_token_secrets("test-secret-key").verification_token_secret
+    )
+
+
 def test_existing_manager_uses_current_services_root():
     from types import SimpleNamespace
 

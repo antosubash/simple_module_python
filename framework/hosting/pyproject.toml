@@ -31,6 +31,9 @@ dependencies = [
     "jinja2>=3.1,<4",
     # HostSettings uses NoDecode (added in pydantic-settings 2.7.0).
     "pydantic-settings>=2.7,<3",
+    # i18n_routes uses FastAPI Form(...), which raises at import time without
+    # python-multipart; FastAPI/Starlette treat it as an optional extra.
+    "python-multipart>=0.0.18,<0.1",
     "simple_module_core==0.0.54",
     "simple_module_db==0.0.54",
     "simple_module_inertia==0.0.54",

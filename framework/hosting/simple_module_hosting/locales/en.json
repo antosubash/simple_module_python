@@ -6,7 +6,11 @@
       "heading": "Connections",
       "description": "Checking the services this install depends on.",
       "retest": "Test again",
-      "testing": "Testing…"
+      "testing": "Testing…",
+      "names": {
+        "database": "Database",
+        "redis": "Redis"
+      }
     },
     "migrations": {
       "apply": "Apply migrations",

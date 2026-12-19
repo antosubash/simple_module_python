@@ -32,7 +32,7 @@ export function LoginCopyField({
       <span className="text-[12.5px] font-medium text-muted-foreground">
         {t(keys.branding.manage.login_copy_label)}
       </span>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-3">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="login_heading" className="text-[12px] text-muted-foreground">
             {t(keys.branding.manage.login_heading_label)}

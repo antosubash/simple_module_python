@@ -15,6 +15,7 @@ __all__ = [
     "to_pascal_case",
     "to_singular",
     "to_snake_case",
+    "to_title_case",
     "validate_scaffold_name",
 ]
 
@@ -59,6 +60,12 @@ def to_pascal_case(name: str) -> str:
     """'my-feature' / 'my_feature' -> 'MyFeature' (the display name in Meta)."""
     snake = to_snake_case(name)
     return "".join(part.capitalize() for part in snake.split("_") if part)
+
+
+def to_title_case(name: str) -> str:
+    """'invoice-manager' / 'invoice_manager' -> 'Invoice Manager' (UI/API display name)."""
+    snake = to_snake_case(name)
+    return " ".join(part.capitalize() for part in snake.split("_") if part)
 
 
 _UNCOUNTABLE = frozenset({"news", "status", "series", "species", "data"})

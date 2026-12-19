@@ -44,7 +44,7 @@ def project(tmp_path, monkeypatch, request):
     monkeypatch.setattr(gen_cmd, "_settings_and_modules", lambda: (Settings(), modules))
     calls = []
 
-    def sync(client_app, deps):
+    def sync(client_app, deps, *, install_context=None):
         calls.append("deps")
         dep = (root if workspace else client) / "node_modules/widget-dep"
         dep.mkdir(parents=True, exist_ok=True)
@@ -55,6 +55,12 @@ def project(tmp_path, monkeypatch, request):
         return SimpleNamespace(openapi=lambda: {"paths": {}})
 
     monkeypatch.setattr(gen_cmd, "_sync_deps", sync)
+    monkeypatch.setattr(
+        "simple_module_hosting.frontend._npm_workspaces.resolve_npm_install_context",
+        lambda client_app, *, repo_root=None, has_workspaces=None, npm=None: (
+            (root, ["--workspace", "host/client_app"]) if workspace else (client_app, [])
+        ),
+    )
     monkeypatch.setattr("simple_module_cli.commands.openapi_cmd._build_app", build)
     monkeypatch.setattr(
         "simple_module_cli.tooling.openapi_types.tool_command", lambda _: (["tool"], None)
@@ -110,7 +116,9 @@ def test_stale_output_is_repaired_and_failed_stage_is_retried(project, monkeypat
     dep = next(root.glob("**/node_modules/widget-dep/package.json"))
     dep.unlink()
     with monkeypatch.context() as patch:
-        patch.setattr(gen_cmd, "_sync_deps", lambda *_: (_ for _ in ()).throw(RuntimeError("npm")))
+        patch.setattr(
+            gen_cmd, "_sync_deps", lambda *_, **__: (_ for _ in ()).throw(RuntimeError("npm"))
+        )
         with pytest.raises(RuntimeError, match="npm"):
             gen_cmd.run_generation(root)
     assert gen_cmd.run_generation(root) == ["deps"]
@@ -140,6 +148,14 @@ def test_allowlist_keeps_installed_catalogs_and_dependency_graph(project, monkey
     # Exercise the installer too, faking only the npm subprocess.
     monkeypatch.setattr(gen_cmd, "_sync_deps", original_sync_deps)
     monkeypatch.setattr(host_cli.shutil, "which", lambda _: "npm")
+    monkeypatch.setattr(
+        "simple_module_hosting.frontend._npm_workspaces.resolve_npm_install_context",
+        lambda _client, *, repo_root=None, has_workspaces=None, npm=None: (
+            (root.resolve(), ["--workspace", "host/client_app"])
+            if (root / "package.json").read_text().find("workspaces") != -1
+            else (client.resolve(), [])
+        ),
+    )
     commands = []
     monkeypatch.setattr(
         host_cli.subprocess,

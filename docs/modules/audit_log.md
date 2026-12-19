@@ -104,6 +104,21 @@ An update whose changed columns are *all* excluded writes no audit row at all, s
 
 Primary-key columns are excluded on create; ORM updates include their old and new values, and `entity_id` resolves to the new key after flush (#811). The bookkeeping fields injected by `AuditMixin` (`created_at`, `updated_at`, `created_by`, `updated_by`) and `SoftDeleteMixin` (`is_deleted`, `deleted_at`, `deleted_by`) are excluded from diffs automatically.
 
+### Session-level suppression for seeds and backfills
+
+For boot-time seeds or idempotent backfills on an otherwise-audited model (such as seeding built-in `Role` or `RolePermission` rows), use `suppress_audit(session)` (and `is_audit_suppressed(session)` to inspect state) from `simple_module_db`:
+
+```python
+from simple_module_db import suppress_audit
+
+await session.flush()  # Flush prior operator writes so they remain audited.
+with suppress_audit(session):
+    session.add(seeded_row)
+    await session.flush()  # Flush seeded rows before exiting suppression.
+```
+
+`suppress_audit` is ref-counted on `session.info`, so nested blocks stay suppressed until the outermost `with` block exits. Suppression applies to the whole session at flush or execute time: flush unrelated pending work before entering and flush seeded ORM rows before exiting. Statement DML targeting an audited model still raises `UnauditedWriteError` when `refuse_unaudited_dml` is enabled (updates touching only excluded columns remain allowed).
+
 ## Routes
 
 ### API
@@ -163,7 +178,7 @@ remains a platform screen; `target_user_id` grants no additional access.
 |---|---|---|
 | `GET /admin/audit-log/` | `AuditLog/Browse` | `audit_log.view` |
 
-The browse route takes the same filter set as the API. It additionally returns the list of distinct `entity_type` values seen so far, to populate the filter dropdown. Pagination params are sanitised rather than validated — a bad `page` / `page_size` falls back to the default instead of erroring.
+The browse route takes the same filter set as the API, except in single-tenant mode (`TenancyMode.SINGLE`), where it omits the *Tenant* filter dropdown and table column and ignores any `tenant_id` query parameter (direct JSON and CSV endpoints continue accepting `tenant_id`). It additionally returns the list of distinct `entity_type` values seen so far, to populate the filter dropdown. Pagination params are sanitised rather than validated — non-integer `page` / `page_size` values fall back to the defaults (`1` / `50`) instead of erroring, `page_size` is clamped to `1..200`, and `page` is clamped to `1..1,000,000` and then to the last available page.
 
 ## Public contracts
 
@@ -197,10 +212,12 @@ The table itself carries `__audit_exclude__ = True` so audit writes never re-ent
 ## Multi-tenancy
 
 Each entry records the tenant bound when its write flushed (#372). The table is
-deliberately **not** `MultiTenantMixin`: the audit log is a platform screen over
-every tenant's entries, filtered by a *Tenant* control whose *Platform* choice
-selects the entries with no tenant (writes made with nothing bound, or inside
-`all_tenants()`).
+deliberately **not** `MultiTenantMixin`: in multi-tenant mode, the audit log is a
+platform screen over every tenant's entries, filtered by a *Tenant* control
+whose *Platform* choice selects the entries with no tenant (writes made with
+nothing bound, or inside `all_tenants()`). In single-tenant mode, the browse UI
+hides the *Tenant* filter and column and clears `tenant_id` from applied page
+filters.
 
 The CSV export carries the tenant after `changes`, followed by `auth_kind` (the
 credential that made the change: `session`, `bearer`, `pat` or `service`) and

@@ -18,7 +18,7 @@ Users reset and verification keys are derived from it; no secret env variable is
 
 | Variable | Default | Notes |
 |---|---|---|
-| `WEB_CONCURRENCY` | `2` | Uvicorn workers in shipped app images and non-reloading Python entry points. Set in the process environment. [Size the database pool per worker](/reference/deployment#sizing-the-web-process). |
+| `WEB_CONCURRENCY` | `2` (`1` on SQLite) | Uvicorn workers in the repository `./Dockerfile` and `docker-compose.yml` (`2`), and in newly scaffolded Docker images, Compose setups, and non-reloading Python entry points (`1` on SQLite, `2` on PostgreSQL). Set in the process environment. [Size the database pool per worker](/reference/deployment#sizing-the-web-process). |
 | `SM_DATABASE_URL` | `sqlite+aiosqlite:///./app.db` | Async database URL. For PostgreSQL, use `postgresql+asyncpg://user:pw@host:5432/db`. Relative SQLite paths resolve against the project root. |
 | `SM_REDIS_URL` | unset | Enables shared Redis rate limits and leases and seeds both the Celery broker and result backend. Without it the host uses in-process rate limits and database-backed leases. |
 | `SM_IN_PROCESS_SCHEDULER` | `false` | Enables the opt-in in-process periodic scheduler inside the web lifespan. Refused in production when leases use `InProcessLeaseBackend`. See [Schedules](/framework/schedules). |
@@ -29,6 +29,7 @@ Users reset and verification keys are derived from it; no secret env variable is
 | `SM_PREVIOUS_SECRET_KEYS` | `()` | Optional retired signing secrets (JSON array or comma-separated) accepted for verification only during key rotation (for example, signed URLs). Minting always uses `SM_SECRET_KEY`. Production rejects `change-me-in-production`. |
 | `SM_MODULES_ENABLED` | unset | JSON array of metadata names or explicit `ep:<entry_point_name>` selectors. Unset loads all installed modules. An empty array loads none. |
 | `SM_PROJECT_ROOT` | discovered | Overrides project-root discovery for `.env` and relative SQLite paths. Otherwise discovery walks up from the working directory and stops at repository or home-directory boundaries. |
+| `SM_MIGRATION_TARGET_MODULE` | unset | Module branch/package name set by `smpy migrations new` so `run_migrations` scopes Alembic autogenerate `include_object` to that module's tables when it owns tables. |
 
 The repository's Docker entrypoint generates and exports a process-local
 signing key when absent. This bypasses the framework's DB-backed key, so set a

@@ -70,7 +70,7 @@ class BrandingOut(SQLModel):
     banner_severity: str = ""
     #: Empty means the framework's own `© {year} · MIT` caption is shown.
     footer_text: str = ""
-    #: Empty means the framework's own links are shown.
+    #: Empty means no footer navigation links are shown.
     footer_links: list[FooterLink] = Field(default_factory=list)
     #: Empty means the login page uses its default i18n heading.
     login_heading: str = ""
@@ -88,7 +88,7 @@ class BrandingUpdate(SQLModel):
     banner_severity: str | None = Field(default=None)
     #: Send ``""`` to fall back to the framework's own caption.
     footer_text: str | None = Field(default=None, max_length=MAX_FOOTER_TEXT_LEN)
-    #: Send ``[]`` to fall back to the framework's own links.
+    #: Send ``[]`` to clear footer navigation links.
     footer_links: list[FooterLink] | None = Field(default=None)
     #: Send ``""`` to fall back to the login page's default heading.
     login_heading: str | None = Field(default=None, max_length=MAX_LOGIN_HEADING_LEN)

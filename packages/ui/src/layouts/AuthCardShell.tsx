@@ -105,7 +105,7 @@ export function AuthCardShell({
             </div>
           </div>
         </main>
-        <Toaster richColors position="top-right" />
+        <Toaster richColors position="bottom-right" />
       </>
     );
   }
@@ -152,7 +152,7 @@ export function AuthCardShell({
           </div>
         </div>
       </main>
-      <Toaster richColors position="top-right" />
+      <Toaster richColors position="bottom-right" />
     </>
   );
 }

@@ -57,7 +57,7 @@ app-local defaults for the API title and branding (titles and account emails);
 environment and stored overrides retain priority. Resetting an override restores
 the code default. See `docs/framework/settings.md` for the precedence rules.
 
-`build_module_metadata()` walks the `simple_module` entry-point group, imports each module's `models` submodule (a missing `models` module is skipped; a missing dependency inside it raises), and merges every module's per-module `MetaData` into one unified `MetaData`. `make_include_object(metadata)` allowlists only tables owned by installed modules — any host-owned tables (and `alembic_version`) outside the module system are preserved untouched. So one autogenerate call covers every installed module in a single pass; editable installs and wheels behave identically.
+`build_module_metadata()` walks the `simple_module` entry-point group, imports each module's `models` submodule (a missing `models` module is skipped; a missing dependency inside it raises), and merges every module's per-module `MetaData` into one unified `MetaData`. `make_include_object(metadata)` allowlists only tables owned by installed modules — any host-owned tables (and `alembic_version`) outside the module system are preserved untouched. Unscoped Alembic autogenerate commands cover every installed module in a single pass, while `smpy migrations new` sets `SM_MIGRATION_TARGET_MODULE` to scope `include_object` to the target module's tables when it owns any; editable installs and wheels behave identically.
 
 Two extras matter for correctness: `render_item` collapses SQLModel's `AutoString` to `sa.String` and renders `StrEnum` columns with the runtime type's labels so the generated file imports cleanly, and `make_process_revision_directives` re-emits expression-based (functional) indexes — e.g. `lower(email)` — that autogenerate silently drops under SQLite.
 
@@ -83,10 +83,13 @@ make migrate
 ### Branch labels — set on the FIRST revision per module
 
 `uv run smpy migrations new <module> -m "..."` selects `<module>@head` when the
-label exists, or creates a first root with `--head base --branch-label <module>`.
-It resolves flat and workspace configs and runs from the app root. Review the
-revision before `make migrate`: autogenerate sees every installed module. If you
-use Alembic directly, set the first revision's label yourself:
+label exists, or creates a first root with `--head base --branch-label <module>`
+(adding `--depends-on <dep>@head` for existing `depends_on` branches).
+It resolves flat and workspace configs and runs from the app root. When the
+target module owns tables, autogenerate scopes `include_object` to those tables;
+targets that own no tables fall back to comparing all installed metadata. Review
+the revision before `make migrate`. If you use Alembic directly, set the first
+revision's label yourself:
 
 ```python
 # host/migrations/versions/70786227af4c_add_audit_log_tables.py
@@ -115,7 +118,7 @@ make migration LABEL=orders msg="orders: add total column"
 make migrate
 ```
 
-No branch label on subsequent revisions. The diff covers every installed module — review the generated file to confirm only the intended module's tables changed.
+No branch label on subsequent revisions. Scaffolded hosts delegate `make migration LABEL=orders` to `smpy migrations new` (which scopes autogenerate to `orders` when it owns tables), while raw unscoped `alembic revision --autogenerate` diffs every installed module — always review the generated file to confirm only the intended module's tables changed.
 
 For a data upgrade, register its ID in the `simple_module.data_upgrades`
 entry-point group. The target is a no-argument callable returning a

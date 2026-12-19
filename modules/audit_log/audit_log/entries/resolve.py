@@ -201,6 +201,11 @@ def actor_link(registry: AuditLinkRegistry, directory: UserDirectory, user_id: s
     return link.url_for(user_id) if link else None
 
 
+def _has_composite_pk(model: type | None) -> bool:
+    table = getattr(model, "__table__", None)
+    return table is not None and len(table.primary_key.columns) > 1
+
+
 def entity_link(
     registry: AuditLinkRegistry,
     entity_type: str,
@@ -208,7 +213,7 @@ def entity_link(
     translate: Callable[[str], str] | None = None,
     display: str | None = None,
 ) -> dict[str, Any]:
-    """Return ``{"url", "label", "display", "table_name"}`` for one reference.
+    """Return ``{"url", "label", "display", "table_name", "composite_pk"}`` for one reference.
 
     ``url`` is ``None`` when no module claims this table — the row still
     renders, just without a link, which is the correct outcome for tables that
@@ -234,6 +239,7 @@ def entity_link(
             "label": entity_type,
             "display": shown,
             "table_name": table_name_for(entity_type),
+            "composite_pk": False,
         }
     label = link.label or entity_type
     if link.label_key and translate is not None:
@@ -245,4 +251,5 @@ def entity_link(
         "label": label,
         "display": shown,
         "table_name": link.table_name or table_name_for(entity_type),
+        "composite_pk": _has_composite_pk(link.model),
     }

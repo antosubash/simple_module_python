@@ -23,8 +23,9 @@ from __future__ import annotations
 
 import logging
 import uuid
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse, StreamingResponse
 from file_storage.files.service import (
     FileStorageService,
@@ -164,7 +165,21 @@ async def _serve(
     )
 
 
-@router.get(constants.PATH_LOGO, response_model=None)
+_IMAGE_ASSET_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_200_OK: {
+        "description": "Branding image asset",
+        "content": {"image/*": {"schema": {"type": "string", "format": "binary"}}},
+    },
+    status.HTTP_302_FOUND: {"description": "Redirect to presigned branding image URL"},
+}
+
+
+@router.get(
+    constants.PATH_LOGO,
+    response_class=Response,
+    response_model=None,
+    responses=_IMAGE_ASSET_RESPONSES,
+)
 async def serve_logo(
     request: Request,
     storage: FileStorageService = Depends(get_file_storage_service),
@@ -172,7 +187,12 @@ async def serve_logo(
     return await _serve(request, storage, "logo_file_id")
 
 
-@router.get(constants.PATH_LOGO_DARK, response_model=None)
+@router.get(
+    constants.PATH_LOGO_DARK,
+    response_class=Response,
+    response_model=None,
+    responses=_IMAGE_ASSET_RESPONSES,
+)
 async def serve_logo_dark(
     request: Request,
     storage: FileStorageService = Depends(get_file_storage_service),
@@ -180,7 +200,12 @@ async def serve_logo_dark(
     return await _serve(request, storage, "logo_dark_file_id")
 
 
-@router.get(constants.PATH_FAVICON, response_model=None)
+@router.get(
+    constants.PATH_FAVICON,
+    response_class=Response,
+    response_model=None,
+    responses=_IMAGE_ASSET_RESPONSES,
+)
 async def serve_favicon(
     request: Request,
     storage: FileStorageService = Depends(get_file_storage_service),

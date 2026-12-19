@@ -1,0 +1,36 @@
+"""Integration tests for ``host/main.py`` worker configuration (DX-14)."""
+
+from __future__ import annotations
+
+import os
+import runpy
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+_HOST_MAIN = Path(__file__).resolve().parents[1] / "main.py"
+
+
+@pytest.mark.parametrize(
+    ("development", "dialect", "expected"),
+    [
+        (False, "sqlite", "1"),
+        (False, "postgresql", "2"),
+        (True, "sqlite", None),
+    ],
+)
+def test_host_main_workers_default_by_database(
+    development: bool, dialect: str, expected: str | None
+) -> None:
+    with (
+        patch.dict(os.environ),
+        patch("simple_module_hosting.boot.host.build_host_app") as build,
+        patch("uvicorn.run") as run,
+    ):
+        os.environ.pop("WEB_CONCURRENCY", None)
+        build.return_value.state.sm.settings.is_development = development
+        build.return_value.state.sm.db.engine.dialect.name = dialect
+        runpy.run_path(str(_HOST_MAIN), run_name="__main__")
+        assert run.call_args.kwargs["reload"] is development
+        assert os.getenv("WEB_CONCURRENCY") == expected

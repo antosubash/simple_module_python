@@ -1329,6 +1329,10 @@ export const keys = {
       connections: {
         description: 'hosting.setup.connections.description',
         heading: 'hosting.setup.connections.heading',
+        names: {
+          database: 'hosting.setup.connections.names.database',
+          redis: 'hosting.setup.connections.names.redis',
+        },
         retest: 'hosting.setup.connections.retest',
         testing: 'hosting.setup.connections.testing',
       },
@@ -2269,6 +2273,7 @@ export const keys = {
       roles_not_held: 'users.admin_errors.roles_not_held',
     },
     audit: {
+      role: 'users.audit.role',
       user: 'users.audit.user',
     },
     common: {

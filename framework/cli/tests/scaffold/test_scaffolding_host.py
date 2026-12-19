@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import runpy
 import tomllib
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -38,6 +39,7 @@ class TestCreateHost:
             "migrations/versions/.gitkeep",
             ".env.example",
             ".gitignore",
+            ".python-version",
             "README.md",
             "Makefile",
             "client_app/package.json",
@@ -54,10 +56,14 @@ class TestCreateHost:
             assert (dest / relpath).exists(), f"missing: {relpath}"
 
     @pytest.mark.parametrize(
-        ("development", "override", "expected"),
-        [(False, None, "2"), (False, "1", "1"), (True, None, None)],
+        ("development", "dialect", "expected"),
+        [
+            (False, "sqlite", "1"),
+            (False, "postgresql", "2"),
+            (True, "sqlite", None),
+        ],
     )
-    def test_direct_host_workers(self, tmp_path, development, override, expected):
+    def test_direct_host_workers(self, tmp_path, development, dialect, expected):
         from simple_module_cli.scaffold.scaffolding import create_host
 
         dest = tmp_path / "demo"
@@ -68,12 +74,19 @@ class TestCreateHost:
             patch("uvicorn.run") as run,
         ):
             os.environ.pop("WEB_CONCURRENCY", None)
-            if override is not None:
-                os.environ["WEB_CONCURRENCY"] = override
             build.return_value.state.sm.settings.is_development = development
+            build.return_value.state.sm.db.engine.dialect.name = dialect
             runpy.run_path(str(dest / "main.py"), run_name="__main__")
             assert run.call_args.kwargs["reload"] is development
             assert os.getenv("WEB_CONCURRENCY") == expected
+
+    async def test_title_cases_app_name_in_main_py(self, tmp_path):
+        from simple_module_cli.scaffold.scaffolding import create_host
+
+        dest = tmp_path / "demo"
+        create_host(dest, name="invoice-manager", modules=[])
+        main_py = (dest / "main.py").read_text(encoding="utf-8")
+        assert 'app_name="Invoice Manager"' in main_py
 
     async def test_pages_ts_excludes_colocated_test_files(self, tmp_path):
         """Guards template drift from host/client_app/pages.ts: without these
@@ -221,3 +234,53 @@ class TestCreateHost:
         assert "simple_module_dashboard" in (tmp_path / "out" / "pyproject.toml").read_text(
             encoding="utf-8"
         )
+
+
+@pytest.mark.parametrize("flat", [False, True], ids=["workspace", "flat"])
+def test_landing_page_next_steps_match_the_first_module_guide(tmp_path: Path, flat: bool) -> None:
+    """GH #898 / DOC-02: `/setup` creates the first admin, workspace `create-module`
+    wires itself into the host while flat apps still need `smpy add`, and
+    "Read the docs" goes to the docs site."""
+    from simple_module_cli.scaffold.app_project import create_app_project
+
+    target = tmp_path / "demo"
+    host_dir, _ = create_app_project(
+        target, name="demo", db="sqlite", tenancy=False, selected=[], flat=flat
+    )
+    text = (host_dir / "client_app" / "pages" / "Landing.tsx").read_text(encoding="utf-8")
+    assert "create-admin" not in text
+    assert "smpy create-module orders --dest modules/orders" in text
+    if flat:
+        assert "host/client_app/pages/Landing.tsx" not in text
+        assert "client_app/pages/Landing.tsx" in text
+        assert "uv run smpy add ./modules/orders" in text
+    else:
+        assert "host/client_app/pages/Landing.tsx" in text
+        assert "smpy add" not in text
+    assert "make migrate" in text
+    assert "https://docs.py.simplemodule.dev/" in text
+    assert "'/dashboard/'" in text
+    assert "'/dashboard'" not in text
+
+
+@pytest.mark.parametrize("include_cli", [True, False], ids=["with-cli", "no-cli"])
+def test_workspace_readme_tree_tracks_cli_package(tmp_path: Path, include_cli: bool) -> None:
+    from simple_module_cli.scaffold.app_project import create_app_project
+
+    target = tmp_path / "demo"
+    create_app_project(
+        target,
+        name="demo",
+        db="sqlite",
+        tenancy=False,
+        selected=[],
+        include_cli=include_cli,
+    )
+    readme = (target / "README.md").read_text(encoding="utf-8")
+    assert "{{CLI_TREE_ENTRY}}" not in readme
+    assert "{{CLI_WORKSPACE_MEMBER}}" not in readme
+    assert ("├── cli/" in readme) is include_cli
+    expected_members = (
+        "members are `host`, `cli`, and every" if include_cli else "members are `host` and every"
+    )
+    assert expected_members in readme

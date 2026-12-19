@@ -28,9 +28,10 @@ type Props = {
   /** Names of the health checks this module registered, if any. */
   checks?: string[];
   onDirtyChange?: (dirty: boolean) => void;
+  headingRef?: React.RefObject<HTMLHeadingElement | null>;
 };
 
-export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
+export function ModuleForm({ module: m, checks = [], onDirtyChange, headingRef }: Props) {
   const { t } = useT();
   const registry = useExtensions();
   const text = useSettingsText(m.package);
@@ -51,7 +52,8 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
   // Bumped after each successful save so secret editors remount masked.
   const [savedGeneration, setSavedGeneration] = useState(0);
   const fieldsRef = useRef<HTMLDivElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const ownHeading = useRef<HTMLHeadingElement>(null);
+  const heading = headingRef ?? ownHeading;
   const focusFirstError = useRef(false);
 
   useEffect(() => {
@@ -121,8 +123,7 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
     setSaved(false);
     setErrors({});
     setFormErrors([]);
-    const changed: Record<string, unknown> = {};
-    for (const name of modifiedFields) changed[name] = values[name];
+    const changed = Object.fromEntries([...modifiedFields].map((name) => [name, values[name]]));
     const result = await apiResult(
       api.PUT('/api/settings/modules/{package}', {
         params: { path: { package: m.package } },
@@ -211,13 +212,13 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-5">
       <header>
-        <h2
+        <h1
           ref={heading}
           tabIndex={-1}
           className="font-display text-2xl font-bold tracking-tight focus:outline-none"
         >
           {text.title()}
-        </h2>
+        </h1>
         {description && (
           <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{description}</p>
         )}
@@ -247,9 +248,9 @@ export function ModuleForm({ module: m, checks = [], onDirtyChange }: Props) {
             className="@container gap-0 overflow-hidden border-border p-0"
           >
             {group && (
-              <h3 className="border-b border-border px-4 py-3 text-sm font-semibold text-muted-foreground @lg:px-6">
+              <h2 className="border-b border-border px-4 py-3 text-sm font-semibold text-muted-foreground @lg:px-6">
                 {text.group(group)}
-              </h3>
+              </h2>
             )}
             <div className="divide-y divide-border/70">
               {fields.map((f) => (

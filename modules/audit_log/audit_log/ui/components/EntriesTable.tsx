@@ -55,6 +55,8 @@ const TD = 'sm:px-6 align-top';
 
 interface Props {
   items: AuditEntryRead[];
+  /** Whether multi-tenant mode is enabled; single-tenant installs hide the tenant column. */
+  multi_tenant?: boolean;
   /** The correlation currently being filtered on, if any — a row already
    * inside that pivot has nowhere further to pivot to, so its link is hidden. */
   correlationId: string | null;
@@ -67,7 +69,12 @@ interface Props {
  * logic in one screenful and the row rendering in another — the two change for
  * unrelated reasons, and together they sat against the 300-line cap.
  */
-export function EntriesTable({ items, correlationId, onCorrelationSelect }: Props) {
+export function EntriesTable({
+  items,
+  multi_tenant = true,
+  correlationId,
+  onCorrelationSelect,
+}: Props) {
   const { t } = useT();
 
   return (
@@ -80,9 +87,11 @@ export function EntriesTable({ items, correlationId, onCorrelationSelect }: Prop
           <TableHead className={`${TH} hidden sm:table-cell`}>
             {t(keys.audit_log.table.user)}
           </TableHead>
-          <TableHead className={`${TH} hidden sm:table-cell`}>
-            {t(keys.audit_log.table.tenant)}
-          </TableHead>
+          {multi_tenant && (
+            <TableHead className={`${TH} hidden sm:table-cell`}>
+              {t(keys.audit_log.table.tenant)}
+            </TableHead>
+          )}
           <TableHead className={`${TH} hidden md:table-cell`}>
             {t(keys.audit_log.table.changes)}
           </TableHead>
@@ -119,11 +128,13 @@ export function EntriesTable({ items, correlationId, onCorrelationSelect }: Prop
             <TableCell className={`${TD} hidden sm:table-cell text-sm text-muted-foreground`}>
               <ActorCell entry={entry} />
             </TableCell>
-            <TableCell
-              className={`${TD} hidden font-mono text-xs text-muted-foreground sm:table-cell`}
-            >
-              {entry.tenant_id ?? t(keys.audit_log.filters.tenant_platform)}
-            </TableCell>
+            {multi_tenant && (
+              <TableCell
+                className={`${TD} hidden font-mono text-xs text-muted-foreground sm:table-cell`}
+              >
+                {entry.tenant_id ?? t(keys.audit_log.filters.tenant_platform)}
+              </TableCell>
+            )}
             {/* `TableCell` is `whitespace-nowrap` by default, which made one
                 long value push the table wider than the card and cut every
                 updated row mid-value. */}

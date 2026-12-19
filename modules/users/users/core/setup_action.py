@@ -37,7 +37,16 @@ async def _validate_password(password: str, email: str) -> None:
     try:
         await UserManager.validate_password(UserManager, password, SimpleNamespace(email=email))  # ty: ignore[invalid-argument-type]
     except fu_exceptions.InvalidPasswordException as exc:
-        raise HTTPException(status_code=422, detail=exc.reason) from exc
+        raise HTTPException(
+            status_code=422,
+            detail=[
+                {
+                    "loc": ["body", "password"],
+                    "msg": str(exc.reason),
+                    "type": "value_error",
+                }
+            ],
+        ) from exc
 
 
 def _process_lock(app) -> asyncio.Lock:
@@ -60,7 +69,15 @@ async def _administrator_input(data: dict) -> AdministratorIn:
         payload = AdministratorIn.model_validate(data)
     except PydanticValidationError as exc:
         raise HTTPException(
-            status_code=422, detail="; ".join(e["msg"] for e in exc.errors())
+            status_code=422,
+            detail=[
+                {
+                    "loc": ["body", *(str(p) for p in e["loc"])],
+                    "msg": e["msg"],
+                    "type": e["type"],
+                }
+                for e in exc.errors()
+            ],
         ) from exc
     await _validate_password(payload.password, payload.email)
     return payload

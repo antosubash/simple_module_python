@@ -52,6 +52,7 @@
     "configure_smtp": "Configure SMTP"
   },
   "audit": {
+    "role": "Role",
     "user": "User"
   },
   "common": {

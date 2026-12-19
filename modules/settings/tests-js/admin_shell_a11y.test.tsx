@@ -13,7 +13,14 @@ vi.mock('@inertiajs/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@inertiajs/react')>()),
   Head: () => null,
   Link: ({ children, ...props }: React.ComponentProps<'a'>) => <a {...props}>{children}</a>,
-  usePage: () => ({ url: '/admin/settings/', props: { menus: {}, auth: { user: null } } }),
+  usePage: () => ({
+    url: '/admin/settings/',
+    props: {
+      menus: {},
+      auth: { user: null },
+      branding: { footerLinks: [{ label: 'Docs', href: '/docs' }] },
+    },
+  }),
   router: { on: () => () => {}, replace: vi.fn(), reload: vi.fn() },
 }));
 

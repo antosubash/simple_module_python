@@ -74,7 +74,10 @@ describe('AdminLayout toasts', () => {
       toast.error('Managed key refused');
     });
     expect(await screen.findByText('Managed key refused')).toBeTruthy();
-    expect(document.querySelectorAll('[data-sonner-toaster]').length).toBe(1);
+    const toasters = document.querySelectorAll('[data-sonner-toaster]');
+    expect(toasters.length).toBe(1);
+    expect(toasters[0]).toHaveAttribute('data-y-position', 'bottom');
+    expect(toasters[0]).toHaveAttribute('data-x-position', 'right');
   });
 
   it('mounts exactly one toaster in the app layout too', async () => {

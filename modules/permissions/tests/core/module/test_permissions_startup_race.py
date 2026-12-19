@@ -58,3 +58,27 @@ async def test_permissions_concurrent_module_startup(tmp_path, monkeypatch):
             assert [(row.role_name, row.permission_key) for row in rows] == [("admin", "test.view")]
     finally:
         await state.engine.dispose()
+
+
+async def test_permissions_startup_sync_suppresses_audit(tmp_path):
+    recorded: list[object] = []
+    state = init_db(f"sqlite+aiosqlite:///{tmp_path}/startup-audit.db")
+    state.audit_callback = lambda _session, batch: recorded.extend(batch)
+    register_listeners(state)
+    try:
+        async with state.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        app = FastAPI()
+        registry = PermissionRegistry()
+        registry.add("test.view")
+        app.state.sm = SimpleNamespace(db=state, permissions=registry)
+
+        await PermissionsModule().on_startup(app)
+        assert recorded == []
+
+        async with state.session_factory() as db:
+            db.add(RolePermission(role_name="editor", permission_key="test.view"))
+            await db.commit()
+        assert len(recorded) == 1
+    finally:
+        await state.engine.dispose()

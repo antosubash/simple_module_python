@@ -151,6 +151,22 @@ describe('apiResult', () => {
     expect(result.detail).toBeNull();
     expect(result.fieldErrors).toEqual({ name: 'too short', '0': 'bad item' });
   });
+
+  it('ignores trailing whitespace on repeated fields and safely handles __proto__', async () => {
+    stubFetch(422, {
+      detail: [
+        { loc: ['body', 'email'], msg: 'valid error' },
+        { loc: ['body', 'email'], msg: '   ' },
+        { loc: ['body', '__proto__'], msg: 'proto error' },
+      ],
+    });
+    const result = await apiResult(call());
+    expect(result.fieldErrors.email).toBe('valid error');
+    expect(Object.hasOwn(result.fieldErrors, '__proto__')).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(result.fieldErrors, '__proto__')?.value).toBe(
+      'proto error',
+    );
+  });
 });
 
 describe('apiFetch', () => {

@@ -1,4 +1,4 @@
-.PHONY: gen gen-api-types install dev dev-api dev-ui build test test-py test-js lint doctor migrate migration gen-pages sync-module-deps kill gen-i18n
+.PHONY: gen gen-api-types install dev dev-api dev-ui build test test-py test-js lint typecheck-js doctor migrate migration gen-pages sync-module-deps kill gen-i18n
 
 # smpy dev owns both processes and picks the Vite port automatically.
 # Override with `make dev ARGS="--port 8010 --vite-port 5201"`.
@@ -17,7 +17,7 @@ dev:
 # The reloader watches only *.py unless told otherwise, so --reload-include adds
 # the locale catalogs: a reload re-reads them and regenerates the i18n keys.
 dev-api:
-	cd host && uv run uvicorn main:app --reload --reload-dir . --reload-dir ../modules --reload-include '*locales/*.json' --port $(API_PORT)
+	@uv run python -c "import sys; from simple_module_cli.commands.dev_cmd import exec_dev_api; sys.exit(exec_dev_api(chdir='host', argv=sys.argv[1:]))" --reload-dir . --reload-dir ../modules --reload-include '*locales/*.json' --port $(API_PORT)
 
 dev-ui:
 	npm run dev
@@ -36,11 +36,21 @@ test-py:
 test-js:
 	npm run test --if-present
 
-# Lint + typecheck (Python). Mirrors the framework's own quality gate.
+# Lint + typecheck (Python + JS when node_modules is installed). Mirrors the framework's own quality gate.
 lint:
 	uv run ruff format --check .
 	uv run ruff check .
 	uv run ty check
+	@if [ -x host/client_app/node_modules/.bin/tsc ]; then \
+		$(MAKE) typecheck-js; \
+	else \
+		has_tsc="$$(uv run --project host python -c "from pathlib import Path; from simple_module_hosting.frontend._npm_workspaces import has_installed_tsc; print('1' if has_installed_tsc(Path('host/client_app')) else '0')")" || exit $$?; \
+		if [ "$$has_tsc" = "1" ]; then $(MAKE) typecheck-js; fi; \
+	fi
+
+typecheck-js:
+	@if [ ! -f host/client_app/modules.manifest.json ] || [ ! -f host/client_app/modules.generated.ts ]; then uv run smpy gen; fi
+	uv run --project host smpy host typecheck --host-dir=host/client_app
 
 # Module diagnostics: structural checks also run at development boot, not production.
 # Doctor additionally checks migration state and table coverage (SM010/SM011).

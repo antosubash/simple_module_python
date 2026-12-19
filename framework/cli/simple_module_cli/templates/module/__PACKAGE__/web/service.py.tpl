@@ -26,13 +26,18 @@ class {{SINGULAR_CLASS}}Service:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
+    async def _get_entity(self, item_id: int) -> {{SINGULAR_CLASS}} | None:
+        model = {{SINGULAR_CLASS}}
+        result = await self.db.execute(select(model).where(col(model.id) == item_id))
+        return result.scalar_one_or_none()
+
     async def get_all(self) -> list[{{SINGULAR_CLASS}}Out]:
         model = {{SINGULAR_CLASS}}
         result = await self.db.execute(select(model).order_by(col(model.id)))
         return [{{SINGULAR_CLASS}}Out.model_validate(row) for row in result.scalars()]
 
     async def get_by_id(self, item_id: int) -> {{SINGULAR_CLASS}}Out | None:
-        entity = await self.db.get({{SINGULAR_CLASS}}, item_id)
+        entity = await self._get_entity(item_id)
         if entity is None:
             return None
         return {{SINGULAR_CLASS}}Out.model_validate(entity)
@@ -49,7 +54,7 @@ class {{SINGULAR_CLASS}}Service:
         item_id: int,
         data: {{SINGULAR_CLASS}}Update,
     ) -> {{SINGULAR_CLASS}}Out | None:
-        entity = await self.db.get({{SINGULAR_CLASS}}, item_id)
+        entity = await self._get_entity(item_id)
         if entity is None:
             return None
         for field, value in data.model_dump(exclude_unset=True).items():
@@ -59,8 +64,9 @@ class {{SINGULAR_CLASS}}Service:
         return {{SINGULAR_CLASS}}Out.model_validate(entity)
 
     async def delete(self, item_id: int) -> bool:
-        entity = await self.db.get({{SINGULAR_CLASS}}, item_id)
+        entity = await self._get_entity(item_id)
         if entity is None:
             return False
         await self.db.delete(entity)
+        await self.db.flush()
         return True

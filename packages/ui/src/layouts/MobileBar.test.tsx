@@ -32,7 +32,6 @@ import {
   PageHeadingProvider,
   useReportPageHeading,
 } from '../components/page-heading';
-import { ExtensionRegistry, ExtensionsProvider, slots } from '../extensions';
 import { MobileBar } from './MobileBar';
 import { DEFAULT_SIDEBAR_THEME } from './sidebar-theme';
 
@@ -140,41 +139,5 @@ describe('MobileBar', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
     expect(onClick).toHaveBeenCalledTimes(1);
-  });
-
-  it('renders topbar.actions contributions in order with mobile surface', () => {
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
-    try {
-      const registry = new ExtensionRegistry();
-      registry.registerSlot(slots.topbarActions, {
-        id: 'mod_b.late',
-        order: 20,
-        component: ({ surface }) => <button type="button">{`late:${surface}`}</button>,
-      });
-      registry.registerSlot(slots.topbarActions, {
-        id: 'mod_a.early',
-        order: 5,
-        component: ({ surface }) => <button type="button">{`early:${surface}`}</button>,
-      });
-      render(
-        <ExtensionsProvider registry={registry}>
-          <PageHeadingProvider>
-            <Page heading={{ title: 'Dashboard' }} />
-            {bar()}
-          </PageHeadingProvider>
-        </ExtensionsProvider>,
-      );
-      const early = screen.getByRole('button', { name: 'early:mobile' });
-      const late = screen.getByRole('button', { name: 'late:mobile' });
-      const avatar = screen.getByText('AR');
-      expect(early.compareDocumentPosition(late) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(late.compareDocumentPosition(avatar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 });

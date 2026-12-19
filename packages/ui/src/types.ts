@@ -51,8 +51,7 @@ export interface BrandingShared {
   footerText: string | null;
   /**
    * Footer links set by an administrator, or `null` when none are configured —
-   * in which case the framework's own `BRAND_FOOTER_LINKS` are shown. Set at
-   * `/admin/branding`; a deployment that never touches it keeps today's footer.
+   * in which case the footer renders no navigation links. Set at `/admin/branding`.
    */
   footerLinks: { label: string; href: string }[] | null;
   /**
