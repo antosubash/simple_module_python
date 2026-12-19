@@ -200,31 +200,53 @@ def test_shorthand_and_link_to_name_foreign_keys_bind_and_rebind() -> None:
             Column("id", Integer, primary_key=True),
             Column("db_code", String(32), key="code_alias", unique=True),
         )
+        from sqlalchemy import ForeignKeyConstraint
+
         child = Table(
             "p4_sh_child_tbl",
             child_base.metadata,
             Column("id", ForeignKey("p4_sh_parent", name="fk_p4_sh_parent"), primary_key=True),
             Column("ref_code", ForeignKey("p4_sh_parent.db_code", link_to_name=True)),
+            Column("const_code", String(32)),
+            ForeignKeyConstraint(["const_code"], ["p4_sh_parent.db_code"], link_to_name=True),
         )
         fk_short = next(iter(child.c.id.foreign_keys))
         fk_named = next(iter(child.c.ref_code.foreign_keys))
+        fk_const = next(iter(child.c.const_code.foreign_keys))
 
         resolve_cross_module_foreign_keys(modules=[_PaMod(), _ChildMod()])
         assert fk_short.column is pa.c.id
         assert fk_named.column is pa.c.code_alias
+        assert fk_const.column is pa.c.code_alias
         assert isinstance(child.c.id.type, Integer)
         assert isinstance(child.c.ref_code.type, String)
 
         resolve_cross_module_foreign_keys(modules=[_PbMod(), _ChildMod()])
         assert fk_short.column is pb.c.id
         assert fk_named.column is pb.c.code_alias
+        assert fk_const.column is pb.c.code_alias
         assert child.c.ref_code.type.length == 32
+
+        # Merging metadata for Alembic after runtime resolution preserves link_to_name colspecs.
+        from alembic.autogenerate import compare_metadata
+        from alembic.runtime.migration import MigrationContext
+        from simple_module_db.schema._metadata import merge_module_metadata
+        from sqlalchemy import create_engine
+
+        merged = merge_module_metadata((pb_base, child_base))
+        for col_name in ("ref_code", "const_code"):
+            merged_fk = next(iter(merged.tables["p4_sh_child_tbl"].c[col_name].foreign_keys))
+            assert merged_fk.column is merged.tables["p4_sh_parent"].c.code_alias
+        with create_engine("sqlite://").begin() as conn:
+            merged.create_all(conn)
+            mctx = MigrationContext.configure(conn, opts={"target_metadata": merged})
+            assert compare_metadata(mctx, merged) == []
     finally:
         cleanup_bases((pa_name, pa_base), (pb_name, pb_base), (child_name, child_base))
 
 
 def test_multi_hop_inferred_fk_types_propagate_in_reverse_base_order() -> None:
-    """Inferred FK types propagate child -> mid -> parent regardless of base order."""
+    """Inferred FK types propagate across cross- and same-module chains regardless of order."""
     from simple_module_test.db._schema import _sync_create_all_with_metadata_events
     from sqlalchemy import create_engine
 
@@ -244,13 +266,19 @@ def test_multi_hop_inferred_fk_types_propagate_in_reverse_base_order() -> None:
         c = Table(
             "p4_hop_child",
             c_base.metadata,
+            Column("id", ForeignKey("p4_hop_mid.id"), primary_key=True),
+        )
+        d = Table(
+            "p4_hop_detail",
+            c_base.metadata,
             Column("id", Integer, primary_key=True),
-            Column("mid_id", ForeignKey("p4_hop_mid.id")),
+            Column("child_id", ForeignKey("p4_hop_child.id")),
         )
         resolve_cross_module_foreign_keys((c_base, m_base, p_base))
         assert isinstance(m.c.id.type, Integer)
-        assert isinstance(c.c.mid_id.type, Integer)
+        assert isinstance(c.c.id.type, Integer)
+        assert isinstance(d.c.child_id.type, Integer)
         with create_engine("sqlite://").begin() as conn:
-            _sync_create_all_with_metadata_events(conn, [c_base, m_base, p_base], [c, m, p])
+            _sync_create_all_with_metadata_events(conn, [c_base, m_base, p_base], [d, c, m, p])
     finally:
         cleanup_bases((p_name, p_base), (m_name, m_base), (c_name, c_base))

@@ -15,6 +15,7 @@ from sqlalchemy.types import NullType
 
 from simple_module_db.models.base import all_module_bases
 from simple_module_db.schema._base_ownership import (
+    build_target_tables,
     participating_bases,
 )
 from simple_module_db.schema._base_ownership import (
@@ -31,33 +32,6 @@ _INFERRED_TYPE_ATTR = "_sm_inferred_type"
 # Monotonic counter bumped whenever any FK binding is mutated across the process
 # so per-app snapshot caches detect rebinding done by other app instances.
 _fk_binding_generation: int = 0
-
-
-def _build_target_tables(
-    target_bases: Sequence[Any],
-    strict_bases: set[Any] | None,
-) -> tuple[dict[str, Table], dict[str, Table]]:
-    """Return ``(strict_tables, fallback_tables)`` with duplicate strict detection."""
-    if strict_bases is None:
-        ordered_other: Sequence[Any] = ()
-        ordered_strict: Sequence[Any] = target_bases
-    else:
-        ordered_other = [base for base in target_bases if base not in strict_bases]
-        ordered_strict = [base for base in target_bases if base in strict_bases]
-
-    fallback_tables: dict[str, Table] = {
-        key: candidate for base in ordered_other for key, candidate in base.metadata.tables.items()
-    }
-    strict_tables: dict[str, Table] = {}
-    for base in ordered_strict:
-        for key, candidate in base.metadata.tables.items():
-            existing = strict_tables.get(key)
-            if existing is not None and existing is not candidate:
-                raise ValueError(
-                    f"Ambiguous target table '{key}' defined by multiple participating module bases"
-                )
-            strict_tables[key] = candidate
-    return strict_tables, fallback_tables
 
 
 def _reset_managed_fk(fk: Any, orig_colspec: str) -> None:
@@ -162,18 +136,29 @@ def _bind_cross_module_fk(
 
 
 def _propagate_inferred_fk_types(target_bases: Sequence[Any]) -> None:
-    """Propagate inferred FK column types across multi-hop chains regardless of base order."""
-    inferred_fks = [
-        fk
-        for base in target_bases
-        for table in base.metadata.tables.values()
-        for fk in table.foreign_keys
-        if getattr(fk, _INFERRED_TYPE_ATTR, False) and fk._table_column is not None
-    ]
+    """Propagate inferred FK column types across cross- and same-module chains."""
+    inferred_fks: list[tuple[Any, Any]] = []
+    for base in target_bases:
+        for table in base.metadata.tables.values():
+            for fk in table.foreign_keys:
+                if not (
+                    getattr(fk, _INFERRED_TYPE_ATTR, False)
+                    or getattr(fk.parent.type, "_isnull", False)
+                ):
+                    continue
+                target_col = fk._table_column
+                if target_col is None:
+                    try:
+                        target_col = fk._resolve_column(raiseerr=False)
+                    except NoReferencedColumnError:
+                        continue
+                if target_col is not None:
+                    setattr(fk, _INFERRED_TYPE_ATTR, True)
+                    inferred_fks.append((fk, target_col))
     for _ in range(len(inferred_fks)):
         changed = False
-        for fk in inferred_fks:
-            target_type = fk._table_column.type
+        for fk, target_col in inferred_fks:
+            target_type = target_col.type
             if not getattr(target_type, "_isnull", False) and fk.parent.type is not target_type:
                 fk.parent.type = target_type
                 changed = True
@@ -231,7 +216,7 @@ def resolve_cross_module_foreign_keys(
                         )
                         continue
                 if table_maps is None:
-                    table_maps = _build_target_tables(target_bases, strict_bases)
+                    table_maps = build_target_tables(target_bases, strict_bases)
                 _bind_cross_module_fk(
                     fk,
                     orig_colspec,
@@ -282,5 +267,20 @@ def merge_module_metadata(bases: Iterable[Any] | None = None) -> MetaData:
     combined = MetaData()
     for base in target_bases:
         for table in base.metadata.tables.values():
-            table.to_metadata(combined)
+            saved: list[tuple[Any, Any, Any]] = []
+            for fk in table.foreign_keys:
+                orig = getattr(fk, _ORIG_COLSPEC_ATTR, None)
+                if (
+                    orig is not None
+                    and fk.constraint is not None
+                    and fk.constraint.link_to_name
+                    and not isinstance(fk._colspec, str)
+                ):
+                    saved.append((fk, fk._colspec, fk._table_column))
+                    fk._colspec, fk._table_column = orig, None
+            try:
+                table.to_metadata(combined)
+            finally:
+                for fk, prev_colspec, prev_tc in saved:
+                    fk._colspec, fk._table_column = prev_colspec, prev_tc
     return combined

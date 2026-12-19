@@ -99,3 +99,30 @@ def participating_bases(
     for mod in modules:
         selected.update(select_module_bases(mod, target_bases, modules))
     return selected
+
+
+def build_target_tables(
+    target_bases: Sequence[Any],
+    strict_bases: set[Any] | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return ``(strict_tables, fallback_tables)`` with duplicate strict detection."""
+    if strict_bases is None:
+        ordered_other: Sequence[Any] = ()
+        ordered_strict: Sequence[Any] = target_bases
+    else:
+        ordered_other = [base for base in target_bases if base not in strict_bases]
+        ordered_strict = [base for base in target_bases if base in strict_bases]
+
+    fallback_tables: dict[str, Any] = {
+        key: candidate for base in ordered_other for key, candidate in base.metadata.tables.items()
+    }
+    strict_tables: dict[str, Any] = {}
+    for base in ordered_strict:
+        for key, candidate in base.metadata.tables.items():
+            existing = strict_tables.get(key)
+            if existing is not None and existing is not candidate:
+                raise ValueError(
+                    f"Ambiguous target table '{key}' defined by multiple participating module bases"
+                )
+            strict_tables[key] = candidate
+    return strict_tables, fallback_tables
