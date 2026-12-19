@@ -102,9 +102,6 @@ class FakeCache:
     def _matches(self, recorded: Sequence[str], key: str, full_key: str) -> bool:
         return full_key in recorded or key in recorded
 
-    async def _full_key(self, key: str) -> str:
-        return self.repo._full_key(key)
-
     async def assert_has(self, key: str) -> None:
         assert await self.repo.has(key), f"Expected cache to contain key {key!r}"
 

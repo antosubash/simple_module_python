@@ -15,15 +15,6 @@ _SQLITE_NOW: Final = text("strftime('%Y-%m-%d %H:%M:%f', 'now')")
 _SQLITE_WRITE_LOCK: Final = text("UPDATE sm_cache SET expires_at = expires_at WHERE 1 = 0")
 
 
-def escape_like(value: str, escape_char: str = "\\") -> str:
-    """Escape LIKE wildcards so prefix flushes match literally."""
-    return (
-        value.replace(escape_char, escape_char * 2)
-        .replace("%", f"{escape_char}%")
-        .replace("_", f"{escape_char}_")
-    )
-
-
 def insert_for_dialect(table: Any, dialect: str) -> Any:
     if dialect == "postgresql":
         return postgresql.insert(table)
@@ -61,7 +52,6 @@ def should_prune(
 
 __all__ = [
     "_SQLITE_WRITE_LOCK",
-    "escape_like",
     "insert_for_dialect",
     "resolve_now",
     "should_prune",

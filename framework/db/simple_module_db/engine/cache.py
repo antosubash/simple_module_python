@@ -29,7 +29,6 @@ from sqlmodel import Field
 
 from simple_module_db.engine._cache_sql import (
     _SQLITE_WRITE_LOCK,
-    escape_like,
     insert_for_dialect,
     resolve_now,
     should_prune,
@@ -37,6 +36,7 @@ from simple_module_db.engine._cache_sql import (
 from simple_module_db.engine.leases import _is_unavailable_error
 from simple_module_db.models.base import create_module_base
 from simple_module_db.models.types import AwareDateTime
+from simple_module_db.queries.search import LIKE_ESCAPE_CHAR, like_prefix_pattern
 
 CACHE_METADATA_NAME: Final = "sm"
 TABLE_CACHE: Final = "sm_cache"
@@ -275,7 +275,9 @@ class DbCacheStore:
         async with self._tx(write=True) as (conn, _now):
             stmt = delete(_T)
             if prefix is not None:
-                stmt = stmt.where(_T.c.key.like(f"{escape_like(prefix)}%", escape="\\"))
+                stmt = stmt.where(
+                    _T.c.key.like(like_prefix_pattern(prefix), escape=LIKE_ESCAPE_CHAR)
+                )
             res = await conn.execute(stmt)
             return int(res.rowcount or 0)
 

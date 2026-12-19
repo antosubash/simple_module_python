@@ -7,9 +7,7 @@ local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 """
 
-_PUT = (
-    _NOW_MS
-    + """
+_WRITE_ENTRY = """
 local ttl_ms = tonumber(ARGV[2])
 local stale_ms = tonumber(ARGV[3])
 local e = now + ttl_ms
@@ -23,7 +21,8 @@ local doc = cjson.encode({v = ARGV[1], e = e, s = s})
 redis.call('SET', KEYS[1], doc, 'PX', math.max(1, px))
 return 1
 """
-)
+
+_PUT = _NOW_MS + _WRITE_ENTRY
 
 _ADD = (
     _NOW_MS
@@ -35,19 +34,8 @@ if existing then
     return 0
   end
 end
-local ttl_ms = tonumber(ARGV[2])
-local stale_ms = tonumber(ARGV[3])
-local e = now + ttl_ms
-local s = cjson.null
-local px = ttl_ms
-if stale_ms and stale_ms > 0 then
-  s = now + stale_ms
-  if s > e then px = stale_ms end
-end
-local doc = cjson.encode({v = ARGV[1], e = e, s = s})
-redis.call('SET', KEYS[1], doc, 'PX', math.max(1, px))
-return 1
 """
+    + _WRITE_ENTRY
 )
 
 _PULL = """
@@ -90,15 +78,13 @@ local amount = tonumber(ARGV[1])
 local ttl_ms = tonumber(ARGV[2])
 local existing = redis.call('GET', KEYS[1])
 local doc = nil
-local alive = false
 if existing then
   local ok, parsed = pcall(cjson.decode, existing)
   if ok and type(parsed) == 'table' and tonumber(parsed.e) and tonumber(parsed.e) > now then
     doc = parsed
-    alive = true
   end
 end
-if not alive then
+if not doc then
   if not ttl_ms or ttl_ms <= 0 then
     return {'NIL'}
   end

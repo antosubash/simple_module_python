@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 type Scope = Literal["tenant", "platform"]
 type Duration = float | int | timedelta
@@ -59,6 +60,14 @@ def coerce_seconds(value: Duration, *, name: str = "ttl") -> float:
     return seconds
 
 
+async def invoke_factory(factory: Callable[[], Any]) -> Any:
+    """Invoke a sync or async cache factory and await if needed."""
+    result = factory()
+    if inspect.isawaitable(result):
+        return await result
+    return result
+
+
 @runtime_checkable
 class CacheStore(Protocol):
     """Low-level async storage contract shared by memory, DB, Redis, and failover."""
@@ -105,4 +114,5 @@ __all__ = [
     "Scope",
     "StoredEntry",
     "coerce_seconds",
+    "invoke_factory",
 ]

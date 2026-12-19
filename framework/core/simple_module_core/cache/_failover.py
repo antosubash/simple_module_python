@@ -48,19 +48,16 @@ class FailoverCacheStore:
     async def _call(self, op: Callable[[CacheStore], Awaitable[_T]]) -> _T:
         last_exc: Exception | None = None
         now = self._clock()
-        attempted = False
         for idx, store in enumerate(self._stores):
             if now < self._down_until[idx]:
                 continue
-            attempted = True
             try:
                 return await op(store)
             except _TRANSIENT_ERRORS as exc:
                 last_exc = exc
                 self._record_failure(idx, store, exc)
-        # If every store was in backoff, still probe the primary once? No — wait until
-        # backoff expires unless we never attempted any store; then probe in order.
-        if not attempted:
+        # Every store was in backoff — probe in order rather than failing without trying.
+        if last_exc is None:
             for idx, store in enumerate(self._stores):
                 try:
                     return await op(store)

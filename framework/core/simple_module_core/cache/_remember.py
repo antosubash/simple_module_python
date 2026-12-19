@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -14,17 +13,11 @@ from simple_module_core.cache._types import (
     Duration,
     StoredEntry,
     coerce_seconds,
+    invoke_factory,
 )
 from simple_module_core.runtime.datetimes import utcnow
 from simple_module_core.runtime.leases import lease
 from simple_module_core.runtime.singleflight import SingleFlight
-
-
-async def _call_factory(factory: Callable[[], Any]) -> Any:
-    result = factory()
-    if inspect.isawaitable(result):
-        return await result
-    return result
 
 
 async def remember_value(
@@ -63,7 +56,7 @@ async def remember_value(
         hit_inner, cached_inner = await _try_get()
         if hit_inner:
             return cached_inner
-        value = await _call_factory(factory)
+        value = await invoke_factory(factory)
         await store.put_entry(full_key, encode_value(value, as_type=as_type), ttl_s)
         invalidate_memo(full_key)
         return value

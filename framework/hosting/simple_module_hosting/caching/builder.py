@@ -113,14 +113,8 @@ def build_cache_manager(
     has_db = engine is not None or bool(database_url)
     stores: dict[str, CacheStore] = {}
     if choice == "auto":
-        chosen = _pick_auto_store(redis_url=redis_url, has_db=has_db)
-        default_store = _build_single_store(
-            chosen,
-            redis_url=redis_url,
-            engine=engine,
-            database_url=database_url,
-        )
-    elif choice == "failover":
+        choice = _pick_auto_store(redis_url=redis_url, has_db=has_db)
+    if choice == "failover":
         chain = _resolve_failover_chain(failover_stores, redis_url=redis_url, has_db=has_db)
         members = [
             _build_single_store(

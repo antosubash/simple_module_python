@@ -64,7 +64,6 @@ class RedisCacheStore:
     """Shared cache backed by Redis JSON envelopes under ``sm:cache:``."""
 
     def __init__(self, url: str, *, factory: Any = None, key_prefix: str = _KEY_PREFIX) -> None:
-        self._url = url
         self._key_prefix = key_prefix
         self._pool = RedisClientPool(url, factory=factory)
 

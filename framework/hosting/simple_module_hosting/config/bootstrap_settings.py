@@ -135,10 +135,7 @@ class BootstrapSettings(BaseSettings):
             if not stripped:
                 return ()
             if stripped.startswith("["):
-                parsed = json.loads(stripped)
-                if not isinstance(parsed, list):
-                    raise ValueError("cache_failover_stores JSON value must be a list of strings")
-                items: Any = parsed
+                items: Any = json.loads(stripped)
             else:
                 return tuple(part.strip().lower() for part in stripped.split(",") if part.strip())
         else:

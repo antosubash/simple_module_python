@@ -151,8 +151,10 @@ async def put_many_values(
         return
     encoded = {f"{scope_prefix}{k}": encode_value(v) for k, v in items.items()}
     await store.put_many_entries(encoded, coerce_seconds(ttl))
-    for full_key in encoded:
-        invalidate_memo_key(memo_ns, full_key)
+    ns = memo_dict(memo_ns)
+    if ns is not None:
+        for full_key in encoded:
+            ns.pop(full_key, None)
 
 
 def bind_cache_invalidation(

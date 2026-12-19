@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import timedelta
 
 from simple_module_core.cache._codec import parse_counter
@@ -112,11 +113,7 @@ class MemoryCacheStore:
                     del self._entries[key]
                 return None
             updated = parse_counter(entry.raw) + amount
-            self._entries[key] = StoredEntry(
-                raw=json.dumps(updated),
-                expires_at=entry.expires_at,
-                stale_until=entry.stale_until,
-            )
+            self._entries[key] = replace(entry, raw=json.dumps(updated))
             return updated
 
     async def increment_or_add(self, key: str, amount: int = 1, *, ttl: float) -> int:
@@ -128,11 +125,7 @@ class MemoryCacheStore:
                 self._entries[key] = StoredEntry(raw=json.dumps(amount), expires_at=expires_at)
                 return amount
             updated = parse_counter(entry.raw) + amount
-            self._entries[key] = StoredEntry(
-                raw=json.dumps(updated),
-                expires_at=entry.expires_at,
-                stale_until=entry.stale_until,
-            )
+            self._entries[key] = replace(entry, raw=json.dumps(updated))
             return updated
 
     async def forget(self, key: str) -> bool:
