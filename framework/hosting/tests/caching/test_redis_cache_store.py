@@ -60,6 +60,15 @@ class _FakeRedis:
         key = keys[0]
         if "if not existing then return {now, false}" in script and "DEL" not in script:
             return [now_ms, self.data.get(key) or False]
+        if "tonumber(doc.wt)" in script:
+            raw = self.data.get(key)
+            if raw is None:
+                return 0
+            doc = json.loads(raw)
+            if doc.get("wt") is not None and int(doc["wt"]) >= int(argv[0]):
+                return 0
+            self.data.pop(key, None)
+            return 1
         if "redis.call('DEL', KEYS[1])" in script:
             return [now_ms, self.data.pop(key, None) or False]
         if "local MAX_SAFE" in script:
@@ -75,12 +84,17 @@ class _FakeRedis:
                 if abs(cur) > MAX_SAFE_COUNTER or abs(cur + amount) > MAX_SAFE_COUNTER:
                     return [b"ERR_OVERFLOW"]
                 doc["v"] = str(cur + amount)
+                doc["wt"] = int(argv[2])
                 self.data[key] = json.dumps(doc)
                 return [b"OK", doc["v"].encode()]
-            self.data[key] = json.dumps({"v": str(amount), "e": now_ms + int(argv[1]), "s": None})
+            self.data[key] = json.dumps(
+                {"v": str(amount), "e": now_ms + int(argv[1]), "s": None, "wt": int(argv[2])}
+            )
             return [b"OK", str(amount).encode()]
         if "cjson.encode({v = ARGV[1]" in script:
-            self.data[key] = json.dumps({"v": argv[0], "e": now_ms + int(argv[1]), "s": None})
+            self.data[key] = json.dumps(
+                {"v": argv[0], "e": now_ms + int(argv[1]), "s": None, "wt": int(argv[3])}
+            )
             return 1
         return 1
 
@@ -166,3 +180,19 @@ async def test_redis_cache_store_live_roundtrip(redis_server) -> None:
     finally:
         await store.flush(prefix=prefix)
         await store.aclose()
+
+
+async def test_redis_forget_if_stale_preserves_newer_writes() -> None:
+    from simple_module_core.cache._types import next_write_stamp
+
+    fake = _FakeRedis()
+    store = RedisCacheStore("redis://unused/0", factory=lambda: fake)
+    await store.put_entry("t:1:v", '"old"', ttl=60)
+    cutoff = next_write_stamp()
+    await store.put_entry("t:1:v", '"newer"', ttl=60)
+    assert await store.forget_if_stale("t:1:v", cutoff) is False
+    assert (await store.get_entry("t:1:v")).raw == '"newer"'  # type: ignore[union-attr]
+
+    later = next_write_stamp()
+    assert await store.flush_if_stale(prefix="t:1:", before_stamp=later) == 1
+    assert await store.get_entry("t:1:v") is None

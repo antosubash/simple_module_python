@@ -27,6 +27,7 @@ def upgrade() -> None:
         sa.Column("value", sa.Text(), nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("stale_until", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("written_at", sa.BigInteger(), nullable=True),
         sa.PrimaryKeyConstraint("key", name=op.f("pk_sm_cache")),
     )
     op.create_index(op.f("ix_sm_cache_expires_at"), "sm_cache", ["expires_at"], unique=False)

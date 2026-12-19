@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import math
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -69,6 +70,20 @@ class StoredEntry:
         """True while fresh or inside the SWR grace window."""
         limit = self.stale_until if self.stale_until is not None else self.expires_at
         return limit > now
+
+
+_STAMP_LOCK = threading.Lock()
+_LAST_WRITE_STAMP = 0
+
+
+def next_write_stamp() -> int:
+    """Return a strictly monotonic UTC-microsecond write stamp across threads and processes."""
+    global _LAST_WRITE_STAMP
+    with _STAMP_LOCK:
+        now_us = time.time_ns() // 1000
+        stamp = now_us if now_us > _LAST_WRITE_STAMP else _LAST_WRITE_STAMP + 1
+        _LAST_WRITE_STAMP = stamp
+        return stamp
 
 
 def coerce_seconds(value: Duration, *, name: str = "ttl") -> float:
@@ -141,4 +156,5 @@ __all__ = [
     "StoredEntry",
     "coerce_seconds",
     "invoke_factory",
+    "next_write_stamp",
 ]

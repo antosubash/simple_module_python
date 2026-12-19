@@ -149,3 +149,37 @@ async def test_memoized_remember_recheck_does_not_resurrect_invalidated_entry(ac
         assert await task == "first"
         assert recheck_calls == 1
         assert await repo.get("mk") is None
+
+
+async def test_swr_failure_logging_redacts_key_and_payload(caplog) -> None:
+    from pydantic import BaseModel
+
+    class _Item(BaseModel):
+        count: int
+
+    store = MemoryCacheStore()
+    mgr = CacheManager({"default": store})
+    repo = mgr.platform()
+    await store.put_entry("p:secret_tenant_key_marker", '{"count": 1}', 10, stale_ttl=30)
+    store._entries["p:secret_tenant_key_marker"] = store._entries[
+        "p:secret_tenant_key_marker"
+    ].__class__(
+        raw='{"count": 1}',
+        expires_at=datetime.now(UTC) - timedelta(seconds=1),
+        stale_until=datetime.now(UTC) + timedelta(seconds=20),
+    )
+
+    with caplog.at_level("WARNING"):
+        assert await repo.flexible(
+            "secret_tenant_key_marker",
+            10,
+            30,
+            lambda: {"count": "SUPER_SECRET_PAYLOAD_VALUE"},
+            as_type=_Item,
+        ) == _Item(count=1)
+        await mgr.drain_background()
+
+    assert "Cache SWR refresh failed for key hash" in caplog.text
+    assert "CacheDecodeError" in caplog.text
+    assert "secret_tenant_key_marker" not in caplog.text
+    assert "SUPER_SECRET_PAYLOAD_VALUE" not in caplog.text

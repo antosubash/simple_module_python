@@ -13,9 +13,9 @@ from typing import Any
 from simple_module_core.access.tenancy import DEFAULT_TENANT_ID, TenancyMode
 from simple_module_core.cache._coord import (
     RepoRuntime,
-    build_store_links,
     drain_tracked_tasks,
 )
+from simple_module_core.cache._failover_link import build_store_links
 from simple_module_core.cache._keys import app_scope_prefixes
 from simple_module_core.cache._memo import invalidate_memo_prefixes
 from simple_module_core.cache._memory import MemoryCacheStore
@@ -151,17 +151,20 @@ class CacheManager:
         deleted = 0
         for prefix in app_scope_prefixes(self.prefix):
             async with repo._runtime.tracker.flush_guard(prefix):
-                deleted += int(await repo.store.flush(prefix=prefix))
-                invalidate_memo_prefixes(repo._runtime.memo_targets, prefix)
+                try:
+                    deleted += int(await repo.store.flush(prefix=prefix))
+                finally:
+                    invalidate_memo_prefixes(repo._runtime.memo_targets, prefix)
         return deleted
 
     async def flush_all(self, store: str | None = None) -> int:
         """Administrative whole-store flush across every prefix and tenant."""
         repo = self.store(store)
         async with repo._runtime.tracker.flush_guard(None):
-            deleted = int(await repo.store.flush(prefix=None))
-            invalidate_memo_prefixes(repo._runtime.memo_targets, None)
-            return deleted
+            try:
+                return int(await repo.store.flush(prefix=None))
+            finally:
+                invalidate_memo_prefixes(repo._runtime.memo_targets, None)
 
     async def prune(self, store: str | None = None) -> int:
         """Prune expired entries from the target (or default) store."""

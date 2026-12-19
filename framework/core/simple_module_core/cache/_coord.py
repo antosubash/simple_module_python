@@ -7,7 +7,7 @@ import contextlib
 import os
 import threading
 from collections import deque
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import Any
@@ -30,6 +30,33 @@ async def await_cross_loop_future(fut: Future[None]) -> None:
 
     fut.add_done_callback(_notify)
     await done_ev.wait()
+
+
+class CrossLoopLock:
+    """Thread-safe async mutex usable across multiple event loops via FIFO futures."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._queue: deque[Future[None]] = deque()
+
+    @contextlib.asynccontextmanager
+    async def acquire(self) -> AsyncGenerator[None]:
+        mine: Future[None] = Future()
+        with self._lock:
+            self._queue.append(mine)
+        try:
+            while True:
+                with self._lock:
+                    if self._queue[0] is mine:
+                        break
+                    head = self._queue[0]
+                await await_cross_loop_future(head)
+            yield
+        finally:
+            with self._lock, contextlib.suppress(ValueError):
+                self._queue.remove(mine)
+            if not mine.done():
+                mine.set_result(None)
 
 
 @dataclass(slots=True)
@@ -211,38 +238,6 @@ class RepoRuntime:
         task.add_done_callback(self._local_tasks.discard)
 
 
-def build_store_links(
-    stores: Mapping[str, Any],
-) -> tuple[dict[int, tuple[object, ...]], dict[int, InvalidationTracker], dict[int, Any]]:
-    from simple_module_core.cache._failover_link import FailoverMemberStore
-
-    ns_by_id = {id(s): ("sm_cache", id(s)) for s in stores.values()}
-    links: dict[int, set[object]] = {sid: {ns} for sid, ns in ns_by_id.items()}
-    trackers: dict[int, InvalidationTracker] = {
-        id(s): InvalidationTracker() for s in stores.values()
-    }
-    parents_by_member: dict[int, list[Any]] = {}
-    for store in stores.values():
-        members = getattr(store, "stores", ())
-        if not members:
-            continue
-        parent_ns = ns_by_id[id(store)]
-        shared_tracker = trackers[id(store)]
-        for member in members:
-            if id(member) in links:
-                links[id(store)].add(ns_by_id[id(member)])
-                links[id(member)].add(parent_ns)
-                trackers[id(member)] = shared_tracker
-                parents = parents_by_member.setdefault(id(member), [])
-                if store not in parents:
-                    parents.append(store)
-    synced = {
-        sid: FailoverMemberStore(next(s for s in stores.values() if id(s) == sid), parents)
-        for sid, parents in parents_by_member.items()
-    }
-    return {sid: tuple(targets) for sid, targets in links.items()}, trackers, synced
-
-
 async def drain_tracked_tasks(
     lock: threading.Lock, tasks: set[asyncio.Task[Any]], *, cancel: bool
 ) -> None:
@@ -280,9 +275,9 @@ async def drain_tracked_tasks(
 
 
 __all__ = [
+    "CrossLoopLock",
     "InvalidationTracker",
     "RepoRuntime",
     "await_cross_loop_future",
-    "build_store_links",
     "drain_tracked_tasks",
 ]

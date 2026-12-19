@@ -10,7 +10,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from simple_module_core.cache._codec import check_counter_range
-from simple_module_core.cache._types import CacheDecodeError, CacheUnavailableError, StoredEntry
+from simple_module_core.cache._types import (
+    CacheDecodeError,
+    CacheUnavailableError,
+    StoredEntry,
+    next_write_stamp,
+)
 from simple_module_core.runtime.datetimes import utcnow
 
 from simple_module_hosting.caching import _redis_scripts as _scripts
@@ -121,16 +126,18 @@ class RedisCacheStore:
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> None:
         stale_ms = _ms(stale_ttl) if stale_ttl is not None else 0
+        stamp = next_write_stamp()
         await self._call(
-            lambda r: r.eval(_scripts._PUT, 1, self._rkey(key), raw, _ms(ttl), stale_ms)
+            lambda r: r.eval(_scripts._PUT, 1, self._rkey(key), raw, _ms(ttl), stale_ms, stamp)
         )
 
     async def add_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> bool:
         stale_ms = _ms(stale_ttl) if stale_ttl is not None else 0
+        stamp = next_write_stamp()
         res = await self._call(
-            lambda r: r.eval(_scripts._ADD, 1, self._rkey(key), raw, _ms(ttl), stale_ms)
+            lambda r: r.eval(_scripts._ADD, 1, self._rkey(key), raw, _ms(ttl), stale_ms, stamp)
         )
         return bool(int(res))
 
@@ -157,8 +164,9 @@ class RedisCacheStore:
 
         async def _op(r: Any) -> None:
             pipe = r.pipeline(transaction=True)
+            stamp = next_write_stamp()
             for key, raw in items.items():
-                pipe.eval(_scripts._PUT, 1, self._rkey(key), raw, ttl_ms, 0)
+                pipe.eval(_scripts._PUT, 1, self._rkey(key), raw, ttl_ms, 0, stamp)
             await pipe.execute()
 
         await self._call(_op)
@@ -173,13 +181,17 @@ class RedisCacheStore:
         )
 
     async def touch(self, key: str, ttl: float) -> bool:
-        res = await self._call(lambda r: r.eval(_scripts._TOUCH, 1, self._rkey(key), _ms(ttl)))
+        stamp = next_write_stamp()
+        res = await self._call(
+            lambda r: r.eval(_scripts._TOUCH, 1, self._rkey(key), _ms(ttl), stamp)
+        )
         return bool(int(res))
 
     async def _run_increment(self, key: str, amount: int, ttl_ms: int) -> int | None:
         check_counter_range(amount)
+        stamp = next_write_stamp()
         res = await self._call(
-            lambda r: r.eval(_scripts._INCREMENT, 1, self._rkey(key), amount, ttl_ms)
+            lambda r: r.eval(_scripts._INCREMENT, 1, self._rkey(key), amount, ttl_ms, stamp)
         )
         status = _decode_text(res[0])
         if status == "NIL":
@@ -201,6 +213,32 @@ class RedisCacheStore:
     async def forget(self, key: str) -> bool:
         entry = await self.pull_entry(key)
         return entry is not None and entry.is_alive(entry.effective_now(utcnow()))
+
+    async def forget_if_stale(self, key: str, before_stamp: int) -> bool:
+        res = await self._call(
+            lambda r: r.eval(_scripts._FORGET_BEFORE, 1, self._rkey(key), before_stamp)
+        )
+        return bool(int(res))
+
+    async def flush_if_stale(self, *, prefix: str | None = None, before_stamp: int) -> int:
+        pattern = (
+            f"{self._key_prefix}*"
+            if prefix is None
+            else f"{self._key_prefix}{_escape_glob(prefix)}*"
+        )
+
+        async def _op(r: Any) -> int:
+            deleted = 0
+            cursor: int | str = 0
+            while True:
+                cursor, batch = await r.scan(cursor=cursor, match=pattern, count=_SCAN_COUNT)
+                for raw_key in batch:
+                    deleted += int(await r.eval(_scripts._FORGET_BEFORE, 1, raw_key, before_stamp))
+                if int(cursor) == 0:
+                    break
+            return deleted
+
+        return int(await self._call(_op))
 
     async def flush(self, *, prefix: str | None = None) -> int:
         pattern = (

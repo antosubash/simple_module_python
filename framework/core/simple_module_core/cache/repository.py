@@ -210,9 +210,10 @@ class CacheRepository:
     async def flush(self) -> int:
         prefix = self._scope_prefix()
         async with self._runtime.tracker.flush_guard(prefix):
-            deleted = await self._store.flush(prefix=prefix)
-            invalidate_memo_prefixes(self._runtime.memo_targets, prefix)
-            return deleted
+            try:
+                return await self._store.flush(prefix=prefix)
+            finally:
+                invalidate_memo_prefixes(self._runtime.memo_targets, prefix)
 
     async def prune(self) -> int:
         return await self._store.prune()

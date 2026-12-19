@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import time
 from collections.abc import AsyncGenerator, Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
-from simple_module_core.cache._types import CacheUnavailableError, StoredEntry
+from simple_module_core.cache._codec import check_counter_range, parse_counter
+from simple_module_core.cache._types import (
+    CacheUnavailableError,
+    StoredEntry,
+    next_write_stamp,
+)
 from simple_module_core.runtime.datetimes import Clock, aware, is_clock_overridden, utcnow
-from sqlalchemy import event, func, or_, select, text
+from sqlalchemy import event, func, or_, select, text, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool, StaticPool
@@ -23,12 +29,14 @@ _SQLITE_WRITE_LOCK: Final = text("UPDATE sm_cache SET expires_at = expires_at WH
 _INTERNAL_LISTENER_MODULES: Final = ("sqlalchemy.engine.create", "sqlalchemy.util.langhelpers")
 
 
+_DIALECT_INSERTS = {"postgresql": postgresql.insert, "sqlite": sqlite.insert}
+
+
 def insert_for_dialect(table: Any, dialect: str) -> Any:
-    if dialect == "postgresql":
-        return postgresql.insert(table)
-    if dialect == "sqlite":
-        return sqlite.insert(table)
-    raise NotImplementedError(f"sm_cache supports postgresql and sqlite, not {dialect}")
+    builder = _DIALECT_INSERTS.get(dialect)
+    if builder is None:
+        raise NotImplementedError(f"sm_cache supports postgresql and sqlite, not {dialect}")
+    return builder(table)
 
 
 async def resolve_now(
@@ -85,10 +93,100 @@ async def upsert_rows(conn: AsyncConnection, table: Any, rows: Sequence[dict[str
                 "value": ins.excluded.value,
                 "expires_at": ins.excluded.expires_at,
                 "stale_until": ins.excluded.stale_until,
+                "written_at": ins.excluded.written_at,
             },
         ),
         list(rows),
     )
+
+
+async def touch_cache_row(
+    conn: AsyncConnection,
+    table: Any,
+    key: str,
+    ttl: float,
+    now: datetime,
+    *,
+    sqlite_mode: bool,
+    clock: Clock | None,
+) -> bool:
+    stmt = select(table.c.expires_at, table.c.stale_until).where(
+        table.c.key == key, table.c.expires_at > now
+    )
+    if not sqlite_mode:
+        stmt = stmt.with_for_update()
+    row = (await conn.execute(stmt)).first()
+    if row is None:
+        return False
+    if not sqlite_mode:
+        now, _ = await resolve_now(conn, clock)
+    if aware(row.expires_at) <= now:
+        return False
+    new_expires = now + timedelta(seconds=ttl)
+    new_stale = max(new_expires, aware(row.stale_until)) if row.stale_until is not None else None
+    upd = (
+        update(table)
+        .where(table.c.key == key)
+        .values(expires_at=new_expires, stale_until=new_stale, written_at=next_write_stamp())
+    )
+    return (await conn.execute(upd)).rowcount == 1
+
+
+async def increment_cache_row(
+    conn: AsyncConnection,
+    table: Any,
+    key: str,
+    amount: int,
+    now: datetime,
+    ttl: float | None,
+    *,
+    sqlite_mode: bool,
+    clock: Clock | None,
+) -> int | None:
+    for _ in range(3):
+        stamp = next_write_stamp()
+        if ttl is not None:
+            ins = insert_for_dialect(table, conn.dialect.name).values(
+                key=key,
+                value=json.dumps(amount),
+                expires_at=now + timedelta(seconds=ttl),
+                stale_until=None,
+                written_at=stamp,
+            )
+            if (await conn.execute(ins.on_conflict_do_nothing())).rowcount == 1:
+                return amount
+        stmt = select(table.c.value, table.c.expires_at).where(table.c.key == key)
+        if not sqlite_mode:
+            stmt = stmt.with_for_update()
+        row = (await conn.execute(stmt)).first()
+        if row is None:
+            if ttl is None:
+                return None
+            continue
+        if not sqlite_mode:
+            now, _ = await resolve_now(conn, clock)
+        if aware(row.expires_at) <= now:
+            if ttl is None:
+                return None
+            await conn.execute(
+                update(table)
+                .where(table.c.key == key)
+                .values(
+                    value=json.dumps(amount),
+                    expires_at=now + timedelta(seconds=ttl),
+                    stale_until=None,
+                    written_at=stamp,
+                )
+            )
+            return amount
+        updated = check_counter_range(parse_counter(row.value) + amount)
+        await conn.execute(
+            update(table)
+            .where(table.c.key == key)
+            .values(value=json.dumps(updated), written_at=stamp)
+        )
+        return updated
+    raise CacheUnavailableError("Concurrent prune prevented cache counter increment")
 
 
 @contextlib.asynccontextmanager
@@ -179,10 +277,12 @@ def resolve_cache_engine(
 __all__ = [
     "alive_filter",
     "cache_tx",
+    "increment_cache_row",
     "insert_for_dialect",
     "resolve_cache_engine",
     "resolve_now",
     "row_to_entry",
     "should_prune",
+    "touch_cache_row",
     "upsert_rows",
 ]

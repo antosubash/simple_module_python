@@ -2,34 +2,35 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
-import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, ClassVar, Final
 
 import sqlalchemy as sa
-from simple_module_core.cache._codec import check_counter_range, parse_counter
+from simple_module_core.cache._codec import check_counter_range
+from simple_module_core.cache._coord import CrossLoopLock
 from simple_module_core.cache._types import (
     CACHE_KEY_MAX_LENGTH,
     DEFAULT_PRUNE_INTERVAL,
-    CacheUnavailableError,
     StoredEntry,
+    next_write_stamp,
 )
-from simple_module_core.runtime.datetimes import Clock, aware
-from sqlalchemy import delete, func, select, update
+from simple_module_core.runtime.datetimes import Clock
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlmodel import Field
 
 from simple_module_db.engine._cache_sql import (
     alive_filter,
     cache_tx,
+    increment_cache_row,
     insert_for_dialect,
     resolve_cache_engine,
     resolve_now,
     row_to_entry,
     should_prune,
+    touch_cache_row,
     upsert_rows,
 )
 from simple_module_db.models.base import create_module_base
@@ -56,9 +57,20 @@ class CacheRow(Base, table=True):  # ty: ignore[unsupported-base]
     stale_until: datetime | None = Field(
         default=None, sa_type=AwareDateTime(), nullable=True, index=True
     )
+    written_at: int | None = Field(default=None, sa_type=sa.BigInteger(), nullable=True)
 
 
 _T = CacheRow.__table__
+
+
+def _prefix_pred(prefix: str, *, sqlite_mode: bool) -> Any:
+    if sqlite_mode:
+        return func.substr(_T.c.key, 1, len(prefix)) == prefix
+    return _T.c.key.like(like_prefix_pattern(prefix), escape=LIKE_ESCAPE_CHAR)
+
+
+def _stale_stamp_pred(before_stamp: int) -> Any:
+    return or_(_T.c.written_at.is_(None), _T.c.written_at < before_stamp)
 
 
 class DbCacheStore:
@@ -80,16 +92,12 @@ class DbCacheStore:
         self._prune_interval = prune_interval
         self._last_prune: float | None = None
         self._sqlite = self._engine.dialect.name == "sqlite"
-        self._lock: asyncio.Lock | None = None
-        self._lock_loop: asyncio.AbstractEventLoop | None = None
+        self._sqlite_guard = CrossLoopLock() if self._sqlite else None
 
     def _guard(self) -> contextlib.AbstractAsyncContextManager[Any]:
-        if not self._sqlite:
+        if self._sqlite_guard is None:
             return contextlib.nullcontext()
-        loop = asyncio.get_running_loop()
-        if self._lock is None or self._lock_loop is not loop:
-            self._lock, self._lock_loop = asyncio.Lock(), loop
-        return self._lock
+        return self._sqlite_guard.acquire()
 
     def _tx(
         self, *, write: bool = False
@@ -135,7 +143,15 @@ class DbCacheStore:
             await upsert_rows(
                 conn,
                 _T,
-                [{"key": key, "value": raw, "expires_at": expires_at, "stale_until": stale_until}],
+                [
+                    {
+                        "key": key,
+                        "value": raw,
+                        "expires_at": expires_at,
+                        "stale_until": stale_until,
+                        "written_at": next_write_stamp(),
+                    }
+                ],
             )
             await self._maybe_prune(conn, now)
 
@@ -145,15 +161,25 @@ class DbCacheStore:
         async with self._tx(write=True) as (conn, now, _mono):
             expires_at = now + timedelta(seconds=ttl)
             stale_until = now + timedelta(seconds=stale_ttl) if stale_ttl is not None else None
+            stamp = next_write_stamp()
             ins = insert_for_dialect(_T, conn.dialect.name).values(
-                key=key, value=raw, expires_at=expires_at, stale_until=stale_until
+                key=key,
+                value=raw,
+                expires_at=expires_at,
+                stale_until=stale_until,
+                written_at=stamp,
             )
             inserted = (await conn.execute(ins.on_conflict_do_nothing())).rowcount == 1
             if not inserted:
                 upd = (
                     update(_T)
                     .where(_T.c.key == key, _T.c.expires_at <= now)
-                    .values(value=raw, expires_at=expires_at, stale_until=stale_until)
+                    .values(
+                        value=raw,
+                        expires_at=expires_at,
+                        stale_until=stale_until,
+                        written_at=stamp,
+                    )
                 )
                 inserted = (await conn.execute(upd)).rowcount == 1
             await self._maybe_prune(conn, now)
@@ -174,8 +200,15 @@ class DbCacheStore:
             return
         async with self._tx(write=True) as (conn, now, _mono):
             expires_at = now + timedelta(seconds=ttl)
+            stamp = next_write_stamp()
             rows = [
-                {"key": key, "value": raw, "expires_at": expires_at, "stale_until": None}
+                {
+                    "key": key,
+                    "value": raw,
+                    "expires_at": expires_at,
+                    "stale_until": None,
+                    "written_at": stamp,
+                }
                 for key, raw in items.items()
             ]
             await upsert_rows(conn, _T, rows)
@@ -197,70 +230,23 @@ class DbCacheStore:
 
     async def touch(self, key: str, ttl: float) -> bool:
         async with self._tx(write=True) as (conn, now, _mono):
-            stmt = select(_T.c.stale_until).where(_T.c.key == key, _T.c.expires_at > now)
-            if not self._sqlite:
-                stmt = stmt.with_for_update()
-            row = (await conn.execute(stmt)).first()
-            if row is None:
-                return False
-            if not self._sqlite:
-                now, _ = await resolve_now(conn, self._clock)
-            new_expires = now + timedelta(seconds=ttl)
-            new_stale = aware(row.stale_until) if row.stale_until is not None else None
-            if new_stale is not None and new_stale < new_expires:
-                new_stale = new_expires
-            upd = (
-                update(_T)
-                .where(_T.c.key == key)
-                .values(expires_at=new_expires, stale_until=new_stale)
+            return await touch_cache_row(
+                conn, _T, key, ttl, now, sqlite_mode=self._sqlite, clock=self._clock
             )
-            return (await conn.execute(upd)).rowcount == 1
-
-    async def _increment_locked(
-        self, conn: AsyncConnection, key: str, amount: int, now: datetime, ttl: float | None
-    ) -> int | None:
-        for _ in range(3):
-            if ttl is not None:
-                expires_at = now + timedelta(seconds=ttl)
-                ins = insert_for_dialect(_T, conn.dialect.name).values(
-                    key=key, value=json.dumps(amount), expires_at=expires_at, stale_until=None
-                )
-                if (await conn.execute(ins.on_conflict_do_nothing())).rowcount == 1:
-                    return amount
-            stmt = select(_T.c.value, _T.c.expires_at).where(_T.c.key == key)
-            if not self._sqlite:
-                stmt = stmt.with_for_update()
-            row = (await conn.execute(stmt)).first()
-            if row is None:
-                if ttl is None:
-                    return None
-                continue
-            if not self._sqlite:
-                now, _ = await resolve_now(conn, self._clock)
-            if aware(row.expires_at) <= now:
-                if ttl is None:
-                    return None
-                expires_at = now + timedelta(seconds=ttl)
-                await conn.execute(
-                    update(_T)
-                    .where(_T.c.key == key)
-                    .values(value=json.dumps(amount), expires_at=expires_at, stale_until=None)
-                )
-                return amount
-            updated = check_counter_range(parse_counter(row.value) + amount)
-            await conn.execute(update(_T).where(_T.c.key == key).values(value=json.dumps(updated)))
-            return updated
-        raise CacheUnavailableError("Concurrent prune prevented cache counter increment")
 
     async def increment(self, key: str, amount: int = 1) -> int | None:
         check_counter_range(amount)
         async with self._tx(write=True) as (conn, now, _mono):
-            return await self._increment_locked(conn, key, amount, now, ttl=None)
+            return await increment_cache_row(
+                conn, _T, key, amount, now, None, sqlite_mode=self._sqlite, clock=self._clock
+            )
 
     async def increment_or_add(self, key: str, amount: int = 1, *, ttl: float) -> int:
         check_counter_range(amount)
         async with self._tx(write=True) as (conn, now, _mono):
-            result = await self._increment_locked(conn, key, amount, now, ttl=ttl)
+            result = await increment_cache_row(
+                conn, _T, key, amount, now, ttl, sqlite_mode=self._sqlite, clock=self._clock
+            )
             await self._maybe_prune(conn, now)
             assert result is not None
             return result
@@ -270,16 +256,28 @@ class DbCacheStore:
             res = await conn.execute(delete(_T).where(_T.c.key == key, alive_filter(_T, now)))
             return (res.rowcount or 0) > 0
 
+    async def forget_if_stale(self, key: str, before_stamp: int) -> bool:
+        async with self._tx(write=True) as (conn, now, _mono):
+            res = await conn.execute(
+                delete(_T).where(
+                    _T.c.key == key, alive_filter(_T, now), _stale_stamp_pred(before_stamp)
+                )
+            )
+            return (res.rowcount or 0) > 0
+
     async def flush(self, *, prefix: str | None = None) -> int:
         async with self._tx(write=True) as (conn, _now, _mono):
             stmt = delete(_T)
             if prefix is not None:
-                if self._sqlite:
-                    stmt = stmt.where(func.substr(_T.c.key, 1, len(prefix)) == prefix)
-                else:
-                    stmt = stmt.where(
-                        _T.c.key.like(like_prefix_pattern(prefix), escape=LIKE_ESCAPE_CHAR)
-                    )
+                stmt = stmt.where(_prefix_pred(prefix, sqlite_mode=self._sqlite))
+            res = await conn.execute(stmt)
+            return int(res.rowcount or 0)
+
+    async def flush_if_stale(self, *, prefix: str | None = None, before_stamp: int) -> int:
+        async with self._tx(write=True) as (conn, _now, _mono):
+            stmt = delete(_T).where(_stale_stamp_pred(before_stamp))
+            if prefix is not None:
+                stmt = stmt.where(_prefix_pred(prefix, sqlite_mode=self._sqlite))
             res = await conn.execute(stmt)
             return int(res.rowcount or 0)
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -60,8 +61,11 @@ async def _run_background_refresh(
                 await guard.release()
     except asyncio.CancelledError:
         raise
-    except Exception:
-        logger.warning("Cache SWR refresh failed for key %r", full_key, exc_info=True)
+    except Exception as exc:
+        key_hash = hashlib.sha256(full_key.encode("utf-8")).hexdigest()[:12]
+        logger.warning(
+            "Cache SWR refresh failed for key hash %s (%s)", key_hash, type(exc).__name__
+        )
 
 
 def _schedule_refresh(

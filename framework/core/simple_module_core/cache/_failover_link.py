@@ -1,65 +1,12 @@
-"""Member proxy ensuring named failover member stores stay consistent with queued replays."""
+"""Named failover member store proxy and manager store-linking helpers."""
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Protocol
 
-from simple_module_core.cache._keys import scope_prefix_of
+from simple_module_core.cache._coord import InvalidationTracker
 from simple_module_core.cache._types import CacheStore, StoredEntry
-
-_MAX_PENDING_KEYS = 1000
-
-
-def mark_stale_keys(
-    pending_forgets: set[str], pending_flushes: list[str | None], keys: Sequence[str]
-) -> None:
-    if not keys:
-        return
-    pending_forgets.update(keys)
-    if len(pending_forgets) > _MAX_PENDING_KEYS:
-        scopes = {scope_prefix_of(k) for k in pending_forgets}
-        pending_forgets.clear()
-        for scope in sorted(scopes):
-            if scope not in pending_flushes and None not in pending_flushes:
-                pending_flushes.append(scope)
-
-
-def mark_stale_flush(
-    pending_forgets: set[str], pending_flushes: list[str | None], prefix: str | None
-) -> None:
-    if prefix is None:
-        pending_forgets.clear()
-        pending_flushes[:] = [None]
-    elif None not in pending_flushes and prefix not in pending_flushes:
-        pending_flushes.append(prefix)
-
-
-async def replay_member_queue(
-    store: CacheStore,
-    flushes: list[str | None],
-    keys: list[str],
-    pending_flushes: list[str | None],
-    pending_forgets: set[str],
-    lock: threading.Lock,
-) -> None:
-    """Replay queued flushes then key deletions onto *store*, restoring leftovers on abort."""
-    for i, prefix in enumerate(flushes):
-        try:
-            await store.flush(prefix=prefix)
-        except BaseException:
-            with lock:
-                pending_flushes[:] = flushes[i:] + pending_flushes
-                pending_forgets.update(keys)
-            raise
-    for i, key in enumerate(keys):
-        try:
-            await store.forget(key)
-        except BaseException:
-            with lock:
-                pending_forgets.update(keys[i:])
-            raise
 
 
 class _FailoverSyncParent(Protocol):
@@ -67,7 +14,7 @@ class _FailoverSyncParent(Protocol):
 
 
 class FailoverMemberStore:
-    """Wraps a failover member store so direct operations flush pending replay first."""
+    """Wraps a named failover member so direct ops drain pending replay first."""
 
     def __init__(self, inner: CacheStore, failovers: Sequence[_FailoverSyncParent]) -> None:
         self._inner = inner
@@ -125,4 +72,39 @@ class FailoverMemberStore:
         return getattr(self._inner, name)
 
 
-__all__ = ["FailoverMemberStore", "mark_stale_flush", "mark_stale_keys", "replay_member_queue"]
+def build_store_links(
+    stores: Mapping[str, Any],
+) -> tuple[dict[int, tuple[object, ...]], dict[int, InvalidationTracker], dict[int, Any]]:
+    ns_by_id = {id(s): ("sm_cache", id(s)) for s in stores.values()}
+    links: dict[int, set[object]] = {sid: {ns} for sid, ns in ns_by_id.items()}
+    trackers: dict[int, InvalidationTracker] = {
+        id(s): InvalidationTracker() for s in stores.values()
+    }
+    parents_by_member: dict[int, list[Any]] = {}
+    for store in stores.values():
+        members = getattr(store, "stores", ())
+        if not members:
+            continue
+        parent_ns = ns_by_id[id(store)]
+        shared_tracker = trackers[id(store)]
+        for member in members:
+            if id(member) in links:
+                links[id(store)].add(ns_by_id[id(member)])
+                links[id(member)].add(parent_ns)
+                trackers[id(member)] = shared_tracker
+                parents = parents_by_member.setdefault(id(member), [])
+                if store not in parents:
+                    parents.append(store)
+    resolved_links = {sid: tuple(targets) for sid, targets in links.items()}
+    for store in stores.values():
+        bind = getattr(store, "bind_memo_targets", None)
+        if callable(bind):
+            bind(resolved_links[id(store)])
+    synced = {
+        sid: FailoverMemberStore(next(s for s in stores.values() if id(s) == sid), parents)
+        for sid, parents in parents_by_member.items()
+    }
+    return resolved_links, trackers, synced
+
+
+__all__ = ["FailoverMemberStore", "build_store_links"]

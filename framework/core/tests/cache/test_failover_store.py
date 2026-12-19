@@ -61,9 +61,17 @@ class _FlakyStore(MemoryCacheStore):
         self._check()
         return await super().forget(key)
 
+    async def forget_if_stale(self, key: str, before_stamp: int) -> bool:
+        self._check()
+        return await super().forget_if_stale(key, before_stamp)
+
     async def flush(self, *, prefix: str | None = None) -> int:
         self._check()
         return await super().flush(prefix=prefix)
+
+    async def flush_if_stale(self, *, prefix: str | None = None, before_stamp: int) -> int:
+        self._check()
+        return await super().flush_if_stale(prefix=prefix, before_stamp=before_stamp)
 
     async def prune(self) -> int:
         self._check()
@@ -151,22 +159,23 @@ async def test_failover_compaction_concurrent_replay_and_second_outage() -> None
     primary.fail = False
     now += 6.0
 
-    orig_forget = primary.forget
+    orig_forget = primary.forget_if_stale
     gate = asyncio.Event()
     started = asyncio.Event()
 
-    async def gated_forget(key: str) -> bool:
+    async def gated_forget(key: str, stamp: int) -> bool:
         if key == "t:1:replay-k":
             started.set()
             await gate.wait()
-        return await orig_forget(key)
+        return await orig_forget(key, stamp)
 
-    primary.forget = gated_forget  # type: ignore[method-assign]
+    primary.forget_if_stale = gated_forget  # type: ignore[method-assign]
     t1 = asyncio.create_task(store.get_entry("t:1:replay-k"))
     t2 = asyncio.create_task(store.get_entry("t:1:replay-k"))
     await started.wait()
     gate.set()
     assert await asyncio.gather(t1, t2) == [None, None]
+    primary.forget_if_stale = orig_forget  # type: ignore[method-assign]
 
     await primary.put_entry("t:1:cancel-k", '"stale"', ttl=60)
     primary.fail = True
@@ -178,16 +187,16 @@ async def test_failover_compaction_concurrent_replay_and_second_outage() -> None
     gate2 = asyncio.Event()
     owner_started = asyncio.Event()
 
-    async def cancel_aware_forget(key: str) -> bool:
+    async def cancel_aware_forget(key: str, stamp: int) -> bool:
         nonlocal calls
         if key == "t:1:cancel-k":
             calls += 1
             if calls == 1:
                 owner_started.set()
                 await gate2.wait()
-        return await orig_forget(key)
+        return await orig_forget(key, stamp)
 
-    primary.forget = cancel_aware_forget  # type: ignore[method-assign]
+    primary.forget_if_stale = cancel_aware_forget  # type: ignore[method-assign]
     r_owner = asyncio.create_task(store.get_entry("t:1:cancel-k"))
     r_waiter = asyncio.create_task(store.get_entry("t:1:cancel-k"))
     r_survivor = asyncio.create_task(store.get_entry("t:1:cancel-k"))

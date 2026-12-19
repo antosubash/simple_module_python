@@ -131,3 +131,94 @@ async def test_static_pool_sqlite_url_classification_and_sharing(
         await s1.aclose()
         await s2.aclose()
         await engine.dispose()
+
+
+def test_cross_loop_sqlite_counters_preserve_all_increments() -> None:
+    import threading
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+    store = DbCacheStore(engine, prune_interval=None)
+    results: list[int] = []
+    res_lock = threading.Lock()
+    barrier = threading.Barrier(2)
+
+    def worker() -> None:
+        async def _run() -> None:
+            local: list[int] = []
+            for i in range(15):
+                if i == 0:
+                    barrier.wait(timeout=2.0)
+                local.append(await store.increment_or_add("cross", 1, ttl=60))
+            with res_lock:
+                results.extend(local)
+
+        asyncio.run(_run())
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=5.0)
+    assert not any(t.is_alive() for t in threads)
+    assert sorted(results) == list(range(1, 31))
+    asyncio.run(store.aclose())
+    asyncio.run(engine.dispose())
+
+
+async def test_db_cache_version_aware_forget_if_stale(tmp_path: Path) -> None:
+    from simple_module_core.cache._types import next_write_stamp
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'ver.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(lambda sync: CacheRow.__table__.create(sync))
+    store = DbCacheStore(engine, prune_interval=None)
+    try:
+        await store.put_entry("k", '"old"', ttl=60)
+        cutoff = next_write_stamp()
+        await store.put_entry("k", '"newer"', ttl=60)
+        assert await store.forget_if_stale("k", cutoff) is False
+        assert (await store.get_entry("k")).raw == '"newer"'  # type: ignore[union-attr]
+
+        later = next_write_stamp()
+        assert await store.forget_if_stale("k", later) is True
+        assert await store.get_entry("k") is None
+    finally:
+        await store.aclose()
+        await engine.dispose()
+
+
+@pytest.mark.postgres
+async def test_postgres_touch_rechecks_post_lock_expiration(db_state, clock) -> None:
+    from simple_module_db.engine.cache import _T
+    from sqlalchemy import select
+
+    clock.freeze("2026-06-01T12:00:00+00:00")
+    async with db_state.engine.begin() as conn:
+        await conn.run_sync(lambda sync: CacheRow.__table__.create(sync, checkfirst=True))
+    store = DbCacheStore(db_state.engine, prune_interval=None)
+    await store.flush()
+    await store.put_entry("lock:touch", '"v1"', ttl=5)
+
+    locked = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_lock() -> None:
+        async with db_state.engine.begin() as conn:
+            await conn.execute(select(_T.c.key).where(_T.c.key == "lock:touch").with_for_update())
+            locked.set()
+            await release.wait()
+
+    holder = asyncio.create_task(hold_lock())
+    await locked.wait()
+    touch_task = asyncio.create_task(store.touch("lock:touch", 60))
+    for _ in range(200):
+        async with db_state.engine.connect() as obs:
+            waiting = (await obs.execute(text("SELECT 1 FROM pg_locks WHERE NOT granted"))).first()
+            if waiting is not None:
+                break
+        await asyncio.sleep(0)
+    clock.advance(seconds=10)
+    release.set()
+    await holder
+    assert await touch_task is False
+    assert await store.get_entry("lock:touch") is None
