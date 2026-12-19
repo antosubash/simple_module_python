@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _isolate_environ() -> Iterator[None]:
+    with patch.dict(os.environ):
+        yield
 
 
 def _setup_dev_stubs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, layout: str) -> list[dict]:
