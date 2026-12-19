@@ -14,6 +14,7 @@ from simple_module_db.engine._cache_engine import (
     resolve_cache_engine,
 )
 from simple_module_db.engine.cache import CacheRow, DbCacheStore
+from simple_module_db.engine.session import init_db
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import StaticPool
@@ -262,6 +263,18 @@ async def test_sqlite_many_entries_supports_deque_and_single_snapshot(
         assert chunk_selects == 2
         assert snap["k:0000"].raw == '"v1"'
         assert snap["k:5004"].raw == '"v1"'
+
+        db_state = init_db(f"sqlite+aiosqlite:///{db_file}", sqlite_begin_immediate=True)
+        imm_reader = DbCacheStore(db_state.engine, prune_interval=None)
+        try:
+            async with db_state.engine.begin() as outer:
+                await outer.execute(text("SELECT 1"))
+                nonblocking = await asyncio.wait_for(
+                    imm_reader.many_entries(deque([f"k:{i:04d}" for i in range(5005)])), timeout=1.0
+                )
+                assert len(nonblocking) == 5005
+        finally:
+            await db_state.engine.dispose()
     finally:
         await reader_eng.dispose()
         await writer_eng.dispose()

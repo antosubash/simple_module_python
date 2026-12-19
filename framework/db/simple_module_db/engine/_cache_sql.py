@@ -24,7 +24,8 @@ from simple_module_db.engine.leases import _is_unavailable_error
 
 _SQLITE_NOW: Final = text("strftime('%Y-%m-%d %H:%M:%f', 'now')")
 _PG_STAMP: Final = text("CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000000 AS BIGINT)")
-_SQLITE_BEGIN: Final = text("BEGIN")
+_SQLITE_BEGIN: Final = text("BEGIN DEFERRED")
+_SQLITE_ROLLBACK: Final = text("ROLLBACK")
 _SQLITE_WRITE_LOCK: Final = text("UPDATE sm_cache SET expires_at = expires_at WHERE 1 = 0")
 
 
@@ -226,20 +227,24 @@ async def cache_tx(
             async with guard(), engine.begin() as init_conn:
                 await init_conn.run_sync(lambda sync: table.create(sync, checkfirst=True))
                 schema_ready[0] = True
-        if not write and not isolated_static and not snapshot:
+        if not write and not isolated_static:
             async with engine.connect() as conn:
                 ro_conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-                now, mono = await resolve_now(ro_conn, clock)
-                yield ro_conn, now, mono
+                if sqlite_mode and snapshot:
+                    await ro_conn.execute(_SQLITE_BEGIN)
+                    try:
+                        now, mono = await resolve_now(ro_conn, clock)
+                        yield ro_conn, now, mono
+                    finally:
+                        with contextlib.suppress(Exception):
+                            await ro_conn.execute(_SQLITE_ROLLBACK)
+                else:
+                    now, mono = await resolve_now(ro_conn, clock)
+                    yield ro_conn, now, mono
         else:
-            tx_guard = guard() if (write or isolated_static) else contextlib.nullcontext()
-            async with tx_guard, engine.begin() as conn:
+            async with guard(), engine.begin() as conn:
                 if sqlite_mode and write:
                     await conn.execute(_SQLITE_WRITE_LOCK)
-                elif sqlite_mode and snapshot:
-                    raw = (await conn.get_raw_connection()).driver_connection
-                    if not getattr(raw, "in_transaction", False):
-                        await conn.execute(_SQLITE_BEGIN)
                 now, mono = await resolve_now(conn, clock)
                 yield conn, now, mono
     except Exception as exc:
