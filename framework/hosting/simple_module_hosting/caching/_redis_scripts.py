@@ -144,6 +144,7 @@ local function parse_uint(v, max_v)
   local num = type(v) == 'number' and v >= 0 and v == math.floor(v) and v ~= math.huge
   local s = type(v) == 'string' and v or (num and string.format('%.0f', v))
   if not s or not string.match(s, '^%d+$') then return nil, nil end
+  s = string.match(s, '^0*(%d+)$')
   local n = tonumber(s)
   if not n or n < 0 or (max_v and n > max_v) then return nil, nil end
   return s, n

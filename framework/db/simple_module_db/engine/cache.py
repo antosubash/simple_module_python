@@ -90,7 +90,7 @@ class DbCacheStore:
         return self._sqlite_guard.acquire()
 
     def _tx(
-        self, *, write: bool = False
+        self, *, write: bool = False, snapshot: bool = False
     ) -> contextlib.AbstractAsyncContextManager[tuple[AsyncConnection, datetime, float | None]]:
         return _sql.cache_tx(
             self._engine,
@@ -101,6 +101,7 @@ class DbCacheStore:
             guard=self._guard,
             clock=self._clock,
             write=write,
+            snapshot=snapshot,
         )
 
     async def _delete_expired(self, conn: AsyncConnection, now: datetime) -> int:
@@ -176,7 +177,7 @@ class DbCacheStore:
     async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
         if not keys:
             return {}
-        async with self._tx() as (conn, now, mono):
+        async with self._tx(snapshot=self._sqlite and len(keys) > 5000) as (conn, now, mono):
             return await _eng.fetch_many_rows(
                 conn,
                 _T,

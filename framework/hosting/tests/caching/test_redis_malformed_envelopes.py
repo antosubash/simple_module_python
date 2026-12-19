@@ -100,6 +100,7 @@ def test_redis_lua_scripts_include_ascii_and_range_stamp_validation() -> None:
     assert "parse_doc_stamp(doc) == 'BAD'" in _redis_scripts._INCREMENT
     assert "return nil, nil" in _redis_scripts._PARSE_STAMP
     assert "if g == cjson.null then g = nil end" in _redis_scripts._PARSE_STAMP
+    assert "^0*(%d+)$" in _redis_scripts._PARSE_STAMP
     null_gen = _redis_codec.decode_envelope(
         json.dumps({"v": '"x"', "e": 9999999999999, "ep": "1", "g": None, "wt": "8"})
     )

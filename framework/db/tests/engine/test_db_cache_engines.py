@@ -233,32 +233,35 @@ async def test_sqlite_many_entries_supports_deque_and_single_snapshot(
 ) -> None:
     db_file = tmp_path / "wal_snapshot.db"
     reader_eng = create_async_engine(f"sqlite+aiosqlite:///{db_file}")
+    writer_eng = create_async_engine(f"sqlite+aiosqlite:///{db_file}")
     try:
         async with reader_eng.begin() as conn:
+            await conn.execute(text("PRAGMA journal_mode=WAL"))
             await conn.run_sync(lambda sync: CacheRow.__table__.create(sync, checkfirst=True))
         reader = DbCacheStore(reader_eng, prune_interval=None)
-        await reader.put_many_entries({f"k:{i:04d}": '"v1"' for i in range(5005)}, ttl=60)
+        writer = DbCacheStore(writer_eng, prune_interval=None)
+        await writer.put_many_entries({f"k:{i:04d}": '"v1"' for i in range(5005)}, ttl=60)
 
         deque_res = await reader.many_entries(deque(["k:0000", "k:5004", "k:missing"]))
         assert set(deque_res) == {"k:0000", "k:5004"}
 
         orig_execute = AsyncConnection.execute
-        select_count = 0
+        chunk_selects = 0
 
-        async def _count_execute(self, stmt, *args, **kwargs):
-            nonlocal select_count
-            if self.engine is reader_eng and "FROM sm_cache" in str(stmt):
-                select_count += 1
+        async def _hook_execute(self, stmt, *args, **kwargs):
+            nonlocal chunk_selects
+            if self.engine is reader_eng and "FROM sm_cache" in str(stmt) and " IN " in str(stmt):
+                chunk_selects += 1
+                if chunk_selects == 2:
+                    await writer.put_many_entries({"k:0000": '"v2"', "k:5004": '"v2"'}, ttl=60)
             return await orig_execute(self, stmt, *args, **kwargs)
 
-        monkeypatch.setattr(AsyncConnection, "execute", _count_execute)
-        snap = await reader.many_entries(
-            deque([f"k:{i:04d}" for i in range(5005)] + [f"miss:{i}" for i in range(29_000)])
-        )
+        monkeypatch.setattr(AsyncConnection, "execute", _hook_execute)
+        snap = await reader.many_entries(deque([f"k:{i:04d}" for i in range(5005)]))
 
-        assert select_count == 1
-        assert len(snap) == 5005
+        assert chunk_selects == 2
         assert snap["k:0000"].raw == '"v1"'
         assert snap["k:5004"].raw == '"v1"'
     finally:
         await reader_eng.dispose()
+        await writer_eng.dispose()
