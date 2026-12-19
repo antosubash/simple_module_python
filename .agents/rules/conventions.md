@@ -16,10 +16,10 @@ description: Coding conventions, frontend TypeScript/i18n/UI rules, error handli
   `inertia.render("MetaName/Page")` keys are allowed when the checker verifies the
   owning module name and existing TSX page (nested pages supported, tests excluded).
   Existing `PAGE_*` constants remain supported; new aliases are unnecessary.
-- **300-line cap** on `.py`/`.ts`/`.tsx`, tests included, untracked files
-  included (`scripts/check_file_size.py`). Exempt: shadcn components under
-  `packages/ui/src/components/ui/**`, generated i18n files,
-  `host/migrations/versions/**`. Split by responsibility; don't squeeze.
+- **300-line cap** on production `.py`/`.ts`/`.tsx` files (600 lines for test
+  files), untracked files included (`scripts/check_file_size.py`). Exempt:
+  shadcn components under `packages/ui/src/components/ui/**`, generated i18n
+  files, `host/migrations/versions/**`. Split by responsibility; don't squeeze.
 - **Configuration lives in the DB, not `.env`.** Operators normally set only
   `SM_DATABASE_URL`, `SM_REDIS_URL` and `SM_USERS_BOOTSTRAP_*`;
   `SM_ENVIRONMENT`/`SM_DEBUG`/`SM_VITE_DEV_URL` describe the process. Do not

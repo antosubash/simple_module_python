@@ -5,6 +5,8 @@ const NODE_TESTS = [
   'scripts/**/*.test.mts',
   'packages/vite-plugin/**/*.test.ts',
   'packages/i18n/**/*.test.ts',
+  '**/*.node.test.ts',
+  'host/client_app/*.test.ts',
 ];
 
 export default defineConfig({

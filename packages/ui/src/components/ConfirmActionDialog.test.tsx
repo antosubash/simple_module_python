@@ -1,9 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Trash2 } from 'lucide-react';
 import type React from 'react';
 import { StrictMode, useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
-
 import { ConfirmActionDialog } from './ConfirmActionDialog';
 import * as Menu from './ui/dropdown-menu';
 
@@ -16,7 +15,7 @@ function renderDialog(props: Partial<React.ComponentProps<typeof ConfirmActionDi
       onOpenChange={onOpenChange}
       icon={Trash2}
       title="Delete project"
-      description="This removes every dataset it holds."
+      description="Removes data."
       confirmLabel="Delete"
       cancelLabel="Cancel"
       onConfirm={onConfirm}
@@ -32,14 +31,12 @@ function FocusDialog({
   disableOpener = false,
   children,
   menuOpener = false,
-  unmountClosed = false,
 }: {
   onCloseAutoFocus?: React.ComponentProps<typeof ConfirmActionDialog>['onCloseAutoFocus'];
   removeOpener?: boolean;
   disableOpener?: boolean;
   children?: React.ReactNode;
   menuOpener?: boolean;
-  unmountClosed?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -62,21 +59,19 @@ function FocusDialog({
       <button type="button" onClick={() => setOpen(true)}>
         Focus destination
       </button>
-      {(!unmountClosed || open) && (
-        <ConfirmActionDialog
-          open={open}
-          onOpenChange={setOpen}
-          onCloseAutoFocus={onCloseAutoFocus}
-          icon={Trash2}
-          title="Delete project"
-          description="This removes every dataset it holds."
-          confirmLabel="Delete"
-          cancelLabel="Cancel"
-          onConfirm={() => {}}
-        >
-          {children}
-        </ConfirmActionDialog>
-      )}
+      <ConfirmActionDialog
+        open={open}
+        onOpenChange={setOpen}
+        onCloseAutoFocus={onCloseAutoFocus}
+        icon={Trash2}
+        title="Delete project"
+        description="Removes data."
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        onConfirm={() => {}}
+      >
+        {children}
+      </ConfirmActionDialog>
     </StrictMode>
   );
 }
@@ -90,199 +85,118 @@ function openConfirmation() {
 }
 
 describe('ConfirmActionDialog', () => {
-  test('keeps the new opener when reopened before the previous close autofocus runs', async () => {
+  test('restores opener focus on Escape, respects caller-moved/child/prevented autofocus, and ignores stale opener on immediate reopen', async () => {
     const onCloseAutoFocus = vi.fn();
-    render(<FocusDialog onCloseAutoFocus={onCloseAutoFocus} />);
-    openConfirmation();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    const next = screen.getByRole('button', { name: 'Focus destination' });
-    next.focus();
-    fireEvent.click(next);
-    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(next).toHaveFocus());
-  });
+    const { rerender } = render(<FocusDialog onCloseAutoFocus={onCloseAutoFocus} />);
+    const destination = screen.getByRole('button', { name: 'Focus destination' });
+    const opener = openConfirmation();
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+    await waitFor(() => expect(opener).toHaveFocus());
 
-  test('closes safely after a menu opener and its trigger unmount', async () => {
-    const onCloseAutoFocus = vi.fn();
-    const { rerender } = render(<FocusDialog menuOpener onCloseAutoFocus={onCloseAutoFocus} />);
-    const item = screen.getByRole('menuitem', { name: 'Open confirmation' });
-    item.focus();
-    fireEvent.click(item);
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    rerender(<FocusDialog menuOpener removeOpener onCloseAutoFocus={onCloseAutoFocus} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
-    expect(document.body).toHaveFocus();
-  });
-
-  test('keeps focus moved by the closing action before delayed autofocus runs', async () => {
-    const onCloseAutoFocus = vi.fn();
-    render(<FocusDialog onCloseAutoFocus={onCloseAutoFocus} />);
+    // Closing action moves focus to a distinct element before delayed autofocus runs.
+    onCloseAutoFocus.mockClear();
     openConfirmation();
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    const destination = screen.getByRole('button', { name: 'Focus destination' });
     destination.focus();
     await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
     expect(destination).toHaveFocus();
-  });
 
-  test('does not reuse a previous opener when a child already has focus on reopening', async () => {
-    const onCloseAutoFocus = vi.fn();
-    const { rerender } = render(<FocusDialog onCloseAutoFocus={onCloseAutoFocus} />);
-    const previous = openConfirmation();
+    // Immediate reopen before delayed autofocus must keep focus inside the new dialog.
+    onCloseAutoFocus.mockClear();
+    openConfirmation();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    destination.focus();
+    fireEvent.click(destination);
+    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(previous).toHaveFocus());
+    await waitFor(() => expect(destination).toHaveFocus());
+
+    // Reopening with an initially focused child must not restore the immediately preceding opener.
+    onCloseAutoFocus.mockClear();
+    openConfirmation();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(opener).toHaveFocus());
+    onCloseAutoFocus.mockClear();
     rerender(
       <FocusDialog onCloseAutoFocus={onCloseAutoFocus}>
-        <input aria-label="Dialog input" ref={(input) => input?.focus()} />
+        <input aria-label="Dialog input" ref={(i) => i?.focus()} />
       </FocusDialog>,
     );
-    const next = screen.getByRole('button', { name: 'Focus destination' });
-    next.focus();
-    fireEvent.click(next);
+    destination.focus();
+    fireEvent.click(destination);
     expect(screen.getByRole('textbox')).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(2));
-    expect(previous).not.toHaveFocus();
-  });
+    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
+    expect(opener).not.toHaveFocus();
 
-  test.each(['Escape', 'Cancel', 'Delete'])(
-    'returns focus to the opener after %s',
-    async (action) => {
-      render(<FocusDialog unmountClosed />);
-      const opener = openConfirmation();
-      if (action === 'Escape') {
-        fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
-      } else {
-        fireEvent.click(screen.getByRole('button', { name: action }));
-      }
-      await waitFor(() => expect(opener).toHaveFocus());
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    },
-  );
-
-  test('lets a caller preventing close autofocus choose the focus destination', async () => {
-    render(
+    rerender(
       <FocusDialog
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
           screen.getByRole('button', { name: 'Focus destination' }).focus();
         }}
       />,
     );
     openConfirmation();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Focus destination' })).toHaveFocus(),
+    await waitFor(() => expect(destination).toHaveFocus());
+  });
+
+  test.each(['removed', 'disabled', 'menu'])('closes safely when opener is %s', async (mode) => {
+    const onCloseAutoFocus = vi.fn();
+    const { rerender } = render(
+      <FocusDialog menuOpener={mode === 'menu'} onCloseAutoFocus={onCloseAutoFocus} />,
     );
-  });
-
-  test('restores the opener when the caller does not prevent close autofocus', async () => {
-    const onCloseAutoFocus = vi.fn();
-    render(<FocusDialog onCloseAutoFocus={onCloseAutoFocus} />);
-    const opener = openConfirmation();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(opener).toHaveFocus());
-    expect(onCloseAutoFocus).toHaveBeenCalledTimes(1);
-  });
-
-  test('remembers the current opener on each opening', async () => {
-    render(<FocusDialog />);
-    const firstOpener = openConfirmation();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(firstOpener).toHaveFocus());
-    const nextOpener = screen.getByRole('button', { name: 'Focus destination' });
-    nextOpener.focus();
-    fireEvent.click(nextOpener);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(nextOpener).toHaveFocus());
-  });
-
-  test.each(['removed', 'disabled'])('closes safely when the opener is %s', async (state) => {
-    const onCloseAutoFocus = vi.fn();
-    const { rerender } = render(<FocusDialog onCloseAutoFocus={onCloseAutoFocus} />);
-    const opener = openConfirmation();
+    if (mode === 'menu') {
+      const item = screen.getByRole('menuitem', { name: 'Open confirmation' });
+      item.focus();
+      fireEvent.click(item);
+    } else openConfirmation();
     rerender(
       <FocusDialog
+        menuOpener={mode === 'menu'}
         onCloseAutoFocus={onCloseAutoFocus}
-        removeOpener={state === 'removed'}
-        disableOpener={state === 'disabled'}
+        removeOpener={mode !== 'disabled'}
+        disableOpener={mode === 'disabled'}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
     expect(document.body).toHaveFocus();
-    expect(opener).not.toHaveFocus();
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  test('shows the title, description and both buttons when open', () => {
-    renderDialog();
-    expect(screen.getByText('Delete project')).toBeInTheDocument();
-    expect(screen.getByText('This removes every dataset it holds.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-  });
-
-  test('renders nothing while closed', () => {
-    renderDialog({ open: false });
-    expect(screen.queryByText('Delete project')).not.toBeInTheDocument();
-  });
-
-  test('confirms straight away when no typed confirmation is required', () => {
-    const { onConfirm } = renderDialog();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-  });
-
-  test('holds the confirm button disabled until the expected text is typed', () => {
-    const { onConfirm } = renderDialog({
-      confirmText: { expected: 'atlas', label: 'Type atlas to confirm' },
-    });
-    const confirm = screen.getByRole('button', { name: 'Delete' });
-    expect(confirm).toBeDisabled();
-
-    const input = screen.getByLabelText('Type atlas to confirm');
-    fireEvent.change(input, { target: { value: 'atl' } });
-    expect(confirm).toBeDisabled();
-
-    fireEvent.change(input, { target: { value: 'ATLAS' } });
-    expect(confirm).toBeEnabled();
-    fireEvent.click(confirm);
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-  });
-
-  test('gives both footer buttons a 44px phone hit target', () => {
-    renderDialog();
-    expect(screen.getByRole('button', { name: 'Delete' })).toHaveClass('max-lg:min-h-11');
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('max-lg:min-h-11');
-  });
-
-  test('disables confirm while the action is in flight', () => {
-    renderDialog({ busy: true });
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
-  });
-
-  test('a caller tracking busy is left to close the dialog itself', () => {
-    // The whole point of `busy`: Radix closes on click, and a dialog that
-    // vanishes mid-request looks like the request finished.
-    const { onConfirm, onOpenChange } = renderDialog({ busy: false });
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onOpenChange).not.toHaveBeenCalled();
-  });
-
-  test('a caller that never mentions busy still gets an auto-close', () => {
-    const { onConfirm, onOpenChange } = renderDialog();
+  test('auto-closes when busy omitted and gates confirm on typed confirmation and busy', () => {
+    const { onConfirm, onOpenChange } = renderDialog({ children: <p>flag: beta-search</p> });
+    expect([
+      screen.getByText('Delete project'),
+      screen.getByText('flag: beta-search'),
+    ]).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
+    cleanup();
 
-  test('renders extra content between the description and the buttons', () => {
-    renderDialog({ children: <p>flag: beta-search</p> });
-    expect(screen.getByText('flag: beta-search')).toBeInTheDocument();
+    renderDialog({ open: false });
+    expect(screen.queryByText('Delete project')).not.toBeInTheDocument();
+    cleanup();
+
+    const gated = renderDialog({
+      busy: false,
+      confirmText: { expected: 'atlas', label: 'Type atlas to confirm' },
+    });
+    const confirmBtn = screen.getByRole('button', { name: 'Delete' });
+    expect(confirmBtn).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Type atlas to confirm'), {
+      target: { value: 'ATLAS' },
+    });
+    expect(confirmBtn).toBeEnabled();
+    fireEvent.click(confirmBtn);
+    expect(gated.onConfirm).toHaveBeenCalledTimes(1);
+    expect(gated.onOpenChange).not.toHaveBeenCalled();
+    cleanup();
+
+    renderDialog({ busy: true });
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
   });
 });

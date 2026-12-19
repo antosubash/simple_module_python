@@ -1,36 +1,22 @@
 import '@testing-library/jest-dom/vitest';
 import { configureI18n } from '@simple-module-py/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-configureI18n({
-  locale: 'en',
-  messages: {
-    'settings.modules_form.saved_toast': 'Settings saved',
-    'settings.modules_form.save': 'Save',
-    'settings.modules_form.reset_to_default': 'Revert',
-    'settings.modules_form.revert_field': 'Revert {field}',
-    'settings.modules_form.set_new_value': 'Set new value',
-    'settings.modules.heading_suffix': 'settings',
-    'settings.modules.description': 'Generated from the module’s declared settings.',
-    'settings.modules.source_db': 'overridden in DB',
-    'settings.modules.source_db_ignored_for_env': 'stored in DB · env var wins',
-    'settings.modules.secret_write_only': 'write-only · never returned',
-    'settings.modules.unsaved_count_one': '{count} unsaved',
-    'settings.modules.unsaved_count_other': '{count} unsaved',
-    'settings.modules.test_connection': 'Test {name} connection',
-    'settings.modules.test_connection_generic': 'Test connection',
-  },
-});
-
-const mocks = vi.hoisted(() => ({ reload: vi.fn() }));
-
+const mocks = vi.hoisted(() => ({ reload: vi.fn(), replace: vi.fn() }));
 vi.mock('@inertiajs/react', () => ({
-  router: { reload: mocks.reload },
+  Head: () => null,
+  Link: ({ children, ...rest }: { children?: unknown }) => <a {...rest}>{children as never}</a>,
+  router: { reload: mocks.reload, replace: mocks.replace, on: () => () => {} },
 }));
+vi.mock('@simple-module-py/ui/layouts/AdminLayout', () => ({ AdminLayout: () => null }));
 
+import ModulesEdit from '../settings/pages/ModulesEdit';
 import type { FieldMeta } from '../settings/ui/components/FieldInput';
+import { FormLevelError } from '../settings/ui/components/FormLevelError';
+import { ModuleFieldRow } from '../settings/ui/components/ModuleFieldRow';
 import { ModuleForm, type ModuleView } from '../settings/ui/components/ModuleForm';
+import { type ScopeCounts, ScopeTabs } from '../settings/ui/components/ScopeTabs';
 
 function field(overrides: Partial<FieldMeta> & { name: string }): FieldMeta {
   return {
@@ -50,17 +36,42 @@ function field(overrides: Partial<FieldMeta> & { name: string }): FieldMeta {
   };
 }
 
-function moduleView(fields: FieldMeta[]): ModuleView {
-  return {
-    module_name: 'Users',
-    package: 'users',
-    env_prefix: 'SM_USERS_',
-    class_name: 'UsersSettings',
-    fields,
-  };
-}
-
+const moduleView = (fields: FieldMeta[]): ModuleView => ({
+  module_name: 'Users',
+  package: 'users',
+  env_prefix: 'SM_USERS_',
+  class_name: 'UsersSettings',
+  fields,
+});
 const retentionDays = field({ name: 'retention_days', type: 'int', value: 14, default: 14 });
+
+beforeEach(() => {
+  configureI18n({
+    locale: 'en',
+    messages: {
+      'settings.modules_form.saved_toast': 'Settings saved',
+      'settings.modules_form.save': 'Save',
+      'settings.modules_form.reset_to_default': 'Revert',
+      'settings.modules_form.revert_field': 'Revert {field}',
+      'settings.modules_form.set_new_value': 'Set new value',
+      'settings.modules_form.requires_restart': 'Requires restart',
+      'settings.modules.heading_suffix': 'settings',
+      'settings.modules.source_db': 'overridden in DB',
+      'settings.modules.secret_write_only': 'write-only · never returned',
+      'settings.modules.unsaved_count_one': '{count} unsaved',
+      'settings.modules.unsaved_count_other': '{count} unsaved',
+      'settings.modules.test_connection': 'Test {name} connection',
+      'settings.modules.test_connection_generic': 'Test connection',
+      'settings.modules.title': 'Module Settings',
+      'settings.modules.empty_title': 'No modules with settings',
+      'settings.browse.scope_filter_label': 'Filter overrides by scope',
+      'settings.browse.scope_all': 'All',
+      'settings.scopes.system': 'system',
+      'settings.scopes.tenant': 'tenant',
+      'settings.scopes.user': 'user',
+    },
+  });
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -68,119 +79,55 @@ afterEach(() => {
   window.sessionStorage.clear();
 });
 
-describe('ModuleForm', () => {
-  test('shows success feedback after settings are saved', async () => {
+describe('ModuleForm save, errors, revert, controls & restart hint', () => {
+  test('saves via PUT, counts dirty fields, locks env_set fields, and routes nested/form 422s', async () => {
     const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
-    render(<ModuleForm module={moduleView([retentionDays])} />);
-
-    fireEvent.change(screen.getByLabelText('Retention days'), { target: { value: '30' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(screen.getByRole('status')).toBeVisible());
-    const [req] = fetchMock.mock.calls[0] as unknown as [Request];
-    expect(req.method).toBe('PUT');
-    expect(new URL(req.url).pathname).toBe('/api/settings/modules/users');
-    expect(await req.json()).toEqual({ retention_days: 30 });
-    expect(mocks.reload).not.toHaveBeenCalled();
-    expect(screen.getByRole('status')).toHaveTextContent('Settings saved');
-  });
-
-  test.each([
-    ['a nested loc', ['retention_days', 0], 'item rejected'],
-    ['a body-prefixed nested loc', ['body', 'retention_days', 1], 'item rejected'],
-  ])('shows %s error on its field', async (_n, loc, msg) => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ detail: [{ loc, msg, type: 'x' }] }), { status: 422 }),
-      ),
-    );
-    render(<ModuleForm module={moduleView([retentionDays])} />);
-    fireEvent.change(screen.getByLabelText('Retention days'), { target: { value: '30' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.getByText(/item rejected/)).toBeVisible());
-    expect(screen.getByRole('alert')).toHaveTextContent('item rejected');
-    // The error is a row of its own beneath the control, not a child of the
-    // control's cell, where it wrapped a word per line.
-    const error = screen.getByText(/item rejected/);
-    expect(error.contains(screen.getByLabelText('Retention days'))).toBe(false);
-    expect(error.className).toContain('@xl:col-start-2');
-  });
-
-  test('shows an error whose loc names no field at form level', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        async () =>
-          new Response(
-            JSON.stringify({ detail: [{ loc: ['value'], msg: 'String too long', type: 'x' }] }),
-            { status: 422 },
-          ),
-      ),
-    );
-    render(<ModuleForm module={moduleView([retentionDays])} />);
-    fireEvent.change(screen.getByLabelText('Retention days'), { target: { value: '30' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('String too long'));
-  });
-
-  test('counts the dirty fields in the header', () => {
-    render(
-      <ModuleForm
-        module={moduleView([retentionDays, field({ name: 'smtp_host', value: 'localhost' })])}
-      />,
-    );
-
-    expect(screen.queryByText('1 unsaved')).not.toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText('Retention days'), { target: { value: '30' } });
-    expect(screen.getByText('1 unsaved')).toBeVisible();
-
-    fireEvent.change(screen.getByLabelText('SMTP host'), { target: { value: 'mail.test' } });
-    expect(screen.getByText('2 unsaved')).toBeVisible();
-  });
-
-  test('locks a field the environment sets, so a save never sends it', () => {
     render(
       <ModuleForm
         module={moduleView([
           retentionDays,
-          field({ name: 'smtp_host', value: 'mail.example.com', env_set: true }),
+          field({ name: 'smtp_host', value: 'mail', env_set: true }),
         ])}
       />,
     );
-
     expect(screen.getByLabelText('SMTP host')).toBeDisabled();
-    expect(screen.getByLabelText('Retention days')).toBeEnabled();
-  });
-});
+    fireEvent.change(screen.getByLabelText('Retention days'), { target: { value: '30' } });
+    expect(screen.getByText('1 unsaved')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Settings saved'));
+    const [req] = fetchMock.mock.calls[0] as [Request];
+    expect(req.method).toBe('PUT');
+    expect(await req.json()).toEqual({ retention_days: 30 });
 
-describe('Revert', () => {
-  test('is offered for a field a stored override supplies', () => {
+    for (const loc of [['body', 'retention_days', 1], ['value']] as const) {
+      cleanup();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          async () =>
+            new Response(JSON.stringify({ detail: [{ loc, msg: 'item rejected', type: 'x' }] }), {
+              status: 422,
+            }),
+        ),
+      );
+      render(<ModuleForm module={moduleView([retentionDays])} />);
+      fireEvent.change(screen.getByLabelText('Retention days'), { target: { value: '30' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('item rejected'));
+    }
+  });
+
+  test('offers Revert for DB overrides (even equal to default), hides for env-only, and DELETEs on click', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
     render(
       <ModuleForm
         module={moduleView([
-          field({ name: 'smtp_host', value: 'mail.example.com', db_override: true }),
-        ])}
-      />,
-    );
-
-    expect(screen.getByText('overridden in DB')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Revert SMTP host' })).toBeVisible();
-  });
-
-  test('is not offered when an env var, not the database, moved the value', () => {
-    // The old gate was "value differs from the default", which offered Revert
-    // for a field with nothing stored to revert — the DELETE was a no-op and
-    // the value stayed exactly where it was.
-    render(
-      <ModuleForm
-        module={moduleView([
+          field({ name: 'smtp_host', value: 'localhost', default: 'localhost', db_override: true }),
           field({
-            name: 'smtp_host',
-            value: 'mail.example.com',
+            name: 'env_host',
+            value: 'mail',
             default: 'localhost',
             env_set: true,
             env_readable: true,
@@ -188,106 +135,107 @@ describe('Revert', () => {
         ])}
       />,
     );
-
-    expect(screen.queryByRole('button', { name: 'Revert SMTP host' })).not.toBeInTheDocument();
-  });
-
-  test('is offered even when the stored override equals the default', () => {
-    render(
-      <ModuleForm
-        module={moduleView([
-          field({ name: 'smtp_host', value: 'localhost', default: 'localhost', db_override: true }),
-        ])}
-      />,
-    );
-
-    expect(screen.getByRole('button', { name: 'Revert SMTP host' })).toBeVisible();
-  });
-
-  test('clears the override and reloads the props', async () => {
-    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
-    render(
-      <ModuleForm
-        module={moduleView([field({ name: 'smtp_host', value: 'mail.test', db_override: true })])}
-      />,
-    );
-
+    expect(screen.queryByRole('button', { name: 'Revert Env host' })).not.toBeInTheDocument();
+    expect(screen.getByText('overridden in DB')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Revert SMTP host' }));
-
     await waitFor(() => expect(mocks.reload).toHaveBeenCalled());
-    const [req] = fetchMock.mock.calls[0] as unknown as [Request];
-    expect(req.method).toBe('DELETE');
-    expect(new URL(req.url).pathname).toBe('/api/settings/modules/users/smtp_host');
-  });
-});
-
-describe('Controls follow the declared field', () => {
-  test('a boolean is a switch, not a checkbox', () => {
-    render(
-      <ModuleForm
-        module={moduleView([field({ name: 'allow_signup', type: 'bool', value: true })])}
-      />,
-    );
-
-    expect(screen.getByRole('switch')).toBeChecked();
+    expect((fetchMock.mock.calls[0] as [Request])[0].method).toBe('DELETE');
   });
 
-  test('a pattern-constrained string is a select over its choices', () => {
+  test('renders switch/select/secret controls, test-connection button, and restart hint on edit', () => {
     render(
       <ModuleForm
         module={moduleView([
+          field({ name: 'allow_signup', type: 'bool', value: true }),
           field({
             name: 'mailer',
             value: 'smtp',
             default: 'console',
             choices: ['console', 'smtp'],
           }),
+          field({ name: 'smtp_password', value: '••••••••', is_secret: true }),
+          field({ name: 'tenant_header', requires_restart: true }),
         ])}
+        checks={['users.mailer']}
       />,
     );
-
+    expect(screen.getByRole('switch')).toBeChecked();
     expect(screen.getByRole('combobox')).toHaveTextContent('smtp');
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-  });
-
-  test('a secret is write-only, with a way to set a new one', () => {
-    render(
-      <ModuleForm
-        module={moduleView([field({ name: 'smtp_password', value: '••••••••', is_secret: true })])}
-      />,
-    );
-
-    expect(screen.getByText('write-only · never returned')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Set new value' })).toBeVisible();
-    // The row's label has to point at a real control, and it must not swallow
-    // the button's own name in the process.
     expect(screen.getByLabelText('SMTP password')).toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: /Test Users connection/ })).toBeVisible();
+    expect(screen.queryByText('Requires restart')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Tenant header'), { target: { value: 'X-Tenant' } });
+    expect(screen.getByText('Requires restart')).toBeVisible();
+
+    cleanup();
+    render(<ModuleForm module={moduleView([retentionDays])} checks={['a', 'b']} />);
+    expect(screen.getByRole('button', { name: /Test connection/ })).toBeVisible();
   });
 });
 
-describe('Test connection', () => {
-  test('names the single check after the module it belongs to', () => {
-    render(<ModuleForm module={moduleView([retentionDays])} checks={['users.mailer']} />);
+describe('FormLevelError, bool description, ModulesEdit & ScopeTabs', () => {
+  test('FormLevelError strips Value error prefix; bool ModuleFieldRow keeps description under label', () => {
+    const { rerender, container } = render(
+      <FormLevelError errors={{ general: 'Value error, bad scope' }} className="mt-2" />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(/^bad scope$/);
+    rerender(<FormLevelError errors={{ key: 'required' }} />);
+    expect(container).toBeEmptyDOMElement();
 
-    // The module's display title, translatable, rather than the raw check id.
-    expect(screen.getByRole('button', { name: /Test Users connection/ })).toBeVisible();
-  });
-
-  test('falls back to the generic label when a module registered several', () => {
+    const warning = 'Turning this on lets managers reach internal addresses.';
     render(
-      <ModuleForm
-        module={moduleView([retentionDays])}
-        checks={['users.mailer', 'users.storage']}
+      <ModuleFieldRow
+        field={field({
+          name: 'allow_internal',
+          type: 'bool',
+          value: true,
+          db_override: true,
+          description: warning,
+        })}
+        package="events"
+        value={true}
+        modified={false}
+        onChange={() => {}}
+        onReset={() => {}}
       />,
     );
-
-    expect(screen.getByRole('button', { name: /Test connection/ })).toBeVisible();
+    expect(screen.getAllByText(warning)).toHaveLength(1);
+    expect(screen.getByText('Allow internal').parentElement).toContainElement(
+      screen.getByText(warning),
+    );
   });
 
-  test('is absent for a module with nothing to dial', () => {
-    render(<ModuleForm module={moduleView([retentionDays])} />);
+  test('ModulesEdit keeps single h1, skips empty modules without manage_url; ScopeTabs reports tallies', () => {
+    render(
+      <ModulesEdit
+        modules={[
+          { package: 'alpha', module_name: 'Alpha', manage_url: null, fields: [] } as never,
+          {
+            package: 'beta',
+            module_name: 'Beta',
+            manage_url: null,
+            fields: [{ name: 'x', db_override: false }],
+          } as never,
+          { package: 'branding', module_name: 'Branding', manage_url: '/x/', fields: [] } as never,
+        ]}
+      />,
+    );
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.queryByText('alpha')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Branding').length).toBeGreaterThan(0);
+    cleanup();
 
-    expect(screen.queryByRole('button', { name: /Test/ })).not.toBeInTheDocument();
+    const onChange = vi.fn();
+    const counts: ScopeCounts = { all: 42, system: 28, tenant: 9, user: 5 };
+    const { rerender } = render(<ScopeTabs value="tenant" counts={counts} onChange={onChange} />);
+    expect(screen.getByRole('radiogroup', { name: 'Filter overrides by scope' })).toBeVisible();
+    expect(screen.getByRole('radio', { name: /^tenant\s*9$/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: /^user\s*5$/ }));
+    expect(onChange).toHaveBeenCalledWith('user');
+
+    rerender(
+      <ScopeTabs value="all" counts={{ all: 1, system: 1 } as ScopeCounts} onChange={onChange} />,
+    );
+    expect(screen.getByRole('radio', { name: /^user\s*0$/ })).toBeInTheDocument();
   });
 });

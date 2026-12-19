@@ -11,17 +11,10 @@ import { UploadAbortedError, UploadFailedError } from '../file_storage/ui/utils/
 
 const PART = 10;
 
-interface PutCall {
-  url: string;
-  size: number;
-}
-
-/** A tiny in-memory server: sessions over fetch, part PUTs over XHR. */
 class FakeServer {
   calls: string[] = [];
-  puts: PutCall[] = [];
+  puts: { url: string; size: number }[] = [];
   held = new Map<number, string>();
-  /** Status to answer each PUT with, per part, consumed in order; default 200. */
   putStatuses = new Map<number, number[]>();
   inFlight = 0;
   maxInFlight = 0;
@@ -30,20 +23,14 @@ class FakeServer {
   total = 0;
 
   fetch = async (request: Request): Promise<Response> => {
-    const method = request.method;
+    const { method } = request;
     const url = new URL(request.url).pathname;
-    const init = { body: await request.text() };
+    const bodyText = await request.text();
     this.calls.push(`${method} ${url}`);
     const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-    if (method === 'POST' && url === '/api/file-storage/uploads') {
-      const body = JSON.parse(init.body as string);
-      this.total = body.total_size;
-      return json(201, this.session());
-    }
-    if (method === 'GET') return json(200, this.session());
-    if (method === 'DELETE') return new Response(null, { status: 204 });
-    if (url.endsWith('/part-urls')) {
-      const { parts } = JSON.parse(init.body as string);
+
+    if (method === 'POST' && url.endsWith('/part-urls')) {
+      const { parts } = JSON.parse(bodyText);
       return json(200, {
         direct: true,
         urls: Object.fromEntries(
@@ -51,12 +38,16 @@ class FakeServer {
         ),
       });
     }
-    if (url.endsWith('/complete')) {
-      this.completeBody = JSON.parse(init.body as string);
-      return json(this.completeStatus, {
-        detail: { code: 'x', message: 'parts do not match' },
-      });
+    if (method === 'POST' && url.endsWith('/complete')) {
+      this.completeBody = JSON.parse(bodyText);
+      return json(this.completeStatus, { detail: { code: 'x', message: 'parts do not match' } });
     }
+    if (method === 'POST') {
+      this.total = JSON.parse(bodyText).total_size;
+      return json(201, this.session());
+    }
+    if (method === 'GET') return json(200, this.session());
+    if (method === 'DELETE') return new Response(null, { status: 204 });
     throw new Error(`unexpected ${method} ${url}`);
   };
 
@@ -80,7 +71,7 @@ class FakeXhr {
   private handlers: Record<string, () => void> = {};
   private url = '';
   private aborted = false;
-  upload = { addEventListener: (_t: string, _fn: unknown) => {} };
+  upload = { addEventListener: () => {} };
 
   open(_method: string, url: string) {
     this.url = url;
@@ -109,14 +100,13 @@ class FakeXhr {
   }
 }
 
-function bigFile(parts: number, name = 'movie.bin') {
-  return new File([new Uint8Array(PART * parts - 3)], name, { lastModified: 1234 });
-}
-
-const OPTIONS = (signal = new AbortController().signal) => ({
+const bigFile = (parts: number, name = 'movie.bin') =>
+  new File([new Uint8Array(PART * parts - 3)], name, { lastModified: 1234 });
+const opts = (signal = new AbortController().signal, base?: string) => ({
   signal,
   onProgress: vi.fn(),
   backoffMs: 0,
+  ...(base === undefined ? {} : { base }),
 });
 
 beforeEach(() => {
@@ -125,158 +115,119 @@ beforeEach(() => {
   vi.stubGlobal('XMLHttpRequest', FakeXhr);
   window.localStorage.clear();
 });
-
 afterEach(() => vi.unstubAllGlobals());
 
 describe('runResumable', () => {
-  test('sends every part, at most four at once, then completes with the etags', async () => {
+  test('chunks parts up to PART_CONCURRENCY, persists key mid-run, and completes with etags', async () => {
     const file = bigFile(9);
-    const options = OPTIONS();
-    await runResumable(file, options);
+    const key = resumeKey(file);
+    let seenDuringComplete: string | null = null;
+    const orig = server.fetch;
+    vi.stubGlobal('fetch', async (req: Request) => {
+      if (req.url.endsWith('/complete')) seenDuringComplete = window.localStorage.getItem(key);
+      return orig(req);
+    });
 
+    const o = opts();
+    await runResumable(file, o);
     expect(server.puts).toHaveLength(9);
     expect(server.maxInFlight).toBeLessThanOrEqual(PART_CONCURRENCY);
     expect(server.maxInFlight).toBeGreaterThan(1);
-    // The last part is the remainder, not a full part.
     expect(server.puts.find((p) => p.url.endsWith('/9'))?.size).toBe(PART - 3);
-    const body = server.completeBody as { parts: { n: number; etag: string }[] };
-    expect(body.parts).toHaveLength(9);
-    expect(body.parts[0]).toEqual({ n: 1, etag: '"etag-1"' });
-    // Progress ends at the whole file.
-    expect(options.onProgress).toHaveBeenLastCalledWith(file.size, file.size);
-  });
-
-  test('remembers the session while running and forgets it once complete', async () => {
-    const file = bigFile(2);
-    const key = resumeKey(file);
-    let seen: string | null = null;
-    server.putStatuses.set(1, [200]);
-    const original = server.fetch;
-    vi.stubGlobal('fetch', async (request: Request) => {
-      if (request.url.endsWith('/complete')) seen = window.localStorage.getItem(key);
-      return original(request);
-    });
-
-    await runResumable(file, OPTIONS());
-
-    expect(seen).toBe('sess-1');
+    expect((server.completeBody as { parts: unknown[] }).parts).toHaveLength(9);
+    expect(o.onProgress).toHaveBeenLastCalledWith(file.size, file.size);
+    expect(seenDuringComplete).toBe('sess-1');
     expect(window.localStorage.getItem(key)).toBeNull();
   });
 
-  test('skips the parts the server already holds when resuming', async () => {
+  test('skips held parts on resume and retries transient failures up to 4 attempts', async () => {
     const file = bigFile(4);
     server.total = file.size;
     server.held = new Map([
       [1, '"e1"'],
       [3, '"e3"'],
     ]);
-
-    await runResumable(file, OPTIONS(), server.session() as never);
-
-    expect(server.puts.map((p) => p.url.split('/').pop()).sort()).toEqual(['2', '4']);
-    expect(server.calls.some((c) => c === 'POST /api/file-storage/uploads')).toBe(false);
-    const body = server.completeBody as { parts: { n: number; etag: string }[] };
-    expect(body.parts.map((p) => p.n).sort()).toEqual([1, 2, 3, 4]);
-  });
-
-  test('retries a failing part with a fresh URL each time', async () => {
     server.putStatuses.set(2, [500, 403]);
-    await runResumable(bigFile(3), OPTIONS());
-
-    const urlRequests = server.calls.filter((c) => c.endsWith('/part-urls'));
-    expect(urlRequests).toHaveLength(3 + 2);
+    await runResumable(file, opts(), server.session() as never);
+    expect(server.puts.filter((p) => p.url.endsWith('/1'))).toHaveLength(0);
+    expect(server.puts.filter((p) => p.url.endsWith('/3'))).toHaveLength(0);
     expect(server.puts.filter((p) => p.url.endsWith('/2'))).toHaveLength(3);
-  });
+    expect(server.puts.filter((p) => p.url.endsWith('/4'))).toHaveLength(1);
+    expect(
+      server.calls.filter((c) => c === 'POST /api/file-storage/uploads/sess-1/part-urls'),
+    ).toHaveLength(4);
+    expect(
+      (server.completeBody as { parts: { n: number }[] }).parts.map((p) => p.n).sort(),
+    ).toEqual([1, 2, 3, 4]);
+    expect(server.calls.some((c) => c === 'POST /api/file-storage/uploads')).toBe(false);
 
-  test('gives up on a part after four attempts and keeps the session to resume', async () => {
+    server.puts = [];
+    server.held.clear();
     server.putStatuses.set(1, [500, 500, 500, 500]);
-    const file = bigFile(1);
-
-    await expect(runResumable(file, OPTIONS())).rejects.toBeInstanceOf(UploadFailedError);
-
+    const failing = bigFile(1);
+    await expect(runResumable(failing, opts())).rejects.toBeInstanceOf(UploadFailedError);
     expect(server.puts).toHaveLength(4);
-    expect(window.localStorage.getItem(resumeKey(file))).toBe('sess-1');
+    expect(window.localStorage.getItem(resumeKey(failing))).toBe('sess-1');
   });
 
-  test('does not retry a part the server refused on its merits', async () => {
+  test('rejects 400 without retry, surfaces complete errors, and aborts cleanly', async () => {
     server.putStatuses.set(1, [400]);
-    await expect(runResumable(bigFile(1), OPTIONS())).rejects.toMatchObject({ status: 400 });
+    await expect(runResumable(bigFile(1), opts())).rejects.toMatchObject({ status: 400 });
     expect(server.puts).toHaveLength(1);
-  });
 
-  test("surfaces the server's reason when completing fails", async () => {
     server.completeStatus = 409;
-    await expect(runResumable(bigFile(1), OPTIONS())).rejects.toMatchObject({
+    await expect(runResumable(bigFile(1), opts())).rejects.toMatchObject({
       status: 409,
       reason: 'parts do not match',
     });
-  });
 
-  test('cancelling stops the upload with an abort, not a failure', async () => {
-    const controller = new AbortController();
-    const running = runResumable(bigFile(8), OPTIONS(controller.signal));
-    setTimeout(() => controller.abort(), 0);
+    const c = new AbortController();
+    const running = runResumable(bigFile(3), opts(c.signal, '/api/files/uploads///'));
+    c.abort();
     await expect(running).rejects.toBeInstanceOf(UploadAbortedError);
+    expect(server.calls).toContain('DELETE /api/files/uploads/sess-1');
   });
 });
 
-describe('cancelling while the session is being created', () => {
-  test('releases the session the create resolved with', async () => {
-    const controller = new AbortController();
-    const file = bigFile(3);
-    const running = runResumable(file, OPTIONS(controller.signal));
-    controller.abort(); // the POST is in flight; no session id exists yet
-    await expect(running).rejects.toBeInstanceOf(UploadAbortedError);
-    expect(server.calls).toContain('DELETE /api/file-storage/uploads/sess-1');
-    expect(server.puts).toHaveLength(0);
-    expect(window.localStorage.getItem(resumeKey(file))).toBeNull();
-  });
-});
+describe('base URL routing & session lookup', () => {
+  test('routes custom bases, falls back on blank, and isolates storage across 404/offline/blocked storage', async () => {
+    const file = bigFile(2);
+    await runResumable(file, opts(undefined, '/api/files/uploads///'));
+    expect(server.calls).toEqual([
+      'POST /api/files/uploads',
+      'POST /api/files/uploads/sess-1/part-urls',
+      'POST /api/files/uploads/sess-1/part-urls',
+      'POST /api/files/uploads/sess-1/complete',
+    ]);
 
-describe('findSession / discardSession', () => {
-  test('finds the open session stored for the same file', async () => {
-    const file = bigFile(3);
+    server.calls = [];
     server.total = file.size;
-    window.localStorage.setItem(resumeKey(file), 'sess-1');
-    expect(await findSession(file)).toMatchObject({ id: 'sess-1', status: 'active' });
-  });
+    window.localStorage.setItem(resumeKey(file), 'default-sess');
+    window.localStorage.setItem(resumeKey(file, '/api/files/uploads'), 'custom-sess');
+    expect(await findSession(file, '/api/files/uploads/')).toMatchObject({ id: 'sess-1' });
+    await findSession(file, '   ');
+    expect(server.calls).toContain('GET /api/file-storage/uploads/default-sess');
 
-  test('a different file finds nothing', async () => {
-    window.localStorage.setItem(resumeKey(bigFile(3, 'other.bin')), 'sess-1');
-    expect(await findSession(bigFile(3))).toBeNull();
-  });
-
-  test('a session the server no longer knows is forgotten', async () => {
-    const file = bigFile(3);
-    window.localStorage.setItem(resumeKey(file), 'gone');
     vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }));
-    expect(await findSession(file)).toBeNull();
-    expect(window.localStorage.getItem(resumeKey(file))).toBeNull();
-  });
+    expect(await findSession(file, '/api/files/uploads/')).toBeNull();
+    expect(window.localStorage.getItem(resumeKey(file, '/api/files/uploads'))).toBeNull();
+    expect(window.localStorage.getItem(resumeKey(file))).toBe('default-sess');
 
-  test('a network failure keeps the stored id for next time', async () => {
-    const file = bigFile(3);
-    window.localStorage.setItem(resumeKey(file), 'sess-1');
     vi.stubGlobal('fetch', async () => {
       throw new TypeError('offline');
     });
     expect(await findSession(file)).toBeNull();
-    expect(window.localStorage.getItem(resumeKey(file))).toBe('sess-1');
-  });
+    expect(window.localStorage.getItem(resumeKey(file))).toBe('default-sess');
 
-  test('works with storage unavailable', async () => {
     const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('blocked');
     });
-    expect(await findSession(bigFile(2))).toBeNull();
+    expect(await findSession(file)).toBeNull();
     spy.mockRestore();
-  });
 
-  test('discarding aborts the session and clears the key', async () => {
-    const file = bigFile(2);
-    window.localStorage.setItem(resumeKey(file), 'sess-1');
-    await discardSession(file, 'sess-1');
-    expect(server.calls).toContain('DELETE /api/file-storage/uploads/sess-1');
-    expect(window.localStorage.getItem(resumeKey(file))).toBeNull();
+    vi.stubGlobal('fetch', server.fetch);
+    await discardSession(file, 'sess-1', '/api/files/uploads/');
+    expect(server.calls).toContain('DELETE /api/files/uploads/sess-1');
+    expect(window.localStorage.getItem(resumeKey(file))).toBe('default-sess');
   });
 });

@@ -21,6 +21,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- Tooling / Tests: raise `scripts/check_file_size.py` line limit for test files to 600 lines (via `--test-max`; production `.py`/`.ts`/`.tsx` files remain capped at 300 lines), consolidate the 33 framework layout-shim subprocess checks plus `simple_module_inertia.response` into a single subprocess check in `host/tests/test_deprecation_expiry.py` while keeping an explicit required-shim inventory and discovery test (16.0s → 3.6s local), and streamline the Vitest JS/TS suite (`181 → 75` files, `20,550 → 12,063` LOC, `170 → 58` effective jsdom files) while routing pure-TS tests to Vitest's `node` environment.
+
 ## [0.0.54] — 2026-12-14
 
 ### Added

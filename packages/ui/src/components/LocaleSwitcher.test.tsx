@@ -1,8 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-// The install's locale list is what this control branches on, so the mocked
-// shared prop is per-test rather than fixed at module scope.
 const i18nProps = vi.hoisted(() => ({
   current: { locale: 'en', supportedLocales: ['en', 'es'], messages: {} } as {
     locale: string;
@@ -10,79 +8,57 @@ const i18nProps = vi.hoisted(() => ({
     messages: Record<string, string>;
   },
 }));
-
-vi.mock('@inertiajs/react', () => ({
-  usePage: () => ({ props: { i18n: i18nProps.current } }),
-}));
-
-vi.mock('@simple-module-py/i18n', () => {
+vi.mock('@inertiajs/react', () => ({ usePage: () => ({ props: { i18n: i18nProps.current } }) }));
+vi.mock('@simple-module-py/i18n', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@simple-module-py/i18n')>();
   const labels: Record<string, string> = {
-    'ui.switcher.label': 'Change language',
-    'ui.switcher.single_locale': 'Only {locale} is enabled',
+    [actual.keys.ui.switcher.label]: 'Change language',
+    [actual.keys.ui.switcher.single_locale]: 'Only {locale} is enabled',
   };
   return {
+    ...actual,
     useT: () => ({
-      t: (key: string, vars?: Record<string, string>) =>
-        Object.entries(vars ?? {}).reduce(
-          (text, [name, value]) => text.replace(`{${name}}`, value),
-          labels[key] ?? key,
-        ),
+      t: (k: string, v?: Record<string, string>) =>
+        Object.entries(v ?? {}).reduce((s, [n, val]) => s.replace(`{${n}}`, val), labels[k] ?? k),
     }),
-    keys: {
-      ui: {
-        switcher: { label: 'ui.switcher.label', single_locale: 'ui.switcher.single_locale' },
-      },
-    },
   };
 });
 
 import { LocaleSwitcher, useHasMultipleLocales } from './LocaleSwitcher';
 
-/** Stands in for the drawer footer, which renders its strip only when true. */
 function LocaleGate() {
   return <span data-testid="gate">{String(useHasMultipleLocales())}</span>;
 }
 
-describe('LocaleSwitcher', () => {
+describe('LocaleSwitcher and useHasMultipleLocales', () => {
   beforeEach(() => {
     i18nProps.current = { locale: 'en', supportedLocales: ['en', 'es'], messages: {} };
   });
 
-  test('renders when multiple locales supported', () => {
-    render(<LocaleSwitcher />);
-    expect(screen.getByRole('button', { name: /change language/i })).toBeInTheDocument();
-  });
-
-  test('shows the active locale as a text pill', () => {
-    render(<LocaleSwitcher />);
+  test('renders interactive form targeting /i18n/set-locale when multiple locales exist, else static pill', () => {
+    const { container, rerender } = render(
+      <>
+        <LocaleSwitcher />
+        <LocaleGate />
+      </>,
+    );
     expect(screen.getByRole('button', { name: /change language/i })).toHaveTextContent('EN');
-  });
-
-  test('form targets /i18n/set-locale', () => {
-    const { container } = render(<LocaleSwitcher />);
     const form = container.querySelector('form');
-    expect(form?.getAttribute('action')).toBe('/i18n/set-locale');
-    expect(form?.getAttribute('method')?.toLowerCase()).toBe('post');
-  });
+    expect([form?.getAttribute('action'), form?.getAttribute('method')?.toLowerCase()]).toEqual([
+      '/i18n/set-locale',
+      'post',
+    ]);
+    expect(screen.getByTestId('gate')).toHaveTextContent('true');
 
-  test('renders a static pill when only one locale is enabled', () => {
     i18nProps.current = { locale: 'en', supportedLocales: ['en'], messages: {} };
-    render(<LocaleSwitcher />);
+    rerender(
+      <>
+        <LocaleSwitcher />
+        <LocaleGate />
+      </>,
+    );
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByTitle('Only EN is enabled')).toHaveTextContent('EN');
-  });
-});
-
-describe('useHasMultipleLocales', () => {
-  test('is true when the install offers a choice', () => {
-    i18nProps.current = { locale: 'en', supportedLocales: ['en', 'es'], messages: {} };
-    render(<LocaleGate />);
-    expect(screen.getByTestId('gate')).toHaveTextContent('true');
-  });
-
-  test('is false on a single-locale install, so the drawer omits the strip', () => {
-    i18nProps.current = { locale: 'en', supportedLocales: ['en'], messages: {} };
-    render(<LocaleGate />);
     expect(screen.getByTestId('gate')).toHaveTextContent('false');
   });
 });

@@ -36,7 +36,7 @@ Forbidden in module code: `pydantic.BaseModel` for DTOs, and SQLAlchemy `Declara
 
 ### 2. The file-size cap
 
-Treat 300 lines as the design pressure on every `.py`, `.ts`, and `.tsx` file (the reference codebase enforces this in CI). When you approach it, **split by responsibility** — don't golf comments and blank lines to squeeze under.
+Treat 300 lines as the design pressure on production `.py`, `.ts`, and `.tsx` files (600 lines for test files; the reference codebase enforces both via `scripts/check_file_size.py` in CI, with `--test-max` to override). When you approach it, **split by responsibility** — don't golf comments and blank lines to squeeze under.
 
 Modules without configuration omit settings, services containers and the
 `register_settings` hook. Request them with `smpy create-module --with-settings`

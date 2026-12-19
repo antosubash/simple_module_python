@@ -235,7 +235,7 @@ The host generates module typecheck configs unless a module supplies a `tsconfig
 React tests use Vitest + Testing Library, configured in the repo-root `vitest.config.ts` + `vitest.setup.ts` and run via `npm test`. A minimal page test:
 
 ```tsx
-// packages/ui/src/components/StatCard.test.tsx
+// packages/ui/src/components/CommandPalette.test.tsx
 import { render, screen } from "@testing-library/react";
 import Browse from "./Browse";
 
