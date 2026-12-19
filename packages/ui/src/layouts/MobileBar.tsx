@@ -107,7 +107,7 @@ export function MobileBar({
       </span>
 
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        {!action && isDesktop === false && (
+        {chrome !== null && !action && isDesktop === false && (
           <Slot name={slots.topbarActions} props={{ surface: 'mobile' }} />
         )}
         {action ? (

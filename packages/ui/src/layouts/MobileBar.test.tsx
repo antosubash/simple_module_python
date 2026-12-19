@@ -60,6 +60,12 @@ function bar(extra: Partial<React.ComponentProps<typeof MobileBar>> = {}) {
   );
 }
 
+const spyMounted = vi.fn();
+function SpyAction() {
+  spyMounted();
+  return <button type="button">Extra action</button>;
+}
+
 describe('MobileBar', () => {
   it('falls back to the app name and the hamburger before a page reports', () => {
     const onOpen = vi.fn();
@@ -209,6 +215,58 @@ describe('MobileBar', () => {
         '/admin/users/add',
       );
       expect(screen.queryByRole('button', { name: 'Extra action' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('does not transiently mount topbar.actions before a page with mobileAction registers', () => {
+    withMobileViewport(() => {
+      spyMounted.mockClear();
+      const registry = new ExtensionRegistry();
+      registry.registerSlot(slots.topbarActions, {
+        id: 'mod.spy',
+        component: SpyAction,
+      });
+      const { rerender } = render(
+        <ExtensionsProvider registry={registry}>
+          <PageHeadingProvider>
+            <Page
+              heading={{
+                title: 'Users',
+                mobileAction: { label: '+ Add', href: '/admin/users/add' },
+              }}
+            />
+            {bar()}
+          </PageHeadingProvider>
+        </ExtensionsProvider>,
+      );
+      expect(spyMounted).not.toHaveBeenCalled();
+
+      URL = '/admin/dashboard';
+      rerender(
+        <ExtensionsProvider registry={registry}>
+          <PageHeadingProvider>
+            <Page heading={{ title: 'Dashboard' }} />
+            {bar({ currentUrl: '/admin/dashboard' })}
+          </PageHeadingProvider>
+        </ExtensionsProvider>,
+      );
+      expect(spyMounted).toHaveBeenCalledTimes(1);
+
+      URL = '/admin/users/';
+      rerender(
+        <ExtensionsProvider registry={registry}>
+          <PageHeadingProvider>
+            <Page
+              heading={{
+                title: 'Users',
+                mobileAction: { label: '+ Add', href: '/admin/users/add' },
+              }}
+            />
+            {bar({ currentUrl: '/admin/users/' })}
+          </PageHeadingProvider>
+        </ExtensionsProvider>,
+      );
+      expect(spyMounted).toHaveBeenCalledTimes(1);
     });
   });
 });

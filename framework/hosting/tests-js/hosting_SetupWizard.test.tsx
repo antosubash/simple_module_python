@@ -178,6 +178,38 @@ describe('StepForm', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('keeps the last nonblank message on trailing whitespace and ignores Object.prototype keys', async () => {
+    const actionWithProtoKey: StepAction = {
+      submitLabel: 'Create admin',
+      fields: [
+        {
+          name: 'constructor',
+          label: 'Constructor',
+          type: 'text',
+          required: false,
+          autocomplete: '',
+          minLength: null,
+        },
+        ...action.fields,
+      ],
+    };
+    stub(422, {
+      detail: [
+        { loc: ['body', 'email'], msg: 'valid email error', type: 'value_error' },
+        { loc: ['body', 'email'], msg: '   ', type: 'value_error' },
+      ],
+    });
+    render(<StepForm stepId="s" action={actionWithProtoKey} csrfToken="t" />);
+    const constructorInput = screen.getByLabelText('Constructor');
+    const emailInput = screen.getByLabelText('Email');
+    expect(constructorInput).toHaveAttribute('aria-invalid', 'false');
+
+    fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
+    await waitFor(() => expect(emailInput).toHaveFocus());
+    expect(document.getElementById('setup-s-email-error')).toHaveTextContent('valid email error');
+    expect(constructorInput).toHaveAttribute('aria-invalid', 'false');
+  });
+
   it('disables inputs while submission is in flight', async () => {
     let resolveFetch!: (value: Response) => void;
     vi.stubGlobal(

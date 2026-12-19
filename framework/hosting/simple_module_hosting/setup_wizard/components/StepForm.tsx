@@ -46,24 +46,24 @@ export function errorMessage(body: unknown, fallback: string): string {
 }
 
 function splitErrors(
-  result: Pick<ApiResult<unknown>, 'status' | 'fieldErrors' | 'error'>,
+  result: Pick<ApiResult<unknown>, 'status' | 'error'>,
   fieldNames: Set<string>,
   fallback: string,
 ): { fieldErrors: Record<string, string>; formError: string | null } {
-  const mappedFields: Record<string, string> = {};
-  for (const [name, msg] of Object.entries(result.fieldErrors)) {
-    if (fieldNames.has(name) && msg.trim()) mappedFields[name] = msg;
-  }
-
   const bodyDetail = (result.error as { detail?: unknown } | null)?.detail;
   if (result.status === 422 && Array.isArray(bodyDetail)) {
+    const mappedFields: Record<string, string> = {};
     const formParts: string[] = [];
     for (const item of bodyDetail as { loc?: unknown[]; msg?: unknown }[]) {
       const msg = typeof item === 'string' ? item : item?.msg;
       if (typeof msg !== 'string' || !msg.trim()) continue;
       const locField = item?.loc?.[item.loc.length - 1];
       const fieldKey = locField !== undefined ? String(locField) : null;
-      if (!fieldKey || !fieldNames.has(fieldKey)) formParts.push(msg);
+      if (fieldKey && fieldNames.has(fieldKey)) {
+        mappedFields[fieldKey] = msg;
+      } else {
+        formParts.push(msg);
+      }
     }
     const hasFieldErrors = Object.keys(mappedFields).length > 0;
     return {
@@ -106,7 +106,7 @@ export function StepForm({
   useEffect(() => {
     if (!focusFirstError.current) return;
     focusFirstError.current = false;
-    const firstInvalid = action.fields.find((f) => fieldErrors[f.name]);
+    const firstInvalid = action.fields.find((f) => Object.hasOwn(fieldErrors, f.name));
     if (firstInvalid) {
       document.getElementById(`setup-${stepId}-${firstInvalid.name}`)?.focus();
     }
@@ -154,7 +154,9 @@ export function StepForm({
     <form onSubmit={submit} className="space-y-4">
       {action.fields.map((field) => {
         const id = `setup-${stepId}-${field.name}`;
-        const fieldErr = fieldErrors[field.name];
+        const fieldErr = Object.hasOwn(fieldErrors, field.name)
+          ? fieldErrors[field.name]
+          : undefined;
         const errorId = `${id}-error`;
         return (
           <div key={field.name} className="space-y-1.5">

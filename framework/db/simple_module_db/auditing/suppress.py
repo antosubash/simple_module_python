@@ -25,9 +25,10 @@ def suppress_audit(session: Session | AsyncSession) -> Generator[None]:
     Ref-counted via ``session.info`` so nested blocks stay suppressed until the
     outermost context exits. Because suppression is evaluated on the entire
     session during flush or statement execution, callers should flush prior work
-    before entering and flush seeded ORM rows before exiting; bulk DML against
-    audited models still raises :class:`UnauditedWriteError` when
-    ``refuse_unaudited_dml`` is enabled.
+    before entering and flush seeded ORM rows before exiting; bulk DML that
+    would otherwise produce an audit record still raises
+    :class:`UnauditedWriteError` when ``refuse_unaudited_dml`` is enabled
+    (excluded-only updates remain permitted).
     """
     depth = int(session.info.get(_AUDIT_SUPPRESSED_KEY, 0))
     session.info[_AUDIT_SUPPRESSED_KEY] = depth + 1

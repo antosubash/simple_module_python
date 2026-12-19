@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from _audit_models import AuditTestItem
+from _audit_models import AuditTestItem, PartialExcludeModel
 from simple_module_db import is_audit_suppressed, suppress_audit
 from simple_module_db.auditing.audit import AuditRecord
 from simple_module_db.auditing.bulk_audit import UnauditedWriteError
@@ -83,3 +83,15 @@ async def test_suppress_audit_skips_bulk_dml_and_preserves_strict_refusal(audite
         await session.execute(select(AuditTestItem.name).where(AuditTestItem.value == 0))
     ).scalar_one()
     assert current == "audited"
+
+    partial = PartialExcludeModel(username="u", password_hash="h1")
+    session.add(partial)
+    await session.flush()
+    recorder.records.clear()
+    with suppress_audit(session):
+        await session.execute(
+            update(PartialExcludeModel)
+            .where(PartialExcludeModel.id == partial.id)
+            .values(password_hash="h2")
+        )
+    assert recorder.records == []
