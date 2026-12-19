@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { configureI18n } from '@simple-module-py/i18n';
 import { ExtensionRegistry, ExtensionsProvider } from '@simple-module-py/ui/extensions';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 vi.mock('@inertiajs/react', () => ({ router: { reload: vi.fn() } }));
@@ -266,7 +266,38 @@ describe('SecretInput mask echo & failure recovery', () => {
     expect(screen.getByLabelText('Password')).toHaveValue(mask);
   });
 
-  test('disables secret controls while saving and unlocks draft for retry on 422', async () => {
+  test('disables secret controls while saving, blocks empty drafts, and unlocks draft for retry on 422', async () => {
+    let resolvePending!: (response: Response) => void;
+    const saveMock = vi.fn<(req: Request) => Promise<Response>>(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolvePending = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', saveMock);
+    render(<ModuleForm module={secretModule} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Set new value' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'new-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toBeDisabled();
+    expect(screen.getByLabelText('Password')).toBeDisabled();
+    act(() => cancel.click());
+    await act(async () => resolvePending(new Response('{}', { status: 200 })));
+    expect(screen.getByLabelText('Password')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Password')).toHaveValue('••••••••••');
+    expect(screen.queryByDisplayValue('new-secret')).not.toBeInTheDocument();
+    expect(await saveMock.mock.calls[0][0].json()).toEqual({
+      password: 'new-secret',
+    });
+
+    // Entering replacement mode without typing cannot submit or clear the stored secret.
+    fireEvent.click(screen.getByRole('button', { name: 'Set new value' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    cleanup();
+
     const retryMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -282,6 +313,8 @@ describe('SecretInput mask echo & failure recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.getByRole('alert')).toBeVisible());
     expect(screen.getByLabelText('Password')).toHaveValue('retry-pw');
+    expect(screen.getByLabelText('Password')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.getByLabelText('Password')).toHaveAttribute('readonly'));
   });

@@ -30,7 +30,7 @@ Only entries resolved by packaging metadata, CLI entry points, resource lookups,
 
 ## Domain areas per package
 
-An area's `__init__.py` holds only a docstring, except explicit public facade packages such as `framework/core/simple_module_core/diagnostics/`. Private helpers keep a leading underscore inside the area they serve. Declared area names must not collide with any existing root `.py` module stem (including active shims). Every source module must import cleanly in a fresh Python interpreter (`python -c "import <pkg>.<mod>"`). The 300-line file cap applies to framework sources and tests.
+An area's `__init__.py` holds only a docstring, except explicit public facade packages such as `framework/core/simple_module_core/diagnostics/`. Private helpers keep a leading underscore inside the area they serve. Declared area names must not collide with any existing root `.py` module stem (including active shims). Every source module must import cleanly in a fresh Python interpreter (`python -c "import <pkg>.<mod>"`). The 300-line file cap applies to framework production sources (600 for tests via `--test-max`).
 
 - **`framework/inertia` (`simple_module_inertia`):** `protocol`, `rendering`, `assets`
 - **`framework/cli` (`simple_module_cli`):** `commands`, `scaffold`, `sources`, `updates`, `tooling`, `migrations`

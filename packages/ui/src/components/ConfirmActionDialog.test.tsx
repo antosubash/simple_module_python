@@ -85,31 +85,46 @@ function openConfirmation() {
 }
 
 describe('ConfirmActionDialog', () => {
-  test('restores opener focus on Escape, respects caller-moved/child/prevented autofocus', async () => {
+  test('restores opener focus on Escape, respects caller-moved/child/prevented autofocus, and ignores stale opener on immediate reopen', async () => {
     const onCloseAutoFocus = vi.fn();
     const { rerender } = render(<FocusDialog onCloseAutoFocus={onCloseAutoFocus} />);
-    const first = openConfirmation();
+    const destination = screen.getByRole('button', { name: 'Focus destination' });
+    const opener = openConfirmation();
     fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
-    await waitFor(() => expect(first).toHaveFocus());
+    await waitFor(() => expect(opener).toHaveFocus());
 
-    const next = screen.getByRole('button', { name: 'Focus destination' });
-    next.focus();
-    fireEvent.click(next);
+    // Closing action moves focus to a distinct element before delayed autofocus runs.
+    onCloseAutoFocus.mockClear();
+    openConfirmation();
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    next.focus();
+    destination.focus();
     await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
-    expect(next).toHaveFocus();
+    expect(destination).toHaveFocus();
 
+    // Immediate reopen before delayed autofocus must keep focus inside the new dialog.
+    onCloseAutoFocus.mockClear();
+    openConfirmation();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    destination.focus();
+    fireEvent.click(destination);
+    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(destination).toHaveFocus());
+
+    // Reopening with an initially focused child must not restore the previous opener.
+    onCloseAutoFocus.mockClear();
     rerender(
       <FocusDialog onCloseAutoFocus={onCloseAutoFocus}>
         <input aria-label="Dialog input" ref={(i) => i?.focus()} />
       </FocusDialog>,
     );
-    next.focus();
-    fireEvent.click(next);
+    destination.focus();
+    fireEvent.click(destination);
     expect(screen.getByRole('textbox')).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledTimes(1));
+    expect(opener).not.toHaveFocus();
 
     rerender(
       <FocusDialog
@@ -121,7 +136,7 @@ describe('ConfirmActionDialog', () => {
     );
     openConfirmation();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(next).toHaveFocus());
+    await waitFor(() => expect(destination).toHaveFocus());
   });
 
   test.each(['removed', 'disabled', 'menu'])('closes safely when opener is %s', async (mode) => {

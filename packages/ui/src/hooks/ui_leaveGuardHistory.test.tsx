@@ -247,4 +247,20 @@ describe('Navigation API navigate-event interception', () => {
     view.unmount();
     expect(env.nav.removeEventListener).toHaveBeenCalledWith('navigate', expect.any(Function));
   });
+
+  test('a dirty guard still blocks navigate traverse when an earlier guard is clean', async () => {
+    const clean = render(<Harness dirty={false} saving={saveFlag()} />);
+    const dirty = render(<Harness dirty={true} saving={saveFlag()} />);
+    window.history.replaceState({ page: 'a' }, '', '/a');
+    window.history.pushState({ page: 'b' }, '', '/b');
+    confirm.mockReturnValue(false);
+    const idx = env.nav.currentEntry.index;
+    window.history.back();
+    await settle();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(env.nav.currentEntry.index).toBe(idx);
+    expect(window.location.pathname).toBe('/b');
+    dirty.unmount();
+    clean.unmount();
+  });
 });

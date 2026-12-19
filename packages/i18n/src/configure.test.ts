@@ -105,3 +105,32 @@ describe('updateI18n', () => {
     expect(html.lang).toBe('fr');
   });
 });
+
+describe('portable compatibility keys', () => {
+  afterEach(() => {
+    vi.resetModules();
+  });
+
+  test('module, app and compatibility keys agree and translate through the public API', async () => {
+    vi.resetModules();
+    const { keys: appKeys } = await import('../../../host/client_app/i18n/keys.generated');
+    const { keys: moduleKeys } = await import('../../../modules/users/users/pages/i18n.generated');
+    const fresh = await import('./index');
+    const key = moduleKeys.users.accept_invite.head_title;
+    expect(key).toBe('users.accept_invite.head_title');
+    expect(appKeys.users.accept_invite.head_title).toBe(key);
+    expect(fresh.keys.users.accept_invite.head_title).toBe(key);
+    expect(Object.keys(moduleKeys)).toEqual(['users']);
+    fresh.configureI18n({ locale: 'en', messages: { [key]: 'Accept invite' } });
+    expect(fresh.t(key)).toBe('Accept invite');
+  });
+
+  test('registers an app namespace on the compatibility export before old pages render', async () => {
+    vi.resetModules();
+    const fresh = await import('./index');
+    fresh.registerTranslationKeys({ external_catalog: { title: 'external_catalog.title' } });
+    expect(Reflect.get(fresh.keys, 'external_catalog')).toEqual({
+      title: 'external_catalog.title',
+    });
+  });
+});

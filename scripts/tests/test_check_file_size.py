@@ -32,6 +32,9 @@ def test_count_lines_handles_empty_and_trailing_newline(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("rel", "expected"),
     [
+        ("a.test.ts", True),
+        ("a.spec.tsx", True),
+        ("tests-js/helper.ts", True),
         ("tests/test_root.py", True),
         ("modules/users/tests/oauth/test_login.py", True),
         ("modules/settings/tests-js/helpers.ts", True),
@@ -39,6 +42,8 @@ def test_count_lines_handles_empty_and_trailing_newline(tmp_path: Path) -> None:
         ("packages/ui/src/lib/api.spec.ts", True),
         ("modules/users/users/service.py", False),
         ("packages/ui/src/components/Button.tsx", False),
+        ("Button.test.tsx/index.ts", False),
+        ("my_tests/foo.py", False),
     ],
 )
 def test_is_test_file(rel: str, expected: bool) -> None:
@@ -70,9 +75,22 @@ def test_find_violations_enforces_suffixes_exemptions_and_sort(tmp_path: Path) -
 
 
 def test_find_violations_uses_higher_limit_for_tests(tmp_path: Path) -> None:
+    prod_ok = tmp_path / "modules/users/users/ok.py"
+    prod_ok.parent.mkdir(parents=True)
+    prod_ok.write_text("a\n" * 300, encoding="utf-8")
+
     prod = tmp_path / "modules/users/users/service.py"
-    prod.parent.mkdir(parents=True)
     prod.write_text("a\n" * 301, encoding="utf-8")
+
+    root_js_test = tmp_path / "a.test.ts"
+    root_js_test.write_text("a\n" * 600, encoding="utf-8")
+
+    root_spec_over = tmp_path / "a.spec.tsx"
+    root_spec_over.write_text("a\n" * 601, encoding="utf-8")
+
+    root_tests_js = tmp_path / "tests-js/helper.ts"
+    root_tests_js.parent.mkdir(parents=True)
+    root_tests_js.write_text("a\n" * 600, encoding="utf-8")
 
     py_root_test = tmp_path / "tests/test_root.py"
     py_root_test.parent.mkdir(parents=True)
@@ -91,13 +109,28 @@ def test_find_violations_uses_higher_limit_for_tests(tmp_path: Path) -> None:
     js_helper.write_text("a\n" * 601, encoding="utf-8")
 
     violations = find_violations(
-        [prod, py_root_test, py_mod_test, js_test, js_helper],
+        [
+            prod_ok,
+            prod,
+            root_js_test,
+            root_spec_over,
+            root_tests_js,
+            py_root_test,
+            py_mod_test,
+            js_test,
+            js_helper,
+        ],
         max_lines=300,
         test_max_lines=600,
         exemptions=DEFAULT_EXEMPT_GLOBS,
         root=tmp_path,
     )
-    assert violations == [(py_mod_test, 601), (js_helper, 601), (prod, 301)]
+    assert violations == [
+        (root_spec_over, 601),
+        (py_mod_test, 601),
+        (js_helper, 601),
+        (prod, 301),
+    ]
 
 
 def test_main_flags_override_and_exit_codes(
@@ -110,7 +143,8 @@ def test_main_flags_override_and_exit_codes(
     test_file.write_text("a\n" * 450, encoding="utf-8")
 
     assert main(["--root", str(tmp_path), "--no-git", "--max", "200"]) == 0
-    assert main(["--root", str(tmp_path), "--no-git", "--max", "200", "--test-max", "400"]) == 1
+    assert main(["--root", str(tmp_path), "--no-git", "--max", "200", "--test-max", "450"]) == 0
+    assert main(["--root", str(tmp_path), "--no-git", "--max", "200", "--test-max", "449"]) == 1
     out = capsys.readouterr().out
     assert "test_app.py" in out and "450" in out
 

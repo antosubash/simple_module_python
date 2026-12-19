@@ -144,8 +144,15 @@ describe('users Login page & branding', () => {
     submit();
     await waitFor(() => expect(visit).toHaveBeenCalledWith('/dashboard'));
     const call = await sent(mock);
+    expect(call.path).toBe('/api/users/auth/login');
+    expect(call.method).toBe('POST');
     expect(call.csrf).toBe('anonymous-session-token');
-    expect(new URLSearchParams(call.text).get('username')).toBe('a@example.com');
+    expect(call.contentType).toContain('application/x-www-form-urlencoded');
+    expect(call.credentials).toBe('same-origin');
+    const form = new URLSearchParams(call.text);
+    expect(form.get('username')).toBe('a@example.com');
+    expect(form.get('password')).toBe('secret-pw');
+    expect(form.get('remember')).toBe('false');
 
     for (const [resp, expected] of [
       [() => json(429, { detail: 'slow' }), keys.users.login.error_rate_limited],

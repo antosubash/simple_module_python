@@ -63,6 +63,102 @@ def _layout_shims() -> list[str]:
     return found
 
 
+# Explicit inventory of required framework layout shims: old -> (canonical, remove_in).
+_FRAMEWORK_LAYOUT_SHIMS: dict[str, tuple[str, str]] = {
+    # simple_module_core (6)
+    "simple_module_core.events": ("simple_module_core.eventing.events", "0.0.55"),
+    "simple_module_core.mail": ("simple_module_core.mailer.mail", "0.0.55"),
+    "simple_module_core.i18n": ("simple_module_core.localization.i18n", "0.0.55"),
+    "simple_module_core.deprecation": ("simple_module_core.runtime.deprecation", "0.0.55"),
+    "simple_module_core.module": ("simple_module_core.modules.module", "0.0.55"),
+    "simple_module_core.migration_support": (
+        "simple_module_core.migrations.support",
+        "0.0.55",
+    ),
+    # simple_module_db (7)
+    "simple_module_db.session": ("simple_module_db.engine.session", "0.0.55"),
+    "simple_module_db.base": ("simple_module_db.models.base", "0.0.55"),
+    "simple_module_db.tenancy": ("simple_module_db.scoping.tenancy", "0.0.55"),
+    "simple_module_db._core_walk": ("simple_module_db.scoping._core_walk", "0.0.55"),
+    "simple_module_db.audit": ("simple_module_db.auditing.audit", "0.0.55"),
+    "simple_module_db.migration_state": ("simple_module_db.schema.migration_state", "0.0.55"),
+    "simple_module_db.stored_settings": ("simple_module_db.queries.stored_settings", "0.0.55"),
+    # simple_module_hosting (11)
+    "simple_module_hosting.app_builder": ("simple_module_hosting.boot.app_builder", "0.0.55"),
+    "simple_module_hosting.settings": ("simple_module_hosting.config.settings", "0.0.55"),
+    "simple_module_hosting._preapp_config": (
+        "simple_module_hosting.config._preapp_config",
+        "0.0.55",
+    ),
+    "simple_module_hosting.middleware": ("simple_module_hosting.pipeline.middleware", "0.0.55"),
+    "simple_module_hosting._body_limit": ("simple_module_hosting.pipeline._body_limit", "0.0.55"),
+    "simple_module_hosting.rate_limit_deps": (
+        "simple_module_hosting.rate_limit.rate_limit_deps",
+        "0.0.55",
+    ),
+    "simple_module_hosting.csrf": ("simple_module_hosting.auth.csrf", "0.0.55"),
+    "simple_module_hosting.assets": ("simple_module_hosting.frontend.assets", "0.0.55"),
+    "simple_module_hosting.i18n_manifest": (
+        "simple_module_hosting.i18n.i18n_manifest",
+        "0.0.55",
+    ),
+    "simple_module_hosting.logging": ("simple_module_hosting.observability.logging", "0.0.55"),
+    "simple_module_hosting.leases": ("simple_module_hosting.locking.leases", "0.0.55"),
+    # simple_module_test (9)
+    "simple_module_test._schema": ("simple_module_test.db._schema", "0.0.55"),
+    "simple_module_test.database": ("simple_module_test.db.database", "0.0.55"),
+    "simple_module_test.fixtures": ("simple_module_test.app.fixtures", "0.0.55"),
+    "simple_module_test.inertia": ("simple_module_test.web.inertia", "0.0.55"),
+    "simple_module_test.layout": ("simple_module_test.app.layout", "0.0.55"),
+    "simple_module_test.mail": ("simple_module_test.fakes.mail", "0.0.55"),
+    "simple_module_test.session_cookie": ("simple_module_test.web.session_cookie", "0.0.55"),
+    "simple_module_test.setup_wizard": ("simple_module_test.web.setup_wizard", "0.0.55"),
+    "simple_module_test.tenant_client": ("simple_module_test.web.tenant_client", "0.0.55"),
+}
+
+
+def test_layout_shims_discovers_framework_and_ignores_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modules_dir = tmp_path / "modules"
+    fw_dir = tmp_path / "framework"
+    core_pkg = fw_dir / "core" / "simple_module_core"
+    core_pkg.mkdir(parents=True)
+    (core_pkg / "old_mod.py").write_text(
+        'deprecated_module("simple_module_core.old_mod")\n'
+        'sys.modules[__name__] = import_module("simple_module_core.eventing.old_mod")\n',
+        encoding="utf-8",
+    )
+    pkg_shim = core_pkg / "migration_support"
+    pkg_shim.mkdir()
+    (pkg_shim / "__init__.py").write_text(
+        'deprecated_module("simple_module_core.migration_support")\n'
+        'sys.modules[__name__] = import_module("simple_module_core.migrations.support")\n',
+        encoding="utf-8",
+    )
+    inertia_pkg = fw_dir / "inertia" / "simple_module_inertia"
+    inertia_pkg.mkdir(parents=True)
+    (inertia_pkg / "response.py").write_text(
+        'warnings.warn("deprecated", category=DeprecationWarning, stacklevel=2)\n'
+        'sys.modules[__name__] = import_module("simple_module_inertia.protocol.response")\n',
+        encoding="utf-8",
+    )
+    fw_tests = fw_dir / "core" / "tests"
+    fw_tests.mkdir(parents=True)
+    (fw_tests / "test_fake_shim.py").write_text(
+        'deprecated_module("ignored")\nsys.modules[__name__] = object()\n',
+        encoding="utf-8",
+    )
+    modules_dir.mkdir(parents=True)
+    monkeypatch.setitem(globals(), "_MODULES_DIR", modules_dir)
+    monkeypatch.setitem(globals(), "_FRAMEWORK_DIR", fw_dir)
+    assert _layout_shims() == [
+        "simple_module_core.migration_support",
+        "simple_module_core.old_mod",
+        "simple_module_inertia.response",
+    ]
+
+
 def _register_all() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
@@ -152,12 +248,22 @@ def test_no_shim_outlives_its_remove_in_release() -> None:
 
 
 def test_all_layout_shims_alias_warn_and_keep_unshimmed_roots_clean() -> None:
-    """Verify every layout shim aliases, warns, and leaves unshimmed roots clean in one process."""
-    renames = {
-        old: entry
-        for old, entry in layout_renames().items()
-        if old != "simple_module_inertia.response"
+    """Verify every required framework shim aliases, warns, and keeps unshimmed roots clean."""
+    expected = {
+        old: {"new": new, "remove_in": remove_in}
+        for old, (new, remove_in) in _FRAMEWORK_LAYOUT_SHIMS.items()
     }
+    discovered_fw = {name for name in _layout_shims() if name != "simple_module_inertia.response"}
+    assert set(expected) <= discovered_fw, (
+        f"missing required framework layout shim(s): {sorted(set(expected) - discovered_fw)}"
+    )
+    db_pkg = _FRAMEWORK_DIR / "db" / "simple_module_db"
+    hosting_pkg = _FRAMEWORK_DIR / "hosting" / "simple_module_hosting"
+    testing_pkg = _FRAMEWORK_DIR / "testing" / "simple_module_test"
+    assert not (db_pkg / "migrations.py").exists()
+    assert (db_pkg / "schema" / "migrations.py").is_file()
+    assert (hosting_pkg / "boot" / "_boot_checks.py").is_file()
+    assert not (testing_pkg / "inertia_page.py").exists()
     script = f"""
 import importlib
 import importlib.util
@@ -186,8 +292,8 @@ for _ in range(2):
 
 from simple_module_core.runtime.deprecation import registered_deprecations
 
-renames = json.loads({json.dumps(json.dumps(renames))})
-for old_name, meta in renames.items():
+expected = json.loads({json.dumps(json.dumps(expected))})
+for old_name, meta in expected.items():
     new_name = meta["new"]
     expected_remove_in = meta["remove_in"]
     new_mod = importlib.import_module(new_name)
@@ -214,6 +320,7 @@ assert importlib.util.find_spec("simple_module_test.inertia_page") is None
 module = importlib.import_module("simple_module_test.web.inertia_page")
 importlib.import_module("simple_module_test.plugin")
 assert simple_module_test.inertia_page is helper is module.inertia_page
+assert callable(simple_module_test.inertia_page)
 """
     result = subprocess.run(
         [sys.executable, "-c", script],

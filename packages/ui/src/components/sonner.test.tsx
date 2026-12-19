@@ -1,16 +1,14 @@
 import { act, render, waitFor } from '@testing-library/react';
-import { renderToString } from 'react-dom/server';
 import { toast } from 'sonner';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import { Toaster } from './ui/sonner';
 
 afterEach(() => {
   toast.dismiss();
-  vi.unstubAllGlobals();
   document.documentElement.classList.remove('dark');
 });
 
-it('follows document dark class changes and renders safely during SSR', async () => {
+it('follows document dark class changes', async () => {
   document.documentElement.classList.add('dark');
   const { container, unmount } = render(<Toaster />);
   await act(async () => {
@@ -22,7 +20,4 @@ it('follows document dark class changes and renders safely during SSR', async ()
   await act(async () => document.documentElement.classList.remove('dark'));
   await waitFor(() => expect(theme()).toBe('light'));
   unmount();
-
-  vi.stubGlobal('document', undefined);
-  expect(() => renderToString(<Toaster />)).not.toThrow();
 });

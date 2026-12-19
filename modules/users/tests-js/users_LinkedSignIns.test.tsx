@@ -3,7 +3,7 @@ import type { VisitOptions } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
 import { configureI18n } from '@simple-module-py/i18n';
 import { setCsrfToken } from '@simple-module-py/ui/lib/csrf-token';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -159,20 +159,19 @@ describe('LinkedSignInsCard', () => {
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Remove' })[1]).toHaveFocus());
   });
 
-  test('reports errors and refreshes list only after 404', async () => {
-    let capturedOpts:
-      | { onHttpException: (r: { status: number }) => void; onFinish: () => void }
-      | undefined;
-    vi.spyOn(router, 'delete').mockImplementation((_u, opts) => {
-      capturedOpts = opts as unknown as typeof capturedOpts; // cast-ok: Inertia VisitOptions mock captures error callbacks
-    });
-    const reload = vi.spyOn(router, 'reload').mockImplementation(() => {});
-    for (const [status, shouldReload] of [
-      [403, false],
-      [404, true],
-    ] as const) {
-      cleanup();
-      reload.mockClear();
+  test.each([
+    [403, false],
+    [404, true],
+  ] as const)(
+    'reports error on HTTP %s and reloads only when missing (%s)',
+    async (status, shouldReload) => {
+      let capturedOpts:
+        | { onHttpException: (r: { status: number }) => void; onFinish: () => void }
+        | undefined;
+      vi.spyOn(router, 'delete').mockImplementation((_u, opts) => {
+        capturedOpts = opts as unknown as typeof capturedOpts; // cast-ok: Inertia VisitOptions mock captures error callbacks
+      });
+      const reload = vi.spyOn(router, 'reload').mockImplementation(() => {});
       render(<LinkedSignInsCard userId="user-1" links={links} hasDuplicates={false} />);
       const opener = screen.getByRole('button', { name: 'Remove' });
       fireEvent.click(opener);
@@ -183,13 +182,14 @@ describe('LinkedSignInsCard', () => {
         capturedOpts?.onHttpException({ status });
         capturedOpts?.onFinish();
       });
+      expect(toast.error).toHaveBeenCalledTimes(1);
       expect(toast.error).toHaveBeenCalledWith('Could not remove sign-in');
       if (shouldReload)
         expect(reload).toHaveBeenCalledWith(expect.objectContaining({ only: partial }));
       else expect(reload).not.toHaveBeenCalled();
       await waitFor(() => expect(opener).toHaveFocus());
-    }
-  });
+    },
+  );
 });
 
 describe('Users Edit navigation, activity & dirty guard', () => {
@@ -228,17 +228,40 @@ describe('Users Edit navigation, activity & dirty guard', () => {
     expect(screen.queryByRole('heading', { name: 'Linked sign-ins' })).not.toBeInTheDocument();
   });
 
+  test('the user key preserves partial-reload edits and resets them only after an allowed user visit', () => {
+    const { rerender } = render(<Edit {...editProps} />);
+    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Unsaved name' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'unsaved@example.com' } });
+    expect(
+      dispatchBefore('/admin/users/user-1', 'get', { only: partial, preserveState: true }),
+    ).toBe(true);
+    rerender(<Edit {...editProps} linked_sign_ins={[]} />);
+    expect(screen.getByLabelText('Full name')).toHaveValue('Unsaved name');
+    expect(screen.getByLabelText('Email')).toHaveValue('unsaved@example.com');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+
+    // Cancelled user switch preserves the draft.
+    router.visit('/admin/users/user-2', { preserveState: true });
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Full name')).toHaveValue('Unsaved name');
+
+    // Approved switch resets fields even when persisted values are identical, disabling Save and clearing the guard.
+    vi.mocked(window.confirm).mockReturnValue(true);
+    expect(dispatchBefore('/admin/users/user-2', 'get', { preserveState: true })).toBe(true);
+    expect(window.confirm).toHaveBeenCalledTimes(2);
+    rerender(<Edit {...editProps} user={{ ...editProps.user, id: 'user-2' }} />);
+    expect(screen.getByLabelText('Full name')).toHaveValue('Jane');
+    expect(screen.getByLabelText('Email')).toHaveValue('jane@example.com');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    vi.mocked(window.confirm).mockClear();
+    expect(dispatchBefore('/admin/users/')).toBe(true);
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
   test.each([
     {
       path: '/admin/users/user-1',
       method: 'get',
-      only: partial,
-      preserveState: true,
-      allowed: true,
-    },
-    {
-      path: '/admin/users/user-1/linked-sign-ins/link-1',
-      method: 'delete',
       only: partial,
       preserveState: true,
       allowed: true,
@@ -251,14 +274,70 @@ describe('Users Edit navigation, activity & dirty guard', () => {
       allowed: false,
     },
     {
+      path: 'https://other.example/admin/users/user-1/linked-sign-ins/link-1',
+      method: 'delete',
+      only: partial,
+      preserveState: true,
+      allowed: false,
+    },
+    {
+      path: '/admin/users/user-1?different=search',
+      method: 'get',
+      only: partial,
+      preserveState: true,
+      allowed: false,
+    },
+    {
+      path: '/admin/users/user-1/linked-sign-ins/link-1',
+      method: 'delete',
+      only: partial,
+      preserveState: true,
+      allowed: true,
+    },
+    {
+      path: '/admin/users/user-2/linked-sign-ins/link-1',
+      method: 'delete',
+      only: partial,
+      preserveState: true,
+      allowed: false,
+    },
+    {
+      path: '/admin/users/user-2',
+      method: 'get',
+      only: partial,
+      preserveState: true,
+      allowed: false,
+    },
+    {
       path: '/admin/users/user-1',
       method: 'get',
       only: ['user'],
       preserveState: true,
       allowed: false,
     },
+    {
+      path: '/admin/users/user-1',
+      method: 'get',
+      only: [],
+      preserveState: true,
+      allowed: false,
+    },
+    {
+      path: '/admin/users/user-1',
+      method: 'get',
+      only: partial,
+      preserveState: false,
+      allowed: false,
+    },
+    {
+      path: '/admin/users/user-1/linked-sign-ins/link-1/other',
+      method: 'delete',
+      only: partial,
+      preserveState: true,
+      allowed: false,
+    },
   ])(
-    'dirty form guard: $method $path ($only) -> $allowed',
+    'dirty form guard: $method $path ($only, preserveState=$preserveState) -> $allowed',
     ({ path, method, only, preserveState, allowed }) => {
       render(<Edit {...editProps} />);
       fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Unsaved name' } });

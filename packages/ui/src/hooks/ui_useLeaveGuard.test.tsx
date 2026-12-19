@@ -226,6 +226,37 @@ describe('visit, unload, and history traversal guards', () => {
     expect(window.history.scrollRestoration).toBe('auto');
   });
 
+  test('mixed clean/dirty guards, current-entry popstate, and queued remember writes during Cancel', async () => {
+    const mixed = [
+      render(<Harness dirty={false} saving={saveFlag()} />),
+      render(<Harness dirty={true} saving={saveFlag()} />),
+    ];
+    window.history.replaceState({ page: 'a' }, '', '/a');
+    window.history.pushState({ page: 'b' }, '', '/b');
+    window.history.pushState({ page: 'c' }, '', '/c');
+
+    // A popstate already at the current entry must never call history.go(0).
+    vi.mocked(window.history.go).mockClear();
+    confirm.mockReturnValue(false);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(window.history.go).not.toHaveBeenCalled();
+
+    // A queued replaceState during Cancel must not relabel the rejected entry.
+    confirm.mockReturnValue(false).mockImplementationOnce(() => {
+      queueMicrotask(() => window.history.replaceState({ page: 'b', remembered: 'draft' }, ''));
+      return false;
+    });
+    window.history.back();
+    await settle();
+    expect(history.position).toBe(2);
+    window.history.back();
+    await settle();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(history.position).toBe(2);
+    for (const v of mixed) v.unmount();
+  });
+
   test('Navigation API positions allow returning from pre-hook entry', async () => {
     history.navigation();
     window.history.pushState(state('/older'), '', '/older');

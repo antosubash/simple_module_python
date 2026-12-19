@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { renderToString } from 'react-dom/server';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,6 +55,7 @@ import { ExtensionRegistry, ExtensionsProvider, slots } from '../extensions';
 import { AdminLayout } from './AdminLayout';
 import { AuthenticatedLayout } from './AuthenticatedLayout';
 import { LayoutComponentsProvider } from './LayoutComponentsProvider';
+import { useDrawerA11y } from './useDrawerA11y';
 
 function stubViewport(initialPx: number) {
   let width = initialPx;
@@ -100,6 +101,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function CustomDrawer() {
+  const [open, setOpen] = useState(true);
+  const close = useCallback(() => setOpen(false), []);
+  const ref = useRef<HTMLElement>(null);
+  useDrawerA11y(open, close, ref, { desktopQuery: '(min-width: 48rem)' });
+  return (
+    <aside ref={ref} data-testid="drawer" data-open={open}>
+      <button type="button">inside</button>
+    </aside>
+  );
+}
+
 describe('SidebarLayout', () => {
   beforeEach(() => {
     // cast-ok: jsdom has no layout so focus-trap visibility needs a non-empty rect list
@@ -118,9 +131,12 @@ describe('SidebarLayout', () => {
       </AdminLayout>,
     );
     expect(document.querySelector('aside')).toHaveAttribute('inert');
+    expect(document.querySelector('aside')).toHaveAttribute('aria-hidden', 'true');
     act(() => setWidth(1024));
     expect(document.querySelector('aside')).not.toHaveAttribute('inert');
+    expect(document.querySelector('aside')).not.toHaveAttribute('aria-hidden', 'true');
     act(() => setWidth(1023));
+    expect(document.querySelector('aside')).toHaveAttribute('aria-hidden', 'true');
 
     const trigger = screen.getByRole('button', { name: 'open' });
     trigger.focus();
@@ -128,9 +144,11 @@ describe('SidebarLayout', () => {
     const dialog = screen.getByRole('dialog');
     expect([
       dialog.getAttribute('aria-modal'),
+      Boolean(dialog.getAttribute('aria-label')),
       dialog.contains(document.activeElement),
       trigger.getAttribute('aria-expanded'),
-    ]).toEqual(['true', true, 'true']);
+    ]).toEqual(['true', true, true, 'true']);
+    expect(dialog).not.toHaveAttribute('aria-hidden', 'true');
     expect(trigger).toHaveAttribute('aria-controls', dialog.id);
     expect(within(dialog).getByRole('navigation')).not.toContainElement(
       screen.getByRole('link', { name: 'back_to_app' }),
@@ -150,7 +168,8 @@ describe('SidebarLayout', () => {
 
     fireEvent.click(trigger);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect([screen.queryByRole('dialog'), document.activeElement]).toEqual([null, trigger]);
+    expect(document.querySelector('aside')).toHaveAttribute('aria-hidden', 'true');
 
     fireEvent.click(trigger);
     act(() => {
@@ -250,5 +269,22 @@ describe('SidebarLayout', () => {
       </ExtensionsProvider>,
     );
     expect([html.includes('bell-desktop'), html.includes('bell-mobile')]).toEqual([false, false]);
+  });
+
+  it('does not trap focus or lock scrolling above a custom breakpoint on mount', () => {
+    stubViewport(56 * 16);
+    document.body.style.overflow = '';
+    render(
+      <>
+        <button type="button">opener</button>
+        <CustomDrawer />
+      </>,
+    );
+    const opener = screen.getByRole('button', { name: 'opener' });
+    opener.focus();
+    expect(screen.getByTestId('drawer').dataset.open).toBe('false');
+    expect(document.activeElement).toBe(opener);
+    expect(document.body.style.overflow).toBe('');
+    expect(fireEvent.keyDown(opener, { key: 'Escape' })).toBe(true);
   });
 });

@@ -78,7 +78,7 @@ An area's `__init__.py` holds only a docstring. Public exports belong in
 serve with a leading underscore, such as `web/_validation.py`.
 Every Python module must import in a fresh interpreter. Break import cycles
 at the ownership boundary; when a call-time import is necessary, explain why.
-The 300-line cap still applies, including tests; split by responsibility.
+The 300-line cap applies to production files (600 for tests via `--test-max`); split by responsibility.
 
 The root ratchet permits `core/`, `web/`, `ui/` and the lookup paths above.
 Declare a new multi-feature domain area in its `DOMAIN_AREAS` map when needed.

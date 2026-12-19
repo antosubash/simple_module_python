@@ -138,6 +138,7 @@ describe('apiResult and apiFetch envelopes', () => {
     const formMock = stubFetch(204, undefined, { 'X-Request-Id': 'empty-body' });
     const body = new FormData();
     body.append('file', new Blob(['payload']), 'logo.png');
+    body.append('note', 'payload');
     const controller = new AbortController();
     const upload = await apiFetch('/api/upload', {
       method: 'POST',
@@ -146,8 +147,37 @@ describe('apiResult and apiFetch envelopes', () => {
     });
     expect(upload).toMatchObject({ ok: true, status: 204, data: null });
     expect(upload.headers.get('X-Request-Id')).toBe('empty-body');
+    const req = sent(formMock);
+    expect(req.headers.get('X-CSRF-Token')).toBe('tok-1');
+    expect(req.headers.get('Content-Type')).toMatch(/^multipart\/form-data; boundary=/);
+    const multipartText = await req.text();
+    expect(multipartText).toContain('name="file"');
+    expect(multipartText).toContain('name="note"');
+    expect(multipartText).toContain('payload');
+    expect(req.signal.aborted).toBe(false);
     controller.abort();
-    expect(sent(formMock).signal.aborted).toBe(true);
+    expect(req.signal.aborted).toBe(true);
+  });
+
+  it.each([
+    ['apiFetch', () => apiFetch('/x')],
+    [
+      'apiResult',
+      () =>
+        apiResult(createApi<paths>().GET('/api/things/{id}', { params: { path: { id: '1' } } })),
+    ],
+  ] as const)('%s preserves response headers across 201, 204, and 429', async (_name, call) => {
+    for (const [status, ok, header, value] of [
+      [201, true, 'Location', '/api/things/1'],
+      [204, true, 'X-Request-Id', 'empty-body'],
+      [429, false, 'Retry-After', '60'],
+    ] as const) {
+      stubFetch(status, status === 204 ? undefined : {}, { [header]: value });
+      const result = await call();
+      expect(result).toMatchObject({ ok, status });
+      expect(result.headers).toBeInstanceOf(Headers);
+      expect(result.headers.get(header)).toBe(value);
+    }
   });
 
   it('handles non-JSON errors, stream read failure, and network failure', async () => {

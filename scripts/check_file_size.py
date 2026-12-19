@@ -1,8 +1,9 @@
 """Enforce a maximum line count per source file.
 
 Counts physical lines (``len(text.splitlines())``) so a trailing newline
-does not change the total. Exits 1 if any covered file exceeds ``--max``
-(default 300). Exempt paths matching ``--exempt`` globs are skipped.
+does not change the total. Exits 1 if any covered production file exceeds
+``--max`` (default 300) or any test file exceeds ``--test-max`` (default 600).
+Exempt paths matching ``--exempt`` globs are skipped.
 
 By default scans the git working tree — tracked files plus untracked files
 that aren't gitignored — so a brand-new oversized file fails the check
@@ -27,15 +28,8 @@ from pathlib import Path
 DEFAULT_MAX_LINES = 300
 DEFAULT_TEST_MAX_LINES = 600
 COVERED_SUFFIXES = {".py", ".ts", ".tsx"}
-TEST_PATH_GLOBS: tuple[str, ...] = (
-    "tests/**",
-    "**/tests/**",
-    "**/tests-js/**",
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "**/*.spec.ts",
-    "**/*.spec.tsx",
-)
+TEST_DIR_NAMES = frozenset({"tests", "tests-js"})
+TEST_FILE_SUFFIXES = (".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
 DEFAULT_EXEMPT_GLOBS: tuple[str, ...] = (
     "packages/ui/src/components/ui/**",
     # Aggregates every module's i18n keys; grows linearly with module count
@@ -74,9 +68,10 @@ def is_exempt(path: Path, exempt_globs: Iterable[str]) -> bool:
 
 
 def is_test_file(path: Path) -> bool:
-    """Return True when ``path`` matches a test directory or JS/TS test suffix."""
-    posix = path.as_posix()
-    return any(fnmatch.fnmatch(posix, pattern) for pattern in TEST_PATH_GLOBS)
+    """Return True when ``path`` is inside a test directory or uses a JS/TS test suffix."""
+    return any(part in TEST_DIR_NAMES for part in path.parts[:-1]) or path.name.endswith(
+        TEST_FILE_SUFFIXES
+    )
 
 
 def find_violations(

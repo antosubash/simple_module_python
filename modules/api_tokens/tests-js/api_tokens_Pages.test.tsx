@@ -135,6 +135,18 @@ describe('api_tokens pages', () => {
     expect(document.body.textContent).not.toContain(SECRET);
   });
 
+  it('Index does not bring the secret back after navigating away without dismissing', async () => {
+    stubFetch(201, { token: SECRET, item: token({ id: 't2' }) });
+    const first = render(<Index {...indexProps()} />);
+    await createToken();
+    await screen.findByText(SECRET);
+    first.unmount();
+
+    render(<Index {...indexProps()} />);
+    expect(document.body.textContent).not.toContain(SECRET);
+    expect(screen.queryByText(keys.api_tokens.created.title)).toBeNull();
+  });
+
   it('Index surfaces create/revoke failures and confirms revoke & revoke-all', async () => {
     stubFetch(400, { detail: 'Name already in use' });
     const failedCreate = render(<Index {...indexProps()} />);

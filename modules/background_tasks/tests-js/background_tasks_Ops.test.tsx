@@ -121,7 +121,19 @@ describe('background_tasks Outbox page', () => {
     expect(screen.getAllByRole('button', { name: ob.discard })).toHaveLength(1);
   });
 
-  it('replays dead messages, maps 409/404 errors, confirms discard, and filters by status', async () => {
+  it.each([
+    [409, ob.conflict],
+    [404, ob.gone],
+    [500, ob.retry_failed],
+  ] as const)('maps replay HTTP %s to %s', async (status, expected) => {
+    stubFetch(status, { detail: 'English' });
+    render(<Outbox {...outboxProps()} />);
+    fireEvent.click(screen.getByRole('button', { name: ob.retry }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expected));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('replays dead messages, confirms discard, and filters by status', async () => {
     const replayMock = stubFetch(200, { id: 'm1', status: 'pending' });
     render(<Outbox {...outboxProps()} />);
     fireEvent.click(screen.getByRole('button', { name: ob.retry }));
@@ -131,12 +143,6 @@ describe('background_tasks Outbox page', () => {
       method: 'POST',
     });
     expect(toast.success).toHaveBeenCalledWith(ob.retried);
-
-    cleanup();
-    stubFetch(409, { detail: 'English' });
-    render(<Outbox {...outboxProps()} />);
-    fireEvent.click(screen.getByRole('button', { name: ob.retry }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(ob.conflict));
 
     cleanup();
     const delMock = stubFetch(204);

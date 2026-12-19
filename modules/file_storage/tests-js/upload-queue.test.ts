@@ -42,6 +42,7 @@ vi.mock('../file_storage/ui/utils/resumable-upload', () => ({
 }));
 
 import type { RemoteSession } from '../file_storage/ui/utils/resumable-upload';
+import { saveSessionId } from '../file_storage/ui/utils/resume-store';
 import { UploadAbortedError, UploadFailedError } from '../file_storage/ui/utils/upload-errors';
 import { parseFailureReason, useUploadQueue } from '../file_storage/ui/utils/upload-queue';
 
@@ -108,9 +109,13 @@ beforeEach(() => {
   state.findSession.mockReset().mockResolvedValue(null);
   state.discardSession.mockReset().mockResolvedValue(undefined);
   FakeXhr.instances = [];
+  window.localStorage.clear();
   vi.stubGlobal('XMLHttpRequest', FakeXhr);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  window.localStorage.clear();
+  vi.unstubAllGlobals();
+});
 
 describe('parseFailureReason & XHR queue', () => {
   test('parseFailureReason extracts API messages and ignores HTML/empty/unstructured bodies', () => {
@@ -269,11 +274,12 @@ describe('resumable queue routing & lifecycle', () => {
           signal.addEventListener('abort', () => rej(new UploadAbortedError()));
         }),
     );
-    window.localStorage.setItem('file_storage.upload.movie.bin:200:1', 'sess');
+    const activeFile = file('movie.bin', 200);
+    saveSessionId(activeFile, 'sess');
     const { result } = renderHook(() => useUploadQueue({ directThresholdBytes: THRESHOLD }));
     let b1!: ReturnType<typeof result.current.start>;
     act(() => {
-      b1 = result.current.start([file('movie.bin', 200)]);
+      b1 = result.current.start([activeFile]);
     });
     await waitFor(() => expect(state.runResumable).toHaveBeenCalled());
     await act(async () => {
@@ -314,5 +320,45 @@ describe('resumable queue routing & lifecycle', () => {
     });
     act(() => state.reload.mock.calls[1][0].onFinish());
     expect(state.maps[0].size).toBe(0);
+  });
+
+  test('cancelling during retry lookup or startOver disposal starts no upload transport', async () => {
+    state.runResumable.mockRejectedValueOnce(new Error('connection lost'));
+    const { result } = renderHook(() => useUploadQueue({ directThresholdBytes: THRESHOLD }));
+    await act(async () => {
+      await result.current.start([file('retry.bin', 200)]);
+    });
+    state.runResumable.mockReset().mockResolvedValue(undefined);
+    const retryLookup = deferred<RemoteSession | null>();
+    state.findSession.mockReturnValueOnce(retryLookup.promise);
+    let retried!: Promise<boolean>;
+    act(() => {
+      retried = result.current.retry(result.current.jobs[0].id);
+    });
+    act(() => result.current.cancel(result.current.jobs[0].id));
+    await act(async () => {
+      retryLookup.resolve(null);
+      expect(await retried).toBe(false);
+    });
+    expect(state.runResumable).not.toHaveBeenCalled();
+
+    state.runResumable.mockRejectedValueOnce(new Error('connection lost'));
+    state.findSession.mockResolvedValueOnce(partial);
+    await act(async () => {
+      await result.current.start([file('reset.bin', 200)]);
+    });
+    state.runResumable.mockReset().mockResolvedValue(undefined);
+    const discard = deferred<void>();
+    state.discardSession.mockReturnValueOnce(discard.promise);
+    let restarted!: Promise<boolean>;
+    act(() => {
+      restarted = result.current.startOver(result.current.jobs[0].id);
+    });
+    act(() => result.current.cancel(result.current.jobs[0].id));
+    await act(async () => {
+      discard.resolve();
+      expect(await restarted).toBe(false);
+    });
+    expect(state.runResumable).not.toHaveBeenCalled();
   });
 });

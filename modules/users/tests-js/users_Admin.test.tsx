@@ -112,6 +112,53 @@ describe('ForgotPassword & AddPeople actions', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Too numeric');
     fireEvent.change(pw, { target: { value: 'An0ther-Passphrase' } });
     expect(pw).toHaveAttribute('aria-invalid', 'false');
+
+    // Non-400 responses carrying X-Error-Field must not bind to the password field (#1390).
+    cleanup();
+    stubFetch(() =>
+      json(
+        409,
+        { detail: 'A user with this email already exists.' },
+        { 'X-Error-Field': 'password' },
+      ),
+    );
+    submitCreate();
+    expect(await screen.findByText('A user with this email already exists.')).toBeInTheDocument();
+    expect(document.getElementById('password')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+
+    // Delayed 422 / 400 responses must not overwrite fields edited while the save was in flight.
+    for (const [field, value, response] of [
+      [
+        'email',
+        'fixed@example.org',
+        json(422, {
+          detail: [{ loc: ['body', 'email'], msg: 'Invalid email', type: 'value_error' }],
+        }),
+      ],
+      [
+        'password',
+        'An0ther-Passphrase',
+        json(400, { detail: 'Password cannot be all numbers' }, { 'X-Error-Field': 'password' }),
+      ],
+    ] as const) {
+      cleanup();
+      let resolveResp!: (res: Response) => void;
+      const pendingMock = stubFetch(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveResp = resolve;
+          }),
+      );
+      submitCreate();
+      await waitFor(() => expect(pendingMock).toHaveBeenCalledTimes(1));
+      const target = document.getElementById(field) as HTMLElement;
+      fireEvent.change(target, { target: { value } });
+      await act(async () => resolveResp(response));
+      expect(target).toHaveAttribute('aria-invalid', 'false');
+      expect(screen.queryAllByRole('alert')).toHaveLength(0);
+      expect(screen.queryByText(keys.users.add_people.error_create_failed)).toBeNull();
+    }
   });
 });
 
@@ -236,6 +283,32 @@ describe('Admin error translation & DetailsCard 422s', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mixedMock).toHaveBeenCalledTimes(3));
     expect((mixedMock.mock.calls[2][0] as Request).method).toBe('PUT');
+
+    cleanup();
+    let resolveEdit!: (res: Response) => void;
+    const staleMock = stubFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveEdit = resolve;
+        }),
+    );
+    render(<DetailsHarness />);
+    const emailInput = screen.getByLabelText('Email');
+    fireEvent.change(emailInput, { target: { value: 'bad@' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(emailInput).toBeDisabled();
+    await waitFor(() => expect(staleMock).toHaveBeenCalledTimes(1));
+    fireEvent.change(emailInput, { target: { value: 'fixed@example.com' } });
+    await act(async () =>
+      resolveEdit(
+        json(422, {
+          detail: [{ loc: ['body', 'email'], msg: 'invalid email', type: 'value_error' }],
+        }),
+      ),
+    );
+    await waitFor(() => expect(emailInput).not.toBeDisabled());
+    expect(emailInput).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
   });
 });
 

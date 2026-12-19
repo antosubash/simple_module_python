@@ -145,8 +145,18 @@ describe('spa-links', () => {
       ]);
       visits[1].onSuccess?.();
       expect(visits[1].onHttpException?.()).toBeUndefined();
+
+      // Stopping interception while a visit is still in flight suppresses its fallback callback.
+      visits.length = 0;
+      document
+        .getElementById('a')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      expect(visits).toHaveLength(1);
+      const beforeStop = loc.href;
       stop();
       stop = () => undefined;
+      expect(visits[0].onHttpException?.()).toBeUndefined();
+      expect(loc.href).toBe(beforeStop);
     });
 
     it('hard-navigates when consuming prefetched non-Inertia HTML', async () => {

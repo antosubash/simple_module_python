@@ -149,8 +149,16 @@ describe('runResumable', () => {
     ]);
     server.putStatuses.set(2, [500, 403]);
     await runResumable(file, opts(), server.session() as never);
+    expect(server.puts.filter((p) => p.url.endsWith('/1'))).toHaveLength(0);
+    expect(server.puts.filter((p) => p.url.endsWith('/3'))).toHaveLength(0);
     expect(server.puts.filter((p) => p.url.endsWith('/2'))).toHaveLength(3);
     expect(server.puts.filter((p) => p.url.endsWith('/4'))).toHaveLength(1);
+    expect(
+      server.calls.filter((c) => c === 'POST /api/file-storage/uploads/sess-1/part-urls'),
+    ).toHaveLength(4);
+    expect(
+      (server.completeBody as { parts: { n: number }[] }).parts.map((p) => p.n).sort(),
+    ).toEqual([1, 2, 3, 4]);
     expect(server.calls.some((c) => c === 'POST /api/file-storage/uploads')).toBe(false);
 
     server.puts = [];
@@ -185,7 +193,12 @@ describe('base URL routing & session lookup', () => {
   test('routes custom bases, falls back on blank, and isolates storage across 404/offline/blocked storage', async () => {
     const file = bigFile(2);
     await runResumable(file, opts(undefined, '/api/files/uploads///'));
-    expect(server.calls[0]).toBe('POST /api/files/uploads');
+    expect(server.calls).toEqual([
+      'POST /api/files/uploads',
+      'POST /api/files/uploads/sess-1/part-urls',
+      'POST /api/files/uploads/sess-1/part-urls',
+      'POST /api/files/uploads/sess-1/complete',
+    ]);
 
     server.calls = [];
     server.total = file.size;
