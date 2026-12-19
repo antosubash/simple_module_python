@@ -8,18 +8,9 @@ import threading
 from collections.abc import Sequence
 from concurrent.futures import Future
 
+from simple_module_core.cache import _failover_quarantine as _q
 from simple_module_core.cache._coord import await_cross_loop_future
-from simple_module_core.cache._failover_quarantine import (
-    FlushSpec,
-    InFlightReplay,
-    KeySpec,
-    QuarantineState,
-    max_opt,
-    merge_flush_spec,
-    merge_key_spec,
-    min_opt,
-    stamp_pair_order,
-)
+from simple_module_core.cache._failover_quarantine import FlushSpec, KeySpec
 from simple_module_core.cache._keys import scope_prefix_of
 from simple_module_core.cache._memo import invalidate_memo_keys, invalidate_memo_prefixes
 from simple_module_core.cache._types import CacheStore
@@ -38,7 +29,7 @@ def _merge_flush_locked(
 ) -> None:
     if prefix not in pending_flushes:
         pending_flushes.append(prefix)
-    flush_cutoffs[prefix] = merge_flush_spec(flush_cutoffs.get(prefix), spec, store)
+    flush_cutoffs[prefix] = _q.merge_flush_spec(flush_cutoffs.get(prefix), spec, store)
 
 
 def compact_stale_keys_locked(
@@ -57,8 +48,8 @@ def compact_stale_keys_locked(
             scope_bounds[scope] = (stamp, stamp, need_q or stamp is None)
         else:
             lo, hi, rq = scope_bounds[scope]
-            new_lo, inc_lo = min_opt(lo, stamp, store)
-            new_hi, inc_hi = max_opt(hi, stamp, store)
+            new_lo, inc_lo = _q.min_opt(lo, stamp, store)
+            new_hi, inc_hi = _q.max_opt(hi, stamp, store)
             scope_bounds[scope] = (new_lo, new_hi, rq or need_q or inc_lo or inc_hi)
     pending_forgets.clear()
     for scope in sorted(scope_bounds):
@@ -79,7 +70,7 @@ def mark_stale_keys(
 ) -> None:
     spec: KeySpec = (stamp, stamp is None or uncertain)
     for key in keys:
-        pending_forgets[key] = merge_key_spec(pending_forgets.get(key), spec, store)
+        pending_forgets[key] = _q.merge_key_spec(pending_forgets.get(key), spec, store)
     if compact and len(pending_forgets) > _MAX_PENDING_KEYS:
         compact_stale_keys_locked(pending_forgets, pending_flushes, flush_cutoffs, store)
 
@@ -104,7 +95,10 @@ def mark_stale_flush(
     for k in [
         k
         for k, (st, q) in pending_forgets.items()
-        if not q and st is not None and stamp_pair_order(store, st, gd)[1] == gd
+        if not q
+        and st is not None
+        and _q.same_epoch_opt(store, st, gd)
+        and _q.stamp_pair_order(store, st, gd)[1] == gd
     ]:
         del pending_forgets[k]
     keep: list[str | None] = []
@@ -113,10 +107,13 @@ def mark_stale_flush(
             keep.append(pfx)
             continue
         pd, pq, pr = flush_cutoffs[pfx]
-        covered = (
-            pq is None and not pr and pd is not None and stamp_pair_order(store, pd, gd)[1] == gd
-        )
-        if covered:
+        if (
+            pq is None
+            and not pr
+            and pd is not None
+            and _q.same_epoch_opt(store, pd, gd)
+            and _q.stamp_pair_order(store, pd, gd)[1] == gd
+        ):
             del flush_cutoffs[pfx]
         else:
             keep.append(pfx)
@@ -133,7 +130,7 @@ async def replay_member_queue(
     pending_forgets: dict[str, KeySpec],
     lock: threading.Lock,
     *,
-    quarantine: QuarantineState,
+    quarantine: _q.QuarantineState,
     memo_targets: Sequence[object] = (),
 ) -> None:
     """Replay queued flushes/keys safely onto *store* and quarantine unverified ranges."""
@@ -168,7 +165,7 @@ async def replay_member_queue(
                 for pfx, spec in flushes[i:]:
                     _merge_flush_locked(pending_flushes, flush_cutoffs, pfx, spec, store)
                 for k, kspec in keys:
-                    pending_forgets[k] = merge_key_spec(pending_forgets.get(k), kspec, store)
+                    pending_forgets[k] = _q.merge_key_spec(pending_forgets.get(k), kspec, store)
             raise
         invalidate_memo_prefixes(memo_targets, prefix)
     for i, (key, (d_cut, need_w)) in enumerate(keys):
@@ -187,7 +184,7 @@ async def replay_member_queue(
         except BaseException:
             with lock:
                 for k, kspec in keys[i:]:
-                    pending_forgets[k] = merge_key_spec(pending_forgets.get(k), kspec, store)
+                    pending_forgets[k] = _q.merge_key_spec(pending_forgets.get(k), kspec, store)
             raise
         invalidate_memo_keys(memo_targets, key)
 
@@ -198,11 +195,11 @@ async def run_serialized_replay(
     flush_cutoffs: dict[str | None, FlushSpec],
     pending_forgets: dict[str, KeySpec],
     active_replays: list[Future[None] | None],
-    in_flight_items: list[InFlightReplay | None],
+    in_flight_items: list[_q.InFlightReplay | None],
     idx: int,
     lock: threading.Lock,
     *,
-    quarantine: QuarantineState,
+    quarantine: _q.QuarantineState,
     memo_targets: Sequence[object] = (),
 ) -> None:
     """Serialize replay for member *idx* across concurrent callers and loops."""
@@ -269,7 +266,7 @@ def restore_forked_replays(
     flush_cutoffs: list[dict[str | None, FlushSpec]],
     pending_forgets: list[dict[str, KeySpec]],
     active_replays: list[Future[None] | None],
-    in_flight_items: list[InFlightReplay | None],
+    in_flight_items: list[_q.InFlightReplay | None],
     stores: Sequence[object] = (),
 ) -> None:
     """Clear inherited parent replay ownership in a forked child and restore its work."""
@@ -283,14 +280,11 @@ def restore_forked_replays(
         for pfx, spec in flushes:
             _merge_flush_locked(pending_flushes[idx], flush_cutoffs[idx], pfx, spec, store)
         for k, kspec in keys:
-            pending_forgets[idx][k] = merge_key_spec(pending_forgets[idx].get(k), kspec, store)
+            pending_forgets[idx][k] = _q.merge_key_spec(pending_forgets[idx].get(k), kspec, store)
 
 
 __all__ = [
     "_MAX_PENDING_KEYS",
-    "FlushSpec",
-    "InFlightReplay",
-    "KeySpec",
     "compact_stale_keys_locked",
     "mark_stale_flush",
     "mark_stale_keys",

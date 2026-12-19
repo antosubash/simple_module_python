@@ -14,14 +14,6 @@ from simple_module_hosting.caching import _redis_codec as _codec
 from simple_module_hosting.caching import _redis_scripts as _scripts
 from simple_module_hosting.locking._redis_pool import RedisClientPool
 
-_build_allowed_args = _codec.build_allowed_args
-_decode_envelope = _codec.decode_envelope
-_decode_text = _codec.decode_text
-_escape_glob = _codec.escape_glob
-_ms = _codec.ms
-_redis_unavailable_types = _codec.redis_unavailable_types
-_ts_from_ms = _codec.ts_from_ms
-
 _KEY_PREFIX = "sm:cache:"
 _SCAN_COUNT = 200
 _MGET_CHUNK = 500
@@ -38,6 +30,7 @@ class RedisCacheStore:
         self._pool = RedisClientPool(url, factory=factory, socket_timeout=1.0, retry_attempts=0)
         self._last_write: tuple[int, int] | None = None
         self._active_ep: int | None = None
+        self._epoch_ver = 0
         self._epoch_order: dict[int, int] = {}
         self._checked_epochs: set[int] = set()
 
@@ -46,24 +39,38 @@ class RedisCacheStore:
 
     async def _current_ep(self) -> int | None:
         raw = await self._call(lambda r: r.eval(_scripts._CURRENT_EP, 1, self._seq_key))
-        return None if raw is None or raw is False else int(_decode_text(raw))
+        return None if raw is None or raw is False else int(_codec.decode_text(raw))
 
     def _promote_epoch(self, ep_int: int) -> None:
         if ep_int not in self._epoch_order:
             self._epoch_order[ep_int] = len(self._epoch_order) + 1
         self._active_ep = ep_int
+        self._epoch_ver += 1
 
-    async def _record_parts(self, ep: Any, gen: Any, wt: Any) -> int:
-        ep_int = int(_decode_text(ep))
-        stamp = _scripts.pack_stamp(ep_int, int(_decode_text(gen)), int(_decode_text(wt)))
+    async def _record_parts(
+        self, ep: Any, gen: Any, wt: Any, *, raise_on_fail: bool = False
+    ) -> int:
+        ep_int = int(_codec.decode_text(ep))
+        stamp = _scripts.pack_stamp(
+            ep_int, int(_codec.decode_text(gen)), int(_codec.decode_text(wt))
+        )
         if self._active_ep is None:
             self._promote_epoch(ep_int)
-        elif ep_int != self._active_ep:
-            live_ep = await self._current_ep()
-            if live_ep != ep_int:
-                # Delayed response from a retired epoch: never promote it or regress _last_write.
-                return stamp
-            self._promote_epoch(ep_int)
+        else:
+            while ep_int != self._active_ep:
+                ver = self._epoch_ver
+                try:
+                    live_ep = await self._current_ep()
+                except CacheUnavailableError:
+                    if raise_on_fail:
+                        raise
+                    return stamp
+                if self._epoch_ver != ver:
+                    continue
+                if live_ep != ep_int:
+                    return stamp
+                self._promote_epoch(ep_int)
+                break
         if self._last_write is None or self.is_stamp_after_or_equal(stamp, self._last_write[0]):
             self._last_write = (stamp, time.monotonic_ns() // 1000)
         return stamp
@@ -76,7 +83,11 @@ class RedisCacheStore:
         res = await self._call(
             lambda r: r.eval(_scripts._SEQ_NEXT, 2, self._seq_key, self._seq_key)
         )
-        return await self._record_parts(res[0], res[1], res[2])
+        return await self._record_parts(res[0], res[1], res[2], raise_on_fail=True)
+
+    @staticmethod
+    def same_epoch(a: int, b: int) -> bool:
+        return _scripts.unpack_stamp(a)[0] == _scripts.unpack_stamp(b)[0]
 
     def backoff_write_stamp(self, last_stamp: int | None, elapsed_us: int) -> int | None:
         """Advance past the last observed Redis write without overtaking newer writes."""
@@ -103,7 +114,7 @@ class RedisCacheStore:
                 self._checked_epochs.add(ep)
 
     async def forget_unless_allowed(self, key: str, watermarks: Sequence[int]) -> bool:
-        args = _build_allowed_args(watermarks, self._epoch_order)
+        args = _codec.build_allowed_args(watermarks, self._epoch_order)
         if not args:
             return await self.forget(key)
         res = await self._call(
@@ -116,23 +127,25 @@ class RedisCacheStore:
     async def _call(self, fn: Any) -> Any:
         try:
             return await fn(self._pool.acquire_client())
-        except _redis_unavailable_types() as exc:
+        except _codec.redis_unavailable_types() as exc:
             raise CacheUnavailableError("Redis cache store unavailable") from exc
 
     async def get_entry(self, key: str) -> StoredEntry | None:
         res = await self._call(lambda r: r.eval(_scripts._GET, 1, self._rkey(key)))
         now_ms, raw = res[0], res[1]
-        return _decode_envelope(
-            raw, observed_at=_ts_from_ms(now_ms, field="TIME"), observed_mono=time.monotonic()
+        return _codec.decode_envelope(
+            raw,
+            observed_at=_codec.ts_from_ms(now_ms, field="TIME"),
+            observed_mono=time.monotonic(),
         )
 
     async def put_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> None:
-        stale_ms = _ms(stale_ttl) if stale_ttl is not None else 0
+        stale_ms = _codec.ms(stale_ttl) if stale_ttl is not None else 0
         res = await self._call(
             lambda r: r.eval(
-                _scripts._PUT, 2, self._rkey(key), self._seq_key, raw, _ms(ttl), stale_ms
+                _scripts._PUT, 2, self._rkey(key), self._seq_key, raw, _codec.ms(ttl), stale_ms
             )
         )
         if isinstance(res, (list, tuple)) and len(res) >= 4:
@@ -141,10 +154,10 @@ class RedisCacheStore:
     async def add_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
     ) -> bool:
-        stale_ms = _ms(stale_ttl) if stale_ttl is not None else 0
+        stale_ms = _codec.ms(stale_ttl) if stale_ttl is not None else 0
         res = await self._call(
             lambda r: r.eval(
-                _scripts._ADD, 2, self._rkey(key), self._seq_key, raw, _ms(ttl), stale_ms
+                _scripts._ADD, 2, self._rkey(key), self._seq_key, raw, _codec.ms(ttl), stale_ms
             )
         )
         ok = bool(int(res[0] if isinstance(res, (list, tuple)) else res))
@@ -160,10 +173,12 @@ class RedisCacheStore:
             chunk = keys[idx : idx + _MGET_CHUNK]
             rkeys = [self._rkey(k) for k in chunk]
             res = await self._call(lambda r, rk=rkeys: r.eval(_scripts._MGET, len(rk), *rk))
-            observed_at = _ts_from_ms(res[0], field="TIME")
+            observed_at = _codec.ts_from_ms(res[0], field="TIME")
             observed_mono = time.monotonic()
             for key, raw in zip(chunk, res[1], strict=True):
-                entry = _decode_envelope(raw, observed_at=observed_at, observed_mono=observed_mono)
+                entry = _codec.decode_envelope(
+                    raw, observed_at=observed_at, observed_mono=observed_mono
+                )
                 if entry is not None:
                     out[key] = entry
         return out
@@ -171,7 +186,7 @@ class RedisCacheStore:
     async def put_many_entries(self, items: Mapping[str, str], ttl: float) -> None:
         if not items:
             return
-        ttl_ms = _ms(ttl)
+        ttl_ms = _codec.ms(ttl)
 
         async def _op(r: Any) -> Any:
             pipe = r.pipeline(transaction=True)
@@ -188,13 +203,15 @@ class RedisCacheStore:
         now_ms, raw = res[0], res[1]
         if raw is None or raw is False:
             return None
-        return _decode_envelope(
-            raw, observed_at=_ts_from_ms(now_ms, field="TIME"), observed_mono=time.monotonic()
+        return _codec.decode_envelope(
+            raw,
+            observed_at=_codec.ts_from_ms(now_ms, field="TIME"),
+            observed_mono=time.monotonic(),
         )
 
     async def touch(self, key: str, ttl: float) -> bool:
         res = await self._call(
-            lambda r: r.eval(_scripts._TOUCH, 2, self._rkey(key), self._seq_key, _ms(ttl))
+            lambda r: r.eval(_scripts._TOUCH, 2, self._rkey(key), self._seq_key, _codec.ms(ttl))
         )
         ok = bool(int(res[0] if isinstance(res, (list, tuple)) else res))
         if ok and isinstance(res, (list, tuple)) and len(res) >= 4:
@@ -206,7 +223,7 @@ class RedisCacheStore:
         res = await self._call(
             lambda r: r.eval(_scripts._INCREMENT, 2, self._rkey(key), self._seq_key, amount, ttl_ms)
         )
-        status = _decode_text(res[0])
+        status = _codec.decode_text(res[0])
         if status == "NIL":
             return None
         if status == "ERR_DECODE":
@@ -215,13 +232,13 @@ class RedisCacheStore:
             raise OverflowError("Cache counter value exceeds exact 53-bit signed range")
         if len(res) >= 5:
             await self._record_parts(res[2], res[3], res[4])
-        return int(_decode_text(res[1]))
+        return int(_codec.decode_text(res[1]))
 
     async def increment(self, key: str, amount: int = 1) -> int | None:
         return await self._run_increment(key, amount, 0)
 
     async def increment_or_add(self, key: str, amount: int = 1, *, ttl: float) -> int:
-        value = await self._run_increment(key, amount, _ms(ttl))
+        value = await self._run_increment(key, amount, _codec.ms(ttl))
         assert value is not None
         return value
 
@@ -230,9 +247,7 @@ class RedisCacheStore:
         return entry is not None and entry.is_alive(entry.effective_now(utcnow()))
 
     def _prefix_pattern(self, prefix: str | None) -> str:
-        if prefix is None:
-            return f"{self._key_prefix}*"
-        return f"{self._key_prefix}{_escape_glob(prefix)}*"
+        return f"{self._key_prefix}{'' if prefix is None else _codec.escape_glob(prefix)}*"
 
     async def forget_if_stale(self, key: str, before_stamp: int) -> bool:
         cut_ep, cut_gen, cut_seq = _scripts.unpack_stamp(before_stamp)
@@ -243,42 +258,36 @@ class RedisCacheStore:
         )
         return bool(int(res))
 
-    async def flush_if_stale(self, *, prefix: str | None = None, before_stamp: int) -> int:
-        pattern = self._prefix_pattern(prefix)
-        cut_ep, cut_gen, cut_seq = _scripts.unpack_stamp(before_stamp)
-
-        async def _op(r: Any) -> int:
-            deleted = 0
-            cursor: int | str = 0
-            while True:
-                cursor, batch = await r.scan(cursor=cursor, match=pattern, count=_SCAN_COUNT)
-                for raw_key in batch:
-                    deleted += int(
-                        await r.eval(
-                            _scripts._FORGET_BEFORE, 1, raw_key, str(cut_ep), cut_gen, cut_seq
-                        )
-                    )
-                if int(cursor) == 0:
-                    break
-            return deleted
-
-        return int(await self._call(_op))
-
-    async def flush(self, *, prefix: str | None = None) -> int:
+    async def _scan_delete(self, prefix: str | None, on_batch: Any) -> int:
         pattern = self._prefix_pattern(prefix)
 
         async def _op(r: Any) -> int:
-            deleted = 0
-            cursor: int | str = 0
+            deleted, cursor = 0, 0
             while True:
                 cursor, batch = await r.scan(cursor=cursor, match=pattern, count=_SCAN_COUNT)
                 if batch:
-                    deleted += int(await r.delete(*batch))
+                    deleted += int(await on_batch(r, batch))
                 if int(cursor) == 0:
                     break
             return deleted
 
         return int(await self._call(_op))
+
+    async def flush_if_stale(self, *, prefix: str | None = None, before_stamp: int) -> int:
+        cut_ep, cut_gen, cut_seq = _scripts.unpack_stamp(before_stamp)
+
+        async def _on_batch(r: Any, batch: Sequence[Any]) -> int:
+            return sum(
+                [
+                    int(await r.eval(_scripts._FORGET_BEFORE, 1, k, str(cut_ep), cut_gen, cut_seq))
+                    for k in batch
+                ]
+            )
+
+        return await self._scan_delete(prefix, _on_batch)
+
+    async def flush(self, *, prefix: str | None = None) -> int:
+        return await self._scan_delete(prefix, lambda r, batch: r.delete(*batch))
 
     async def prune(self) -> int:
         return 0

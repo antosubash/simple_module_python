@@ -205,6 +205,22 @@ async def test_quarantined_pull_and_named_member_quarantine_and_watermark_order(
     assert fo._last_stamps[0] == 50
 
 
+async def test_destructive_pull_refresh_failure_does_not_consume_secondary() -> None:
+    prim = MemoryCacheStore()
+    sec = MemoryCacheStore()
+    await prim.put_entry("p:k", '"old"', 60)
+    await sec.put_entry("p:k", '"valid-sec"', 60)
+    fo = FailoverCacheStore([prim, sec])
+    fo._quarantine.mark_key(0, prim, "p:k", 10, cap=1000)
+
+    async def boom_filter(_idx: int, _store: object, _key: str, _entry: StoredEntry | None):
+        raise CacheUnavailableError("refresh down")
+
+    fo._quarantine.filter_entry_async = boom_filter  # type: ignore[method-assign]
+    assert await fo.pull_entry("p:k") is None
+    assert (await sec.get_entry("p:k")).raw == '"valid-sec"'  # type: ignore[union-attr]
+
+
 def test_fork_during_interrupted_snapshot_transfer_preserves_work() -> None:
     if not hasattr(os, "fork"):
         pytest.skip("os.fork not available")

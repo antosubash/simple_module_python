@@ -17,6 +17,13 @@ def _cmp_ge(store: object, a: int, b: int) -> bool:
     return bool(checker(a, b)) if callable(checker) else a >= b
 
 
+def _same_epoch(store: object, a: int | None, b: int | None) -> bool:
+    if a is None or b is None:
+        return True
+    fn = getattr(store, "same_epoch", None)
+    return bool(fn(a, b)) if callable(fn) else True
+
+
 def stamp_pair_order(
     store: object, a: int | None, b: int | None
 ) -> tuple[int | None, int | None, bool]:
@@ -27,15 +34,20 @@ def stamp_pair_order(
         return (b, b, True)
     if b is None:
         return (a, a, True)
+    cross = not _same_epoch(store, a, b)
     a_ge_b = _cmp_ge(store, a, b)
     b_ge_a = _cmp_ge(store, b, a)
     if a_ge_b and b_ge_a:
-        return (a, a, False)
+        return (a, a, cross)
     if a_ge_b:
-        return (b, a, False)
+        return (b, a, cross)
     if b_ge_a:
-        return (a, b, False)
+        return (a, b, cross)
     return (None, None, True)
+
+
+def same_epoch_opt(store: object, a: int | None, b: int | None) -> bool:
+    return _same_epoch(store, a, b)
 
 
 def max_opt(a: int | None, b: int | None, store: object = None) -> tuple[int | None, bool]:
@@ -223,5 +235,6 @@ __all__ = [
     "merge_flush_spec",
     "merge_key_spec",
     "min_opt",
+    "same_epoch_opt",
     "stamp_pair_order",
 ]

@@ -135,10 +135,7 @@ class FailoverCacheStore:
         )
 
     def _member_idx(self, member: CacheStore) -> int | None:
-        for idx, store in enumerate(self._stores):
-            if store is member:
-                return idx
-        return None
+        return next((i for i, s in enumerate(self._stores) if s is member), None)
 
     async def sync_member(self, member: CacheStore) -> None:
         """Flush any queued failover invalidations targeting *member* before a direct op."""
@@ -148,22 +145,16 @@ class FailoverCacheStore:
     async def _filter_member_entry(
         self, member: CacheStore, key: str, entry: StoredEntry | None
     ) -> StoredEntry | None:
-        idx = self._member_idx(member)
-        return (
-            entry
-            if idx is None
-            else await self._quarantine.filter_entry_async(idx, member, key, entry)
-        )
+        if (idx := self._member_idx(member)) is None:
+            return entry
+        return await self._quarantine.filter_entry_async(idx, member, key, entry)
 
     async def _filter_member_many(
         self, member: CacheStore, entries: dict[str, StoredEntry]
     ) -> dict[str, StoredEntry]:
-        idx = self._member_idx(member)
-        return (
-            entries
-            if idx is None
-            else await self._quarantine.filter_many_async(idx, member, entries)
-        )
+        if (idx := self._member_idx(member)) is None:
+            return entries
+        return await self._quarantine.filter_many_async(idx, member, entries)
 
     async def _purge_member_quarantine(self, member: CacheStore, keys: Sequence[str]) -> None:
         if (idx := self._member_idx(member)) is not None:
@@ -229,12 +220,20 @@ class FailoverCacheStore:
             clear_quarantine=True,
         )
 
+    async def _safe_pull_filter(
+        self, idx: int, store: CacheStore, key: str, entry: StoredEntry | None
+    ) -> StoredEntry | None:
+        try:
+            return await self._quarantine.filter_entry_async(idx, store, key, entry)
+        except _TRANSIENT_ERRORS:
+            return None
+
     async def pull_entry(self, key: str) -> StoredEntry | None:
         return await self._call(
             lambda s: s.pull_entry(key),
             mutate_keys=(key,),
             mark_if=lambda r: r is not None,
-            post_filter=lambda idx, s, e: self._quarantine.filter_entry_async(idx, s, key, e),
+            post_filter=lambda idx, s, e: self._safe_pull_filter(idx, s, key, e),
         )
 
     async def touch(self, key: str, ttl: float) -> bool:

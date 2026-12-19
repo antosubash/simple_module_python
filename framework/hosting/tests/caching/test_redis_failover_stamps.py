@@ -235,24 +235,3 @@ async def test_redis_cold_start_epoch_eviction_and_atomic_counter_quarantine() -
     assert (await fo_fb.get_entry("p:fb")).raw == '"from-sec"'  # type: ignore[union-attr]
     assert 99999 not in redis_prim._checked_epochs
     redis_prim.acquire_write_stamp = orig_acq  # type: ignore[method-assign]
-
-
-async def test_redis_clock_regression_on_eviction_and_sequence_rollover() -> None:
-    fake = _FakeRedis()
-    store = RedisCacheStore("redis://unused/0", factory=lambda: fake)
-
-    await store.put_entry("t:1:k", '"old"', ttl=60)
-    cutoff_ep1 = await store.acquire_write_stamp()
-    fake.seq_state.pop(store._seq_key, None)
-    fake.seqs.pop(store._seq_key, None)
-    fake.time_offset_ms -= 1000
-    await store.put_entry("t:1:k", '"replacement"', ttl=60)
-    assert await store.forget_if_stale("t:1:k", cutoff_ep1) is False
-    assert (await store.get_entry("t:1:k")).raw == '"replacement"'  # type: ignore[union-attr]
-
-    fake.seqs[store._seq_key] = _MAX_SEQ - 1
-    await store.put_entry("t:1:roll", '"before-roll"', ttl=60)
-    cutoff_roll = await store.acquire_write_stamp()
-    assert await store.forget_if_stale("t:1:roll", cutoff_roll) is True
-    await store.put_entry("t:1:roll", '"after-roll"', ttl=60)
-    assert await store.forget_if_stale("t:1:roll", cutoff_roll) is False

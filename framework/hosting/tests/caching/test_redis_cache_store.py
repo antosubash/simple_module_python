@@ -15,7 +15,8 @@ from simple_module_core.cache._types import (
     CacheUnavailableError,
 )
 from simple_module_core.cache.repository import CacheRepository
-from simple_module_hosting.caching._redis import RedisCacheStore, _decode_envelope, _escape_glob
+from simple_module_hosting.caching import _redis_codec
+from simple_module_hosting.caching._redis import RedisCacheStore
 
 
 def _redis_glob_to_regex(pattern: str) -> re.Pattern[str]:
@@ -158,7 +159,7 @@ async def test_redis_cache_store_unit_envelope_errors_and_flush() -> None:
     fake = _FakeRedis()
     store = RedisCacheStore("redis://unused/0", factory=lambda: fake)
 
-    assert _escape_glob("a*b?c[1]") == r"a\*b\?c\[1\]"
+    assert _redis_codec.escape_glob("a*b?c[1]") == r"a\*b\?c\[1\]"
     await store.put_entry("t:1:k", '"hello"', ttl=10)
     entry = await store.get_entry("t:1:k")
     assert entry is not None and entry.raw == '"hello"'
@@ -179,7 +180,7 @@ async def test_redis_cache_store_unit_envelope_errors_and_flush() -> None:
     # Malformed envelopes raise CacheDecodeError on direct get(), but remember/flexible recover.
     for raw_bad in (b"\xff\xfe", b"not-json", '{"v": "x"}', '{"v": 1, "e": 9999999999999}'):
         with pytest.raises(CacheDecodeError):
-            _decode_envelope(raw_bad)
+            _redis_codec.decode_envelope(raw_bad)
     fake.data["sm:cache:p:corrupt"] = b"\xff\xfe"
     repo = CacheRepository(store).platform()
     assert await repo.remember("corrupt", 10, lambda: "healed") == "healed"
