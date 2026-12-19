@@ -58,9 +58,12 @@ smpy new myapp --preset standard --with background_tasks,file_storage
 | `standard` (default) | `minimal` + `dashboard`, `permissions` |
 | `full` | Every [bundled module](/guide/project-structure#bundled-modules) |
 
-`--with` accepts any published module: `auth`, `users`, `permissions`, `tenants`,
+By default `smpy new` also scaffolds a `cli/` package and auto-includes `api_tokens` (pass `--no-cli` to omit `cli/` and suppress automatic `api_tokens` inclusion; explicit `--with api_tokens` or `--preset full` still includes it).
+
+`--with` accepts any of the 17 first-party catalog keys: `auth`, `users`, `permissions`, `tenants`,
 `dashboard`, `settings`, `feature_flags`, `file_storage`, `background_tasks`,
 `site_lock`, `oidc`, `audit_log`, `keycloak`, `mail`, `sharing`, `api_tokens`, `branding`.
+(Install third-party or local modules afterward with `uv run smpy add <spec>`.)
 
 Required dependencies are resolved automatically: `users`, `oidc`, `keycloak`
 and `api_tokens` pull in `auth`; `mail` pulls in `settings`; `branding` pulls in
@@ -97,6 +100,10 @@ Hit `http://localhost:8000`. You should see the landing page. Use `uv run smpy d
 `smpy new` writes a committed `.env.example` (placeholders only) and a gitignored `.env` holding the generated secrets. The default is SQLite (zero setup):
 
 ```bash
+# Default workspace layout:
+SM_DATABASE_URL=sqlite+aiosqlite:///./host/app.db
+
+# Flat layout (`smpy new --flat`):
 SM_DATABASE_URL=sqlite+aiosqlite:///./app.db
 ```
 

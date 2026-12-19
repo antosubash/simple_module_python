@@ -34,7 +34,7 @@ Edit that argument in the generated entry point to change the default API title,
 branding, page titles and account-email name; environment and DB overrides still
 win. See `docs/framework/settings.md` for precedence and reset behavior.
 
-App names must be **lowercase** with a single separator style (`my_app`, `my-app`, or `myapp`) — `smpy new` rejects mixed case / spaces / mixed separators up front (`MyApp`, `foo_bar-baz` error out). `create-host` and `create-module` are lenient and accept any case.
+App names must be **lowercase** with a single separator style (`my_app`, `my-app`, or `myapp`) — both `smpy new` and `smpy create-host` reject mixed case / spaces / mixed separators up front (`MyApp`, `foo_bar-baz` error out). `create-module` is lenient and accepts any case.
 
 ```bash
 # Interactive (asks for DB, tenancy, preset, module list)
@@ -65,7 +65,7 @@ smpy new my_app --no-install
 
 `--preset` only accepts `minimal`, `standard`, or `full`. **`custom` is wizard-only** — there's no `--preset custom`; to hand-pick modules non-interactively, start from any preset and add the rest with `--with`.
 
-`--with` accepts a comma-separated list of catalog keys (`auth, users, permissions, tenants, dashboard, settings, feature_flags, file_storage, background_tasks, site_lock, oidc, audit_log, keycloak, mail, sharing, api_tokens, branding`). Transitive `requires` are auto-added; the wizard prints `Added X (required by Y)` so you can see what got pulled in. An unknown key fails fast with the available list (so `--with=does_not_exist` is self-correcting). Third-party or non-catalog modules can be added to an existing host with `uv run smpy add <spec>` (or declared via `smpy create-host MyApp --with Products`).
+`--with` accepts a comma-separated list of catalog keys (`auth, users, permissions, tenants, dashboard, settings, feature_flags, file_storage, background_tasks, site_lock, oidc, audit_log, keycloak, mail, sharing, api_tokens, branding`). Transitive `requires` are auto-added; the wizard prints `Added X (required by Y)` so you can see what got pulled in. An unknown key fails fast with the available list (so `--with=does_not_exist` is self-correcting). Third-party or non-catalog modules can be added to an existing host with `uv run smpy add <spec>`.
 
 Selecting `background_tasks` also runs its post-scaffold **recipe**: it drops `docker-compose.yml`, `scripts/run_worker.py`, a shared app/worker Dockerfile, an `SM_REDIS_URL` entry in `.env.example`, and Celery `make` targets. App, worker and beat share that one Redis URL; `uv run smpy docker add-worker` copies it. Keep `SM_BG_TASKS_BROKER_URL` / `SM_BG_TASKS_RESULT_BACKEND` for per-field overrides such as non-Redis transports. The closing "Next steps" then reminds you to run `docker compose up -d redis worker beat` for the worker/beat processes.
 
@@ -87,12 +87,12 @@ Passing `--preset` or any `--with` value switches `smpy new` into flag-driven mo
 ## `smpy create-host <name>` — bare host
 
 ```bash
-smpy create-host MyApp                       # empty host, no modules declared
-smpy create-host MyApp --with Auth,Products  # declare module deps in pyproject.toml
-smpy create-host MyApp --dest ./apps/myapp   # custom destination
+smpy create-host my_app                             # empty host, no modules declared
+smpy create-host my_app --with auth,file_storage    # declare first-party module deps in pyproject.toml
+smpy create-host my_app --dest ./apps/my_app        # custom destination
 ```
 
-`--with` takes **PascalCase module names** (matching `ModuleMeta.name`), not catalog keys — each is lowercased into a `simple_module_<name>` dependency in `pyproject.toml`. Unlike `smpy new`, the names are **not** checked against the scaffolder catalog, so any published module works (e.g. `--with Products` → `simple_module_products`). Products above is an example published module, not a module in this monorepo. No deps are installed and no transitive `requires` are resolved; you drive `uv sync` and migrations yourself. Use this when you want to wire the build by hand rather than via `smpy new`'s wizard.
+`<name>` uses the same lowercase single-separator rule as `smpy new`. `--with` takes comma-separated distribution suffixes (`<name>` is lowercased directly into `simple_module_<name>` without inserting underscores — use `file_storage`, not `FileStorage` — and pinned to the CLI's lockstep framework version). Unlike `smpy new`, names are **not** checked against the scaffolder catalog, no deps are installed, and no transitive `requires` are resolved; you drive `uv sync` and migrations yourself. For third-party or local modules (with independent package names or versions), scaffold first and run `uv run smpy add <spec>`. Use `create-host` when you want to wire the build by hand rather than via `smpy new`'s wizard.
 
 ## `uv run smpy create-module <name>` — module package
 
@@ -263,7 +263,7 @@ Only operations a personal access token may call (`x-sm-token`) exist as command
 
 ## Pitfalls
 
-- **Wrong shell for `--with`.** `smpy new` `--with auth,users` (catalog keys, lowercase). `smpy create-host` `--with Auth,Users` (`ModuleMeta.name`, PascalCase). They're not interchangeable.
+- **Wrong `--with` values.** `smpy new --with auth,file_storage` validates against the 17 catalog keys and resolves transitive dependencies. `smpy create-host --with auth,file_storage` lowercases each value verbatim into `simple_module_<name>` (without inserting underscores — `FileStorage` becomes the nonexistent `simple_module_filestorage`) and pins it to the CLI's lockstep framework version. Use `uv run smpy add <spec>` for third-party or local packages.
 - **Ran `smpy new` inside an existing project.** The default `--dest ./<name>` creates a sibling directory. If the directory already exists and is non-empty, the command errors out — pass `--dest` explicitly to disambiguate.
 - **Ran `uv run smpy host gen-pages` from outside the host directory.** Defaults to `./client_app`; pass `--host-dir` from elsewhere.
 - **Forgot `uv run smpy host sync-js-deps` after `pip install`-ing a module with pages.** Vite resolves module imports against `client_app/node_modules`; the new module's JS deps won't land until you sync.
@@ -272,7 +272,7 @@ Only operations a personal access token may call (`x-sm-token`) exist as command
 - **Editing `locales/*.json` doesn't reload `make dev`** in an app made before 0.0.47: add `--reload-include '*locales/*.json'` to the `uvicorn` line of `dev-api`.
 - **A module added while `make dev` runs logs "installed but … cannot be imported in this process".** The reload keeps the import path the server started with; restart `make dev`.
 - **Calling `uv run smpy users create-admin` before migrations have run.** The users tables don't exist yet; the command will error. Run `alembic upgrade heads` first (or use `smpy new` which does it for you when `--no-install` isn't set).
-- **Passing a third-party or non-catalog module name to `smpy new --with`.** `smpy new --with` validates against the 17 first-party catalog keys and errors on unknown names. To add a third-party or local module, scaffold first and run `uv run smpy add <spec>` inside the app (or use `smpy create-host MyApp --with Products`, which doesn't validate against the catalog).
+- **Passing a third-party or non-catalog module name to `smpy new --with`.** `smpy new --with` validates against the 17 first-party catalog keys and errors on unknown names. To add a third-party or local module, scaffold first and run `uv run smpy add <spec>` inside the app.
 - **Port 5050 already taken when starting a scaffolded app.** Use `uv run smpy dev`: it selects a free Vite port automatically. Pin with `--vite-port 5310` only when needed; change the API with `--port 8010`.
 - **`uv run smpy update` "did nothing" for a workspace dep.** Deps sourced from a `[tool.uv.sources]` workspace/path/URL entry are intentionally skipped (their version isn't on PyPI) — they show up in the output as `skipped`, not updated. Git refs update separately; the command also installs and generates.
 

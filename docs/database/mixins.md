@@ -50,7 +50,7 @@ Adds:
 - `deleted_at: datetime | None`.
 - `deleted_by: str | None`.
 
-On `session.delete(instance)`, the `before_flush` listener cancels the hard delete and re-adds the instance with the three fields set, so the row stays as an UPDATE. Call `await session.flush()` after `await session.delete(instance)` so the soft delete is persisted within the current transaction.
+On `session.delete(instance)` for a live row (`is_deleted=False`), the `before_flush` listener cancels the hard delete and re-adds the instance with the three fields set, so the row stays as an UPDATE. Deleting a row that was already loaded as soft-deleted (`is_deleted=True` in the database) is treated as a purge and permanently deletes it. Call `await session.flush()` after `await session.delete(instance)` so the soft delete is persisted within the current transaction.
 
 Selects auto-filter soft-deleted rows. A `do_orm_execute` listener attaches a per-mapper `with_loader_criteria(cls, cls.is_deleted.is_(False))` to every SELECT touching a `SoftDeleteMixin` table.
 
@@ -72,7 +72,18 @@ The flag is checked in the query-rewrite hook; when set, the filter is skipped.
 
 ### Hard-delete
 
-If you genuinely need to remove the row, call the underlying SQLAlchemy DELETE — the soft-delete hook only triggers for `session.delete(instance)`:
+There are three ways to permanently remove a `SoftDeleteMixin` row:
+
+1. **Delete from trash** — call `await session.delete(instance)` on a row that was already persisted with `is_deleted=True` (loaded via `include_deleted=True`); the second delete purges it.
+2. **Purge a live row in one step** — call `await hard_delete(session, instance)` from `simple_module_db` (marks the instance for purge, calls `session.delete(instance)`, and flushes immediately):
+
+```python
+from simple_module_db import hard_delete
+
+await hard_delete(session, order)
+```
+
+3. **Bulk Core `DELETE`** — SQLAlchemy Core `delete(Model)` bypasses the ORM `before_flush` listener (remember audit hooks if the table is audited):
 
 ```python
 from sqlalchemy import delete

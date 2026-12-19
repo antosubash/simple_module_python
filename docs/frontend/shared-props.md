@@ -133,7 +133,7 @@ registry.add(
 )
 ```
 
-`menu_registry.get_for_request(request, is_authenticated=..., roles=..., permissions=..., translate=...)` collects any per-request `add_provider` entries and delegates to `get_for_user(...)`, which filters by `requires_auth`, `roles` and `permissions` before sending — users without the required permissions never see the item.
+`menu_registry.get_for_request(request, is_authenticated=..., roles=..., permissions=..., translate=...)` collects any per-request `add_provider` entries and delegates to `get_for_user(...)`, which filters by `requires_auth`, `roles` and `permissions` before sending — inaccessible leaf items are omitted, while a restricted parent with at least one visible child stays as a navigation container (see [Menus](/framework/menus)).
 
 Render in a layout via `usePageProps`:
 
@@ -220,7 +220,7 @@ Register a sync or async provider (`SharedPropsProvider`, typed as `Callable[["R
 
 ```python
 from fastapi import FastAPI
-from simple_module_core import ModuleBase
+from simple_module_core import ModuleBase, ModuleMeta
 from simple_module_hosting.frontend.shared_props import (
     SharedPropsProvider,
     register_inertia_shared_provider,
@@ -230,11 +230,14 @@ from starlette.requests import Request
 
 async def billing_shared_props(request: Request) -> dict:
     # Return a cheap, total dict; keep keys module-namespaced.
+    # `count_unpaid_invoices` is your module's own helper function.
     unpaid = await count_unpaid_invoices(request)
     return {"billingBadge": {"unpaidInvoices": unpaid}}
 
 
 class BillingModule(ModuleBase):
+    meta = ModuleMeta(name="Billing")
+
     async def on_startup(self, app: FastAPI) -> None:
         provider: SharedPropsProvider = billing_shared_props
         register_inertia_shared_provider(app, provider)

@@ -27,7 +27,7 @@ Root `conftest.py` provides app-level fixtures that **every** test directory inh
 ```python
 # Unit test — no app, no HTTP
 async def test_service_creates_order(db_session):
-    order = await OrdersService(db_session).create(name="x")
+    order = await OrderService(db_session).create(OrderCreate(name="x"))
     assert order.id is not None
 
 
@@ -56,14 +56,18 @@ from simple_module_test import inertia_page
 
 
 async def test_orders_page(authenticated_client):
+    await authenticated_client.post("/api/orders/", json={"name": "First"})
+    await authenticated_client.post("/api/orders/", json={"name": "Second"})
+
     resp = await authenticated_client.get("/orders/")
     assert resp.status_code == 200
     page = inertia_page(resp)
-    page.assert_component("Orders/Browse").has("orders", count=2)
-    page.where("orders.0.id", lambda value: value > 0).missing("secret")
-    page.deferred("default", "stats")
-    loaded = await page.load_deferred(authenticated_client, "default")
-    loaded.has("stats")
+    page.assert_component("Orders/Browse").has("items", count=2)
+    page.where("items.0.id", lambda value: value > 0).missing("secret")
+    # If your custom view registers a deferred prop (not in the starter scaffold):
+    # page.deferred("default", "stats")
+    # loaded = await page.load_deferred(authenticated_client, "default")
+    # loaded.has("stats")
 ```
 
 Assertions chain and use dot paths into props, including list indices. `where`
@@ -83,7 +87,7 @@ No fixture is needed. Metadata is available as `deferred_props`, `merge_props`,
 uv run pytest modules/orders/tests/web/crud/test_orders_crud.py
 
 # One test
-uv run pytest modules/orders/tests/web/crud/test_orders_crud.py::test_creates_order
+uv run pytest modules/orders/tests/web/crud/test_orders_crud.py::TestService::test_create
 
 # One JS test
 npx vitest run packages/ui/src/components/StatCard.test.tsx

@@ -54,7 +54,7 @@ class Order(Base, AuditMixin, SoftDeleteMixin, table=True):  # ty: ignore[unsupp
 - Do **not** put `from __future__ import annotations` in `models.py` when declaring SQLModel `Relationship` fields with string forward references (`list["OrderLine"]`) — stringified annotations prevent SQLAlchemy from resolving the target class during mapper configuration.
 - `# ty: ignore[unsupported-base]` silences ty's false positive on the dynamic `Base` returned by `create_module_base(...)`.
 - `AuditMixin` adds `created_at`, `updated_at`, `created_by`, `updated_by` — populated automatically from the request user.
-- `SoftDeleteMixin` (optional — not included in the initial `create-module` scaffold; add it alongside `AuditMixin` when you want soft deletes. If you already migrated in Quickstart, generate a follow-up migration and add `server_default=sa.false()` — or backfill existing rows before enforcing `NOT NULL` — on the non-nullable `is_deleted` column) replaces `DELETE` with `is_deleted=true`. `SELECT` queries filter them out by default; pass `execution_options(include_deleted=True)` to bypass.
+- `SoftDeleteMixin` (optional — not included in the initial `create-module` scaffold; add it alongside `AuditMixin` when you want soft deletes. If you already migrated in Quickstart, generate a follow-up migration and add `server_default=sa.false()` — or backfill existing rows before enforcing `NOT NULL` — on the non-nullable `is_deleted` column) turns the first `session.delete()` on a live row into `is_deleted=True` (deleting an already-trashed row permanently removes it, and `await hard_delete(session, instance)` purges a live row directly — see [`SoftDeleteMixin`](/database/mixins#softdeletemixin)). `SELECT` queries filter soft-deleted rows out by default; pass `execution_options(include_deleted=True)` to bypass.
 - `__tablename__` must be prefixed with the module name (`TABLE_ORDER = "orders_order"` in `orders/core/constants.py`) so it doesn't collide with other modules' tables — every module shares the host's single schema on both Postgres and SQLite.
 
 ## 3. Update the DTOs
@@ -227,6 +227,13 @@ MENU_LABEL_KEY = "orders.nav.title"
 MENU_URL = "/orders/"
 MENU_ICON = "box"
 MENU_ORDER = 50
+
+TABLE_ORDER = "orders_order"
+
+NAME_MAX_LENGTH = 200
+DESCRIPTION_MAX_LENGTH = 2000
+
+NOT_FOUND_DETAIL = "Order not found"
 ```
 
 ```python
@@ -291,7 +298,7 @@ class OrdersModule(ModuleBase):
 
 ## 7. Enforce permissions on endpoints
 
-The scaffold creates both `orders/web/endpoints/api.py` (REST JSON API under `/api/orders`) and `orders/web/endpoints/views.py` (Inertia pages and form actions under `/orders`), using trailing slashes (`"/"`) on collection routes and `HTTPException(status_code=404, ...)` when a service returns `None`:
+The scaffold creates both `orders/web/endpoints/api.py` (REST JSON API under `/api/orders`, raising `HTTPException(status_code=404, ...)` when a service returns `None` or `False`) and `orders/web/endpoints/views.py` (Inertia pages and form actions under `/orders`, redirecting back to `/orders/` with HTTP 303 on missing edit targets and after form actions), using trailing slashes (`"/"`) on collection routes:
 
 ```python
 # modules/orders/orders/web/endpoints/api.py (excerpt — keep the scaffold's PUT /{item_id} and DELETE /{item_id} handlers too)

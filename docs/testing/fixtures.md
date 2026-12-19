@@ -148,8 +148,8 @@ Same as `client`, but the fixture also:
 @pytest.mark.asyncio
 async def test_create_order_as_admin(authenticated_client):
     r = await authenticated_client.post(
-        "/api/orders",
-        json={"customer_email": "a@b.c", "total": "1.00"},
+        "/api/orders/",
+        json={"name": "Widget"},
     )
     assert r.status_code == 201
 ```
@@ -315,25 +315,29 @@ from simple_module_test import InertiaPage, inertia_page
 
 
 async def test_orders_page(authenticated_client):
+    await authenticated_client.post("/api/orders/", json={"name": "First"})
+    await authenticated_client.post("/api/orders/", json={"name": "Second"})
+
     response = await authenticated_client.get("/orders/")
     assert response.status_code == 200
     page = InertiaPage.from_response(response)
     page.assert_component("Orders/Browse").assert_url("/orders/")
-    page.has("orders", count=2).where("orders.0.id", lambda value: value > 0)
+    page.has("items", count=2).where("items.0.id", lambda value: value > 0)
     page.has("auth.user.email").missing("internal_token")
 
     # An equivalent short form, useful for a single assertion:
     inertia_page(response).assert_version(page.version)
 
-    # Optional props are fetched only when requested.
-    details = await page.reload_only(authenticated_client, "details")
-    details.has("details")
-    without_orders = await page.reload_except(authenticated_client, "orders")
-    without_orders.missing("orders")
+    # Partial reloads work on any view prop:
+    without_items = await page.reload_except(authenticated_client, "items")
+    without_items.missing("items")
 
-    page.deferred("default", "stats")
-    loaded = await page.load_deferred(authenticated_client, group="default")
-    loaded.has("stats")
+    # Optional / deferred props (if your custom view registers them beyond the starter scaffold):
+    # details = await page.reload_only(authenticated_client, "details")
+    # details.has("details")
+    # page.deferred("default", "stats")
+    # loaded = await page.load_deferred(authenticated_client, group="default")
+    # loaded.has("stats")
 ```
 
 `has`, `missing`, and `where` address props with dot paths, including list indices.

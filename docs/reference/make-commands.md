@@ -16,9 +16,9 @@ uv run smpy --version   # or -V
 
 | Command | What |
 |---|---|
-| `smpy new <name>` | Scaffold a new app at `./<name>`. Interactive by default; pass `--yes` for defaults, `--preset minimal\|standard\|full`, `--with mod1,mod2` for extras, `--db sqlite\|postgres`, `--tenancy`, `--flat` (no `modules/` dir), `--no-cli` (omit `cli/` and `api_tokens`), `--cli-name <name>`. |
-| `uv run smpy create-module <name>` | Scaffold a module at `./simple_module_<name>` (or `--dest <path>`). Inside an app workspace, also wire it into the host, sync dependencies and generate frontend files. |
-| `smpy create-host <name>` | Scaffold just a host project (no sample module). Useful when you want a minimal shell that consumes published modules. |
+| `smpy new <name>` | Scaffold a new app at `./<name>`. Interactive by default; pass `--yes` for defaults, `--preset minimal\|standard\|full`, `--with mod1,mod2` for extras, `--db sqlite\|postgres`, `--tenancy`, `--flat` (no `modules/` dir), `--no-cli` (omit `cli/` and stop auto-adding `api_tokens`; explicit `--with api_tokens` or `--preset full` still includes it), `--cli-name <name>`. |
+| `uv run smpy create-module <name>` | Scaffold a module at `./simple_module_<name>` (or `--dest <path>`). Inside an app workspace when placed under a workspace member path (such as `--dest modules/<name>`), also wire it into the host, sync dependencies and generate frontend files; in a `--flat` app, install it with `uv run smpy add ./modules/<name>`. |
+| `smpy create-host <name>` | Scaffold just a bare host project (no sample module). Useful when you want a minimal shell that consumes published modules. |
 
 ### Installing modules
 
@@ -132,9 +132,7 @@ The remaining targets have the same purpose in both layouts:
 | `make dev` | Runs `uv run smpy dev`. Pass options with `make dev ARGS="--port 8010 --vite-port 5201"`. Vite auto-selects a free port when omitted. |
 | `make test` | Runs `make test-py` then `make test-js`. |
 | `make test-py` | Runs `uv run pytest`. |
-| `make test-js` | Runs `npm run test --if-present` (`cd client_app && …` in flat layout). No-op until you add a `test` script (e.g. `vitest`) to `package.json`. |
 | `make lint` | Runs `uv run ruff format --check .`, `uv run ruff check .`, `uv run ty check`, and calls `make typecheck-js` whenever `node_modules/.bin/tsc` is installed (new/updated scaffolds; earlier scaffolds run Python checks only). |
-| `make typecheck-js` | Type-checks the host and installed modules via `smpy host typecheck` (honouring generated and optional module `tsconfig.json` files; added to new scaffolds post-`v0.0.54`). |
 | `make migrate` | Apply all branch heads using the layout-specific command above. Idempotent. |
 | `make migration` | Generate a module revision: `make migration LABEL=orders msg="describe the change"` (forwards to `uv run smpy migrations new "$(LABEL)" -m "$(msg)"`). |
 | `make build` | `uv run smpy gen`, then `cd client_app && npm run build` (root `npm run build` in a workspace). Produces the production frontend bundle. |
@@ -159,12 +157,12 @@ The scaffolded Makefile intentionally doesn't wrap one-off things. Run them dire
 | Downgrade one revision on a branch | `uv run alembic downgrade <module>@-1` (workspace: `uv run --project host alembic -c host/alembic.ini downgrade <module>@-1`; omit `<module>@` only when there is a single head) |
 | Remove one module's schema | See [Removing one module's schema](/database/migrations#removing-one-modules-schema); `<module>@base` rolls back the whole chain beneath it |
 | Single Python test | `uv run pytest path/to/test_file.py::test_name` |
-| Type-check JS | `make typecheck-js` (runs `smpy host typecheck`; `npx tsc --noEmit` also works per workspace after install) |
+| Type-check one generated module | `npx tsc --noEmit -p .module-tsconfig/<module>.json` from the host frontend dir (`client_app/` or `host/client_app/`; use `make typecheck-js` for the whole app) |
 | Single JS test | Optional: install `vitest` and add a `"test"` script (then `make test-js` or `npx vitest run <path>`) |
 | Format + lint JS | Optional: install `@biomejs/biome` (then `npx biome check .`) |
 | Free stuck dev ports | Ctrl-C / SIGTERM the `uv run smpy dev` supervisor |
 
-Freshly scaffolded apps do not pre-install `vitest` or `@biomejs/biome`; add them as `devDependencies` if your app uses them. `ruff`, `ty`, and `tsc` (via `make lint` / `make typecheck-js`) work out of the box once `make install` has run.
+Freshly scaffolded apps do not pre-install `vitest` or `@biomejs/biome`; add them as `devDependencies` if your app uses them. In `smpy new` apps (workspace or `--flat`), `ruff`, `ty`, `pytest`, and `tsc` (via `make lint` / `make typecheck-js` / `make test-py`) work out of the box once `make install` has run. Bare hosts created with `smpy create-host` only declare `ruff` and `simple_module_cli` in `[dependency-groups].dev`, so add `pytest`, `pytest-asyncio`, `simple_module_test`, and `ty` if you use `make test` or `make lint`.
 
 ## Working on the framework itself
 

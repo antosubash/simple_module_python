@@ -17,7 +17,7 @@ smpy new myapp --yes
 cd myapp
 ```
 
-`--yes` accepts the defaults (SQLite, no multi-tenancy, the `standard` preset: `auth`, `users`, `dashboard`, `permissions`). The CLI runs `uv sync --all-packages`, `npm install`, and `alembic upgrade heads` for you.
+`--yes` accepts the defaults (SQLite, no multi-tenancy, the `standard` preset — `auth`, `users`, `dashboard`, `permissions` — plus `api_tokens` for the generated project CLI unless `--no-cli` is passed). The CLI runs `uv sync --all-packages`, `npm install`, and `alembic upgrade heads` for you.
 
 For an interactive run with prompts, drop the `--yes`. For a preset + extras: `smpy new myapp --preset standard --with background_tasks,file_storage --yes`.
 
@@ -94,7 +94,7 @@ Restart `make dev` (modules are discovered at start-up). The reload `make dev` d
 
 ```bash
 curl -i http://localhost:8000/api/orders/
-# → 401 {"detail":"Authentication required"}
+# → 401 {"detail":"Not authenticated"}
 ```
 
 The scaffold guards every route with the module's `orders.*` permissions, so an anonymous request is refused. Sign in as the admin and visit `http://localhost:8000/orders/` — you see the `Browse` page with an empty list and a "Create" button. The sidebar menu now includes an **Orders** entry (registered via `register_menu_items`).

@@ -120,8 +120,10 @@ Sections: `SIDEBAR` (default), `ADMIN_SIDEBAR`, `NAVBAR`, `USER_DROPDOWN`. Group
 Declare a `PermissionCatalogue` on `ModuleBase.permissions` — the default `register_permissions` hook registers every member for you. Override `register_permissions` and call `super().register_permissions(registry)` when you also need role mappings or runtime sources:
 
 ```python
-from simple_module_core import ModuleBase
+from simple_module_core import ModuleBase, ModuleMeta
 from simple_module_core.access.permissions import PermissionCatalogue, PermissionRegistry
+
+ROLE_STAFF = "staff"
 
 
 class Permissions(PermissionCatalogue, group="Orders", label_key="orders.permission_group"):
@@ -132,11 +134,12 @@ class Permissions(PermissionCatalogue, group="Orders", label_key="orders.permiss
 
 
 class OrdersModule(ModuleBase):
+    meta = ModuleMeta(name="Orders")
     permissions = Permissions
 
     def register_permissions(self, registry: PermissionRegistry) -> None:
         super().register_permissions(registry)
-        registry.map_role("staff", [Permissions.VIEW, Permissions.CREATE])
+        registry.map_role(ROLE_STAFF, [Permissions.VIEW, Permissions.CREATE])
 ```
 
 Permissions become available in the role admin UI (`/admin/permissions/`). See [Permissions](/framework/permissions).

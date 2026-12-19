@@ -82,7 +82,7 @@ host/client_app/<something>.test.tsx
 modules/orders/tests-js/orders_Browse.test.tsx
 ```
 
-Run all: `npm test` (or `npx vitest run`). Watch: `npx vitest`. Single file: `npx vitest run path/to/StatCard.test.tsx`. (Scaffolded apps run `npm run test --if-present` from `make test-js` as a no-op until you install `vitest` and add a `"test"` script.)
+Run all: `npm test` (or `npx vitest run`). Watch: `npx vitest`. Single file: `npx vitest run path/to/StatCard.test.tsx`. (Scaffolded apps run `npm run test --if-present` from `make test-js` as a no-op until you add a `"test"` script and install `vitest` — plus `jsdom`, `@testing-library/react`, and `@testing-library/jest-dom` for React component tests like the example below.)
 
 Use `@testing-library/react`'s `render` and query helpers:
 

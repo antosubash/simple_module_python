@@ -129,8 +129,8 @@ Never hand-edit the `.generated.*` files — they are overwritten on the next `u
 | File | Controls |
 |---|---|
 | `pyproject.toml` | Ruff rules, ty config, pytest markers (`asyncio_mode=auto`, `-m 'not e2e'`), SQLModel-related ty-false-positive suppressions |
-| `client_app/biome.json` | JS/TS linting + formatting |
-| `client_app/vitest.config.ts` | JS unit-test setup |
+| `biome.json` *(optional)* | JS/TS linting + formatting (present in the framework repo; add `@biomejs/biome` to a scaffolded app if you adopt it) |
+| `vitest.config.mts` *(optional)* | JS unit-test setup (present in the framework repo; add Vitest to a scaffolded app if you write JS tests) |
 | `Makefile` | Inner dev loop. If it's not `make <target>`, run the underlying `uv` / `npm` / `alembic` command directly. |
 
 ## Host entry points
