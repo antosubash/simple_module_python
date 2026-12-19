@@ -6,7 +6,7 @@ Every Inertia response carries a set of shared props attached by `InertiaLayoutD
 
 ```ts
 // The exported SharedProps type (packages/ui/src/types.ts) covers auth + menus + i18n, plus
-// the optional signup, homeUrl, demo and branding props:
+// the optional csrfToken, signup, homeUrl, demo and branding props:
 interface SharedProps {
   auth: {
     user: { name: string; email: string; roles: string[] } | null;
@@ -21,12 +21,19 @@ interface SharedProps {
   };
   // Groups with at least one visible entry, in display order (see /framework/menus).
   menuGroups?: Partial<Record<keyof SharedProps['menus'], MenuGroupInfo[]>>;
+  csrfToken?: string;
+  signup?: { allowed: boolean };
+  homeUrl?: string;
+  demo?: { active: boolean; readOnly: boolean };
+  branding?: BrandingShared;
+  i18n?: I18nSharedProps;
 }
 
-// Every Inertia response also carries an `i18n` block (read via usePage().props.i18n):
+// Full Inertia page responses carry an `i18n` block (read via usePage().props.i18n);
+// partial reloads using `only` / `except` can omit excluded shared props while the client retains them:
 interface I18nSharedProps {   // SharedProps['i18n']
   locale: string;
-  audience: 'public' | 'full';
+  audience?: 'public' | 'full';
   supportedLocales: string[];
   messages: Record<string, string> | null;   // null when the tab reports the same locale and audience
 }
@@ -114,18 +121,19 @@ Populated from the `MenuRegistry`. Each module adds items during `register_menu_
 ```python
 registry.add(
     MenuItem(
-        section=MenuSection.SIDEBAR,
+        key="orders.list",
         label="Orders",
-        url="/orders",
+        label_key="orders.nav.title",
+        url="/orders/",
         icon="package",
-        requires_auth=True,
-        roles=["admin"],  # empty list = visible to all authenticated users
+        group="content",
+        permissions=["orders.view"],
         order=20,
     )
 )
 ```
 
-`menu_registry.get_for_user(is_authenticated=..., roles=...)` filters by `requires_auth` and `roles` before sending — users without a matching role never see the item.
+`menu_registry.get_for_request(request, is_authenticated=..., roles=..., permissions=..., translate=...)` collects any per-request `add_provider` entries and delegates to `get_for_user(...)`, which filters by `requires_auth`, `roles` and `permissions` before sending — inaccessible leaf items are omitted, while a restricted parent with at least one visible child stays as a navigation container (see [Menus](/framework/menus)).
 
 Render in a layout via `usePageProps`:
 
@@ -151,18 +159,39 @@ Labels are passed through as `item.label` — the module supplies the display st
 
 ## Toasts
 
-There is no `flash` shared prop. Pages fire toasts directly from their own request callbacks using `sonner`:
+There is no `flash` shared prop. Pages fire toasts inside event handlers from their own typed API calls (`apiResult(api.POST(...))` from `@simple-module-py/ui/lib/api` and `pages/api.generated.ts`) or Inertia view-route submissions (`useForm().post(...)`), using `sonner` and `t(keys.<ns>.…)` (never `router.post("/api/…")`, which triggers `SM018`):
 
 ```tsx
+import { useT } from "@simple-module-py/i18n";
+import { apiResult } from "@simple-module-py/ui/lib/api";
 import { toast } from "sonner";
+import { api, type components } from "./api.generated";
+import { keys } from "./i18n.generated";
 
-router.post("/api/orders", data, {
-  onSuccess: () => toast.success("Order created"),
-  onError: () => toast.error("Failed to create order"),
-});
+type OrderCreate = components["schemas"]["OrderCreate"];
+
+export function CreateOrderAction({ data }: { data: OrderCreate }) {
+  const { t } = useT();
+
+  async function handleCreate() {
+    const result = await apiResult(api.POST("/api/orders/", { body: data }));
+    if (result.ok) {
+      // Add `create.success` and `create.failed` to `locales/en.json` and run `uv run smpy gen`.
+      toast.success(t(keys.orders.create.success));
+    } else {
+      toast.error(result.detail ?? t(keys.orders.create.failed));
+    }
+  }
+
+  return (
+    <button type="button" onClick={handleCreate}>
+      {t(keys.orders.create.submit_button)}
+    </button>
+  );
+}
 ```
 
-For server-driven error messages, the Inertia config enables fastapi-inertia's `use_flash_errors`, which surfaces validation errors on the page's `errors` prop.
+For Inertia form submissions targeting a view route (e.g. `form.post("/orders/")`), the Inertia config enables fastapi-inertia's `use_flash_errors`, which surfaces validation errors on the page's `errors` prop.
 
 ## `i18n` — the active messages
 
@@ -187,13 +216,38 @@ The `i18n.messages` block is the **resolved locale's** translations merged acros
 
 ## Extending shared props
 
-Register a sync or async provider with
-`simple_module_hosting.register_inertia_shared_provider(app, provider)` from a
-module lifecycle hook. It runs once when shared props are resolved, and its
-returned dict is merged after the built-in props. Reserved keys cannot be
-overwritten; provider failures are logged and skipped.
+Register a sync or async provider (`SharedPropsProvider`, typed as `Callable[["Request"], dict | Awaitable[dict]]` in `simple_module_hosting.frontend.shared_props`, also re-exported from `simple_module_hosting`) with `register_inertia_shared_provider(app, provider)` from a module lifecycle hook (typically `on_startup` or `register_settings`):
 
-On the client, a module-specific shared prop is read with `usePageProps<{ flags: Flags }>()`; props every app needs belong in `SharedProps` (`packages/ui/src/types.ts`).
+```python
+from fastapi import FastAPI
+from simple_module_core import ModuleBase, ModuleMeta
+from simple_module_hosting.frontend.shared_props import (
+    SharedPropsProvider,
+    register_inertia_shared_provider,
+)
+from starlette.requests import Request
+
+
+async def billing_shared_props(request: Request) -> dict:
+    # Return a cheap, total dict; keep keys module-namespaced.
+    # `count_unpaid_invoices` is your module's own helper function.
+    unpaid = await count_unpaid_invoices(request)
+    return {"billingBadge": {"unpaidInvoices": unpaid}}
+
+
+class BillingModule(ModuleBase):
+    meta = ModuleMeta(name="Billing")
+
+    async def on_startup(self, app: FastAPI) -> None:
+        provider: SharedPropsProvider = billing_shared_props
+        register_inertia_shared_provider(app, provider)
+```
+
+It runs once when shared props are resolved, and its returned dict is merged after the initial built-in props (`auth`, `menus`, `menuGroups`, `i18n`, `nativePrefixes`, and `csrfToken` when authenticated). Ordinary providers cannot overwrite keys already populated by built-ins or earlier providers; provider failures are logged and skipped. Hosting fills default `homeUrl` and `branding` values *after* normal providers run if no provider supplied them, so a provider may supply those two keys.
+
+Avoid top-level key collisions with page-level props as well: Inertia merges a view endpoint's `inertia.render(page, props)` dict over shared props on the same top-level key. If a shared provider uses a generic key such as `"invoices"` or `"notifications"` (for example with `MenuItem.badge_prop`), a page returning `{"invoices": [...]}` overwrites the shared object on that page and hides the badge. Use a dedicated, module-namespaced shared key such as `billingBadge.unpaidInvoices` instead.
+
+On the client, a module-specific shared prop is read with `usePageProps<{ billingBadge: { unpaidInvoices: number } }>()`; props every app needs belong in `SharedProps` (`packages/ui/src/types.ts`).
 
 ### Explicit host replacements
 

@@ -64,7 +64,7 @@ The component receives the slot's typed props:
 | --- | --- | --- | --- |
 | `slots.usersEditPanels` | `users.edit.panels` | `{ userId: string }` | Users edit card grid, before the danger zone |
 | `slots.tenantsSettingsSections` | `tenants.settings.sections` | `{ tenant: { id, name, slug } }` (all strings) | After the active tenant's settings |
-| `slots.topbarActions` | `topbar.actions` | `{ surface?: 'desktop' \| 'mobile' }` | `AppTopbar` before `LocaleSwitcher`, and `MobileBar` right-hand actions when the page declares no `mobileAction` (mounts only the active surface once the client resolves the breakpoint; keep mobile contributions compact or return `null`) |
+| `slots.topbarActions` | `topbar.actions` | `{ surface?: 'desktop' \| 'mobile' }` | `AppTopbar` before `LocaleSwitcher`, and `MobileBar` right-hand actions when the page declares no `mobileAction` (mounts only the active surface once the client resolves the breakpoint; keep mobile contributions compact or return `null`; `MobileBar` scopes dark-surface contrast tokens on the wrapper so standard controls stay legible in light mode without leaking into portaled popovers) |
 
 Lower `order` values render first; omitted order is zero. Ties preserve
 registration order. An empty slot adds no markup. Contributions own their card or
@@ -83,7 +83,7 @@ still enforce authorization, and tenant routes must use the active tenant.
 The app-level `LayoutComponentsProvider` supplies `UserMenu`, `Topbar`,
 `AppLayout`, `ErrorLayout`, and `LoginAside`. `UserMenu` and `Topbar` default to
 `SidebarUserMenu` and `AppTopbar`; `AppLayout` replaces the signed-in non-admin
-shell used by `users/pages/Profile.tsx` (via `AppShellLayout`) and non-admin
+shell used by `users/pages/Profile.tsx` (served at `/users/me`, via `AppShellLayout`) and non-admin
 `ErrorPage` views; `ErrorLayout` overrides `ErrorShell` everywhere (taking
 precedence over both `AppLayout` and `AdminLayout`); `LoginAside` replaces the
 default `AuthSplitAside` column on `users/pages/Login.tsx` while keeping the

@@ -74,28 +74,51 @@ There's no enforced coverage percentage, but:
 
 ## JS / TSX tests
 
-Vitest + Testing Library, configured in the repo-root `vitest.config.ts` and `vitest.setup.ts`. The config's `include` globs cover `packages/**` and `host/client_app/**`, so tests live next to the source there:
+In the framework repository, Vitest + Testing Library are configured in the repo-root `vitest.config.mts` and `vitest.setup.ts`. The `jsdom` project includes `packages/**/*.test.{ts,tsx}`, `framework/hosting/tests-js/**/*.test.{ts,tsx}`, `host/client_app/**/*.test.{ts,tsx}`, and `modules/**/tests-js/**/*.test.{ts,tsx}` (while the `node` project covers `scripts/**/*.test.mts`, `packages/vite-plugin/**/*.test.ts`, and `packages/i18n/**/*.test.ts`), so module frontend tests live under `modules/<name>/tests-js/`:
 
 ```text
 packages/ui/src/components/StatCard.test.tsx
 host/client_app/<something>.test.tsx
+modules/orders/tests-js/orders_Browse.test.tsx
 ```
 
-Run all: `npm test` (or `npx vitest run`). Watch: `npx vitest`. Single file: `npx vitest run path/to/StatCard.test.tsx`.
+Run all: `npm test` (or `npx vitest run`). Watch: `npx vitest`. Single file: `npx vitest run path/to/StatCard.test.tsx`. (Scaffolded apps run `npm run test --if-present` from `make test-js` as a no-op until you add a `"test"` script and install `vitest` — plus `jsdom`, `@testing-library/react`, and `@testing-library/jest-dom`, with `environment: "jsdom"` and a setup file importing `@testing-library/jest-dom/vitest` for React component tests like the example below.)
 
 Use `@testing-library/react`'s `render` and query helpers:
 
 ```tsx
+// modules/orders/tests-js/orders_Browse.test.tsx
+import { configureI18n } from "@simple-module-py/i18n";
 import { render, screen } from "@testing-library/react";
-import Browse from "../Browse";
+import { describe, expect, it, vi } from "vitest";
+import en from "../orders/locales/en.json";
 
-it("shows the empty state", () => {
-  render(<Browse orders={[]} />);
-  expect(screen.getByText(/no orders yet/i)).toBeInTheDocument();
+configureI18n({
+  locale: "en",
+  messages: {
+    "orders.browse.empty_title": en.browse.empty_title,
+  },
+});
+vi.mock("@inertiajs/react", () => ({
+  Head: () => null,
+  Link: ({ href, children }: { href: string; children: React.ReactNode }) => (
+    <a href={href}>{children}</a>
+  ),
+  router: { reload: vi.fn() },
+  usePage: () => ({ props: {} }),
+}));
+
+import Browse from "../orders/pages/Browse";
+
+describe("orders Browse", () => {
+  it("shows the empty state", () => {
+    render(<Browse items={[]} />);
+    expect(screen.getByText(/no orders yet/i)).toBeInTheDocument();
+  });
 });
 ```
 
-For components that depend on `useT` / `usePage`, mock the source module with `vi.mock("@simple-module-py/i18n", ...)` / `vi.mock("@inertiajs/react", ...)` — see `packages/ui/src/components/LocaleSwitcher.test.tsx`.
+For components that depend on `useT` / `usePage`, initialize i18n with `configureI18n(...)` or mock the source module with `vi.mock("@simple-module-py/i18n", ...)` / `vi.mock("@inertiajs/react", ...)` — see `packages/ui/src/components/LocaleSwitcher.test.tsx` and `modules/sharing/tests-js/sharing_Admin.test.tsx`.
 
 ## Flaky-test checklist
 

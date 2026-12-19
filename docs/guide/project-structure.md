@@ -1,22 +1,24 @@
 # Project structure
 
-`uv run smpy new myapp` lays down a uv + npm **workspace** by default. The workspace root holds shared config; the runnable app lives under `host/`; your own modules live as workspace members under `modules/` (seeded with a sample `hello` module).
+`smpy new myapp` lays down a uv + npm **workspace** by default. The workspace root holds shared config; the runnable app lives under `host/`; your own modules live as workspace members under `modules/` (seeded with a sample `hello` module).
 
 ```text
 myapp/
-├── pyproject.toml             # uv workspace root (members: host, modules/*) — not itself installed
+├── pyproject.toml             # uv workspace root (members: host, cli, modules/*) — not itself installed
 ├── package.json               # npm workspace root (host/client_app, modules/*)
+├── .python-version            # pins Python 3.12 for uv
 ├── .env.example               # committed template, no secrets
 ├── .env                       # generated secrets (gitignored)
 ├── Makefile                   # thin wrapper: install / dev / migrate / build / gen
 ├── README.md
+│
+├── cli/                       # generated project CLI package (omitted with --no-cli)
 │
 ├── host/                      # the runnable application
 │   ├── main.py                # FastAPI entry point — build_host_app
 │   ├── routes.py
 │   ├── pyproject.toml          # host deps (uv-managed): hosting + selected modules
 │   ├── alembic.ini             # Alembic config — points at migrations/
-│   ├── Makefile
 │   ├── client_app/             # Vite + React root
 │   │   ├── main.tsx            # bootstrap
 │   │   ├── app.tsx, pages.ts
@@ -32,15 +34,15 @@ myapp/
 │       └── versions/
 │
 └── modules/                    # your workspace modules (uv run smpy create-module --dest modules/<name>)
-    └── hello/                  # sample module scaffolded by uv run smpy new
+    └── hello/                  # sample module scaffolded by smpy new
         └── … (see "Anatomy of a module" below)
 ```
 
-`uv run smpy new --flat` skips the workspace wrapper and the sample `hello` module, emitting a single-host layout (`main.py`, `client_app/`, `migrations/` at the top level) — use it when the app only consumes published modules and never authors its own. `uv run smpy new --preset minimal` ships fewer pre-installed modules. Every scaffold also ships Docker assets by default: a `docker/host.Dockerfile`, a `docker-compose.yml` matched to your `--db` choice (`app` on a SQLite volume, or `postgres` + `app`; plus `redis`/`worker`/`beat` when `background_tasks` is included), a `.dockerignore`, and `make docker-up` / `docker-build` / `docker-down` targets.
+`smpy new --flat` skips the workspace wrapper and the sample `hello` module, emitting a single-host layout (`main.py`, `client_app/`, `migrations/` at the top level) — use it when the app only consumes published modules and never authors its own. `smpy new --preset minimal` ships fewer pre-installed modules. Every scaffold also ships Docker assets by default: a `docker/host.Dockerfile`, a `docker-compose.yml` matched to your `--db` choice (`app` on a SQLite volume, or `postgres` + `app`; plus `redis`/`worker`/`beat` when `background_tasks` is included), a `.dockerignore`, and `make docker-up` / `docker-build` / `docker-down` targets.
 
 ## Bundled modules
 
-The framework's first-party modules live on PyPI as `simple_module_<name>` and are added to `pyproject.toml` by `uv run smpy new` based on the preset / `--with` you pick:
+The framework's first-party modules live on PyPI as `simple_module_<name>` and are added to `pyproject.toml` by `smpy new` based on the preset / `--with` you pick:
 
 | Module | What it provides |
 |---|---|
@@ -127,8 +129,8 @@ Never hand-edit the `.generated.*` files — they are overwritten on the next `u
 | File | Controls |
 |---|---|
 | `pyproject.toml` | Ruff rules, ty config, pytest markers (`asyncio_mode=auto`, `-m 'not e2e'`), SQLModel-related ty-false-positive suppressions |
-| `client_app/biome.json` | JS/TS linting + formatting |
-| `client_app/vitest.config.ts` | JS unit-test setup |
+| `biome.json` *(optional)* | JS/TS linting + formatting (present in the framework repo; add `@biomejs/biome` to a scaffolded app if you adopt it) |
+| `vitest.config.mts` *(optional)* | JS unit-test setup (present in the framework repo; add Vitest to a scaffolded app if you write JS tests) |
 | `Makefile` | Inner dev loop. If it's not `make <target>`, run the underlying `uv` / `npm` / `alembic` command directly. |
 
 ## Host entry points

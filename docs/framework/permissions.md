@@ -18,6 +18,7 @@ class Permissions(PermissionCatalogue, group="Orders", label_key="orders.permiss
     CREATE = "orders.create"
     EDIT = "orders.edit"
     DELETE = "orders.delete"
+    EXPORT = "orders.export"
 
 
 class OrdersModule(ModuleBase):
@@ -51,7 +52,7 @@ from simple_module_hosting.auth.permissions import RequiresPermission
 router = APIRouter()
 
 @router.post(
-    "",
+    "/",
     status_code=201,
     dependencies=[Depends(RequiresPermission(Permissions.CREATE))],
 )
@@ -61,7 +62,7 @@ async def create_order(...): ...
     "/export",
     dependencies=[
         Depends(RequiresPermission(Permissions.VIEW)),
-        Depends(RequiresPermission(PERM_ORDERS_EXPORT)),
+        Depends(RequiresPermission(Permissions.EXPORT)),
     ],
 )
 async def export_orders(...): ...
@@ -82,7 +83,7 @@ DEFAULT_ROLE_PERMISSIONS = {
 
 Host apps customize this by:
 
-1. Editing roles in the admin UI at `/admin/users/` (Roles tab).
+1. Editing roles in the admin UI at `/admin/permissions/`.
 2. Or seeding via code during `on_startup` in a custom host-level module.
 
 The framework ships only `admin: ["*"]`. The wildcard grants every declared permission.
@@ -288,6 +289,11 @@ class UserContext:
     roles: list[str] = field(default_factory=list)
     tenant_id: str | None = None
     permissions: list[str] = field(default_factory=list)
+    auth_kind: str = AUTH_KIND_SESSION
+    scopes: list[str] | None = None
+    required_permission: str | None = None
+    token_id: str | None = None
+    email_verified: bool = False
 ```
 
 The active auth provider (`users`, `keycloak` or `oidc`) owns extraction from the session cookie / bearer token. `InertiaLayoutDataMiddleware` then expands roles into a permission set (cached on `request.state.resolved_permissions`) and serializes `auth.user`, `auth.isAuthenticated`, `auth.permissions` into the Inertia shared props. Permissions are derived mostly from roles via the `PermissionRegistry.role_map`. `UserContext.permissions` adds keys the principal carries itself — a token scope or IdP claim a provider or principal resolver maps in. `resolve_principal_permissions` (and so `RequiresPermission` and `auth.permissions`) merges them into the role-derived set, **dropping `*`**: like a grant source, a claim can never confer the wildcard; admin comes from roles only. Claim permissions stay in the signed session until the next sign-in, so revocable permissions belong in a grant source. HTTP resolution reuses the account validated by the authentication provider and its existing caches; worker lookups read local account roles and activity from the directory. Verified IdP claims remain request-only when directory roles are unknown. `UserContext.has_permission(key)` is an exact-match check against that list alone.
@@ -332,10 +338,12 @@ unaffected. A custom gate dependency can mark itself with
 ```python
 registry.add(
     MenuItem(
+        key="orders.list",
         section=MenuSection.SIDEBAR,
-        label="orders.menu.orders",
-        url="/orders",
-        roles=["admin"],
+        label="Orders",
+        label_key="orders.nav.title",
+        url="/orders/",
+        permissions=[Permissions.VIEW],
     )
 )
 ```
@@ -368,17 +376,20 @@ export default function OrdersToolbar() {
 The `authenticated_client` fixture from the `simple_module_test` plugin seeds an admin user (who has `*`). For tests that need a less-privileged user, build one from the `users` module fixtures or flip the principal temporarily:
 
 ```python
-@pytest.mark.asyncio
-async def test_create_requires_permission(client, db_session):
-    # Create a user without `orders.create` (e.g. via the users
-    # registration flow or by inserting a users.models.User row directly —
-    # users.core.bootstrap only ships create_admin).
-    ...
+async def test_create_requires_permission(app, client):
+    from users.core.bootstrap import create_standard_user
+
+    # Create a non-admin user without `orders.create` in the app's own database
+    # (under the default in-memory SQLite setup, `db_session` uses a separate DB).
+    async with app.state.sm.db.session_factory() as session:
+        await create_standard_user(session, email="u@e.com", password="x" * 12)
     # Sign in via the local-auth API to get the session cookie.
-    r = await client.post("/api/users/auth/login", data={"username": "u@e.com", "password": "x"})
+    r = await client.post(
+        "/api/users/auth/login", data={"username": "u@e.com", "password": "x" * 12}
+    )
     assert r.status_code in (200, 204)
 
-    r = await client.post("/api/orders", json={...})
+    r = await client.post("/api/orders/", json={"name": "Widget"})
     assert r.status_code == 403
 ```
 

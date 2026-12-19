@@ -27,21 +27,21 @@ Root `conftest.py` provides app-level fixtures that **every** test directory inh
 ```python
 # Unit test — no app, no HTTP
 async def test_service_creates_order(db_session):
-    order = await OrdersService(db_session).create(name="x")
+    order = await OrderService(db_session).create(OrderCreate(name="x"))
     assert order.id is not None
 
 
 # API test — JSON endpoint
 async def test_api_lists_orders(authenticated_client):
-    resp = await authenticated_client.get("/api/orders")
+    resp = await authenticated_client.get("/api/orders/")
     assert resp.status_code == 200
 
 
 # View test — Inertia endpoint (X-Inertia header)
-async def test_view_renders_index(authenticated_client):
+async def test_view_renders_browse(authenticated_client):
     resp = await authenticated_client.get("/orders/", headers={"X-Inertia": "true"})
     assert resp.status_code == 200
-    assert resp.json()["component"] == "Orders/Index"
+    assert resp.json()["component"] == "Orders/Browse"
 ```
 
 `authenticated_client` already carries the cookie — don't manually pass `cookies=`.
@@ -56,14 +56,18 @@ from simple_module_test import inertia_page
 
 
 async def test_orders_page(authenticated_client):
+    await authenticated_client.post("/api/orders/", json={"name": "First"})
+    await authenticated_client.post("/api/orders/", json={"name": "Second"})
+
     resp = await authenticated_client.get("/orders/")
     assert resp.status_code == 200
     page = inertia_page(resp)
-    page.assert_component("Orders/Browse").has("orders", count=2)
-    page.where("orders.0.id", lambda value: value > 0).missing("secret")
-    page.deferred("default", "stats")
-    loaded = await page.load_deferred(authenticated_client, "default")
-    loaded.has("stats")
+    page.assert_component("Orders/Browse").has("items", count=2)
+    page.where("items.0.id", lambda value: value > 0).missing("secret")
+    # If your custom view registers a deferred prop (not in the starter scaffold):
+    # page.deferred("default", "stats")
+    # loaded = await page.load_deferred(authenticated_client, "default")
+    # loaded.has("stats")
 ```
 
 Assertions chain and use dot paths into props, including list indices. `where`
@@ -83,13 +87,13 @@ No fixture is needed. Metadata is available as `deferred_props`, `merge_props`,
 uv run pytest modules/orders/tests/web/crud/test_orders_crud.py
 
 # One test
-uv run pytest modules/orders/tests/web/crud/test_orders_crud.py::test_creates_order
+uv run pytest modules/orders/tests/web/crud/test_orders_crud.py::TestService::test_create
 
-# One JS test (vitest's `include` covers packages/** and host/client_app/** only)
+# One JS test
 npx vitest run packages/ui/src/components/StatCard.test.tsx
 ```
 
-`make test` runs `test-py` then `test-js`. `make test-py` (`uv run pytest`) and `make test-js` (`npm test` → `vitest run --passWithNoTests`) run only one suite each. Vitest's `include` globs (`vitest.config.ts`) only match `packages/**` and `host/client_app/**`, so a `.test.tsx` placed under `modules/**` is **not** picked up by `make test-js` — colocate UI tests with the page in `host/client_app/` or in a `packages/*` workspace.
+`make test` runs `test-py` then `test-js`. `make test-py` (`uv run pytest`) runs Python tests; `make test-js` runs `npm test` (`vitest run --passWithNoTests`) in the framework repository and `npm run test --if-present` in scaffolded apps (a no-op until you install `vitest` and add a `"test"` script to `package.json`). In the framework repository, place module frontend tests under `modules/<name>/tests-js/` (or next to sources under `packages/**` and `host/client_app/**` — see `vitest.config.mts`).
 
 ## E2E tests (Playwright)
 

@@ -50,31 +50,45 @@ Adds:
 - `deleted_at: datetime | None`.
 - `deleted_by: str | None`.
 
-On `session.delete(instance)`, the `before_flush` listener cancels the hard delete and re-adds the instance with the three fields set, so the row stays as an UPDATE.
+On `session.delete(instance)` for a live row (`is_deleted=False`), the `before_flush` listener cancels the hard delete and re-adds the instance with the three fields set, so the row stays as an UPDATE. Deleting a row that was already loaded as soft-deleted (`is_deleted=True` in the database) is treated as a purge and permanently deletes it. Call `await session.flush()` after `await session.delete(instance)` so the soft delete is persisted within the current transaction.
 
 Selects auto-filter soft-deleted rows. A `do_orm_execute` listener attaches a per-mapper `with_loader_criteria(cls, cls.is_deleted.is_(False))` to every SELECT touching a `SoftDeleteMixin` table.
+
+> [!NOTE]
+> `session.get(Model, pk)` returns cached instances from the session's identity map without re-running `do_orm_execute` filters. If a row was already loaded in the current session (or soft-deleted without flushing), `session.get()` can still return it. Prefer `await session.execute(select(Model).where(Model.id == pk))` (`result.scalar_one_or_none()`) and `await session.flush()` after `delete()` so soft-deleted rows are excluded immediately.
 
 ### Bypass for admin / audit
 
 To include soft-deleted rows explicitly (admin view, audit reports), pass `include_deleted=True` as an execution option:
 
 ```python
-from sqlmodel import select
+from sqlalchemy import select
 
 stmt = select(Order).execution_options(include_deleted=True)
-rows = (await session.exec(stmt)).all()
+rows = (await session.execute(stmt)).scalars().all()
 ```
 
 The flag is checked in the query-rewrite hook; when set, the filter is skipped.
 
 ### Hard-delete
 
-If you genuinely need to remove the row, call the underlying SQLAlchemy DELETE — the soft-delete hook only triggers for `session.delete(instance)`:
+There are three ways to permanently remove a `SoftDeleteMixin` row:
+
+1. **Delete from trash** — call `await session.delete(instance)` on a row that was already persisted with `is_deleted=True` (loaded via `include_deleted=True`); the second delete purges it.
+2. **Purge a live row in one step** — call `await hard_delete(session, instance)` from `simple_module_db` (marks the instance for purge, calls `session.delete(instance)`, and flushes immediately):
 
 ```python
-from sqlmodel import delete
+from simple_module_db import hard_delete
 
-await session.exec(delete(Order).where(Order.id == order_id))
+await hard_delete(session, order)
+```
+
+3. **Bulk Core `DELETE`** — SQLAlchemy Core `delete(Model)` bypasses the ORM `before_flush` listener (remember audit hooks if the table is audited):
+
+```python
+from sqlalchemy import delete
+
+await session.execute(delete(Order).where(Order.id == order_id))
 ```
 
 Use sparingly — audit trails and downstream systems may depend on historical rows.
@@ -193,13 +207,13 @@ workspace before setting its context. Jobs establish and reset it the same way:
 
 ```python
 from simple_module_db import tenant_context
-from sqlmodel import select
+from sqlalchemy import select
 
 with tenant_context("acme"), workspace_context("engineering"):
-    rows = (await session.exec(select(Document))).all()
+    rows = (await session.execute(select(Document))).scalars().all()
     # Deliberate cross-workspace reporting still keeps the tenant filter:
     report = select(Document).execution_options(all_workspaces=True)
-    all_workspaces = (await session.exec(report)).all()
+    all_workspaces = (await session.execute(report)).scalars().all()
 ```
 
 `applies_to` accepts a mixin class or a synchronous predicate receiving a
