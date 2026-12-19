@@ -74,16 +74,21 @@ def _relative_workspace_path(resolved_root: Path, resolved_client: Path) -> str 
 
 
 def resolve_npm_install_context(
-    client_app: Path, *, repo_root: Path | None = None, npm: str | None = None
+    client_app: Path,
+    *,
+    repo_root: Path | None = None,
+    has_workspaces: bool | None = None,
+    npm: str | None = None,
 ) -> tuple[Path, list[str]]:
     """Return ``(cwd, npm_workspace_args)`` for running ``npm install`` for ``client_app``."""
     resolved_client = client_app.resolve()
     if repo_root is None:
-        resolved_root, has_ws = repo_root_and_workspaces_from_client_app(resolved_client)
+        resolved_root, detected_ws = repo_root_and_workspaces_from_client_app(resolved_client)
         resolved_root = resolved_root.resolve()
+        has_ws = detected_ws if has_workspaces is None else has_workspaces
     else:
         resolved_root = repo_root.resolve()
-        has_ws = _has_workspaces_field(resolved_root)
+        has_ws = _has_workspaces_field(resolved_root) if has_workspaces is None else has_workspaces
     if not has_ws:
         return resolved_client, []
     rel = _relative_workspace_path(resolved_root, resolved_client)

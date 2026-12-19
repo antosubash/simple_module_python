@@ -68,7 +68,7 @@ def test_nested_workspace_member_tracks_ancestor_hoisted_dep(tmp_path, monkeypat
     )
     monkeypatch.setattr(
         "simple_module_hosting.frontend._npm_workspaces.resolve_npm_install_context",
-        lambda _client, *, repo_root=None, npm=None: (
+        lambda _client, *, repo_root=None, has_workspaces=None, npm=None: (
             ws_root.resolve(),
             ["--workspace", "apps/demo/client_app"],
         ),
@@ -95,7 +95,7 @@ def test_run_generation_resolves_npm_context_once_and_skips_when_no_deps(tmp_pat
     ws_root, app_root, _ = _setup_workspace_project(tmp_path, monkeypatch, deps=None)
     calls = 0
 
-    def counting_resolve(client, *, repo_root=None, npm=None):
+    def counting_resolve(client, *, repo_root=None, has_workspaces=None, npm=None):
         nonlocal calls
         calls += 1
         return ws_root.resolve(), ["--workspace", "apps/demo/client_app"]
@@ -113,7 +113,19 @@ def test_run_generation_resolves_npm_context_once_and_skips_when_no_deps(tmp_pat
     assert gen_cmd.run_generation(app_root) == ["deps", "i18n", "pages", "api"]
     assert calls == 0
 
-    # Adding JS dependencies resolves the workspace context once across gen_cmd + host_cli.
+    # Adding JS dependencies resolves the workspace context once across gen_cmd + host_cli
+    # and parses the workspace package.json only once.
+    ws_pkg = (ws_root / "package.json").resolve()
+    reads = 0
+    original_read_text = Path.read_text
+
+    def counting_read_text(self: Path, *args: object, **kwargs: object) -> str:
+        nonlocal reads
+        if self.resolve() == ws_pkg:
+            reads += 1
+        return original_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", counting_read_text)
     (app_root / "modules/widget/package.json").write_text('{"dependencies": {"widget-dep": "^1"}}')
     monkeypatch.setattr(host_cli.shutil, "which", lambda _n: "npm")
     hoisted = ws_root / "node_modules/widget-dep/package.json"
@@ -126,6 +138,7 @@ def test_run_generation_resolves_npm_context_once_and_skips_when_no_deps(tmp_pat
     monkeypatch.setattr(host_cli.subprocess, "run", fake_npm)
     assert gen_cmd.run_generation(app_root) == ["deps"]
     assert calls == 1
+    assert reads == 1
 
 
 def test_nested_workspace_member_with_real_npm(tmp_path, monkeypatch):

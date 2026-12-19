@@ -13,11 +13,7 @@ dev:
 	uv run smpy dev $(ARGS)
 
 dev-api:
-	@pub="$$SM_PUBLIC_BASE_URL"; \
-	if [ "$(API_PORT)" != "8000" ] && [ -z "$$pub" ] && [ -z "$$sm_public_base_url" ] && grep -qE '^[[:space:]]*SM_PUBLIC_BASE_URL[[:space:]]*=[[:space:]]*["'\'']?http://localhost:8000/?["'\'']?[[:space:]]*$$' .env 2>/dev/null; then \
-		pub="http://localhost:$(API_PORT)"; \
-	fi; \
-	env $${pub:+SM_PUBLIC_BASE_URL="$$pub"} uv run uvicorn main:app --reload --reload-include '*locales/*.json' --port $(API_PORT)
+	@uv run python -c "import sys; from simple_module_cli.commands.dev_cmd import exec_dev_api; sys.exit(exec_dev_api(argv=sys.argv[1:]))" --reload-include '*locales/*.json' --port $(API_PORT)
 
 dev-ui:
 	cd client_app && npm run dev
@@ -46,7 +42,7 @@ lint:
 	fi
 
 typecheck-js:
-	@if [ ! -f client_app/modules.manifest.json ]; then uv run smpy gen; fi
+	@if [ ! -f client_app/modules.manifest.json ] || [ ! -f client_app/modules.generated.ts ]; then uv run smpy gen; fi
 	uv run smpy host typecheck --host-dir=client_app
 
 # Module diagnostics: structural checks also run at development boot, not production.

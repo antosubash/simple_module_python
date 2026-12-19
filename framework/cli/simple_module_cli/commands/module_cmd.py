@@ -58,6 +58,7 @@ def run_verify(info: ModuleInfo, *, fresh: bool = False, runner=subprocess.run) 
                 "simple_module_hosting",
                 "typecheck",
                 "--host-dir=client_app",
+                "--installed-only",
             ],
             host,
         ),

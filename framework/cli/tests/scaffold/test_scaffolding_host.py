@@ -56,14 +56,14 @@ class TestCreateHost:
             assert (dest / relpath).exists(), f"missing: {relpath}"
 
     @pytest.mark.parametrize(
-        ("development", "database_url", "expected"),
+        ("development", "dialect", "expected"),
         [
-            (False, "sqlite+aiosqlite:///./app.db", "1"),
-            (False, "postgresql+asyncpg://localhost/app", "2"),
-            (True, "sqlite+aiosqlite:///./app.db", None),
+            (False, "sqlite", "1"),
+            (False, "postgresql", "2"),
+            (True, "sqlite", None),
         ],
     )
-    def test_direct_host_workers(self, tmp_path, development, database_url, expected):
+    def test_direct_host_workers(self, tmp_path, development, dialect, expected):
         from simple_module_cli.scaffold.scaffolding import create_host
 
         dest = tmp_path / "demo"
@@ -75,7 +75,7 @@ class TestCreateHost:
         ):
             os.environ.pop("WEB_CONCURRENCY", None)
             build.return_value.state.sm.settings.is_development = development
-            build.return_value.state.sm.settings.database_url = database_url
+            build.return_value.state.sm.db.engine.dialect.name = dialect
             runpy.run_path(str(dest / "main.py"), run_name="__main__")
             assert run.call_args.kwargs["reload"] is development
             assert os.getenv("WEB_CONCURRENCY") == expected

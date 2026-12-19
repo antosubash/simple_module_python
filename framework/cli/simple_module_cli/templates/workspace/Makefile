@@ -17,11 +17,7 @@ dev:
 # The reloader watches only *.py unless told otherwise, so --reload-include adds
 # the locale catalogs: a reload re-reads them and regenerates the i18n keys.
 dev-api:
-	@pub="$$SM_PUBLIC_BASE_URL"; \
-	if [ "$(API_PORT)" != "8000" ] && [ -z "$$pub" ] && [ -z "$$sm_public_base_url" ] && grep -qE '^[[:space:]]*SM_PUBLIC_BASE_URL[[:space:]]*=[[:space:]]*["'\'']?http://localhost:8000/?["'\'']?[[:space:]]*$$' .env 2>/dev/null; then \
-		pub="http://localhost:$(API_PORT)"; \
-	fi; \
-	cd host && env $${pub:+SM_PUBLIC_BASE_URL="$$pub"} uv run uvicorn main:app --reload --reload-dir . --reload-dir ../modules --reload-include '*locales/*.json' --port $(API_PORT)
+	@uv run python -c "import sys; from simple_module_cli.commands.dev_cmd import exec_dev_api; sys.exit(exec_dev_api(chdir='host', argv=sys.argv[1:]))" --reload-dir . --reload-dir ../modules --reload-include '*locales/*.json' --port $(API_PORT)
 
 dev-ui:
 	npm run dev
@@ -50,7 +46,7 @@ lint:
 	fi
 
 typecheck-js:
-	@if [ ! -f host/client_app/modules.manifest.json ]; then uv run smpy gen; fi
+	@if [ ! -f host/client_app/modules.manifest.json ] || [ ! -f host/client_app/modules.generated.ts ]; then uv run smpy gen; fi
 	uv run --project host smpy host typecheck --host-dir=host/client_app
 
 # Module diagnostics: structural checks also run at development boot, not production.

@@ -56,7 +56,7 @@ def run_generation(project_root: Path | None = None) -> list[str]:
     from simple_module_hosting.frontend.generation import FRONTEND_BUILD_STEPS
     from simple_module_hosting.frontend.manifest import (
         collect_module_js_deps,
-        repo_root_from_client_app,
+        repo_root_and_workspaces_from_client_app,
         write_module_pages_manifest,
     )
     from simple_module_hosting.i18n._i18n_modules import module_key_outputs
@@ -167,9 +167,11 @@ def run_generation(project_root: Path | None = None) -> list[str]:
     )
 
     deps = collect_module_js_deps(installed)
-    npm_repo_root = repo_root_from_client_app(client)
+    npm_repo_root, has_workspaces = repo_root_and_workspaces_from_client_app(client)
     if deps:
-        install_ctx = resolve_npm_install_context(client, repo_root=npm_repo_root)
+        install_ctx = resolve_npm_install_context(
+            client, repo_root=npm_repo_root, has_workspaces=has_workspaces
+        )
         npm_root = install_ctx[0]
         manifests = [
             npm_repo_root / "package.json",

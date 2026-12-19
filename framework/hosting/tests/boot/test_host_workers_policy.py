@@ -9,20 +9,20 @@ import pytest
 
 
 @pytest.mark.parametrize(
-    ("development", "database_url", "override", "expected"),
+    ("development", "dialect", "override", "expected"),
     [
-        (False, "sqlite+aiosqlite:///./app.db", None, "1"),
-        (False, "sqlite+aiosqlite:///./app.db", "2", "2"),
-        (False, "postgresql+asyncpg://localhost/app", None, "2"),
-        (False, "postgresql+asyncpg://localhost/app", "1", "1"),
-        (True, "sqlite+aiosqlite:///./app.db", None, None),
-        (True, "postgresql+asyncpg://localhost/app", None, None),
+        (False, "sqlite", None, "1"),
+        (False, "sqlite", "2", "2"),
+        (False, "postgresql", None, "2"),
+        (False, "postgresql", "1", "1"),
+        (True, "sqlite", None, None),
+        (True, "postgresql", None, None),
     ],
 )
 def test_configure_default_workers(
     monkeypatch: pytest.MonkeyPatch,
     development: bool,
-    database_url: str,
+    dialect: str,
     override: str | None,
     expected: str | None,
 ) -> None:
@@ -34,7 +34,8 @@ def test_configure_default_workers(
     fake_app = SimpleNamespace(
         state=SimpleNamespace(
             sm=SimpleNamespace(
-                settings=SimpleNamespace(is_development=development, database_url=database_url)
+                settings=SimpleNamespace(is_development=development),
+                db=SimpleNamespace(engine=SimpleNamespace(dialect=SimpleNamespace(name=dialect))),
             )
         )
     )
