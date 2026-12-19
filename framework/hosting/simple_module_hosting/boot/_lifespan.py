@@ -28,6 +28,7 @@ from simple_module_core.runtime.leases import (
     _remove_lease_listener,
     get_leases,
 )
+from simple_module_db.schema._metadata import resolve_cross_module_foreign_keys
 
 from simple_module_hosting.boot._deferred_startup import hydrate_settings_from_db
 from simple_module_hosting.boot._dev_boot import print_boot_diagnostics
@@ -190,6 +191,7 @@ def build_lifespan(modules: Sequence, *, dispose_database: bool = True) -> Calla
             # migrations (run_deferred_startup) rather than aborting the process.
             app.state.deferred_startup = []
             app.state.deferred_startup_complete = False
+            resolve_cross_module_foreign_keys()
             tolerate = not migration["is_current"]
             for mod in modules:
                 try:
@@ -206,6 +208,7 @@ def build_lifespan(modules: Sequence, *, dispose_database: bool = True) -> Calla
                     app.state.deferred_startup.append(mod)
                 else:
                     started.append(mod)
+            resolve_cross_module_foreign_keys()
             # Here rather than in create_app: the host includes its own routers
             # after create_app returns, and those should be guarded too.
             finalize_fallback_routes(app)

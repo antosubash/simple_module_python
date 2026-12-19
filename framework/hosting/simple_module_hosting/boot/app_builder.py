@@ -36,6 +36,7 @@ from simple_module_hosting.boot._app_boot import (
     init_database,
     log_registration_summary,
     mount_host_static,
+    prepare_module_models,
 )
 from simple_module_hosting.boot._dev_boot import run_dev_boot
 from simple_module_hosting.boot._lifespan import build_lifespan
@@ -288,6 +289,7 @@ def create_app(
     if customize is not None:
         customize(app)
         sync_app_principals(app, principals)
+    prepare_module_models(modules)
     install_middleware(app, settings, csp_registry)
     if settings.is_development:
         report_unguarded_routes(app, diagnostics_state)  # SM031

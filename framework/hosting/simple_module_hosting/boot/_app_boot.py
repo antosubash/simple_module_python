@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
+from simple_module_core import ModuleBase
 from simple_module_core.access.permissions import PermissionRegistry
 from simple_module_core.web.design_packs import DesignPackRegistry
 from simple_module_core.web.feature_flags import FeatureFlagRegistry
@@ -16,6 +17,10 @@ from simple_module_core.web.public_routes import PublicRouteRegistry
 from simple_module_db.engine.query_stats import install_query_stats
 from simple_module_db.engine.session import DatabaseState, init_db
 from simple_module_db.models.listeners import register_listeners
+from simple_module_db.schema._metadata import (
+    import_module_models,
+    resolve_cross_module_foreign_keys,
+)
 
 from simple_module_hosting.auth.token_guard import token_route_guard
 from simple_module_hosting.boot._db_health import register_database_check
@@ -115,6 +120,12 @@ def init_database(
     # default install — module checks reach third parties and are on-demand.
     register_database_check(health_registry, db_state)
     return db_state
+
+
+def prepare_module_models(modules: Sequence[ModuleBase]) -> None:
+    """Import every enabled module's models and bind cross-module foreign keys."""
+    import_module_models(modules)
+    resolve_cross_module_foreign_keys()
 
 
 def mount_host_static(app: FastAPI, project_root: Path) -> None:
