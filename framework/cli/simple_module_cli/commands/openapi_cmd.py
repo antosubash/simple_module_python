@@ -21,6 +21,7 @@ from typing import Annotated, Any
 
 import typer
 
+from simple_module_cli.commands._app_loader import project_root as _shared_project_root
 from simple_module_cli.tooling.openapi_types import (
     GenTypesError,
     filter_operations,
@@ -37,10 +38,7 @@ _ModuleOption = Annotated[
 
 
 def _project_root(*, set_env: bool = True) -> Path:
-    project_root = Path(os.environ.get("SM_PROJECT_ROOT") or Path.cwd())
-    if set_env:
-        os.environ.setdefault("SM_PROJECT_ROOT", str(project_root))
-    return project_root
+    return _shared_project_root(set_env=set_env)
 
 
 def _build_app(project_root: Path) -> Any:

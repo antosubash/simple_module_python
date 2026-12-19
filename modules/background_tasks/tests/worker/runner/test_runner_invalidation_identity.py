@@ -20,6 +20,7 @@ def test_disabled_broadcasting_never_looks_up_identity(monkeypatch, channel):
         "background_tasks.core.sync_db.configure_database",
         "background_tasks.executions.tenant_context.set_default_tenant",
         "simple_module_hosting.locking.leases.configure_process_leases",
+        "simple_module_hosting.caching.builder.configure_process_cache",
         "background_tasks.logs.sink.install_log_sink",
     ):
         monkeypatch.setattr(target, lambda *a, **kw: None)

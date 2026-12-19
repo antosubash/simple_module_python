@@ -35,6 +35,7 @@ from simple_module_test.app.fixtures import (  # noqa: F401
 from simple_module_test.app.process_state import _reset_process_state  # noqa: F401
 from simple_module_test.db._compile_cache import share_sqlite_compile_cache
 from simple_module_test.db.redis_server import redis_server  # noqa: F401
+from simple_module_test.fakes.cache import fake_cache  # noqa: F401
 from simple_module_test.fakes.clock import clock  # noqa: F401
 from simple_module_test.fakes.fake_events import FakeEventBus
 from simple_module_test.fakes.feature_flags import override_flags  # noqa: F401

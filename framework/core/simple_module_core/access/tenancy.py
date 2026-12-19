@@ -13,6 +13,7 @@ permissions without depending on ``tenants``::
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Collection
 from enum import StrEnum
 from typing import Any, NamedTuple
@@ -27,6 +28,55 @@ from simple_module_core.modules.app_state import (
 )
 
 TENANT_ROLE_PREFIX = "tenant:"
+
+TENANT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,49}$")
+"""What a tenant id may look like: fits ``MultiTenantMixin.tenant_id``
+(``VARCHAR(50)``) and is a printable identifier. Anything taken from a request
+(a header, a path) must pass this before it is bound."""
+
+DEFAULT_TENANT_ID = "default"
+"""The tenant a row lands in when tenancy is not strict and none is bound.
+
+A single-tenant install (``multi_tenant`` off) has no tenant to bind, but
+``MultiTenantMixin.tenant_id`` is NOT NULL, so inserts are stamped with this.
+Adoption migrations backfill existing rows with the same value. It is not the
+``default_tenant`` host setting: that one *binds* a tenant per request, and
+when set it replaces this constant as the fallback
+(``DatabaseState.default_tenant_id``). Strict mode never uses either.
+"""
+
+PLATFORM_TENANT_ID = "platform"
+"""Reserved owner of rows that belong to the install, not to any tenant.
+
+``file_storage`` stamps platform files (branding's system logo and favicon)
+with it and reads them under ``all_tenants()`` restricted to this owner. It is
+distinct from :data:`DEFAULT_TENANT_ID` — the single-tenant fallback every
+unbound insert lands in — so a platform lookup can never reach an ordinary
+single-tenant row. :func:`is_valid_tenant_id` refuses it: no request, header,
+claim, task message or ``default_tenant`` setting can bind it, and no tenant
+can be created with it.
+"""
+
+
+def is_valid_tenant_id(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and value != PLATFORM_TENANT_ID
+        and TENANT_ID_PATTERN.fullmatch(value) is not None
+    )
+
+
+class TenantIsolationError(Exception):
+    """Raised when a multi-tenancy isolation constraint is violated."""
+
+
+class MissingTenantError(TenantIsolationError):
+    """A tenant-scoped operation ran with no tenant bound (strict mode).
+
+    Distinct from its parent so a request handler can tell "this user has no
+    organisation yet" (a user state) from a cross-tenant write (a bug or an
+    attack) and answer them differently.
+    """
 
 
 class TenantRole(StrEnum):
@@ -184,10 +234,15 @@ async def active_tenants(app: Any) -> list[str] | None:
 
 
 __all__ = [
+    "DEFAULT_TENANT_ID",
+    "PLATFORM_TENANT_ID",
+    "TENANT_ID_PATTERN",
     "TENANT_ROLE_PREFIX",
     "ActiveTenants",
+    "MissingTenantError",
     "TenancyMode",
     "TenantExists",
+    "TenantIsolationError",
     "TenantMembers",
     "TenantRole",
     "TenantSlug",
@@ -195,6 +250,7 @@ __all__ = [
     "UserTenants",
     "active_tenants",
     "is_tenant_role",
+    "is_valid_tenant_id",
     "request_tenant_id",
     "resolve_tenant_member_ids",
     "tenant_exists",

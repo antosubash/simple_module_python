@@ -9,6 +9,7 @@ from fastapi import APIRouter, FastAPI
 from simple_module_core import CspSourceRegistry
 from simple_module_core.access.permissions import PermissionRegistry
 from simple_module_core.access.resources import ResourceTypeRegistry
+from simple_module_core.cache.manager import get_cache_manager
 from simple_module_core.eventing.events import EventBus
 from simple_module_core.eventing.invalidation import InvalidationBus
 from simple_module_core.modules.discovery import (
@@ -227,6 +228,7 @@ def create_app(
     # ── Phase 6: Initialize database ───────────────────────
     db_state = init_database(settings, health_registry, database)
     app.state._lease_backend = get_leases()
+    app.state._cache_manager = get_cache_manager()
     principals = bind_app_principals(app, db_state, modules, settings, perm_registry)
 
     # ── Phase 7: Inertia + exception handlers ──────────────
@@ -284,6 +286,7 @@ def create_app(
         rate_limit_store=rate_limit_store,
         resource_types=resource_type_registry,
         schedules=schedule_registry,
+        cache=app.state._cache_manager,
     )
     if customize is not None:
         customize(app)

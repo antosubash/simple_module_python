@@ -13,6 +13,7 @@ can still reach the database.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import threading
@@ -21,6 +22,11 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
+from simple_module_core.cache.manager import (
+    _add_cache_listener,
+    _remove_cache_listener,
+    get_cache_manager,
+)
 from simple_module_core.diagnostics._migration import MIGRATION_DRIFT_CODE
 from simple_module_core.modules.module import ModuleBase
 from simple_module_core.runtime.leases import (
@@ -112,7 +118,22 @@ async def _shutdown_modules(
             cleanup.push_async_callback(mod.on_shutdown, app)
 
 
+_CACHE_DRAIN_TIMEOUT_SECONDS = 5.0
+
+
 async def _close_resource(resource: object) -> None:
+    drain = getattr(resource, "drain_background", None)
+    if drain is not None:
+        try:
+            await asyncio.wait_for(drain(), timeout=_CACHE_DRAIN_TIMEOUT_SECONDS)
+        except TimeoutError:
+            logger.warning(
+                "Timed out draining %s after %.1fs; cancelling remaining tasks",
+                type(resource).__name__,
+                _CACHE_DRAIN_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:
+            logger.warning("Could not drain %s (%s)", type(resource).__name__, type(exc).__name__)
     close = getattr(resource, "aclose", None)
     if close is not None:
         try:
@@ -140,10 +161,16 @@ def build_lifespan(modules: Sequence, *, dispose_database: bool = True) -> Calla
                 cleanup.push_async_callback(app.state.sm.db.engine.dispose)
             tracker = _LeaseTracker(getattr(app.state, "_lease_backend", get_leases()))
             track = tracker.track
+            initial_cache = getattr(app.state, "_cache_manager", None)
+            if initial_cache is not None:
+                track(initial_cache)
 
             async def close_backends() -> None:
                 _remove_lease_listener(track)
+                _remove_cache_listener(track)
                 track(get_leases())
+                if initial_cache is not None or hasattr(getattr(app.state, "sm", None), "cache"):
+                    track(get_cache_manager())
                 async with AsyncExitStack() as resource_cleanup:
                     for backend in tracker.release():
                         resource_cleanup.push_async_callback(_close_unless_reowned, backend)
@@ -153,6 +180,9 @@ def build_lifespan(modules: Sequence, *, dispose_database: bool = True) -> Calla
 
             _add_lease_listener(track)
             track(get_leases())
+            _add_cache_listener(track)
+            if initial_cache is not None or hasattr(getattr(app.state, "sm", None), "cache"):
+                track(get_cache_manager())
             cleanup.push_async_callback(close_backends)
             started: list[ModuleBase] = []
             app.state.started_modules = started

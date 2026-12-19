@@ -36,6 +36,7 @@ from simple_module_test.app.layout import assert_module_layout
 from simple_module_test.app.routes import effective_route_paths
 from simple_module_test.app.schedules import run_schedule
 from simple_module_test.app.waiting import wait_for, wait_for_sync
+from simple_module_test.fakes.cache import FakeCache
 from simple_module_test.fakes.clock import TestClock
 from simple_module_test.fakes.fake_events import FakeEventBus, RecordedEvent
 from simple_module_test.fakes.feature_flags import FlagOverrides
@@ -50,6 +51,7 @@ from simple_module_test.web.tenant_client import TenantClient
 __all__ = [
     "CapturedMail",
     "CapturedTasks",
+    "FakeCache",
     "FakeEventBus",
     "FlagOverrides",
     "InertiaPage",

@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 
 import pytest
+from simple_module_core.cache.manager import reset_cache_manager
 from simple_module_core.mailer.mail import reset_mail_sender
 from simple_module_core.runtime.context import reset_execution_context
 from simple_module_core.runtime.datetimes import reset_clock
@@ -17,6 +18,7 @@ def reset_process_state() -> None:
     """Restore unconfigured services without retaining another app's resources."""
     reset_clock()
     reset_mail_sender()
+    reset_cache_manager()
     reset_lease_backend()
     reset_execution_context()
     reset_request_memo()

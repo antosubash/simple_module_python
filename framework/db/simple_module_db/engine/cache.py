@@ -1,0 +1,299 @@
+"""Database-backed :class:`~simple_module_core.cache._types.CacheStore` (GH #1458)."""
+
+from __future__ import annotations
+
+import contextlib
+import time
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta
+from typing import Any, ClassVar, Final
+
+import sqlalchemy as sa
+from simple_module_core.cache._codec import check_counter_range
+from simple_module_core.cache._coord import CrossLoopLock
+from simple_module_core.cache._types import (
+    CACHE_KEY_MAX_LENGTH,
+    DEFAULT_PRUNE_INTERVAL,
+    StoredEntry,
+    next_local_stamp,
+)
+from simple_module_core.runtime.datetimes import Clock
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlmodel import Field
+
+from simple_module_db.engine import _cache_engine as _eng
+from simple_module_db.engine import _cache_sql as _sql
+from simple_module_db.models.base import create_module_base
+from simple_module_db.models.types import AwareDateTime
+
+CACHE_METADATA_NAME: Final = "sm"
+TABLE_CACHE: Final = "sm_cache"
+KEY_MAX_LENGTH: Final = CACHE_KEY_MAX_LENGTH
+
+Base = create_module_base(CACHE_METADATA_NAME)
+
+
+class CacheRow(Base, table=True):  # ty: ignore[unsupported-base]
+    """One cached entry. ``value`` holds UTF-8 JSON (never pickle)."""
+
+    __audit_redact_fields__: ClassVar[set[str]] = {"value"}
+
+    __tablename__ = TABLE_CACHE
+
+    key: str = Field(primary_key=True, max_length=KEY_MAX_LENGTH)
+    value: str = Field(sa_type=sa.Text())
+    expires_at: datetime = Field(sa_type=AwareDateTime(), index=True)
+    stale_until: datetime | None = Field(
+        default=None, sa_type=AwareDateTime(), nullable=True, index=True
+    )
+    written_at: int | None = Field(default=None, sa_type=sa.BigInteger(), nullable=True)
+
+
+_T = CacheRow.__table__
+
+
+class DbCacheStore:
+    """Cache stored in ``sm_cache``, shared by every process on the database."""
+
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        *,
+        clock: Clock | None = None,
+        prune_interval: float | None = DEFAULT_PRUNE_INTERVAL,
+        owns_engine: bool = False,
+    ) -> None:
+        self._engine, self._owns_engine, self._isolated_static = _eng.resolve_cache_engine(
+            engine, owns_engine=owns_engine
+        )
+        self._schema_ready = [not self._isolated_static]
+        self._clock = clock
+        self._prune_interval = prune_interval
+        self._last_prune: float | None = None
+        self._last_write: tuple[int, int] | None = None
+        self._sqlite = self._engine.dialect.name == "sqlite"
+        self._sqlite_guard = CrossLoopLock() if self._sqlite else None
+
+    def _record_write(self, stamp: int) -> None:
+        if self._last_write is not None and stamp < self._last_write[0]:
+            return
+        self._last_write = (stamp, time.monotonic_ns() // 1000)
+
+    def last_write_stamp_info(self) -> tuple[int, int] | None:
+        """Return ``(stamp, post_commit_mono_us)`` observed after the latest DB write."""
+        return self._last_write
+
+    def _guard(self) -> contextlib.AbstractAsyncContextManager[Any]:
+        if self._sqlite_guard is None:
+            return contextlib.nullcontext()
+        return self._sqlite_guard.acquire()
+
+    def _tx(
+        self, *, write: bool = False, snapshot: bool = False
+    ) -> contextlib.AbstractAsyncContextManager[tuple[AsyncConnection, datetime, float | None]]:
+        return _sql.cache_tx(
+            self._engine,
+            sqlite_mode=self._sqlite,
+            isolated_static=self._isolated_static,
+            table=_T,
+            schema_ready=self._schema_ready,
+            guard=self._guard,
+            clock=self._clock,
+            write=write,
+            snapshot=snapshot,
+        )
+
+    async def _delete_expired(self, conn: AsyncConnection, now: datetime) -> int:
+        res = await conn.execute(
+            delete(_T).where(func.coalesce(_T.c.stale_until, _T.c.expires_at) <= now)
+        )
+        return int(res.rowcount or 0)
+
+    async def _maybe_prune(self, conn: AsyncConnection, now: datetime) -> None:
+        due, stamp = _sql.should_prune(self._last_prune, self._prune_interval)
+        if due:
+            self._last_prune = stamp
+            await self._delete_expired(conn, now)
+
+    async def get_entry(self, key: str) -> StoredEntry | None:
+        async with self._tx() as (conn, now, mono):
+            stmt = select(_T.c.value, _T.c.expires_at, _T.c.stale_until, _T.c.written_at).where(
+                _T.c.key == key, _sql.alive_filter(_T, now)
+            )
+            row = (await conn.execute(stmt)).first()
+            return _sql.row_to_entry(row, observed_at=now, observed_mono=mono) if row else None
+
+    async def acquire_write_stamp(self) -> int:
+        """Reserve a write stamp in this DB store's ordering domain."""
+        if not self._sqlite:
+            async with self._tx() as (conn, _now, _mono):
+                stamp = await _sql.db_write_stamp(conn)
+            self._record_write(stamp)
+            return stamp
+        stamp = next_local_stamp()
+        self._record_write(stamp)
+        return stamp
+
+    @property
+    def uncertain_backoff_stamps(self) -> bool:
+        return not self._sqlite
+
+    def backoff_write_stamp(self, last_stamp: int | None, elapsed_us: int) -> int | None:
+        """Advance past the last observed write without overtaking concurrent Postgres writes."""
+        del elapsed_us
+        if self._sqlite:
+            return next_local_stamp()
+        return None if last_stamp is None else last_stamp + 1
+
+    async def put_entry(
+        self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
+    ) -> None:
+        async with self._tx(write=True) as (conn, now, _mono):
+            stamp = await _sql.db_write_stamp(conn)
+            row = {
+                "key": key,
+                "value": raw,
+                "expires_at": now + timedelta(seconds=ttl),
+                "stale_until": now + timedelta(seconds=stale_ttl)
+                if stale_ttl is not None
+                else None,
+                "written_at": stamp,
+            }
+            await _sql.upsert_rows(conn, _T, [row])
+            await self._maybe_prune(conn, now)
+        self._record_write(stamp)
+
+    async def add_entry(
+        self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
+    ) -> bool:
+        async with self._tx(write=True) as (conn, now, _mono):
+            inserted, stamp = await _sql.add_cache_row(conn, _T, key, raw, ttl, stale_ttl, now)
+            await self._maybe_prune(conn, now)
+        if inserted:
+            self._record_write(stamp)
+        return inserted
+
+    async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
+        if not keys:
+            return {}
+        async with self._tx(snapshot=self._sqlite and len(keys) > 5000) as (conn, now, mono):
+            return await _eng.fetch_many_rows(
+                conn,
+                _T,
+                keys,
+                now,
+                mono,
+                alive_filter_fn=_sql.alive_filter,
+                row_to_entry_fn=_sql.row_to_entry,
+            )
+
+    async def put_many_entries(self, items: Mapping[str, str], ttl: float) -> None:
+        if not items:
+            return
+        async with self._tx(write=True) as (conn, now, _mono):
+            exp, stamp = now + timedelta(seconds=ttl), await _sql.db_write_stamp(conn)
+            rows = [
+                {"key": k, "value": v, "expires_at": exp, "stale_until": None, "written_at": stamp}
+                for k, v in items.items()
+            ]
+            await _sql.upsert_rows(conn, _T, rows)
+            await self._maybe_prune(conn, now)
+        self._record_write(stamp)
+
+    async def pull_entry(self, key: str) -> StoredEntry | None:
+        async with self._tx(write=True) as (conn, now, mono):
+            stmt = select(_T.c.value, _T.c.expires_at, _T.c.stale_until, _T.c.written_at).where(
+                _T.c.key == key
+            )
+            if not self._sqlite:
+                stmt = stmt.with_for_update()
+            row = (await conn.execute(stmt)).first()
+            if row is None:
+                return None
+            if not self._sqlite:
+                now, mono = await _sql.resolve_now(conn, self._clock)
+            await conn.execute(delete(_T).where(_T.c.key == key))
+            entry = _sql.row_to_entry(row, observed_at=now, observed_mono=mono)
+            return entry if entry.is_alive(now) else None
+
+    async def touch(self, key: str, ttl: float) -> bool:
+        sink: list[int] = []
+        async with self._tx(write=True) as (conn, now, _mono):
+            ok = await _sql.touch_cache_row(
+                conn, _T, key, ttl, now, sqlite_mode=self._sqlite, clock=self._clock, stamp_out=sink
+            )
+        if sink:
+            self._record_write(sink[0])
+        return ok
+
+    async def increment(self, key: str, amount: int = 1) -> int | None:
+        return await self._incr(key, amount, None)
+
+    async def increment_or_add(self, key: str, amount: int = 1, *, ttl: float) -> int:
+        res = await self._incr(key, amount, ttl)
+        assert res is not None
+        return res
+
+    async def _incr(self, key: str, amount: int, ttl: float | None) -> int | None:
+        check_counter_range(amount)
+        sink: list[int] = []
+        async with self._tx(write=True) as (conn, now, _mono):
+            res = await _sql.increment_cache_row(
+                conn,
+                _T,
+                key,
+                amount,
+                now,
+                ttl,
+                sqlite_mode=self._sqlite,
+                clock=self._clock,
+                stamp_out=sink,
+            )
+            if ttl is not None:
+                await self._maybe_prune(conn, now)
+        if sink:
+            self._record_write(sink[0])
+        return res
+
+    async def forget(self, key: str) -> bool:
+        async with self._tx(write=True) as (conn, now, _mono):
+            res = await conn.execute(delete(_T).where(_T.c.key == key, _sql.alive_filter(_T, now)))
+            return (res.rowcount or 0) > 0
+
+    async def forget_if_stale(self, key: str, before_stamp: int) -> bool:
+        async with self._tx(write=True) as (conn, now, _mono):
+            res = await conn.execute(
+                delete(_T).where(
+                    _T.c.key == key,
+                    _sql.alive_filter(_T, now),
+                    _eng.stale_stamp_pred(_T, before_stamp),
+                )
+            )
+            return (res.rowcount or 0) > 0
+
+    async def _exec_flush(self, stmt: Any, prefix: str | None) -> int:
+        async with self._tx(write=True) as (conn, _now, _mono):
+            if prefix is not None:
+                stmt = stmt.where(_eng.prefix_pred(_T, prefix, sqlite_mode=self._sqlite))
+            res = await conn.execute(stmt)
+            return int(res.rowcount or 0)
+
+    async def flush(self, *, prefix: str | None = None) -> int:
+        return await self._exec_flush(delete(_T), prefix)
+
+    async def flush_if_stale(self, *, prefix: str | None = None, before_stamp: int) -> int:
+        return await self._exec_flush(
+            delete(_T).where(_eng.stale_stamp_pred(_T, before_stamp)), prefix
+        )
+
+    async def prune(self) -> int:
+        async with self._tx(write=True) as (conn, now, _mono):
+            return await self._delete_expired(conn, now)
+
+    async def aclose(self) -> None:
+        if self._owns_engine:
+            await self._engine.dispose()
+
+
+__all__ = ["CACHE_METADATA_NAME", "KEY_MAX_LENGTH", "TABLE_CACHE", "CacheRow", "DbCacheStore"]

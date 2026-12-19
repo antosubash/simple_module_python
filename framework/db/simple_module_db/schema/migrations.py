@@ -68,7 +68,9 @@ def build_module_metadata(modules: Sequence[ModuleBase] | None = None) -> MetaDa
     """
     if modules is None:
         modules = discover_modules()
-    # Framework-owned tables, plugin or not: settings_setting (#500), sm_lease (#539).
+    # Framework-owned tables, plugin or not: settings_setting (#500), sm_lease (#539),
+    # sm_cache (#1458).
+    import simple_module_db.engine.cache
     import simple_module_db.engine.leases
     import simple_module_db.queries.stored_settings  # noqa: F401
 
