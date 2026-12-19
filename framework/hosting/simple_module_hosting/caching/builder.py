@@ -10,20 +10,17 @@ from simple_module_core.access.tenancy import DEFAULT_TENANT_ID, TenancyMode
 from simple_module_core.cache._discard import DiscardCacheStore
 from simple_module_core.cache._failover import FailoverCacheStore
 from simple_module_core.cache._memory import MemoryCacheStore
-from simple_module_core.cache._types import CacheStore
+from simple_module_core.cache._types import VALID_CACHE_STORES, CacheStore
 from simple_module_core.cache.manager import CacheManager, configure_cache
 from simple_module_core.runtime.schedule import ScheduleContext, ScheduledJob
 from simple_module_db.engine.cache import DbCacheStore
+from simple_module_db.engine.provider import DatabaseProvider, detect_provider
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import NullPool
 
 from simple_module_hosting.caching._redis import RedisCacheStore
 
 logger = logging.getLogger(__name__)
-
-VALID_CACHE_STORES: frozenset[str] = frozenset(
-    {"auto", "memory", "database", "redis", "failover", "discard"}
-)
 
 
 def _redis_installed() -> bool:
@@ -35,6 +32,16 @@ def _build_engine_from_url(database_url: str) -> AsyncEngine:
 
     # Pool-less engine so Celery workers crossing event loops never reuse stale connections.
     return init_db(database_url, poolclass=NullPool).engine
+
+
+def _supports_auto_db(*, engine: AsyncEngine | None, database_url: str | None) -> bool:
+    # Auto mode picks DbCacheStore for Postgres (concurrent MVCC); SQLite defaults to memory
+    # so StaticPool never shares caller connections and BEGIN IMMEDIATE never deadlocks requests.
+    if engine is not None:
+        return getattr(getattr(engine, "dialect", None), "name", None) == "postgresql"
+    if database_url:
+        return detect_provider(database_url) == DatabaseProvider.POSTGRESQL
+    return False
 
 
 def _build_single_store(
@@ -71,7 +78,7 @@ def _resolve_failover_chain(
     configured: Sequence[str],
     *,
     redis_url: str | None,
-    has_db: bool,
+    auto_db: bool,
 ) -> tuple[str, ...]:
     if configured:
         for item in configured:
@@ -81,14 +88,14 @@ def _resolve_failover_chain(
                 )
         return tuple(configured)
     if redis_url and _redis_installed():
-        return ("redis", "database") if has_db else ("redis", "memory")
-    return ("database", "memory") if has_db else ("memory",)
+        return ("redis", "database") if auto_db else ("redis", "memory")
+    return ("database", "memory") if auto_db else ("memory",)
 
 
-def _pick_auto_store(*, redis_url: str | None, has_db: bool) -> str:
+def _pick_auto_store(*, redis_url: str | None, auto_db: bool) -> str:
     if redis_url and _redis_installed():
         return "redis"
-    if has_db:
+    if auto_db:
         return "database"
     return "memory"
 
@@ -110,12 +117,12 @@ def build_cache_manager(
         raise ValueError(
             f"Invalid SM_CACHE_STORE {store!r}; expected one of {sorted(VALID_CACHE_STORES)}"
         )
-    has_db = engine is not None or bool(database_url)
+    auto_db = _supports_auto_db(engine=engine, database_url=database_url)
     stores: dict[str, CacheStore] = {}
     if choice == "auto":
-        choice = _pick_auto_store(redis_url=redis_url, has_db=has_db)
+        choice = _pick_auto_store(redis_url=redis_url, auto_db=auto_db)
     if choice == "failover":
-        chain = _resolve_failover_chain(failover_stores, redis_url=redis_url, has_db=has_db)
+        chain = _resolve_failover_chain(failover_stores, redis_url=redis_url, auto_db=auto_db)
         members = [
             _build_single_store(
                 name,
@@ -127,7 +134,7 @@ def build_cache_manager(
         ]
         for name, member in zip(chain, members, strict=True):
             stores[name] = member
-        default_store = FailoverCacheStore(members)
+        default_store = FailoverCacheStore(members, owns_stores=False)
     else:
         default_store = _build_single_store(
             choice,
@@ -183,8 +190,7 @@ def cache_prune_job(
     """Return an opt-in :class:`ScheduledJob` that prunes expired cache entries."""
 
     async def _prune(ctx: ScheduleContext) -> None:
-        manager = ctx.app.state.sm.cache
-        await manager.store(store).prune()
+        await ctx.app.state.sm.cache.prune(store)
 
     return ScheduledJob(
         name=name,

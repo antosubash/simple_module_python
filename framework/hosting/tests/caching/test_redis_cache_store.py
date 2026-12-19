@@ -2,17 +2,46 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
+import re
+import uuid
 from datetime import UTC, datetime
 
 import pytest
-from simple_module_core.cache._types import CacheDecodeError, CacheUnavailableError
-from simple_module_hosting.caching._redis import RedisCacheStore, _escape_glob
+from simple_module_core.cache._types import (
+    MAX_SAFE_COUNTER,
+    CacheDecodeError,
+    CacheUnavailableError,
+)
+from simple_module_core.cache.repository import CacheRepository
+from simple_module_hosting.caching._redis import RedisCacheStore, _decode_envelope, _escape_glob
+
+
+def _redis_glob_to_regex(pattern: str) -> re.Pattern[str]:
+    out = ["^"]
+    i = 0
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == "\\" and i + 1 < len(pattern):
+            out.append(re.escape(pattern[i + 1]))
+            i += 2
+        elif ch == "*":
+            out.append(".*")
+            i += 1
+        elif ch == "?":
+            out.append(".")
+            i += 1
+        else:
+            out.append(fnmatch.translate(ch).removeprefix("(?s:").removesuffix(")\\Z"))
+            i += 1
+    out.append("$")
+    return re.compile("".join(out))
 
 
 class _FakeRedis:
     def __init__(self) -> None:
-        self.data: dict[str, str] = {}
+        self.data: dict[str, str | bytes] = {}
         self.calls: list[tuple[str, ...]] = []
         self.fail: Exception | None = None
 
@@ -20,32 +49,46 @@ class _FakeRedis:
         if self.fail is not None:
             raise self.fail
 
-    async def get(self, key: str):
-        self._check()
-        return self.data.get(key)
-
-    async def mget(self, keys: list[str]):
-        self._check()
-        return [self.data.get(k) for k in keys]
-
     async def eval(self, script: str, numkeys: int, *args):
         self._check()
-        key = args[0]
-        self.calls.append((key, str(numkeys)))
-        if "local val = string.format" in script:
-            return [b"ERR_DECODE"] if self.data.get(key) == "bad" else [b"OK", b"5"]
+        keys = args[:numkeys]
+        argv = args[numkeys:]
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        self.calls.append((keys[0], str(numkeys)))
+        if "redis.call('MGET'" in script:
+            return [now_ms, [self.data.get(k) for k in keys]]
+        key = keys[0]
+        if "if not existing then return {now, false}" in script and "DEL" not in script:
+            return [now_ms, self.data.get(key) or False]
         if "redis.call('DEL', KEYS[1])" in script:
-            return self.data.pop(key, None) or False
+            return [now_ms, self.data.pop(key, None) or False]
+        if "local MAX_SAFE" in script:
+            raw = self.data.get(key)
+            if raw == "bad":
+                return [b"ERR_DECODE"]
+            amount = int(argv[0])
+            if abs(amount) > MAX_SAFE_COUNTER:
+                return [b"ERR_OVERFLOW"]
+            if raw is not None:
+                doc = json.loads(raw)
+                cur = int(doc["v"])
+                if abs(cur + amount) > MAX_SAFE_COUNTER:
+                    return [b"ERR_OVERFLOW"]
+                doc["v"] = str(cur + amount)
+                self.data[key] = json.dumps(doc)
+                return [b"OK", doc["v"].encode()]
+            self.data[key] = json.dumps({"v": str(amount), "e": now_ms + int(argv[1]), "s": None})
+            return [b"OK", str(amount).encode()]
         if "cjson.encode({v = ARGV[1]" in script:
-            now_ms = int(datetime.now(UTC).timestamp() * 1000)
-            self.data[key] = json.dumps({"v": args[1], "e": now_ms + int(args[2]), "s": None})
+            self.data[key] = json.dumps({"v": argv[0], "e": now_ms + int(argv[1]), "s": None})
             return 1
         return 1
 
     async def scan(self, cursor=0, match="*", count=200):
         self._check()
         self.calls.append(("SCAN", match))
-        return 0, list(self.data.keys())
+        rx = _redis_glob_to_regex(match)
+        return 0, [k for k in self.data if rx.match(k)]
 
     async def delete(self, *keys):
         self._check()
@@ -72,10 +115,25 @@ async def test_redis_cache_store_unit_envelope_errors_and_flush() -> None:
     fake.data["sm:cache:bad"] = "bad"
     with pytest.raises(CacheDecodeError):
         await store.increment("bad")
+    with pytest.raises(OverflowError):
+        await store.increment_or_add("big", MAX_SAFE_COUNTER + 1, ttl=10)
 
+    # Malformed envelopes raise CacheDecodeError on direct get(), but remember/flexible recover.
+    for raw_bad in (b"\xff\xfe", b"not-json", '{"v": "x"}', '{"v": 1, "e": 9999999999999}'):
+        with pytest.raises(CacheDecodeError):
+            _decode_envelope(raw_bad)
+    fake.data["sm:cache:p:corrupt"] = b"\xff\xfe"
+    repo = CacheRepository(store).platform()
+    assert await repo.remember("corrupt", 10, lambda: "healed") == "healed"
+    fake.data["sm:cache:p:corrupt_swr"] = '{"v": "x"}'
+    assert await repo.flexible("corrupt_swr", 10, 20, lambda: "healed-swr") == "healed-swr"
+
+    await store.put_entry("t:1:*k", '"star"', ttl=10)
+    await store.put_entry("t:1:keep", '"stay"', ttl=10)
     assert await store.forget("t:1:k") is True
     assert await store.flush(prefix="t:1:*") == 1
     assert ("SCAN", r"sm:cache:t:1:\**") in fake.calls
+    assert await store.get_entry("t:1:keep") is not None
 
     fake.fail = ConnectionError("down")
     with pytest.raises(CacheUnavailableError):
@@ -85,16 +143,21 @@ async def test_redis_cache_store_unit_envelope_errors_and_flush() -> None:
 
 async def test_redis_cache_store_live_roundtrip(redis_server) -> None:
     store = RedisCacheStore(redis_server)
+    prefix = f"live:{uuid.uuid4().hex}:"
     try:
-        await store.put_entry("live:k", '"v1"', ttl=10, stale_ttl=30)
-        assert await store.add_entry("live:k", '"v2"', ttl=10) is False
-        entry = await store.get_entry("live:k")
+        await store.put_entry(f"{prefix}k", '"v1"', ttl=10, stale_ttl=30)
+        assert await store.add_entry(f"{prefix}k", '"v2"', ttl=10) is False
+        entry = await store.get_entry(f"{prefix}k")
         assert entry is not None and entry.raw == '"v1"'
-        assert await store.touch("live:k", 20) is True
-        assert await store.increment_or_add("live:c", 2, ttl=20) == 2
-        assert await store.increment("live:c", 3) == 5
-        pulled = await store.pull_entry("live:k")
+        assert await store.touch(f"{prefix}k", 20) is True
+        assert (
+            await store.increment_or_add(f"{prefix}c", MAX_SAFE_COUNTER, ttl=20) == MAX_SAFE_COUNTER
+        )
+        with pytest.raises(OverflowError):
+            await store.increment(f"{prefix}c", 1)
+        pulled = await store.pull_entry(f"{prefix}k")
         assert pulled is not None and pulled.raw == '"v1"'
-        assert await store.flush(prefix="live:") == 1
+        assert await store.flush(prefix=prefix) == 1
     finally:
+        await store.flush(prefix=prefix)
         await store.aclose()

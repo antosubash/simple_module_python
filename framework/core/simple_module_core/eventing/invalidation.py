@@ -43,7 +43,9 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Protocol, runtime_checkable
 
+from simple_module_core.access.tenancy import is_valid_tenant_id
 from simple_module_core.eventing._invalidation_message import WIRE_VERSION, Invalidation
+from simple_module_core.runtime.context import sm_context
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +145,9 @@ class InvalidationBus:
 
     # ── publishing ─────────────────────────────────────────
 
-    async def publish(self, channel: str, key: str | None = None) -> None:
+    async def publish(
+        self, channel: str, key: str | None = None, *, tenant_id: str | None = None
+    ) -> None:
         """Apply locally, then broadcast.
 
         Local first, and a transport failure never propagates: the caller is
@@ -153,7 +157,14 @@ class InvalidationBus:
         outright failure. Logged at error, because the operator needs to know
         the fan-out is silently degraded to per-process.
         """
-        invalidation = Invalidation(channel, key, self.origin, uuid.uuid4().hex)
+        resolved_tenant = tenant_id
+        if resolved_tenant is None and not sm_context.all_tenants:
+            active_tenant = sm_context.tenant_id
+            if is_valid_tenant_id(active_tenant):
+                resolved_tenant = active_tenant
+        invalidation = Invalidation(
+            channel, key, self.origin, uuid.uuid4().hex, tenant_id=resolved_tenant
+        )
         await self._dispatch(invalidation)
         transport = self._transport
         if transport is None:

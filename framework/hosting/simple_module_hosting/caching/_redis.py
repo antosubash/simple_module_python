@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import json
+import math
+import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from simple_module_core.cache._codec import check_counter_range
 from simple_module_core.cache._types import CacheDecodeError, CacheUnavailableError, StoredEntry
 from simple_module_core.runtime.datetimes import utcnow
 
 from simple_module_hosting.caching import _redis_scripts as _scripts
-from simple_module_hosting.caching._redis_client import RedisClientPool
+from simple_module_hosting.locking._redis_pool import RedisClientPool
 
 _KEY_PREFIX = "sm:cache:"
 _SCAN_COUNT = 200
+_MGET_CHUNK = 500
 
 
 def _ms(seconds: float) -> int:
@@ -31,20 +35,50 @@ def _escape_glob(value: str) -> str:
     return "".join(out)
 
 
-def _decode_envelope(payload: bytes | str | None) -> StoredEntry | None:
-    if payload is None:
+def _ts_from_ms(raw: Any, *, field: str) -> datetime:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise CacheDecodeError(f"Malformed Redis cache envelope: invalid {field} timestamp")
+    if not math.isfinite(raw):
+        raise CacheDecodeError(f"Malformed Redis cache envelope: non-finite {field} timestamp")
+    try:
+        return datetime.fromtimestamp(float(raw) / 1000.0, tz=UTC)
+    except (TypeError, ValueError, OverflowError, OSError) as exc:
+        raise CacheDecodeError(f"Malformed Redis cache envelope: {exc}") from exc
+
+
+def _decode_envelope(
+    payload: bytes | str | None,
+    *,
+    observed_at: datetime | None = None,
+    observed_mono: float | None = None,
+) -> StoredEntry | None:
+    if payload is None or payload is False:
         return None
-    text = payload.decode("utf-8") if isinstance(payload, bytes) else payload
+    if isinstance(payload, bytes):
+        try:
+            text = payload.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise CacheDecodeError(f"Malformed Redis cache envelope: {exc}") from exc
+    else:
+        text = payload
     try:
         doc = json.loads(text)
     except (TypeError, ValueError) as exc:
         raise CacheDecodeError(f"Malformed Redis cache envelope: {exc}") from exc
     if not isinstance(doc, dict) or "v" not in doc or "e" not in doc:
         raise CacheDecodeError("Malformed Redis cache envelope: missing required fields")
-    expires_at = datetime.fromtimestamp(float(doc["e"]) / 1000.0, tz=UTC)
+    if not isinstance(doc["v"], str):
+        raise CacheDecodeError("Malformed Redis cache envelope: 'v' must be a string")
+    expires_at = _ts_from_ms(doc["e"], field="e")
     stale_raw = doc.get("s")
-    stale_until = datetime.fromtimestamp(float(stale_raw) / 1000.0, tz=UTC) if stale_raw else None
-    return StoredEntry(raw=str(doc["v"]), expires_at=expires_at, stale_until=stale_until)
+    stale_until = _ts_from_ms(stale_raw, field="s") if stale_raw is not None else None
+    return StoredEntry(
+        raw=doc["v"],
+        expires_at=expires_at,
+        stale_until=stale_until,
+        observed_at=observed_at,
+        observed_mono=observed_mono,
+    )
 
 
 def _decode_text(item: bytes | str) -> str:
@@ -65,20 +99,23 @@ class RedisCacheStore:
 
     def __init__(self, url: str, *, factory: Any = None, key_prefix: str = _KEY_PREFIX) -> None:
         self._key_prefix = key_prefix
-        self._pool = RedisClientPool(url, factory=factory)
+        self._pool = RedisClientPool(url, factory=factory, socket_timeout=1.0, retry_attempts=0)
 
     def _rkey(self, key: str) -> str:
         return f"{self._key_prefix}{key}"
 
     async def _call(self, fn: Any) -> Any:
         try:
-            return await fn(self._pool.acquire())
+            return await fn(self._pool.acquire_client())
         except _redis_unavailable_types() as exc:
             raise CacheUnavailableError("Redis cache store unavailable") from exc
 
     async def get_entry(self, key: str) -> StoredEntry | None:
-        raw = await self._call(lambda r: r.get(self._rkey(key)))
-        return _decode_envelope(raw)
+        res = await self._call(lambda r: r.eval(_scripts._GET, 1, self._rkey(key)))
+        now_ms, raw = res[0], res[1]
+        return _decode_envelope(
+            raw, observed_at=_ts_from_ms(now_ms, field="TIME"), observed_mono=time.monotonic()
+        )
 
     async def put_entry(
         self, key: str, raw: str, ttl: float, *, stale_ttl: float | None = None
@@ -100,13 +137,17 @@ class RedisCacheStore:
     async def many_entries(self, keys: Sequence[str]) -> dict[str, StoredEntry]:
         if not keys:
             return {}
-        rkeys = [self._rkey(k) for k in keys]
-        values = await self._call(lambda r: r.mget(rkeys))
         out: dict[str, StoredEntry] = {}
-        for key, raw in zip(keys, values, strict=True):
-            entry = _decode_envelope(raw)
-            if entry is not None:
-                out[key] = entry
+        for idx in range(0, len(keys), _MGET_CHUNK):
+            chunk = keys[idx : idx + _MGET_CHUNK]
+            rkeys = [self._rkey(k) for k in chunk]
+            res = await self._call(lambda r, rk=rkeys: r.eval(_scripts._MGET, len(rk), *rk))
+            observed_at = _ts_from_ms(res[0], field="TIME")
+            observed_mono = time.monotonic()
+            for key, raw in zip(chunk, res[1], strict=True):
+                entry = _decode_envelope(raw, observed_at=observed_at, observed_mono=observed_mono)
+                if entry is not None:
+                    out[key] = entry
         return out
 
     async def put_many_entries(self, items: Mapping[str, str], ttl: float) -> None:
@@ -123,16 +164,20 @@ class RedisCacheStore:
         await self._call(_op)
 
     async def pull_entry(self, key: str) -> StoredEntry | None:
-        raw = await self._call(lambda r: r.eval(_scripts._PULL, 1, self._rkey(key)))
+        res = await self._call(lambda r: r.eval(_scripts._PULL, 1, self._rkey(key)))
+        now_ms, raw = res[0], res[1]
         if raw is None or raw is False:
             return None
-        return _decode_envelope(raw)
+        return _decode_envelope(
+            raw, observed_at=_ts_from_ms(now_ms, field="TIME"), observed_mono=time.monotonic()
+        )
 
     async def touch(self, key: str, ttl: float) -> bool:
         res = await self._call(lambda r: r.eval(_scripts._TOUCH, 1, self._rkey(key), _ms(ttl)))
         return bool(int(res))
 
     async def _run_increment(self, key: str, amount: int, ttl_ms: int) -> int | None:
+        check_counter_range(amount)
         res = await self._call(
             lambda r: r.eval(_scripts._INCREMENT, 1, self._rkey(key), amount, ttl_ms)
         )
@@ -141,6 +186,8 @@ class RedisCacheStore:
             return None
         if status == "ERR_DECODE":
             raise CacheDecodeError("Cached counter must be a JSON integer")
+        if status == "ERR_OVERFLOW":
+            raise OverflowError("Cache counter value exceeds exact 53-bit signed range")
         return int(_decode_text(res[1]))
 
     async def increment(self, key: str, amount: int = 1) -> int | None:
@@ -153,7 +200,7 @@ class RedisCacheStore:
 
     async def forget(self, key: str) -> bool:
         entry = await self.pull_entry(key)
-        return entry is not None and entry.is_alive(utcnow())
+        return entry is not None and entry.is_alive(entry.effective_now(utcnow()))
 
     async def flush(self, *, prefix: str | None = None) -> int:
         pattern = (

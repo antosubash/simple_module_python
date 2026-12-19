@@ -8,9 +8,16 @@ from datetime import timedelta
 import pytest
 from pydantic import BaseModel
 from simple_module_core.access.tenancy import MissingTenantError, TenancyMode
+from simple_module_core.cache._keys import lease_name_for_cache
 from simple_module_core.cache._memory import MemoryCacheStore
-from simple_module_core.cache._types import CacheDecodeError
+from simple_module_core.cache._types import (
+    CACHE_KEY_MAX_LENGTH,
+    LEASE_NAME_MAX_LENGTH,
+    CacheDecodeError,
+)
+from simple_module_core.cache.manager import CacheManager
 from simple_module_core.cache.repository import CacheRepository
+from simple_module_core.eventing._invalidation_message import Invalidation
 from simple_module_core.eventing.invalidation import InvalidationBus
 from simple_module_core.runtime.leases import LeaseNotAcquiredError
 from simple_module_db.scoping.tenancy import all_tenants, tenant_context
@@ -137,3 +144,49 @@ async def test_lock_and_invalidation_bus_bridge() -> None:
     await repo.put("k:7", 7, 60)
     await bus.publish("mapped", "7")
     assert await repo.has("k:7") is False
+
+
+async def test_colon_tenant_isolation_key_limits_and_remote_tenant_invalidation() -> None:
+    store = MemoryCacheStore()
+    mgr = CacheManager({"default": store}, prefix="app:one", tenancy_mode=TenancyMode.MULTI)
+    t_a = mgr.for_tenant("a")
+    t_ab = mgr.for_tenant("a:b")
+
+    await t_ab.put("k", "from-ab", 60)
+    await t_a.put("b:k", "from-a", 60)
+    assert await t_ab.get("k") == "from-ab"
+    assert await t_a.get("b:k") == "from-a"
+    assert await t_a.flush() == 1
+    assert await t_ab.get("k") == "from-ab"
+
+    # Key length limits (512 max) on single and batch ops + bounded lease names (<= 255).
+    sample_prefix = t_a._scope_prefix()
+    max_key = "x" * (CACHE_KEY_MAX_LENGTH - len(sample_prefix))
+    await t_a.put(max_key, 1, 60)
+    assert await t_a.get(max_key) == 1
+    assert len(lease_name_for_cache("lock", t_a._full_key(max_key))) <= LEASE_NAME_MAX_LENGTH
+    over_key = max_key + "z"
+    for call in (
+        t_a.get(over_key),
+        t_a.many([over_key]),
+        t_a.put_many({over_key: 1}, 60),
+    ):
+        with pytest.raises(ValueError, match="maximum length"):
+            await call
+
+    # Remote invalidation with no ambient tenant targets only the payload's tenant.
+    bus = InvalidationBus(origin="worker-1")
+    mgr.default().bind_invalidation(bus, "tenant-items")
+    await t_a.put("item", "v-a", 60)
+    await t_ab.put("item", "v-ab", 60)
+    wire = Invalidation(
+        channel="tenant-items", key="item", origin="worker-2", tenant_id="a"
+    ).to_wire()
+    await bus.deliver(wire)
+    assert await t_a.get("item") is None
+    assert await t_ab.get("item") == "v-ab"
+
+    # flush_app clears this app's prefixed keys while leaving other apps intact.
+    await store.put_entry("a:other:p:keep", '"stay"', 60)
+    assert await mgr.flush_app() >= 1
+    assert await store.get_entry("a:other:p:keep") is not None

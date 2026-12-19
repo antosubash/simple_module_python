@@ -1,4 +1,4 @@
-"""Request-scoped memoization and tenant prefix helpers for :class:`CacheRepository`."""
+"""Request-scoped memoization and invalidation helpers for :class:`CacheRepository`."""
 
 from __future__ import annotations
 
@@ -6,17 +6,14 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from simple_module_core.access.tenancy import (
-    MissingTenantError,
-    TenancyMode,
-    is_valid_tenant_id,
-)
 from simple_module_core.cache._codec import decode_value, encode_value
-from simple_module_core.cache._types import CacheStore, Duration, Scope, StoredEntry, coerce_seconds
+from simple_module_core.cache._keys import build_full_key
+from simple_module_core.cache._types import CacheStore, Duration, StoredEntry, coerce_seconds
 from simple_module_core.eventing.invalidation import Invalidation, InvalidationBus
-from simple_module_core.runtime.context import sm_context
 from simple_module_core.runtime.datetimes import utcnow
 from simple_module_core.runtime.memo import get_memo_namespace
+
+_UNSET = object()
 
 
 @dataclass(slots=True)
@@ -25,57 +22,42 @@ class MemoSlot:
     decoded: dict[Any, Any] = field(default_factory=dict)
 
 
-def resolve_scope_prefix(
-    *,
-    prefix: str,
-    scope: Scope,
-    tenancy_mode: TenancyMode,
-    default_tenant_id: str,
-    tenant_id: str | None,
-) -> str:
-    """Compute ``<prefix>:p:`` or ``<prefix>:t:<tid>:``, failing closed in MULTI mode."""
-    base = f"{prefix}:" if prefix else ""
-    if scope == "platform":
-        return f"{base}p:"
-    if tenant_id is not None:
-        tid = tenant_id
-    elif tenancy_mode is TenancyMode.MULTI:
-        if sm_context.all_tenants:
-            raise MissingTenantError(
-                "Tenant-scoped cache operation inside all_tenants() requires "
-                "for_tenant(id) or platform()."
-            )
-        tid = sm_context.tenant_id
-        if not is_valid_tenant_id(tid):
-            raise MissingTenantError(
-                "Tenant-scoped cache operation requires an active tenant context; "
-                "use tenant_context(id), for_tenant(id), or platform()."
-            )
-    else:
-        active = sm_context.tenant_id
-        tid = active if (not sm_context.all_tenants and active) else default_tenant_id
-    return f"{base}t:{tid}:"
-
-
 def memo_dict(memo_ns: object) -> dict[str, MemoSlot] | None:
     return get_memo_namespace(memo_ns)
 
 
-def invalidate_memo_key(memo_ns: object, full_key: str) -> None:
-    ns = memo_dict(memo_ns)
-    if ns is not None:
-        ns.pop(full_key, None)
+def invalidate_memo_keys(memo_targets: Sequence[object], full_key: str) -> None:
+    for target in memo_targets:
+        ns = memo_dict(target)
+        if ns is not None:
+            ns.pop(full_key, None)
 
 
-def invalidate_memo_prefix(memo_ns: object, prefix: str | None) -> None:
+def invalidate_memo_prefixes(memo_targets: Sequence[object], prefix: str | None) -> None:
+    for target in memo_targets:
+        ns = memo_dict(target)
+        if ns is None:
+            continue
+        if prefix is None:
+            ns.clear()
+            continue
+        for key in [k for k in ns if k.startswith(prefix)]:
+            del ns[key]
+
+
+def update_memo_entry(
+    memo_ns: object,
+    full_key: str,
+    entry: StoredEntry | None,
+    *,
+    as_type: Any = None,
+    decoded: Any = _UNSET,
+) -> None:
     ns = memo_dict(memo_ns)
     if ns is None:
         return
-    if prefix is None:
-        ns.clear()
-        return
-    for key in [k for k in ns if k.startswith(prefix)]:
-        del ns[key]
+    decoded_map = {} if decoded is _UNSET else {as_type: decoded}
+    ns[full_key] = MemoSlot(entry=entry, decoded=decoded_map)
 
 
 async def read_entry_with_memo(
@@ -86,7 +68,7 @@ async def read_entry_with_memo(
         slot = ns[full_key]
         if slot.entry is None:
             return None
-        if slot.entry.is_fresh(utcnow()):
+        if slot.entry.is_fresh(slot.entry.effective_now(utcnow())):
             return slot.entry
         ns.pop(full_key, None)
     entry = await store.get_entry(full_key)
@@ -109,13 +91,13 @@ async def get_value_with_memo(
         slot = ns[full_key]
         if slot.entry is None:
             return default
-        if slot.entry.is_fresh(utcnow()):
+        if slot.entry.is_fresh(slot.entry.effective_now(utcnow())):
             if as_type not in slot.decoded:
                 slot.decoded[as_type] = decode_value(slot.entry.raw, as_type=as_type)
             return slot.decoded[as_type]
         ns.pop(full_key, None)
     entry = await store.get_entry(full_key)
-    if entry is None or not entry.is_fresh(utcnow()):
+    if entry is None or not entry.is_fresh(entry.effective_now(utcnow())):
         if ns is not None:
             ns[full_key] = MemoSlot(entry=entry)
         return default
@@ -130,31 +112,48 @@ async def many_values(
 ) -> dict[str, Any]:
     if not keys:
         return {}
-    mapping = {key: f"{scope_prefix}{key}" for key in keys}
+    mapping = {key: build_full_key(scope_prefix, key) for key in keys}
     entries = await store.many_entries(list(mapping.values()))
-    now = utcnow()
+    fallback_now = utcnow()
     return {
         key: decode_value(entry.raw, as_type=as_type)
         for key, full_key in mapping.items()
-        if (entry := entries.get(full_key)) is not None and entry.is_fresh(now)
+        if (entry := entries.get(full_key)) is not None
+        and entry.is_fresh(entry.effective_now(fallback_now))
     }
 
 
 async def put_many_values(
     store: CacheStore,
-    memo_ns: object,
+    memo_targets: Sequence[object],
     scope_prefix: str,
     items: Mapping[str, Any],
     ttl: Duration,
-) -> None:
+) -> list[str]:
     if not items:
-        return
-    encoded = {f"{scope_prefix}{k}": encode_value(v) for k, v in items.items()}
+        return []
+    encoded = {build_full_key(scope_prefix, k): encode_value(v) for k, v in items.items()}
     await store.put_many_entries(encoded, coerce_seconds(ttl))
-    ns = memo_dict(memo_ns)
-    if ns is not None:
-        for full_key in encoded:
-            ns.pop(full_key, None)
+    for target in memo_targets:
+        ns = memo_dict(target)
+        if ns is not None:
+            for full_key in encoded:
+                ns.pop(full_key, None)
+    return list(encoded)
+
+
+def resolve_live_repo(repo: Any) -> Any:
+    store_name = repo._process_store_name
+    if store_name is None:
+        return repo
+    from simple_module_core.cache.manager import get_cache_manager
+
+    live = get_cache_manager().store(store_name)
+    if repo._scope == "platform":
+        live = live.platform()
+    elif repo._tenant_id is not None:
+        live = live.for_tenant(repo._tenant_id)
+    return live.memo() if repo._memoized else live
 
 
 def bind_cache_invalidation(
@@ -162,14 +161,27 @@ def bind_cache_invalidation(
     invalidation_bus: InvalidationBus,
     channel: str,
     key_fn: Callable[[Invalidation], str | None] | None,
+    *,
+    tenant_fn: Callable[[Invalidation], str | None] | None = None,
 ) -> Callable[[Invalidation], Awaitable[None]]:
     async def _handler(invalidation: Invalidation) -> None:
+        target_repo = resolve_live_repo(repo)
+        if target_repo._scope == "tenant" and target_repo._tenant_id is None:
+            tid = tenant_fn(invalidation) if tenant_fn is not None else invalidation.tenant_id
+            if tenant_fn is not None and tid is None:
+                return
+            if tid is not None:
+                target_repo = target_repo.for_tenant(tid)
         if key_fn is not None:
             target = key_fn(invalidation)
             if target is not None:
-                await repo.forget(target)
+                await target_repo.forget(target)
             return
-        await (repo.flush() if invalidation.key is None else repo.forget(invalidation.key))
+        await (
+            target_repo.flush()
+            if invalidation.key is None
+            else target_repo.forget(invalidation.key)
+        )
 
     invalidation_bus.subscribe(channel, _handler)
     return _handler
@@ -179,11 +191,11 @@ __all__ = [
     "MemoSlot",
     "bind_cache_invalidation",
     "get_value_with_memo",
-    "invalidate_memo_key",
-    "invalidate_memo_prefix",
+    "invalidate_memo_keys",
+    "invalidate_memo_prefixes",
     "many_values",
     "memo_dict",
     "put_many_values",
     "read_entry_with_memo",
-    "resolve_scope_prefix",
+    "update_memo_entry",
 ]

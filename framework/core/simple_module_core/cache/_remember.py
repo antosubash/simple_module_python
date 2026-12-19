@@ -1,11 +1,13 @@
-"""Stampede-protected ``remember()`` helper for :class:`CacheRepository`."""
+"""Stampede-protected ``remember()`` helper with epoch-checked fills."""
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from simple_module_core.cache._codec import decode_value, encode_value
+from simple_module_core.cache._codec import decode_value, encode_validated
+from simple_module_core.cache._keys import InvalidationTracker, lease_name_for_cache
+from simple_module_core.cache._memo import update_memo_entry
 from simple_module_core.cache._types import (
     DEFAULT_LOCK_TTL,
     CacheDecodeError,
@@ -17,12 +19,14 @@ from simple_module_core.cache._types import (
 )
 from simple_module_core.runtime.datetimes import utcnow
 from simple_module_core.runtime.leases import lease
-from simple_module_core.runtime.singleflight import SingleFlight
+from simple_module_core.runtime.singleflight import MAX_FILL_ATTEMPTS, SingleFlight
 
 
 async def remember_value(
     *,
     store: CacheStore,
+    memo_ns: object,
+    memoized: bool,
     full_key: str,
     ttl: Duration,
     factory: Callable[[], Awaitable[Any] | Any],
@@ -31,40 +35,56 @@ async def remember_value(
     lock: bool = False,
     lock_ttl: Duration = DEFAULT_LOCK_TTL,
     single_flight: SingleFlight,
+    tracker: InvalidationTracker,
     read_entry: Callable[[str], Awaitable[StoredEntry | None]],
     invalidate_memo: Callable[[str], None],
 ) -> Any:
-    """Return a cached value or compute, store, and return it (never caching errors)."""
+    """Return a cached value or compute, validate, and store it unless invalidated mid-fill."""
     ttl_s = coerce_seconds(ttl)
     lock_s = coerce_seconds(lock_ttl, name="lock_ttl")
 
-    async def _try_get() -> tuple[bool, Any]:
-        entry = await read_entry(full_key)
-        if entry is None or not entry.is_fresh(utcnow()):
-            return False, None
+    async def _try_get(*, bypass_memo: bool) -> tuple[bool, Any]:
         try:
-            return True, decode_value(entry.raw, as_type=as_type)
+            entry = await (store.get_entry(full_key) if bypass_memo else read_entry(full_key))
+            if entry is None or not entry.is_fresh(entry.effective_now(utcnow())):
+                if bypass_memo and memoized:
+                    update_memo_entry(memo_ns, full_key, entry)
+                return False, None
+            decoded = decode_value(entry.raw, as_type=as_type)
+            if bypass_memo and memoized:
+                update_memo_entry(memo_ns, full_key, entry, as_type=as_type, decoded=decoded)
+            return True, decoded
         except CacheDecodeError:
             invalidate_memo(full_key)
             return False, None
 
-    hit, cached = await _try_get()
+    hit, cached = await _try_get(bypass_memo=False)
     if hit:
         return cached
 
     async def _compute() -> Any:
-        hit_inner, cached_inner = await _try_get()
-        if hit_inner:
-            return cached_inner
-        value = await invoke_factory(factory)
-        await store.put_entry(full_key, encode_value(value, as_type=as_type), ttl_s)
-        invalidate_memo(full_key)
-        return value
+        for attempt in range(MAX_FILL_ATTEMPTS):
+            hit_inner, cached_inner = await _try_get(bypass_memo=True)
+            if hit_inner:
+                return cached_inner
+            started_epoch = tracker.begin(full_key)
+            try:
+                value = await invoke_factory(factory)
+                validated, raw = encode_validated(value, as_type=as_type)
+                if tracker.is_valid(full_key, started_epoch):
+                    await store.put_entry(full_key, raw, ttl_s)
+                    invalidate_memo(full_key)
+                    return validated
+                if attempt + 1 >= MAX_FILL_ATTEMPTS:
+                    return validated
+            finally:
+                tracker.end(full_key)
+        raise AssertionError("unreachable")  # pragma: no cover
 
     async def _guarded() -> Any:
         if not lock:
             return await _compute()
-        async with lease(f"cache:lock:{full_key}", ttl=lock_s):
+        async with lease(lease_name_for_cache("lock", full_key), ttl=lock_s):
             return await _compute()
 
     if coalesce:

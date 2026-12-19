@@ -22,6 +22,23 @@ redis.call('SET', KEYS[1], doc, 'PX', math.max(1, px))
 return 1
 """
 
+_GET = (
+    _NOW_MS
+    + """
+local existing = redis.call('GET', KEYS[1])
+if not existing then return {now, false} end
+return {now, existing}
+"""
+)
+
+_MGET = (
+    _NOW_MS
+    + """
+local vals = redis.call('MGET', unpack(KEYS))
+return {now, vals}
+"""
+)
+
 _PUT = _NOW_MS + _WRITE_ENTRY
 
 _ADD = (
@@ -38,12 +55,15 @@ end
     + _WRITE_ENTRY
 )
 
-_PULL = """
+_PULL = (
+    _NOW_MS
+    + """
 local existing = redis.call('GET', KEYS[1])
-if not existing then return false end
+if not existing then return {now, false} end
 redis.call('DEL', KEYS[1])
-return existing
+return {now, existing}
 """
+)
 
 _TOUCH = (
     _NOW_MS
@@ -74,8 +94,12 @@ return 1
 _INCREMENT = (
     _NOW_MS
     + """
+local MAX_SAFE = 9007199254740991
 local amount = tonumber(ARGV[1])
 local ttl_ms = tonumber(ARGV[2])
+if not amount or amount > MAX_SAFE or amount < -MAX_SAFE then
+  return {'ERR_OVERFLOW'}
+end
 local existing = redis.call('GET', KEYS[1])
 local doc = nil
 if existing then
@@ -96,7 +120,14 @@ end
 if type(doc.v) ~= 'string' or not string.match(doc.v, '^%-?%d+$') then
   return {'ERR_DECODE'}
 end
-local updated = string.format('%.0f', tonumber(doc.v) + amount)
+local cur = tonumber(doc.v)
+if not cur or cur > MAX_SAFE or cur < -MAX_SAFE then
+  return {'ERR_OVERFLOW'}
+end
+if (amount > 0 and cur > MAX_SAFE - amount) or (amount < 0 and cur < -MAX_SAFE - amount) then
+  return {'ERR_OVERFLOW'}
+end
+local updated = string.format('%.0f', cur + amount)
 doc.v = updated
 local limit = tonumber(doc.e)
 if doc.s and doc.s ~= cjson.null and tonumber(doc.s) and tonumber(doc.s) > limit then
@@ -108,4 +139,4 @@ return {'OK', updated}
 """
 )
 
-__all__ = ["_ADD", "_INCREMENT", "_PULL", "_PUT", "_TOUCH"]
+__all__ = ["_ADD", "_GET", "_INCREMENT", "_MGET", "_PULL", "_PUT", "_TOUCH"]

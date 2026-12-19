@@ -1,4 +1,4 @@
-"""Named cache store registry, background SWR tracking, and process-global state."""
+"""Named cache store registry, per-loop SWR tracking, and process-global state."""
 
 from __future__ import annotations
 
@@ -6,20 +6,30 @@ import asyncio
 import logging
 import os
 import threading
+import weakref
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from simple_module_core.access.tenancy import DEFAULT_TENANT_ID, TenancyMode
+from simple_module_core.cache._keys import (
+    InvalidationTracker,
+    RepoRuntime,
+    app_scope_prefixes,
+    build_memo_links,
+    drain_tracked_tasks,
+)
+from simple_module_core.cache._memo import invalidate_memo_prefixes
 from simple_module_core.cache._memory import MemoryCacheStore
 from simple_module_core.cache._types import CacheStore
 from simple_module_core.cache.repository import CacheRepository
 from simple_module_core.runtime.singleflight import SingleFlight
 
 logger = logging.getLogger(__name__)
+_MANAGERS: set[weakref.ref[CacheManager]] = set()
 
 
 class CacheManager:
-    """Owns named :class:`CacheStore` instances and tracks background SWR tasks."""
+    """Owns named :class:`CacheStore` instances and loop-partitioned background SWR tasks."""
 
     def __init__(
         self,
@@ -39,10 +49,13 @@ class CacheManager:
         self.prefix = prefix.strip(":")
         self.tenancy_mode = tenancy_mode
         self.default_tenant_id = default_tenant_id
-        self._single_flights: dict[str, SingleFlight] = {}
-        self._swr_inflight: dict[str, set[str]] = {}
+        self._coord_lock = threading.Lock()
+        self._loop_coord: dict[tuple[str, int, int], tuple[SingleFlight, set[str]]] = {}
         self._bg_tasks: set[asyncio.Task[Any]] = set()
+        self._trackers: dict[str, InvalidationTracker] = {}
         self._repos: dict[str, CacheRepository] = {}
+        self._memo_links = build_memo_links(self._stores)
+        _MANAGERS.add(weakref.ref(self, _MANAGERS.discard))
 
     @classmethod
     def in_memory(
@@ -65,38 +78,61 @@ class CacheManager:
     def store_names(self) -> tuple[str, ...]:
         return tuple(self._stores)
 
+    def _coordination_for(self, target: str) -> tuple[SingleFlight, set[str]]:
+        key = (target, os.getpid(), id(asyncio.get_running_loop()))
+        with self._coord_lock:
+            pair = self._loop_coord.get(key)
+            if pair is None:
+                pair = (SingleFlight(), set())
+                self._loop_coord[key] = pair
+            return pair
+
     def _track_task(self, task: asyncio.Task[Any]) -> None:
-        self._bg_tasks.add(task)
+        with self._coord_lock:
+            self._bg_tasks.add(task)
 
         def _done(done: asyncio.Task[Any]) -> None:
-            self._bg_tasks.discard(done)
-            if done.cancelled():
-                return
-            exc = done.exception()
-            if exc is not None:
-                logger.warning("Background cache task failed (%s)", type(exc).__name__)
+            with self._coord_lock:
+                self._bg_tasks.discard(done)
+            if not done.cancelled():
+                exc = done.exception()
+                if exc is not None:
+                    logger.warning("Background cache task failed (%s)", type(exc).__name__)
 
         task.add_done_callback(_done)
 
-    def store(self, name: str | None = None) -> CacheRepository:
+    def _reset_forked(self) -> None:
+        self._coord_lock = threading.Lock()
+        self._loop_coord.clear()
+        self._bg_tasks.clear()
+
+    def store(self, name: str | None = None, *, _process_bound: bool = False) -> CacheRepository:
         """Return a :class:`CacheRepository` bound to the named (or default) store."""
         target = self._default_store if name is None else name
         if target not in self._stores:
             raise KeyError(f"Unknown cache store {target!r}; known: {sorted(self._stores)}")
         repo = self._repos.get(target)
         if repo is None:
-            sf = self._single_flights.setdefault(target, SingleFlight())
-            inflight = self._swr_inflight.setdefault(target, set())
+            store = self._stores[target]
+            tracker = self._trackers.setdefault(target, InvalidationTracker())
+            runtime = RepoRuntime(
+                store=store,
+                tracker=tracker,
+                task_tracker=self._track_task,
+                memo_ns=("sm_cache", id(store)),
+                memo_targets=self._memo_links[id(store)],
+                coord_fn=lambda t=target: self._coordination_for(t),
+            )
             repo = CacheRepository(
-                self._stores[target],
+                store,
                 prefix=self.prefix,
                 tenancy_mode=self.tenancy_mode,
                 default_tenant_id=self.default_tenant_id,
-                single_flight=sf,
-                swr_inflight=inflight,
-                task_tracker=self._track_task,
+                runtime=runtime,
             )
             self._repos[target] = repo
+        if _process_bound:
+            return repo._as_process_bound(target)
         return repo
 
     def default(self) -> CacheRepository:
@@ -108,14 +144,31 @@ class CacheManager:
     def for_tenant(self, tenant_id: str, name: str | None = None) -> CacheRepository:
         return self.store(name).for_tenant(tenant_id)
 
+    async def flush_app(self, store: str | None = None) -> int:
+        """Flush all platform and tenant entries belonging to this manager's app prefix."""
+        repo = self.store(store)
+        deleted = 0
+        for prefix in app_scope_prefixes(self.prefix):
+            deleted += int(await repo.store.flush(prefix=prefix))
+            repo._runtime.tracker.bump_prefix(prefix)
+            invalidate_memo_prefixes(repo._runtime.memo_targets, prefix)
+        return deleted
+
+    async def flush_all(self, store: str | None = None) -> int:
+        """Administrative whole-store flush across every prefix and tenant."""
+        repo = self.store(store)
+        deleted = int(await repo.store.flush(prefix=None))
+        repo._runtime.tracker.bump_prefix(None)
+        invalidate_memo_prefixes(repo._runtime.memo_targets, None)
+        return deleted
+
+    async def prune(self, store: str | None = None) -> int:
+        """Prune expired entries from the target (or default) store."""
+        return int(await self.store(store).prune())
+
     async def drain_background(self, *, cancel: bool = False) -> None:
         """Wait for (or cancel and await) all tracked SWR background refresh tasks."""
-        while self._bg_tasks:
-            pending = tuple(self._bg_tasks)
-            if cancel:
-                for task in pending:
-                    task.cancel()
-            await asyncio.gather(*pending, return_exceptions=True)
+        await drain_tracked_tasks(self._coord_lock, self._bg_tasks, cancel=cancel)
 
     async def aclose(self) -> None:
         """Drain background SWR refreshes and close every unique configured store."""
@@ -143,6 +196,10 @@ _listeners: set[Callable[[CacheManager], None]] = set()
 def _reset_after_fork() -> None:
     global _lock
     _lock = threading.RLock()
+    for ref in tuple(_MANAGERS):
+        mgr = ref()
+        if mgr is not None:
+            mgr._reset_forked()
 
 
 if hasattr(os, "register_at_fork"):
@@ -183,7 +240,7 @@ def get_cache_manager() -> CacheManager:
 
 def get_cache(store: str | None = None) -> CacheRepository:
     """Return the default (or named) :class:`CacheRepository`."""
-    return _manager.store(store)
+    return _manager.store(store, _process_bound=True)
 
 
 __all__ = [

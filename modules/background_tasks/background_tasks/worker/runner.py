@@ -50,11 +50,12 @@ def build_runner_celery(fallback_env_file: Path | None = None) -> Celery:
 
     # Imported after ``.env`` is in the environment, so nothing below can
     # resolve a setting before it is.
-    from simple_module_core.access.tenancy import DEFAULT_TENANT_ID, TenancyMode
+    from simple_module_core.access.tenancy import DEFAULT_TENANT_ID
     from simple_module_hosting import merge_host_settings
     from simple_module_hosting.caching.builder import configure_process_cache
     from simple_module_hosting.config.installation import load_installation_id
     from simple_module_hosting.locking.leases import configure_process_leases
+    from simple_module_hosting.pipeline.tenancy import mode_for
 
     from background_tasks.core.db_settings import worker_database_options
     from background_tasks.core.invalidation_channel import installation_channel
@@ -85,7 +86,7 @@ def build_runner_celery(fallback_env_file: Path | None = None) -> Celery:
         failover_stores=getattr(host, "cache_failover_stores", ()),
         redis_url=host.redis_url,
         database_url=host.database_url,
-        tenancy_mode=TenancyMode.MULTI if host.multi_tenant else TenancyMode.SINGLE,
+        tenancy_mode=mode_for(host),
         default_tenant_id=default_tenant or DEFAULT_TENANT_ID,
     )
     # Hydrated from the DB like the web process, so an admin-edited setting

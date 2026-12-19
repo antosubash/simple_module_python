@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 
 import pytest
+from simple_module_core.cache._failover import FailoverCacheStore
 from simple_module_core.cache._memory import MemoryCacheStore
+from simple_module_core.cache._types import CacheDecodeError
 from simple_module_core.cache.manager import (
     CacheManager,
     _add_cache_listener,
@@ -133,3 +136,90 @@ async def test_cache_manager_listeners_and_aclose() -> None:
     finally:
         _remove_cache_listener(seen.append)
         configure_cache(None)
+
+
+async def test_memo_remember_coalesces_epoch_invalidations_and_failover_aliases() -> None:
+    store = MemoryCacheStore()
+    mgr = CacheManager({"default": store})
+    memo = mgr.default().memo()
+    gate = asyncio.Event()
+    calls = 0
+
+    async def load() -> int:
+        nonlocal calls
+        calls += 1
+        await gate.wait()
+        return calls
+
+    async def req(idx: int) -> int:
+        with request_memo_scope():
+            return await memo.remember("k", 60, load)
+
+    t1 = asyncio.create_task(req(1))
+    t2 = asyncio.create_task(req(2))
+    await asyncio.sleep(0)
+    gate.set()
+    assert sorted(await asyncio.gather(t1, t2)) == [1, 1]
+    assert calls == 1
+
+    # Invalidation during an in-flight factory prevents storing stale data.
+    fill_started = asyncio.Event()
+    release_fill = asyncio.Event()
+    source_val = "stale"
+
+    async def read_source() -> str:
+        fill_started.set()
+        await release_fill.wait()
+        return source_val
+
+    task = asyncio.create_task(mgr.default().remember("race", 60, read_source))
+    await fill_started.wait()
+    source_val = "fresh"
+    await mgr.default().forget("race")
+    release_fill.set()
+    assert await task == "fresh"
+    assert await mgr.default().get("race") == "fresh"
+
+    # Invalid as_type factory output raises without caching; failover aliases share
+    # memo + single close.
+    with pytest.raises(CacheDecodeError):
+        await mgr.default().remember("typed", 60, lambda: "bad", as_type=int)
+    assert await mgr.default().has("typed") is False
+
+    closes = 0
+
+    class _CountingStore(MemoryCacheStore):
+        async def aclose(self) -> None:
+            nonlocal closes
+            closes += 1
+
+    member = _CountingStore()
+    fo = FailoverCacheStore([member], owns_stores=False)
+    fo_mgr = CacheManager({"memory": member, "default": fo})
+    with request_memo_scope():
+        await fo_mgr.default().put("alias", 1, 60)
+        assert await fo_mgr.default().memo().get("alias") == 1
+        await fo_mgr.store("memory").put("alias", 2, 60)
+        assert await fo_mgr.default().memo().get("alias") == 2
+    await fo_mgr.aclose()
+    assert closes == 1
+
+
+def test_manager_cross_loop_singleflight_and_drain() -> None:
+    mgr = CacheManager.in_memory()
+    results: list[str] = []
+
+    def worker(val: str) -> None:
+        async def _run() -> None:
+            results.append(await mgr.default().remember(f"k:{val}", 60, lambda: val))
+            await mgr.drain_background()
+
+        asyncio.run(_run())
+
+    threads = [threading.Thread(target=worker, args=(str(i),)) for i in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=5.0)
+    assert sorted(results) == ["0", "1"]
+    asyncio.run(mgr.aclose())

@@ -9,11 +9,22 @@ from uuid import UUID
 
 import pytest
 from pydantic import BaseModel
-from simple_module_core.cache._codec import decode_value, encode_value, parse_counter
+from simple_module_core.cache._codec import (
+    check_counter_range,
+    decode_value,
+    encode_validated,
+    encode_value,
+    parse_counter,
+)
 from simple_module_core.cache._discard import DiscardCacheStore
 from simple_module_core.cache._failover import FailoverCacheStore
 from simple_module_core.cache._memory import MemoryCacheStore
-from simple_module_core.cache._types import CacheDecodeError, CacheUnavailableError, StoredEntry
+from simple_module_core.cache._types import (
+    MAX_SAFE_COUNTER,
+    CacheDecodeError,
+    CacheUnavailableError,
+    StoredEntry,
+)
 
 
 class _SampleModel(BaseModel):
@@ -52,6 +63,11 @@ def test_codec_roundtrips_json_types_and_rejects_mismatch() -> None:
     for bad in ("true", "1.5", '"7"', "null"):
         with pytest.raises(CacheDecodeError):
             parse_counter(bad)
+    assert encode_validated("42", as_type=int) == (42, "42")
+    with pytest.raises(CacheDecodeError):
+        encode_validated("not-an-int", as_type=int)
+    with pytest.raises(OverflowError):
+        check_counter_range(MAX_SAFE_COUNTER + 1)
 
 
 async def test_memory_store_ttl_swr_and_atomic_ops(clock) -> None:
@@ -134,3 +150,34 @@ async def test_failover_store_backs_off_warns_once_and_recovers(caplog) -> None:
     broken = FailoverCacheStore([_FlakyStore(fail=True)], backoff=5.0, clock=lambda: now)
     with pytest.raises(CacheUnavailableError):
         await broken.get_entry("k")
+
+
+async def test_failover_broadcasts_invalidations_and_replays_on_recovery() -> None:
+    now = 100.0
+    primary = _FlakyStore(fail=False)
+    secondary = MemoryCacheStore()
+    store = FailoverCacheStore([primary, secondary], backoff=5.0, clock=lambda: now)
+
+    # Seed stale value on primary, then fail primary and write/forget on secondary.
+    await primary.put_entry("k", '"stale"', ttl=60)
+    await secondary.put_entry("only-secondary", '"old"', ttl=60)
+    primary.fail = True
+    await store.put_entry("k", '"fresh"', ttl=60)
+    assert await store.forget("only-secondary") is True
+    assert await secondary.get_entry("only-secondary") is None
+
+    # Forget while primary is down must replay once primary recovers so "stale" cannot return.
+    assert await store.forget("k") is True
+    primary.fail = False
+    now += 6.0
+    assert await store.get_entry("k") is None
+
+    # Broadcast flush reaches secondary even when primary returns 0.
+    await secondary.put_entry("p:1", "1", ttl=60)
+    assert await store.flush(prefix="p:") == 1
+    assert await secondary.get_entry("p:1") is None
+
+    # Memory store enforces exact 53-bit signed range.
+    await secondary.put_entry("big", str(MAX_SAFE_COUNTER), ttl=60)
+    with pytest.raises(OverflowError):
+        await secondary.increment("big", 1)

@@ -13,6 +13,7 @@ can still reach the database.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import threading
@@ -117,11 +118,20 @@ async def _shutdown_modules(
             cleanup.push_async_callback(mod.on_shutdown, app)
 
 
+_CACHE_DRAIN_TIMEOUT_SECONDS = 5.0
+
+
 async def _close_resource(resource: object) -> None:
     drain = getattr(resource, "drain_background", None)
     if drain is not None:
         try:
-            await drain()
+            await asyncio.wait_for(drain(), timeout=_CACHE_DRAIN_TIMEOUT_SECONDS)
+        except TimeoutError:
+            logger.warning(
+                "Timed out draining %s after %.1fs; cancelling remaining tasks",
+                type(resource).__name__,
+                _CACHE_DRAIN_TIMEOUT_SECONDS,
+            )
         except Exception as exc:
             logger.warning("Could not drain %s (%s)", type(resource).__name__, type(exc).__name__)
     close = getattr(resource, "aclose", None)

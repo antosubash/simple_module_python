@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from simple_module_core.access.tenancy import DEFAULT_TENANT_ID, TenancyMode, is_valid_tenant_id
 from simple_module_core.cache._codec import decode_value, encode_value
+from simple_module_core.cache._keys import (
+    RepoRuntime,
+    build_full_key,
+    lease_name_for_cache,
+    resolve_scope_prefix,
+)
 from simple_module_core.cache._memo import (
     bind_cache_invalidation,
     get_value_with_memo,
-    invalidate_memo_key,
-    invalidate_memo_prefix,
+    invalidate_memo_keys,
+    invalidate_memo_prefixes,
     many_values,
     put_many_values,
     read_entry_with_memo,
-    resolve_scope_prefix,
 )
 from simple_module_core.cache._remember import remember_value
 from simple_module_core.cache._swr import flexible_get
@@ -31,7 +35,6 @@ from simple_module_core.cache._types import (
 from simple_module_core.eventing.invalidation import Invalidation, InvalidationBus
 from simple_module_core.runtime.datetimes import utcnow
 from simple_module_core.runtime.leases import Lease, lease
-from simple_module_core.runtime.singleflight import SingleFlight
 
 
 class CacheRepository:
@@ -47,10 +50,8 @@ class CacheRepository:
         scope: Scope = "tenant",
         tenant_id: str | None = None,
         memoized: bool = False,
-        single_flight: SingleFlight | None = None,
-        swr_inflight: set[str] | None = None,
-        task_tracker: Callable[[asyncio.Task[Any]], None] | None = None,
-        memo_ns: object | None = None,
+        runtime: RepoRuntime | None = None,
+        process_store_name: str | None = None,
     ) -> None:
         if tenant_id is not None and not is_valid_tenant_id(tenant_id):
             raise ValueError(f"Invalid tenant_id for cache scope: {tenant_id!r}")
@@ -61,11 +62,8 @@ class CacheRepository:
         self._scope: Scope = scope
         self._tenant_id = tenant_id
         self._memoized = memoized
-        self._single_flight = single_flight if single_flight is not None else SingleFlight()
-        self._swr_inflight = swr_inflight if swr_inflight is not None else set()
-        self._task_tracker = task_tracker
-        self._memo_ns = memo_ns if memo_ns is not None else ("sm_cache", id(store))
-        self._local_tasks: set[asyncio.Task[Any]] = set()
+        self._runtime = runtime if runtime is not None else RepoRuntime(store=store)
+        self._process_store_name = process_store_name
 
     @property
     def store(self) -> CacheStore:
@@ -78,6 +76,7 @@ class CacheRepository:
         tenant_id: str | None = None,
         clear_tenant: bool = False,
         memoized: bool | None = None,
+        process_store_name: str | None = None,
     ) -> CacheRepository:
         resolved = None if clear_tenant else (self._tenant_id if tenant_id is None else tenant_id)
         return CacheRepository(
@@ -88,18 +87,14 @@ class CacheRepository:
             scope=self._scope if scope is None else scope,
             tenant_id=resolved,
             memoized=self._memoized if memoized is None else memoized,
-            single_flight=self._single_flight,
-            swr_inflight=self._swr_inflight,
-            task_tracker=self._task_tracker or self._track_local_task,
-            memo_ns=self._memo_ns,
+            runtime=self._runtime,
+            process_store_name=(
+                self._process_store_name if process_store_name is None else process_store_name
+            ),
         )
 
-    def _track_local_task(self, task: asyncio.Task[Any]) -> None:
-        self._local_tasks.add(task)
-        task.add_done_callback(self._local_tasks.discard)
-
-    def _spawn_task(self, task: asyncio.Task[Any]) -> None:
-        (self._task_tracker or self._track_local_task)(task)
+    def _as_process_bound(self, store_name: str) -> CacheRepository:
+        return self._clone(process_store_name=store_name)
 
     def platform(self) -> CacheRepository:
         """Return a repository scoped to install-wide (non-tenant) keys."""
@@ -107,8 +102,6 @@ class CacheRepository:
 
     def for_tenant(self, tenant_id: str) -> CacheRepository:
         """Return a repository pinned to a validated *tenant_id*."""
-        if not is_valid_tenant_id(tenant_id):
-            raise ValueError(f"Invalid tenant_id for cache scope: {tenant_id!r}")
         return self._clone(scope="tenant", tenant_id=tenant_id)
 
     def memo(self) -> CacheRepository:
@@ -125,22 +118,22 @@ class CacheRepository:
         )
 
     def _full_key(self, key: str) -> str:
-        if not isinstance(key, str) or not key:
-            raise ValueError("Cache key must be a non-empty string")
-        return f"{self._scope_prefix()}{key}"
+        return build_full_key(self._scope_prefix(), key)
 
-    def _invalidate_memo(self, full_key: str) -> None:
-        invalidate_memo_key(self._memo_ns, full_key)
+    def _invalidate_local(self, full_key: str, *, bump: bool = True) -> None:
+        if bump:
+            self._runtime.tracker.bump_key(full_key)
+        invalidate_memo_keys(self._runtime.memo_targets, full_key)
 
     async def _read_entry(self, full_key: str) -> StoredEntry | None:
         return await read_entry_with_memo(
-            self._store, self._memo_ns, full_key, memoized=self._memoized
+            self._store, self._runtime.memo_ns, full_key, memoized=self._memoized
         )
 
     async def get(self, key: str, default: Any = None, *, as_type: Any = None) -> Any:
         return await get_value_with_memo(
             self._store,
-            self._memo_ns,
+            self._runtime.memo_ns,
             self._full_key(key),
             default,
             as_type=as_type,
@@ -149,13 +142,13 @@ class CacheRepository:
 
     async def has(self, key: str) -> bool:
         entry = await self._read_entry(self._full_key(key))
-        return entry is not None and entry.is_fresh(utcnow())
+        return entry is not None and entry.is_fresh(entry.effective_now(utcnow()))
 
     async def pull(self, key: str, default: Any = None, *, as_type: Any = None) -> Any:
         full_key = self._full_key(key)
         entry = await self._store.pull_entry(full_key)
-        self._invalidate_memo(full_key)
-        if entry is None or not entry.is_fresh(utcnow()):
+        self._invalidate_local(full_key)
+        if entry is None or not entry.is_fresh(entry.effective_now(utcnow())):
             return default
         return decode_value(entry.raw, as_type=as_type)
 
@@ -165,46 +158,50 @@ class CacheRepository:
     async def put(self, key: str, value: Any, ttl: Duration) -> None:
         full_key = self._full_key(key)
         await self._store.put_entry(full_key, encode_value(value), coerce_seconds(ttl))
-        self._invalidate_memo(full_key)
+        self._invalidate_local(full_key)
 
     async def add(self, key: str, value: Any, ttl: Duration) -> bool:
         full_key = self._full_key(key)
         stored = await self._store.add_entry(full_key, encode_value(value), coerce_seconds(ttl))
         if stored:
-            self._invalidate_memo(full_key)
+            self._invalidate_local(full_key)
         return stored
 
     async def put_many(self, items: Mapping[str, Any], ttl: Duration) -> None:
-        await put_many_values(self._store, self._memo_ns, self._scope_prefix(), items, ttl)
+        for full_key in await put_many_values(
+            self._store, self._runtime.memo_targets, self._scope_prefix(), items, ttl
+        ):
+            self._runtime.tracker.bump_key(full_key)
 
     async def touch(self, key: str, ttl: Duration) -> bool:
         full_key = self._full_key(key)
         updated = await self._store.touch(full_key, coerce_seconds(ttl))
-        self._invalidate_memo(full_key)
+        self._invalidate_local(full_key)
         return updated
 
     async def increment(self, key: str, amount: int = 1) -> int | None:
         full_key = self._full_key(key)
         value = await self._store.increment(full_key, amount)
-        self._invalidate_memo(full_key)
+        self._invalidate_local(full_key)
         return value
 
     async def increment_or_add(self, key: str, amount: int = 1, *, ttl: Duration) -> int:
         full_key = self._full_key(key)
         value = await self._store.increment_or_add(full_key, amount, ttl=coerce_seconds(ttl))
-        self._invalidate_memo(full_key)
+        self._invalidate_local(full_key)
         return value
 
     async def forget(self, key: str) -> bool:
         full_key = self._full_key(key)
         removed = await self._store.forget(full_key)
-        self._invalidate_memo(full_key)
+        self._invalidate_local(full_key)
         return removed
 
-    async def flush(self, *, all_prefixes: bool = False) -> int:
-        prefix = None if all_prefixes else self._scope_prefix()
+    async def flush(self) -> int:
+        prefix = self._scope_prefix()
         deleted = await self._store.flush(prefix=prefix)
-        invalidate_memo_prefix(self._memo_ns, prefix)
+        self._runtime.tracker.bump_prefix(prefix)
+        invalidate_memo_prefixes(self._runtime.memo_targets, prefix)
         return deleted
 
     async def prune(self) -> int:
@@ -221,8 +218,11 @@ class CacheRepository:
         lock: bool = False,
         lock_ttl: Duration = DEFAULT_LOCK_TTL,
     ) -> Any:
+        sf, _ = self._runtime.coordination()
         return await remember_value(
             store=self._store,
+            memo_ns=self._runtime.memo_ns,
+            memoized=self._memoized,
             full_key=self._full_key(key),
             ttl=ttl,
             factory=factory,
@@ -230,9 +230,10 @@ class CacheRepository:
             coalesce=coalesce,
             lock=lock,
             lock_ttl=lock_ttl,
-            single_flight=self._single_flight,
+            single_flight=sf,
+            tracker=self._runtime.tracker,
             read_entry=self._read_entry,
-            invalidate_memo=self._invalidate_memo,
+            invalidate_memo=lambda fk: self._invalidate_local(fk, bump=False),
         )
 
     async def flexible(
@@ -245,6 +246,7 @@ class CacheRepository:
         as_type: Any = None,
         lock_ttl: Duration = DEFAULT_LOCK_TTL,
     ) -> Any:
+        sf, inflight = self._runtime.coordination()
         return await flexible_get(
             store=self._store,
             full_key=self._full_key(key),
@@ -253,10 +255,11 @@ class CacheRepository:
             factory=factory,
             as_type=as_type,
             lock_ttl=lock_ttl,
-            single_flight=self._single_flight,
-            invalidate_memo=self._invalidate_memo,
-            inflight=self._swr_inflight,
-            spawn_task=self._spawn_task,
+            single_flight=sf,
+            tracker=self._runtime.tracker,
+            invalidate_memo=lambda fk: self._invalidate_local(fk, bump=False),
+            inflight=inflight,
+            spawn_task=self._runtime.spawn_task,
         )
 
     def lock(
@@ -269,7 +272,7 @@ class CacheRepository:
         wait: float | None = None,
     ) -> Lease:
         return lease(
-            f"cache:lock:{self._full_key(name)}",
+            lease_name_for_cache("lock", self._full_key(name)),
             coerce_seconds(ttl),
             owner=owner,
             blocking=blocking,
@@ -281,8 +284,10 @@ class CacheRepository:
         invalidation_bus: InvalidationBus,
         channel: str,
         key_fn: Callable[[Invalidation], str | None] | None = None,
+        *,
+        tenant_fn: Callable[[Invalidation], str | None] | None = None,
     ) -> Callable[[Invalidation], Awaitable[None]]:
-        return bind_cache_invalidation(self, invalidation_bus, channel, key_fn)
+        return bind_cache_invalidation(self, invalidation_bus, channel, key_fn, tenant_fn=tenant_fn)
 
 
 __all__ = ["CacheRepository"]

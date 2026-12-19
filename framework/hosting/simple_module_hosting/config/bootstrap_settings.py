@@ -23,6 +23,7 @@ from typing import Annotated, Any
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from simple_module_core.cache._types import VALID_CACHE_STORES
 from simple_module_core.settings.dotenv import absolutize_sqlite_url, find_env_file
 from simple_module_core.settings.environments import NON_PROD_ENVIRONMENTS
 
@@ -120,9 +121,10 @@ class BootstrapSettings(BaseSettings):
         if value is None:
             return "auto"
         normalized = str(value).strip().lower()
-        allowed = {"auto", "memory", "database", "redis", "failover", "discard"}
-        if normalized not in allowed:
-            raise ValueError(f"SM_CACHE_STORE must be one of {sorted(allowed)}, got {value!r}")
+        if normalized not in VALID_CACHE_STORES:
+            raise ValueError(
+                f"SM_CACHE_STORE must be one of {sorted(VALID_CACHE_STORES)}, got {value!r}"
+            )
         return normalized
 
     @field_validator("cache_failover_stores", mode="before")
@@ -135,14 +137,27 @@ class BootstrapSettings(BaseSettings):
             if not stripped:
                 return ()
             if stripped.startswith("["):
-                items: Any = json.loads(stripped)
+                items = json.loads(stripped)
             else:
-                return tuple(part.strip().lower() for part in stripped.split(",") if part.strip())
+                items = [part.strip() for part in stripped.split(",") if part.strip()]
+        elif isinstance(value, (list, tuple)):
+            items = list(value)
         else:
-            items = value
-        return tuple(
-            item.strip().lower() for item in items if isinstance(item, str) and item.strip()
-        )
+            raise ValueError("cache_failover_stores must be a list of store names")
+        if not isinstance(items, list):
+            raise ValueError("cache_failover_stores JSON value must be a list of strings")
+        allowed = VALID_CACHE_STORES - {"auto", "failover"}
+        out: list[str] = []
+        for item in items:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError("cache_failover_stores entries must be non-empty strings")
+            normalized = item.strip().lower()
+            if normalized not in allowed:
+                raise ValueError(
+                    f"Invalid cache failover store {item!r}; expected one of {sorted(allowed)}"
+                )
+            out.append(normalized)
+        return tuple(out)
 
     @property
     def is_development(self) -> bool:

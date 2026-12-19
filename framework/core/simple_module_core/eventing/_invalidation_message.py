@@ -43,18 +43,21 @@ class Invalidation:
     origin: str = ""
     #: Optional for compatibility with pre-bridge publishers on wire version 1.
     message_id: str | None = None
+    #: Optional tenant scope for tenant-bound cache invalidations (wire v1 additive).
+    tenant_id: str | None = None
 
     def to_wire(self) -> str:
         """JSON, because a transport is free to be anything that moves text."""
-        return json.dumps(
-            {
-                "v": WIRE_VERSION,
-                "channel": self.channel,
-                "key": self.key,
-                "origin": self.origin,
-                "id": self.message_id,
-            }
-        )
+        payload: dict[str, object] = {
+            "v": WIRE_VERSION,
+            "channel": self.channel,
+            "key": self.key,
+            "origin": self.origin,
+            "id": self.message_id,
+        }
+        if self.tenant_id is not None:
+            payload["tenant_id"] = self.tenant_id
+        return json.dumps(payload)
 
     @classmethod
     def from_wire(cls, message: str | bytes) -> Invalidation | None:
@@ -75,14 +78,16 @@ class Invalidation:
             channel = data["channel"]
             key = data.get("key")
             message_id = data.get("id")
+            tenant_id = data.get("tenant_id")
             if (
                 not isinstance(channel, str)
                 or not isinstance(key, str | None)
                 or not isinstance(message_id, str | None)
+                or not isinstance(tenant_id, str | None)
             ):
                 logger.debug("Ignoring invalidation message with bad field types: %r", message)
                 return None
-            return cls(channel, key, str(data.get("origin") or ""), message_id)
+            return cls(channel, key, str(data.get("origin") or ""), message_id, tenant_id)
         except Exception:
             global _decode_failure_warned
             if not _decode_failure_warned:

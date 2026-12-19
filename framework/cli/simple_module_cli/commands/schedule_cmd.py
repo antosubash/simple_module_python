@@ -8,12 +8,11 @@ standalone ``simple_module_cli`` package stays free of framework dependencies
 from __future__ import annotations
 
 import asyncio
-import os
-from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 
+from simple_module_cli.commands._app_loader import load_host_app
 from simple_module_cli.commands._json_output import (
     emit_json,
     redirect_stdout_to_stderr,
@@ -31,47 +30,8 @@ _AppOption = Annotated[
 ]
 
 
-def _project_root(*, set_env: bool = True) -> Path:
-    root = Path(os.environ.get("SM_PROJECT_ROOT") or Path.cwd())
-    if set_env:
-        os.environ.setdefault("SM_PROJECT_ROOT", str(root))
-    return root
-
-
-def _build_app(project_root: Path, *, offline: bool) -> Any:
-    try:
-        from simple_module_core.settings.dotenv import load_dotenv_into_environ
-        from simple_module_hosting import create_app, merge_host_settings
-        from simple_module_hosting.boot.host import _offline_settings
-    except ImportError as exc:
-        raise RuntimeError(
-            "simple_module_hosting is not installed — run this from a host "
-            "project (`uv run smpy schedule ...`)."
-        ) from exc
-
-    def warn(reason: str) -> None:
-        typer.echo(f"warning: {reason}", err=True)
-
-    load_dotenv_into_environ(project_root / ".env")
-    if offline:
-        settings = _offline_settings()
-        settings.in_process_scheduler = False
-        return create_app(settings)
-    settings = merge_host_settings(strict=True, warn_unavailable=warn)
-    settings.in_process_scheduler = False
-    return create_app(settings)
-
-
 def _load_app(app_spec: str | None, *, offline: bool) -> Any:
-    project_root = _project_root(set_env=not app_spec)
-    if app_spec is None:
-        return _build_app(project_root, offline=offline)
-    from simple_module_cli.commands.openapi_cmd import load_app_from_spec
-
-    app = load_app_from_spec(app_spec, project_root, offline=offline)
-    if hasattr(getattr(app, "state", None), "sm"):
-        app.state.sm.settings.in_process_scheduler = False
-    return app
+    return load_host_app(app_spec, offline=offline, command_name="schedule")
 
 
 def _serialize_job(job: Any) -> dict[str, Any]:

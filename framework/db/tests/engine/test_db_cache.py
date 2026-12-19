@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from simple_module_core.cache._types import CacheDecodeError, CacheUnavailableError
+from simple_module_core.cache._types import (
+    MAX_SAFE_COUNTER,
+    CacheDecodeError,
+    CacheUnavailableError,
+)
+from simple_module_core.cache.repository import CacheRepository
 from simple_module_db.engine.cache import CacheRow, DbCacheStore
 from simple_module_db.engine.session import init_db
 from sqlalchemy import text
@@ -92,6 +99,9 @@ async def test_db_cache_propagates_missing_table_and_maps_unavailable(tmp_path) 
     class _DownEngine:
         dialect = SimpleNamespace(name="sqlite")
 
+        def connect(self):
+            raise ConnectionError("network down")
+
         def begin(self):
             raise ConnectionError("network down")
 
@@ -118,4 +128,73 @@ async def test_db_cache_postgres_roundtrip(engine, clock) -> None:
     assert await store.touch("pg:k", 20) is True
     assert await store.increment_or_add("pg:c", 1, ttl=20) == 1
     assert await store.increment("pg:c", 2) == 3
-    assert await store.flush(prefix="pg:") == 2
+
+    async def _bump() -> int:
+        return await store.increment_or_add("pg:concurrent", 1, ttl=20)
+
+    vals = await asyncio.gather(*(_bump() for _ in range(5)))
+    assert sorted(vals) == [1, 2, 3, 4, 5]
+    assert await store.flush(prefix="pg:") == 3
+
+
+async def test_db_cache_sqlite_case_flush_static_pool_autocommit_and_skewed_clock(tmp_path) -> None:
+    # 1. Case-sensitive prefix flush + non-blocking AUTOCOMMIT reads under BEGIN IMMEDIATE.
+    engine = await _make_sqlite_engine(tmp_path, "iso.db", begin_immediate=True)
+    store = DbCacheStore(engine, prune_interval=None)
+    try:
+        await store.put_entry("t:acme:k", '"low"', ttl=30)
+        await store.put_entry("t:Acme:k", '"cap"', ttl=30)
+        assert await store.flush(prefix="t:acme:") == 1
+        assert await store.get_entry("t:Acme:k") is not None
+
+        async with engine.begin() as conn:
+            await conn.execute(text("SELECT 1"))
+            # Read uses AUTOCOMMIT and must not block on the outer BEGIN IMMEDIATE write lock.
+            assert (await asyncio.wait_for(store.get_entry("t:Acme:k"), timeout=1.0)) is not None
+
+        with pytest.raises(OverflowError):
+            await store.increment_or_add("overflow", MAX_SAFE_COUNTER + 1, ttl=10)
+    finally:
+        await engine.dispose()
+
+    # 2. StaticPool (:memory:) cache ops never commit or roll back an outer caller transaction.
+    mem_db = init_db("sqlite+aiosqlite:///:memory:")
+    async with mem_db.engine.begin() as conn:
+        await conn.run_sync(lambda sync: CacheRow.__table__.create(sync))
+    mem_store = DbCacheStore(mem_db.engine, prune_interval=None)
+    try:
+        with pytest.raises(RuntimeError, match="abort"):
+            async with mem_db.engine.begin() as caller:
+                await caller.execute(
+                    text(
+                        "INSERT INTO sm_cache (key, value, expires_at) "
+                        "VALUES ('caller:row', '\"x\"', '2099-01-01 00:00:00+00:00')"
+                    )
+                )
+                assert await mem_store.get_entry("missing") is None
+                await mem_store.put_entry("cache:row", '"y"', ttl=30)
+                still_there = (
+                    await caller.execute(text("SELECT key FROM sm_cache WHERE key = 'caller:row'"))
+                ).first()
+                assert still_there is not None
+                raise RuntimeError("abort")
+        async with mem_db.engine.connect() as verify:
+            gone = (
+                await verify.execute(text("SELECT key FROM sm_cache WHERE key = 'caller:row'"))
+            ).first()
+            assert gone is None
+        assert await mem_store.get_entry("cache:row") is not None
+    finally:
+        await mem_store.aclose()
+        await mem_db.engine.dispose()
+
+    # 3. Skewed backend clock: observed_at keeps entries fresh even when DB clock lags host.
+    skewed_engine = await _make_sqlite_engine(tmp_path, "skew.db")
+    skewed_clock = lambda: datetime.now(UTC) - timedelta(hours=2)  # noqa: E731
+    skewed_store = DbCacheStore(skewed_engine, clock=skewed_clock, prune_interval=None)
+    try:
+        repo = CacheRepository(skewed_store)
+        await repo.put("skew", "ok", ttl=30)
+        assert await repo.get("skew") == "ok"
+    finally:
+        await skewed_engine.dispose()

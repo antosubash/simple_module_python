@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import timedelta
 
-from simple_module_core.cache._codec import parse_counter
+from simple_module_core.cache._codec import check_counter_range, parse_counter
 from simple_module_core.cache._types import StoredEntry
 from simple_module_core.runtime.datetimes import utcnow
 
@@ -105,6 +105,7 @@ class MemoryCacheStore:
             return True
 
     async def increment(self, key: str, amount: int = 1) -> int | None:
+        check_counter_range(amount)
         now = utcnow()
         with self._lock:
             entry = self._entries.get(key)
@@ -112,11 +113,12 @@ class MemoryCacheStore:
                 if entry is not None and not entry.is_alive(now):
                     del self._entries[key]
                 return None
-            updated = parse_counter(entry.raw) + amount
+            updated = check_counter_range(parse_counter(entry.raw) + amount)
             self._entries[key] = replace(entry, raw=json.dumps(updated))
             return updated
 
     async def increment_or_add(self, key: str, amount: int = 1, *, ttl: float) -> int:
+        check_counter_range(amount)
         now = utcnow()
         with self._lock:
             entry = self._entries.get(key)
@@ -124,7 +126,7 @@ class MemoryCacheStore:
                 expires_at = now + timedelta(seconds=ttl)
                 self._entries[key] = StoredEntry(raw=json.dumps(amount), expires_at=expires_at)
                 return amount
-            updated = parse_counter(entry.raw) + amount
+            updated = check_counter_range(parse_counter(entry.raw) + amount)
             self._entries[key] = replace(entry, raw=json.dumps(updated))
             return updated
 

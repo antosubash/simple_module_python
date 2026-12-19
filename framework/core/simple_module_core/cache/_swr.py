@@ -1,4 +1,4 @@
-"""Stale-while-revalidate (``flexible``) helper with tracked background refreshes."""
+"""Stale-while-revalidate (``flexible``) helper with epoch-checked background refreshes."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from simple_module_core.cache._codec import decode_value, encode_value
+from simple_module_core.cache._codec import decode_value, encode_validated
+from simple_module_core.cache._keys import InvalidationTracker, lease_name_for_cache
 from simple_module_core.cache._types import (
     DEFAULT_LOCK_TTL,
     CacheDecodeError,
@@ -21,7 +22,7 @@ from simple_module_core.runtime.context import execution_context
 from simple_module_core.runtime.datetimes import utcnow
 from simple_module_core.runtime.leases import lease
 from simple_module_core.runtime.memo import suspend_request_memo_scope
-from simple_module_core.runtime.singleflight import SingleFlight
+from simple_module_core.runtime.singleflight import MAX_FILL_ATTEMPTS, SingleFlight
 
 logger = logging.getLogger(__name__)
 
@@ -35,19 +36,23 @@ async def _run_background_refresh(
     lock_s: float,
     factory: Callable[[], Awaitable[Any] | Any],
     as_type: Any,
-    invalidate_memo: Callable[[str], None],
+    tracker: InvalidationTracker,
     inflight: set[str],
 ) -> None:
     try:
         with execution_context(inherit=False), suspend_request_memo_scope():
-            guard = lease(f"cache:swr:{full_key}", ttl=lock_s, blocking=False)
+            guard = lease(lease_name_for_cache("swr", full_key), ttl=lock_s, blocking=False)
             if not await guard.acquire():
                 return
             try:
-                value = await invoke_factory(factory)
-                raw = encode_value(value, as_type=as_type)
-                await store.put_entry(full_key, raw, fresh_s, stale_ttl=grace_s)
-                invalidate_memo(full_key)
+                started_epoch = tracker.begin(full_key)
+                try:
+                    value = await invoke_factory(factory)
+                    _, raw = encode_validated(value, as_type=as_type)
+                    if tracker.is_valid(full_key, started_epoch):
+                        await store.put_entry(full_key, raw, fresh_s, stale_ttl=grace_s)
+                finally:
+                    tracker.end(full_key)
             finally:
                 await guard.release()
     except asyncio.CancelledError:
@@ -67,7 +72,7 @@ def _schedule_refresh(
     lock_s: float,
     factory: Callable[[], Awaitable[Any] | Any],
     as_type: Any,
-    invalidate_memo: Callable[[str], None],
+    tracker: InvalidationTracker,
     inflight: set[str],
     spawn_task: Callable[[asyncio.Task[Any]], None],
 ) -> None:
@@ -83,7 +88,7 @@ def _schedule_refresh(
         lock_s=lock_s,
         factory=factory,
         as_type=as_type,
-        invalidate_memo=invalidate_memo,
+        tracker=tracker,
         inflight=inflight,
     )
     try:
@@ -106,6 +111,7 @@ async def flexible_get(
     as_type: Any = None,
     lock_ttl: Duration = DEFAULT_LOCK_TTL,
     single_flight: SingleFlight,
+    tracker: InvalidationTracker,
     invalidate_memo: Callable[[str], None],
     inflight: set[str],
     spawn_task: Callable[[asyncio.Task[Any]], None],
@@ -118,13 +124,14 @@ async def flexible_get(
     lock_s = coerce_seconds(lock_ttl, name="lock_ttl")
 
     async def _try_get() -> tuple[bool, Any]:
-        entry = await store.get_entry(full_key)
-        if entry is None:
-            return False, None
-        now = utcnow()
         try:
+            entry = await store.get_entry(full_key)
+            if entry is None:
+                return False, None
+            now = entry.effective_now(utcnow())
             decoded = decode_value(entry.raw, as_type=as_type)
         except CacheDecodeError:
+            invalidate_memo(full_key)
             return False, None
         if entry.is_fresh(now):
             return True, decoded
@@ -137,7 +144,7 @@ async def flexible_get(
                 lock_s=lock_s,
                 factory=factory,
                 as_type=as_type,
-                invalidate_memo=invalidate_memo,
+                tracker=tracker,
                 inflight=inflight,
                 spawn_task=spawn_task,
             )
@@ -149,14 +156,23 @@ async def flexible_get(
         return cached
 
     async with single_flight.hold(full_key):
-        hit, cached = await _try_get()
-        if hit:
-            return cached
-        value = await invoke_factory(factory)
-        raw = encode_value(value, as_type=as_type)
-        await store.put_entry(full_key, raw, fresh_s, stale_ttl=grace_s)
-        invalidate_memo(full_key)
-        return value
+        for attempt in range(MAX_FILL_ATTEMPTS):
+            hit, cached = await _try_get()
+            if hit:
+                return cached
+            started_epoch = tracker.begin(full_key)
+            try:
+                value = await invoke_factory(factory)
+                validated, raw = encode_validated(value, as_type=as_type)
+                if tracker.is_valid(full_key, started_epoch):
+                    await store.put_entry(full_key, raw, fresh_s, stale_ttl=grace_s)
+                    invalidate_memo(full_key)
+                    return validated
+                if attempt + 1 >= MAX_FILL_ATTEMPTS:
+                    return validated
+            finally:
+                tracker.end(full_key)
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 __all__ = ["flexible_get"]

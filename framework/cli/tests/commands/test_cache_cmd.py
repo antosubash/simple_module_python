@@ -49,7 +49,7 @@ def test_cache_clear_and_prune_commands(monkeypatch, clock) -> None:
 
     # --prefix targets a specific prefix; --all clears everything.
     asyncio.run(manager.default().put("b", 2, 60))
-    res_pref = runner.invoke(cli_app, ["cache", "clear", "--prefix", "myapp:t:default:"])
+    res_pref = runner.invoke(cli_app, ["cache", "clear", "--prefix", "a:myapp:t:default:"])
     assert res_pref.exit_code == 0
     assert "Cleared 1 cache entry." in res_pref.stdout
 
@@ -57,10 +57,24 @@ def test_cache_clear_and_prune_commands(monkeypatch, clock) -> None:
     assert res_all.exit_code == 0
     assert json.loads(res_all.stdout)["deleted"] == 1
 
-    # Conflicting flags fail cleanly.
+    # Unprefixed app clear only removes p:/t: keys, leaving prefixed apps untouched.
+    unpref = CacheManager.in_memory(prefix="")
+    asyncio.run(unpref.default().put("u", 1, 60))
+    asyncio.run(unpref.platform().put("g", 2, 60))
+    asyncio.run(unpref.store().store.put_entry("a:neighbor:t:1:x", "3", 60))
+    monkeypatch.setattr(cache_cmd, "_load_app", lambda spec: _stub_app(unpref))
+    res_unpref = runner.invoke(cli_app, ["cache", "clear", "--json"])
+    assert res_unpref.exit_code == 0 and json.loads(res_unpref.stdout)["deleted"] == 2
+    assert asyncio.run(unpref.store().store.get_entry("a:neighbor:t:1:x")) is not None
+
+    # Conflicting or empty prefix flags fail cleanly.
+    monkeypatch.setattr(cache_cmd, "_load_app", lambda spec: stub)
     bad = runner.invoke(cli_app, ["cache", "clear", "--all", "--prefix", "x", "--json"])
     assert bad.exit_code == 1
     assert json.loads(bad.stdout)["ok"] is False
+    bad_empty = runner.invoke(cli_app, ["cache", "clear", "--prefix", "", "--json"])
+    assert bad_empty.exit_code == 1
+    assert json.loads(bad_empty.stdout)["ok"] is False
 
     # Prune deletes expired rows.
     asyncio.run(manager.default().put("old", 1, 5))

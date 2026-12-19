@@ -74,30 +74,29 @@ to fail closed with `MissingTenantError` without importing `simple_module_db`.
 - `_swr.py`: `flexible(key, fresh, grace, factory)` validates `0 < fresh < grace`:
   - Fresh (`expires_at > now`): returns cached value.
   - Stale (`expires_at <= now < stale_until`): returns stale value immediately and
-    schedules at most one background refresh (deduplicated in-process and guarded
-    cross-process by non-blocking `lease(f"cache:swr:{full_key}", ttl=lock_ttl, blocking=False)`).
+    schedules at most one background refresh (deduplicated in-process per `(pid, loop)` and guarded
+    cross-process by non-blocking `lease(lease_name_for_cache("swr", full_key), ttl=lock_ttl, blocking=False)`).
     The refresh runs in `contextvars.copy_context()` with `execution_context(inherit=False)`
     (detaching request `sm_context` bags while keeping copied tenant/clock bindings)
-    and `suspend_request_memo_scope()`. Tasks are tracked by `CacheManager` and logged
-    on failure via a done-callback.
+    and `suspend_request_memo_scope()`, checks an in-flight invalidation epoch before writing,
+    and logs failures inside `_run_background_refresh()`.
   - Expired or missing (or `CacheDecodeError`): recomputes inline like `remember()`.
-- `repository.py`: `CacheRepository` with key prefixing:
-  - Tenant scope (default): `<app_prefix>:t:<tid>:<key>` (leading colon omitted
-    when `app_prefix == ""`). Under `TenancyMode.MULTI`, requires a valid
+- `repository.py`: `CacheRepository` with `%`-escaped key prefixing (`%` -> `%25`, `:` -> `%3A`) and `512`-char limit:
+  - Tenant scope (default): `[a:<enc_prefix>:]t:<enc_tid>:<key>`. Under `TenancyMode.MULTI`, requires a valid
     `sm_context.tenant_id` and not `sm_context.all_tenants`, else raises
     `MissingTenantError`. Under `TenancyMode.SINGLE`, falls back to
     `default_tenant_id` (default `"default"`).
-  - `.platform()`: `<app_prefix>:p:<key>`.
+  - `.platform()`: `[a:<enc_prefix>:]p:<key>`.
   - `.for_tenant(tenant_id)`: validates `tenant_id` via `is_valid_tenant_id`
     (rejecting empty, invalid characters, and `"platform"`).
   - `.memo()`: returns a request-memoized view backed by `get_memo_namespace(...)`
-    keyed per store object. Writes, `forget`, `pull`, `increment`, `increment_or_add`,
+    keyed per store object (linked across failover aliases). Writes, `forget`, `pull`, `increment`, `increment_or_add`,
     `touch`, and `flush` on any repository handle sharing that store invalidate
     matching memo entries immediately.
   - `.lock(name, ttl, ...)`: delegates to `simple_module_core.runtime.leases.lease(...)`
-    with scoped name `cache:lock:<full_key>`. Never fails over across cache stores.
-  - `.bind_invalidation(bus, channel, key_fn=...)`: subscribes to `InvalidationBus`
-    messages and forgets matching local entries.
+    with bounded name `cache:lock:<full_key>` (or SHA-256 `cache:lock:h:<digest>` when > 255 chars). Never fails over across cache stores.
+  - `.bind_invalidation(bus, channel, key_fn=..., *, tenant_fn=...)`: subscribes to `InvalidationBus`
+    messages (resolving the active process `CacheManager` at delivery time for `get_cache()`), applies `tenant_id`/`tenant_fn` for unpinned `MULTI` repos, and forgets matching local entries.
 - `manager.py`: `CacheManager` owning named stores, the default store, background
   SWR task tracking (`drain_background()`), and `aclose()`. Exposes process-global
   `get_cache()`, `get_cache_manager()`, `configure_cache()`, `reset_cache_manager()`,
@@ -111,9 +110,7 @@ to fail closed with `MissingTenantError` without importing `simple_module_db`.
   SQL helpers in `_cache_sql.py`) stores entries in `sm_cache` (`key` PK
   `VARCHAR(512)`, `value` `TEXT`, `expires_at` indexed `AwareDateTime`,
   `stale_until` nullable indexed `AwareDateTime`).
-- Uses independent `engine.begin()` transactions (surviving caller rollbacks),
-  SQLite write-lock guard + `INSERT ... ON CONFLICT`, and Postgres row locks where
-  needed.
+- Uses non-blocking `AUTOCOMMIT` reads on pooled engines, independent write transactions on PostgreSQL/file SQLite (and savepoint-guarded writes when `StaticPool` already has an open outer transaction), case-sensitive prefix flushes, `INSERT ... ON CONFLICT DO NOTHING` + `FOR UPDATE` counter initialization, and backend clock observation (`observed_at`).
 - Maps transport/busy/outage errors to `CacheUnavailableError`, while letting
   `ProgrammingError` / missing-table errors propagate so first-run `/setup` is never masked.
 - Runs throttled opportunistic pruning on writes (default interval 3600 s; `None`
@@ -125,24 +122,24 @@ to fail closed with `MissingTenantError` without importing `simple_module_db`.
 ### 5. Hosting, Redis store, scheduling, and worker bootstrap
 
 - `RedisCacheStore` in `framework/hosting/simple_module_hosting/caching/` lazy-imports
-  `redis.asyncio`, stores JSON envelopes `{"v": raw, "e": expires_ms, "s": stale_ms_or_null}`
-  under prefix `sm:cache:`, uses Lua scripts for atomic `add`, `pull`, `increment`,
+  `redis.asyncio`, disables transparent command retries (`retry_attempts=0`), stores JSON envelopes `{"v": raw, "e": expires_ms, "s": stale_ms_or_null}`
+  under prefix `sm:cache:`, uses Lua scripts for atomic `get`, `mget`, `add`, `pull`, `increment` (53-bit signed range),
   `increment_or_add`, and `touch`, scans/deletes by prefix on `flush()` (never
-  `FLUSHDB`), and reuses `close_redis_client` from `locking._lease_redis_close` for
+  `FLUSHDB`), and shares `RedisClientPool` (`locking._redis_pool`) with `RedisLeaseBackend` for
   per-loop and post-fork safe shutdown.
 - `BootstrapSettings` adds:
   - `SM_CACHE_STORE` (`auto|memory|database|redis|failover|discard`, default `auto`).
   - `SM_CACHE_PREFIX` (default `""`).
   - `SM_CACHE_FAILOVER_STORES` (JSON array or comma-separated store names).
   - Under `auto`: selects `redis` if `redis_url` is set and `redis` is importable,
-    else `database` if an engine/URL is available, else `memory`.
+    else `database` for PostgreSQL, else `memory`.
   - Explicit `redis` without `redis_url` or the `redis` package raises a clear error.
 - `cache_prune_job()` returns an opt-in `ScheduledJob` helper. It is **not**
   auto-registered in `ScheduleRegistry`, keeping host schedules explicit and
   leaving `test_run_due_schedules_respects_clock_interval` untouched.
 - `_lifespan.py` tracks observed `CacheManager` instances with ref-counted
-  ownership mirroring `_LeaseTracker`, calling `drain_background()` then `aclose()`
-  when the final lifespan owner exits.
+  ownership mirroring `_LeaseTracker`, calling bounded `drain_background()` (5s timeout)
+  then `aclose()` (cancelling remaining tasks) when the final lifespan owner exits.
 - `modules/background_tasks/background_tasks/worker/runner.py` calls
   `configure_process_cache(...)` using a `NullPool` engine when the database cache
   store is active in workers.
@@ -165,5 +162,5 @@ to fail closed with `MissingTenantError` without importing `simple_module_db`.
   explicit scheduled pruning without surprising apps or tests with hidden jobs.
 - **Independent `cache` Alembic branch:** Mirrors `leases` (`sm_lease`), avoiding
   coupling to any module migration chain.
-- **Separate `_swr.py` / `_cache_sql.py` / `_redis_scripts.py` / `_redis_client.py`:**
+- **Separate `_keys.py` / `_swr.py` / `_cache_sql.py` / `_redis_scripts.py` / `locking/_redis_pool.py`:**
   Keeps every source and test file focused and under the repository's 300-line cap.

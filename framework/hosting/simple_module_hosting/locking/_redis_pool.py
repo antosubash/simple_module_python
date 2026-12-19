@@ -1,4 +1,4 @@
-"""Per-loop and post-fork safe asyncio Redis client pool for caching."""
+"""Shared per-loop and post-fork safe asyncio Redis client pool."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from typing import Any
 
 from simple_module_hosting.locking._lease_redis_close import close_redis_client
 
-_SOCKET_TIMEOUT = 1.0
 _CROSS_LOOP_POLL_SECONDS = 0.02
 
 
@@ -52,11 +51,17 @@ class RedisClientPool:
     """Rebuilds asyncio Redis clients per event loop and process and closes safely."""
 
     def __init__(
-        self, url: str, *, factory: Any = None, socket_timeout: float = _SOCKET_TIMEOUT
+        self,
+        url: str,
+        *,
+        factory: Any = None,
+        socket_timeout: float = 1.0,
+        retry_attempts: int = 0,
     ) -> None:
         self._url = url
         self._factory = factory
         self._socket_timeout = socket_timeout
+        self._retry_attempts = retry_attempts
         self._lock = threading.Lock()
         self._records: list[_ClientRecord] = []
         _POOLS.add(weakref.ref(self, _POOLS.discard))
@@ -72,7 +77,7 @@ class RedisClientPool:
             self._url,
             socket_timeout=self._socket_timeout,
             socket_connect_timeout=self._socket_timeout,
-            retry=Retry(NoBackoff(), 1),
+            retry=Retry(NoBackoff(), self._retry_attempts),
         )
 
     @staticmethod
@@ -94,6 +99,7 @@ class RedisClientPool:
             record.future = record.host_ref = record.task = record.close_pid = None
 
     def _start_close(self, record: _ClientRecord, host: asyncio.AbstractEventLoop) -> None:
+        """Schedule with the lock held, before any other caller can claim the record."""
         self._discard_forked_close_locked(record)
         if record.closed or (record.future is not None and not record.future.done()):
             return
@@ -107,6 +113,7 @@ class RedisClientPool:
         def on_task_done(done: asyncio.Task[None]) -> None:
             exc = None if done.cancelled() else done.exception()
             with self._lock:
+                # Clear pre-step cancellations that bypassed _close_record's try block.
                 self._clear_pending_locked(record, cf)
                 self._resolve_cf(cf, exc)
 
@@ -118,6 +125,7 @@ class RedisClientPool:
                     self._resolve_cf(cf)
                     return
             try:
+                # Never create tasks under self._lock: eager task factories run inline.
                 task = host.create_task(self._close_record(record, cf))
             except BaseException as exc:
                 with self._lock:
@@ -130,6 +138,7 @@ class RedisClientPool:
             task.add_done_callback(on_task_done)
 
         try:
+            # Allocate the coroutine only after the host actually accepts the handoff.
             host.call_soon_threadsafe(spawn)
         except RuntimeError:
             self._clear_pending_locked(record, cf)
@@ -158,7 +167,7 @@ class RedisClientPool:
                 record.future = record.host_ref = record.task = record.close_pid = None
                 self._resolve_cf(cf)
 
-    def acquire(self) -> Any:
+    def acquire_client(self) -> Any:
         current, pid = asyncio.get_running_loop(), os.getpid()
         with self._lock:
             active = None
@@ -230,4 +239,4 @@ class RedisClientPool:
                     self._start_close(record, current)
 
 
-__all__ = ["RedisClientPool"]
+__all__ = ["RedisClientPool", "_ClientRecord"]

@@ -7,12 +7,12 @@ standalone ``simple_module_cli`` package stays free of framework dependencies.
 from __future__ import annotations
 
 import asyncio
-import os
-from pathlib import Path
+from collections.abc import Callable
 from typing import Annotated, Any
 
 import typer
 
+from simple_module_cli.commands._app_loader import load_host_app
 from simple_module_cli.commands._json_output import (
     emit_json,
     redirect_stdout_to_stderr,
@@ -38,42 +38,8 @@ _JsonOption = Annotated[
 ]
 
 
-def _project_root(*, set_env: bool = True) -> Path:
-    root = Path(os.environ.get("SM_PROJECT_ROOT") or Path.cwd())
-    if set_env:
-        os.environ.setdefault("SM_PROJECT_ROOT", str(root))
-    return root
-
-
-def _build_app(project_root: Path) -> Any:
-    try:
-        from simple_module_core.settings.dotenv import load_dotenv_into_environ
-        from simple_module_hosting import create_app, merge_host_settings
-    except ImportError as exc:
-        raise RuntimeError(
-            "simple_module_hosting is not installed — run this from a host "
-            "project (`uv run smpy cache ...`)."
-        ) from exc
-
-    def warn(reason: str) -> None:
-        typer.echo(f"warning: {reason}", err=True)
-
-    load_dotenv_into_environ(project_root / ".env")
-    settings = merge_host_settings(strict=True, warn_unavailable=warn)
-    settings.in_process_scheduler = False
-    return create_app(settings)
-
-
 def _load_app(app_spec: str | None) -> Any:
-    project_root = _project_root(set_env=not app_spec)
-    if app_spec is None:
-        return _build_app(project_root)
-    from simple_module_cli.commands.openapi_cmd import load_app_from_spec
-
-    app = load_app_from_spec(app_spec, project_root, offline=False)
-    if hasattr(getattr(app, "state", None), "sm"):
-        app.state.sm.settings.in_process_scheduler = False
-    return app
+    return load_host_app(app_spec, offline=False, command_name="cache")
 
 
 async def _run_clear(
@@ -81,19 +47,16 @@ async def _run_clear(
 ) -> int:
     async with host_app.router.lifespan_context(host_app):
         manager = host_app.state.sm.cache
-        repo = manager.store(store)
         if clear_all:
-            return int(await repo.store.flush(prefix=None))
-        target_prefix = prefix
-        if target_prefix is None:
-            app_prefix = getattr(manager, "prefix", "") or ""
-            target_prefix = f"{app_prefix}:" if app_prefix else None
-        return int(await repo.store.flush(prefix=target_prefix))
+            return int(await manager.flush_all(store=store))
+        if prefix is not None:
+            return int(await manager.store(store).store.flush(prefix=prefix))
+        return int(await manager.flush_app(store=store))
 
 
 async def _run_prune(host_app: Any, *, store: str | None) -> int:
     async with host_app.router.lifespan_context(host_app):
-        return int(await host_app.state.sm.cache.store(store).prune())
+        return int(await host_app.state.sm.cache.prune(store=store))
 
 
 def _finish(json_output: bool, code: int, payload: dict[str, Any], message: str) -> None:
@@ -105,6 +68,46 @@ def _finish(json_output: bool, code: int, payload: dict[str, Any], message: str)
         typer.echo(f"error: {payload['error']}", err=True)
     if code != 0:
         raise typer.Exit(code)
+
+
+def _execute_action(
+    *,
+    json_output: bool,
+    action: str,
+    store: str | None,
+    runner: Callable[[Any], int],
+    extra: dict[str, Any],
+    app_factory: str | None,
+    message_fn: Callable[[int], str],
+) -> None:
+    def _exec() -> tuple[int, dict[str, Any]]:
+        try:
+            host_app = _load_app(app_factory)
+            deleted = runner(host_app)
+        except Exception as exc:
+            return 1, {
+                "ok": False,
+                "action": action,
+                "store": store or "default",
+                **extra,
+                "deleted": 0,
+                "error": scrub_text(str(exc)),
+            }
+        return 0, {
+            "ok": True,
+            "action": action,
+            "store": store or "default",
+            **extra,
+            "deleted": deleted,
+            "error": None,
+        }
+
+    if json_output:
+        with redirect_stdout_to_stderr():
+            code, payload = _exec()
+    else:
+        code, payload = _exec()
+    _finish(json_output, code, payload, message_fn(payload["deleted"]))
 
 
 @cache_app.command("clear")
@@ -121,52 +124,41 @@ def clear_cache(
     app_factory: _AppOption = None,
     json_output: _JsonOption = False,
 ) -> None:
-    """Clear cache entries (app prefix by default, or entire store with ``--all``)."""
+    """Clear cache entries (app scope by default, or entire store with ``--all``)."""
     if clear_all and prefix is not None:
-        payload = {
-            "ok": False,
-            "action": "clear",
-            "deleted": 0,
-            "error": "Cannot combine --all with --prefix",
-        }
-        _finish(json_output, 1, payload, "")
-
-    def _exec() -> tuple[int, dict[str, Any]]:
-        try:
-            host_app = _load_app(app_factory)
-            deleted = asyncio.run(
-                _run_clear(host_app, store=store, prefix=prefix, clear_all=clear_all)
-            )
-        except Exception as exc:
-            return 1, {
+        _finish(
+            json_output,
+            1,
+            {
                 "ok": False,
                 "action": "clear",
-                "store": store or "default",
-                "prefix": prefix,
-                "all": clear_all,
                 "deleted": 0,
-                "error": scrub_text(str(exc)),
-            }
-        return 0, {
-            "ok": True,
-            "action": "clear",
-            "store": store or "default",
-            "prefix": prefix,
-            "all": clear_all,
-            "deleted": deleted,
-            "error": None,
-        }
-
-    if json_output:
-        with redirect_stdout_to_stderr():
-            code, payload = _exec()
-    else:
-        code, payload = _exec()
-    _finish(
-        json_output,
-        code,
-        payload,
-        f"Cleared {payload['deleted']} cache entr{'y' if payload['deleted'] == 1 else 'ies'}.",
+                "error": "Cannot combine --all with --prefix",
+            },
+            "",
+        )
+    if prefix == "":
+        _finish(
+            json_output,
+            1,
+            {
+                "ok": False,
+                "action": "clear",
+                "deleted": 0,
+                "error": "Prefix must not be empty (use --all to clear the entire store)",
+            },
+            "",
+        )
+    _execute_action(
+        json_output=json_output,
+        action="clear",
+        store=store,
+        runner=lambda app: asyncio.run(
+            _run_clear(app, store=store, prefix=prefix, clear_all=clear_all)
+        ),
+        extra={"prefix": prefix, "all": clear_all},
+        app_factory=app_factory,
+        message_fn=lambda n: f"Cleared {n} cache entr{'y' if n == 1 else 'ies'}.",
     )
 
 
@@ -177,32 +169,12 @@ def prune_cache(
     json_output: _JsonOption = False,
 ) -> None:
     """Remove expired entries from the configured cache store."""
-
-    def _exec() -> tuple[int, dict[str, Any]]:
-        try:
-            host_app = _load_app(app_factory)
-            deleted = asyncio.run(_run_prune(host_app, store=store))
-        except Exception as exc:
-            return 1, {
-                "ok": False,
-                "action": "prune",
-                "store": store or "default",
-                "deleted": 0,
-                "error": scrub_text(str(exc)),
-            }
-        return 0, {
-            "ok": True,
-            "action": "prune",
-            "store": store or "default",
-            "deleted": deleted,
-            "error": None,
-        }
-
-    if json_output:
-        with redirect_stdout_to_stderr():
-            code, payload = _exec()
-    else:
-        code, payload = _exec()
-    count = payload["deleted"]
-    noun = "entry" if count == 1 else "entries"
-    _finish(json_output, code, payload, f"Pruned {count} expired cache {noun}.")
+    _execute_action(
+        json_output=json_output,
+        action="prune",
+        store=store,
+        runner=lambda app: asyncio.run(_run_prune(app, store=store)),
+        extra={},
+        app_factory=app_factory,
+        message_fn=lambda n: f"Pruned {n} expired cache {'entry' if n == 1 else 'entries'}.",
+    )

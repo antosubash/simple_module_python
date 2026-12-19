@@ -4,16 +4,26 @@ from __future__ import annotations
 
 import inspect
 import math
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Final, Literal, Protocol, runtime_checkable
+
+from simple_module_core.runtime.datetimes import is_clock_overridden
 
 type Scope = Literal["tenant", "platform"]
 type Duration = float | int | timedelta
 
 DEFAULT_LOCK_TTL = 30.0
 DEFAULT_PRUNE_INTERVAL = 3600.0
+CACHE_KEY_MAX_LENGTH: Final = 512
+LEASE_NAME_MAX_LENGTH: Final = 255
+MAX_SAFE_COUNTER: Final = (1 << 53) - 1
+MIN_SAFE_COUNTER: Final = -MAX_SAFE_COUNTER
+VALID_CACHE_STORES: Final[frozenset[str]] = frozenset(
+    {"auto", "memory", "database", "redis", "failover", "discard"}
+)
 
 
 class CacheError(Exception):
@@ -35,6 +45,17 @@ class StoredEntry:
     raw: str
     expires_at: datetime
     stale_until: datetime | None = None
+    observed_at: datetime | None = None
+    observed_mono: float | None = None
+
+    def effective_now(self, fallback: datetime) -> datetime:
+        """Use store observation time (+ monotonic elapsed) unless ``TestClock`` overrides."""
+        if self.observed_at is None or is_clock_overridden():
+            return fallback
+        if self.observed_mono is None:
+            return self.observed_at
+        elapsed = max(0.0, time.monotonic() - self.observed_mono)
+        return self.observed_at + timedelta(seconds=elapsed)
 
     def is_fresh(self, now: datetime) -> bool:
         """True while the entry may be served without refresh."""
@@ -104,8 +125,13 @@ class CacheStore(Protocol):
 
 
 __all__ = [
+    "CACHE_KEY_MAX_LENGTH",
     "DEFAULT_LOCK_TTL",
     "DEFAULT_PRUNE_INTERVAL",
+    "LEASE_NAME_MAX_LENGTH",
+    "MAX_SAFE_COUNTER",
+    "MIN_SAFE_COUNTER",
+    "VALID_CACHE_STORES",
     "CacheDecodeError",
     "CacheError",
     "CacheStore",

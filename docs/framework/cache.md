@@ -12,20 +12,21 @@ validation via `as_type=...`). Pickle is never used.
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `SM_CACHE_STORE` | `auto` | `auto`, `memory`, `database`, `redis`, `failover`, or `discard`. |
-| `SM_CACHE_PREFIX` | `""` | Optional prefix prepended to every key (`<prefix>:t:<tid>:<key>` or `<prefix>:p:<key>`). |
-| `SM_CACHE_FAILOVER_STORES` | `()` | Ordered store list (JSON array or comma-separated) for `failover`. |
+| `SM_CACHE_PREFIX` | `""` | Optional prefix prepended as `a:<encoded_prefix>:` to keep prefixed and unprefixed apps isolated. |
+| `SM_CACHE_FAILOVER_STORES` | `()` | Ordered store list (JSON array or comma-separated) of `memory`, `database`, `redis`, or `discard` for `failover`; empty falls back to the automatic chain. |
 
 Under `auto`, the host selects `redis` when `SM_REDIS_URL` is set and the
-`redis` package is installed, else `database` when a database engine or URL is
-available, else `memory`. Setting `SM_CACHE_STORE=redis` without `SM_REDIS_URL`
-or without `redis` installed fails loudly at boot.
+`redis` package is installed, else `database` when PostgreSQL is configured,
+else `memory` (avoiding SQLite `StaticPool` shared connections and
+`BEGIN IMMEDIATE` write-lock contention). Setting `SM_CACHE_STORE=redis` without
+`SM_REDIS_URL` or without `redis` installed fails loudly at boot.
 
 ## Stores
 
 - **`MemoryCacheStore`** — single-process dict using `utcnow()`, compatible with `TestClock`.
-- **`DbCacheStore`** — framework-owned `sm_cache` table (migration `2d56bf03cf48`, branch `cache`). Uses independent transactions so cached writes survive caller rollbacks, throttled opportunistic pruning on writes, and the database clock in production (switching to `utcnow()` automatically when `TestClock` is active).
-- **`RedisCacheStore`** — lazy-imports `redis.asyncio`, stores JSON envelopes under `sm:cache:` with Lua scripts for atomic `add`, `pull`, `touch`, `increment`, and `increment_or_add`, uses `SCAN`+`DEL` for `flush()` (never `FLUSHDB`), and closes per-loop/forked clients safely.
-- **`FailoverCacheStore`** — tries configured stores in order on `CacheUnavailableError`, `ConnectionError`, or `TimeoutError` with a short backoff and rate-limited warnings. Locks never fail over.
+- **`DbCacheStore`** — framework-owned `sm_cache` table (migration `2d56bf03cf48`, branch `cache`). Uses non-blocking `AUTOCOMMIT` reads on pooled engines, independent write transactions on PostgreSQL/file SQLite (and savepoint-guarded writes when an in-memory `StaticPool` connection already has an open outer transaction), case-sensitive prefix flushes, throttled opportunistic pruning on writes, and backend clock observation (`observed_at`) so host-vs-DB clock skew does not affect freshness (switching to `utcnow()` automatically when `TestClock` is active).
+- **`RedisCacheStore`** — lazy-imports `redis.asyncio`, disables automatic command replay (`retry_attempts=0`) so non-idempotent mutations (`add`, `pull`, `increment`) never double-execute on dropped responses, stores JSON envelopes under `sm:cache:` with Lua scripts using Redis `TIME`, uses `SCAN`+`DEL` for `flush()` (never `FLUSHDB`), and shares `RedisClientPool` for per-loop/forked shutdown.
+- **`FailoverCacheStore`** — tries configured stores in order on `CacheUnavailableError`, `ConnectionError`, or `TimeoutError` with a short backoff and rate-limited warnings, broadcasts `forget`/`flush`/`prune` across all members, and replays missed invalidations when a degraded member recovers. Locks never fail over.
 - **`DiscardCacheStore`** — always misses on reads and no-ops on writes.
 
 ## Accessing the cache
@@ -43,38 +44,48 @@ async def handler(cache: CacheDep):
 Outside requests (workers, services, CLI), use `get_cache()` or
 `app.state.sm.cache.default()` (or `.store(name)`).
 
-## Tenant scoping
+## Tenant scoping & key limits
 
-Default repositories scope keys to the active tenant:
+Default repositories scope keys to the active tenant using `%`-escaped segments
+(`%` -> `%25`, `:` -> `%3A`) so colons inside tenant IDs or app prefixes never
+collide across tenants:
 
 - In **`TenancyMode.MULTI`**, operations fail closed with `MissingTenantError`
   when no valid tenant is bound (including inside `all_tenants()`).
 - In **`TenancyMode.SINGLE`**, unbound operations fall back to `default_tenant_id`
   (default `"default"`).
-- Call `.platform()` for install-wide keys (`p:<key>`).
+- Call `.platform()` for install-wide keys (`[a:<prefix>:]p:<key>`).
 - Call `.for_tenant(tenant_id)` to pin a validated tenant ID (rejects empty
   strings, invalid characters, and `"platform"`).
+- Full scoped keys must be non-empty and at most `512` characters (`CACHE_KEY_MAX_LENGTH`),
+  enforced across single-key and batch (`many`, `put_many`) operations.
 
 ## Core operations
 
 - `get(key, default=None, *, as_type=None)` / `has(key)` / `many(keys, *, as_type=None)`
 - `put(key, value, ttl)` / `add(key, value, ttl)` / `put_many(items, ttl)`
 - `pull(key, default=None, *, as_type=None)` / `touch(key, ttl)`
-- `increment(key, amount=1)` / `increment_or_add(key, amount=1, *, ttl=...)`
-- `forget(key)` / `flush(*, all_prefixes=False)` / `prune()`
+- `increment(key, amount=1)` / `increment_or_add(key, amount=1, *, ttl=...)` (exact 53-bit signed integer range `[-(2**53 - 1), 2**53 - 1]` across all backends; raises `OverflowError` on overflow)
+- `forget(key)` / `flush()` (scoped to the repository's resolved tenant or platform namespace) / `prune()`
+- Administrative whole-app or whole-store clears live on `CacheManager`: `manager.flush_app(store=None)` and `manager.flush_all(store=None)`.
 
 `ttl`, `fresh`, `grace`, and `lock_ttl` accept positive finite seconds or
 `datetime.timedelta`.
 
-Schema mismatches raise `CacheDecodeError` from `get()`, `many()`, and `pull()`.
-`remember()` and `flexible()` treat `CacheDecodeError` as a miss and recompute.
+Schema mismatches and malformed Redis envelopes raise `CacheDecodeError` from
+`get()`, `many()`, and `pull()`. `remember()` and `flexible()` treat
+`CacheDecodeError` on reads as a miss and recompute.
 
 ## Stampede protection (`remember`)
 
 `remember(key, ttl, factory, *, as_type=None, coalesce=True, lock=False, lock_ttl=30)`
-serializes concurrent in-process misses with `SingleFlight` (`coalesce=True`).
-Pass `lock=True` to additionally guard computation across processes using a
-distributed `lease()`. Exceptions from `factory` are never cached.
+serializes concurrent in-process misses per `(pid, loop)` with `SingleFlight`
+(`coalesce=True`). Pass `lock=True` to additionally guard computation across
+processes using a distributed `lease()`. After acquiring the lock, `remember()`
+bypasses the request memo to verify the backing store directly, validates
+`factory` output against `as_type` before storing, and checks an in-flight
+invalidation epoch so concurrent `forget`/`flush`/invalidation drops are never
+overwritten by stale fills. Exceptions from `factory` are never cached.
 
 ## Stale-while-revalidate (`flexible`)
 
@@ -84,30 +95,37 @@ distributed `lease()`. Exceptions from `factory` are never cached.
 - Fresh (`age < fresh`): returns cached value.
 - Stale (`fresh <= age < grace`): returns the stale value immediately and
   schedules one background refresh (guarded in-process and by a non-blocking
-  `lease()`), tracked by `CacheManager` and drained on shutdown.
+  `lease()`), tracked by `CacheManager` and bounded-drained then cancelled on
+  lifespan shutdown. Invalidations landing while a refresh runs prevent storing
+  stale output; invalid `as_type` outputs are logged and preserve the stale entry.
 - Expired or missing (`age >= grace`): recomputes inline like `remember()`.
 
 ## Request memoization (`memo`)
 
 `repo.memo()` returns a view backed by the active `request_memo_scope()` (via
 `get_memo_namespace()`). Writes, `forget`, `pull`, `touch`, `increment`,
-`increment_or_add`, and `flush` on any repository sharing the store invalidate
-matching memo entries immediately.
+`increment_or_add`, and `flush` on any repository sharing the store (or linked
+failover aliases) invalidate matching memo entries immediately.
 
 ## Distributed locks & invalidation
 
 - `repo.lock(name, ttl, *, owner=None, blocking=True, wait=None)` delegates to
-  `simple_module_core.runtime.leases.lease()` under `cache:lock:<full_key>`.
-  Locks never fail over across cache stores.
-- `repo.bind_invalidation(invalidation_bus, channel, key_fn=None)` subscribes to
-  `InvalidationBus` messages and forgets matching entries (or flushes the scope
-  when `invalidation.key is None` and `key_fn` is omitted).
+  `simple_module_core.runtime.leases.lease()` under `cache:lock:<full_key>` (or
+  a SHA-256 `cache:lock:h:<digest>` when the full key would exceed the 255-char
+  lease limit). Locks never fail over across cache stores.
+- `repo.bind_invalidation(invalidation_bus, channel, key_fn=None, *, tenant_fn=None)`
+  subscribes to `InvalidationBus` messages, resolves the active process
+  `CacheManager` at delivery time when obtained via `get_cache()`, applies
+  message `tenant_id` (or `tenant_fn`) for unpinned `MULTI`-mode tenant
+  repositories, and forgets matching entries (or flushes the scope when
+  `invalidation.key is None` and `key_fn` is omitted).
 
 ## Scheduled pruning (opt-in)
 
 `DbCacheStore` prunes expired rows opportunistically on writes (at most once per
-hour by default). To run pruning on an explicit schedule instead, register
-`cache_prune_job()` from `simple_module_hosting.caching.builder`:
+hour by default). To also run pruning on an explicit schedule (useful on
+low-write traffic or for `CacheManager.prune()`), register `cache_prune_job()`
+from `simple_module_hosting.caching.builder`:
 
 ```python
 from simple_module_hosting.caching.builder import cache_prune_job
@@ -124,8 +142,9 @@ uv run smpy cache clear [--store NAME] [--prefix PREFIX] [--all] [--app SPEC] [-
 uv run smpy cache prune [--store NAME] [--app SPEC] [--json]
 ```
 
-By default `clear` flushes the configured app prefix; `--all` clears every
-entry in the store.
+By default `clear` flushes only the current application's namespace (`p:` + `t:`
+when `SM_CACHE_PREFIX=""`, or `a:<encoded_prefix>:` when set); `--all` clears
+every entry in the store, and `--prefix` rejects empty strings.
 
 ## Testing with `fake_cache`
 
