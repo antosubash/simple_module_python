@@ -26,7 +26,7 @@ runs:
       run: uv lock
     - name: Regenerate npm lockfile
       shell: bash
-      run: npm install --package-lock-only
+      run: npm install --package-lock-only --ignore-scripts
     - name: Cut CHANGELOG section
       if: inputs.cut-changelog == 'true'
       shell: bash

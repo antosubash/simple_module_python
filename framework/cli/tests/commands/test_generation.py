@@ -55,6 +55,12 @@ def project(tmp_path, monkeypatch, request):
         return SimpleNamespace(openapi=lambda: {"paths": {}})
 
     monkeypatch.setattr(gen_cmd, "_sync_deps", sync)
+    monkeypatch.setattr(
+        "simple_module_hosting.frontend._npm_workspaces.resolve_npm_install_context",
+        lambda client_app, *, repo_root=None, has_workspaces=None, npm=None: (
+            (root, ["--workspace", "host/client_app"]) if workspace else (client_app, [])
+        ),
+    )
     monkeypatch.setattr("simple_module_cli.commands.openapi_cmd._build_app", build)
     monkeypatch.setattr(
         "simple_module_cli.tooling.openapi_types.tool_command", lambda _: (["tool"], None)

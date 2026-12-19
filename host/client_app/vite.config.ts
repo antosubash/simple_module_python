@@ -12,7 +12,7 @@ const analyzeBundle = process.env.ANALYZE === '1';
 
 export { findNodeModulesRoot } from '@simple-module-py/vite-plugin';
 
-// Chunks smaller than this get merged into their importer. See build.rolldownOptions.
+// Minimum byte size for a `codeSplitting` group to emit its own chunk. See build.rolldownOptions.
 const MIN_CHUNK_BYTES = 20_000;
 
 export default defineConfig(({ command }) => ({
@@ -48,8 +48,8 @@ export default defineConfig(({ command }) => ({
         // those 40 requests cost ~7 serial round trips; at 40 ms latency
         // that is ~280 ms of pure waiting before first paint.
         //
-        // Merging anything below this threshold into its importer trades a
-        // little duplicated code for far fewer round trips. Keep it well
+        // Groups smaller than this threshold fall back to Rolldown's automatic
+        // chunking instead of emitting tiny dedicated chunks. Keep it well
         // under the size of a real page chunk so route-level code splitting
         // still works and pages stay lazily loaded.
         //

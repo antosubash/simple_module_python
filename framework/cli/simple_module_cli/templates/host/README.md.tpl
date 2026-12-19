@@ -29,7 +29,9 @@ make dev    # runs uv run smpy dev (API + Vite with automatic port selection)
 Apps scaffolded by `smpy new` also ship Docker assets — `make docker-up`
 builds `docker/host.Dockerfile` and runs the full stack from
 `docker-compose.yml` (services match your `--db` choice), applying
-migrations on container start.
+migrations on container start. Set `SM_PUBLIC_BASE_URL` to your public
+`https://` origin in production (replacing the local `http://localhost:8000`
+default in `.env`).
 
 Non-reloading Python launches, Docker images and Compose default `WEB_CONCURRENCY` to one
 Uvicorn worker on SQLite (avoiding multi-process write contention) and two on

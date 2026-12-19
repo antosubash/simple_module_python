@@ -269,3 +269,12 @@ def test_web_workers_default_by_database(tmp_path, layout, db):
     assert "--workers" not in runtime
     expected = f"${{WEB_CONCURRENCY:-{expected_workers}}}"
     assert expected in (target / "docker-compose.yml").read_text()
+
+
+def test_deployment_docs_match_sqlite_dockerfile_worker_default() -> None:
+    repo = Path(__file__).resolve().parents[4]
+    deployment = (repo / "docs/reference/deployment.md").read_text(encoding="utf-8")
+    env_vars = (repo / "docs/reference/env-vars.md").read_text(encoding="utf-8")
+    assert "newly scaffolded Docker images (`docker/host.Dockerfile`)" in deployment
+    assert "SM_PUBLIC_BASE_URL" in deployment
+    assert "newly scaffolded Docker images, Compose setups" in env_vars

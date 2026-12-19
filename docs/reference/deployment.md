@@ -1,6 +1,6 @@
 # Deployment
 
-The default production deployment runs two Uvicorn workers on PostgreSQL (or one on SQLite in newly scaffolded Compose setups and non-reloading Python launches) behind a reverse proxy. Celery workers run separately when enabled.
+The default production deployment runs two Uvicorn workers on PostgreSQL (or one on SQLite in newly scaffolded Docker images, Compose setups and non-reloading Python launches) behind a reverse proxy. Celery workers run separately when enabled.
 
 ## Production checklist
 
@@ -14,6 +14,7 @@ Before serving traffic:
 - [ ] App boot in a non-development `SM_ENVIRONMENT` starts clean. Module discovery runs strict (missing/invalid `meta` and entry-point failures raise), and the migration check (SM010) aborts boot — so a successful start covers those. The full page/locale/auth-provider diagnostic suite only runs in development, so do a clean dev boot before shipping (see [diagnostic codes](/reference/diagnostic-codes)).
 - [ ] Admin bootstrap complete — an admin user exists and can log in.
 - [ ] Reverse proxy forwards `X-Forwarded-Proto`/`X-Forwarded-For`; configured with `--proxy-headers`.
+- [ ] `SM_PUBLIC_BASE_URL` set to your public `https://` origin (scaffolded `.env` files default to `http://localhost:8000` for local development, which must be overridden before sending production verification or password-reset emails).
 - [ ] HTTPS in front of the app. Outside `development`/`testing` the session cookie is `Secure`, so a browser reaching the app over plain HTTP never sends it back and sign-in fails (see [Session cookie](#session-cookie)). Behind a TLS terminator, set `SM_TRUSTED_PROXY` too.
 - [ ] Log destination configured (`SM_LOG_FORMAT=json` + log shipping).
 
@@ -147,7 +148,7 @@ inputs before running Vite so installed modules and their catalogs enter the bun
 
 ### Sizing the web process
 
-New projects default `WEB_CONCURRENCY` to **one Uvicorn worker on SQLite** (avoiding multi-process write contention) in newly scaffolded Compose setups and non-reloading Python launches, and **two Uvicorn workers** on PostgreSQL, in the repository `docker-compose.yml`, and in standalone Docker images. Set `WEB_CONCURRENCY=1` for one process or increase it to suit your CPU and database budget. For example, run `WEB_CONCURRENCY=1 docker compose up app`. Development hot reload uses one worker.
+New projects default `WEB_CONCURRENCY` to **one Uvicorn worker on SQLite** (avoiding multi-process write contention) in newly scaffolded Docker images (`docker/host.Dockerfile`), Compose setups and non-reloading Python launches, and **two Uvicorn workers** on PostgreSQL (as well as in the framework repository's own `./Dockerfile` and `docker-compose.yml`). Set `WEB_CONCURRENCY=1` for one process or increase it to suit your CPU and database budget. For example, run `WEB_CONCURRENCY=1 docker compose up app`. Development hot reload uses one worker.
 
 When launching Uvicorn yourself, use `WEB_CONCURRENCY=2 uvicorn main:app` or pass `--workers 2`. Each process has its own in-memory caches and rate limits. Set `SM_REDIS_URL` for shared rate limits. Cross-worker [cache invalidation](../framework/invalidation.md) also requires the `background_tasks` module or another transport.
 

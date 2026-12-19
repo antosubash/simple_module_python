@@ -46,7 +46,10 @@ make docker-down   # stop it
 ```
 
 The container builds the frontend, applies migrations on start, and serves
-on http://localhost:8000 with `SM_ENVIRONMENT=production`. The compose
+on http://localhost:8000 with `SM_ENVIRONMENT=production`. Set
+`SM_PUBLIC_BASE_URL` to your public `https://` origin before deploying to a
+real domain (replacing the local `http://localhost:8000` default in `.env`).
+The compose
 services match the database you scaffolded with: SQLite apps run the app
 container alone (DB on a named volume), `--db postgres` apps also get a
 `postgres` service you can reuse as a local dev database

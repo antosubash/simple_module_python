@@ -55,6 +55,36 @@ def test_makefile_lint_runs_typecheck_js_only_when_tsc_exists(tmp_path: Path, fl
 
 
 @pytest.mark.parametrize("flat", [False, True], ids=["workspace", "flat"])
+def test_makefile_lint_finds_hoisted_ancestor_tsc_and_propagates_failure(
+    tmp_path: Path, flat: bool
+) -> None:
+    """Apps nested under an ancestor npm workspace still run typecheck-js and propagate errors."""
+    from simple_module_cli.scaffold.app_project import create_app_project
+
+    ancestor = tmp_path / "monorepo"
+    target = ancestor / "apps/demo"
+    create_app_project(target, name="demo", db="sqlite", tenancy=False, selected=[], flat=flat)
+    hoisted_tsc = ancestor / "node_modules/.bin/tsc"
+    hoisted_tsc.parent.mkdir(parents=True)
+    hoisted_tsc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    hoisted_tsc.chmod(0o755)
+
+    stub_bin, uv_log = tmp_path / "stub_bin", tmp_path / "uv.log"
+    stub_bin.mkdir()
+    uv_stub = stub_bin / "uv"
+    uv_stub.write_text(
+        f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{uv_log}"\n'
+        'case "$*" in *"smpy host typecheck"*) exit 1 ;; esac\nexit 0\n',
+        encoding="utf-8",
+    )
+    uv_stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{stub_bin}:{os.environ['PATH']}"}
+    res = subprocess.run(["make", "lint"], cwd=target, env=env, capture_output=True, text=True)
+    assert res.returncode != 0
+    assert "smpy host typecheck" in uv_log.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("flat", [False, True], ids=["workspace", "flat"])
 def test_makefile_dev_api_adjusts_default_public_base_url_for_custom_port(
     tmp_path: Path, flat: bool
 ) -> None:
