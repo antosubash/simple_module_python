@@ -58,7 +58,7 @@ def test_cold_page_load_under_throttled_network(
             f"{route}: cold load makes {metrics['requests']} requests "
             f"(limit {MAX_COLD_LOAD_REQUESTS}). Over HTTP/1.1 each request past "
             "the ~6-connection limit is another serial round trip — are the "
-            "advancedChunks groups still declared in vite.config.ts?"
+            "codeSplitting groups still declared in vite.config.ts?"
         )
 
 

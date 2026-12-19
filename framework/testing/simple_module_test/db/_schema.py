@@ -8,25 +8,25 @@ and stamping ``alembic_version`` so the boot-time migration check passes.
 
 from __future__ import annotations
 
-import contextlib
 import importlib
+from contextlib import ExitStack
 from functools import lru_cache
+from types import SimpleNamespace
 
 from simple_module_core.modules.discovery import discover_modules
 from simple_module_db.models.base import all_module_bases
+from simple_module_db.schema._metadata import (
+    import_module_models,
+    resolve_foreign_keys_if_changed,
+)
+
+_fk_resolution_state = SimpleNamespace()
 
 
 @lru_cache(maxsize=1)
-def _ensure_models_imported() -> list:
+def _ensure_models_imported() -> None:
     """Import all module models so all_module_bases is populated (cached)."""
-    import simple_module_db.engine.leases  # framework-owned table (#539)
-    import simple_module_db.queries.stored_settings  # noqa: F401  framework-owned table (#500)
-
-    for mod in discover_modules():
-        pkg = type(mod).__module__.split(".")[0]
-        with contextlib.suppress(ModuleNotFoundError):
-            importlib.import_module(f"{pkg}.models")
-    return list(all_module_bases)
+    import_module_models(discover_modules(), import_module=importlib.import_module)
 
 
 _heads_cache: tuple[str, ...] | None = None
@@ -58,6 +58,57 @@ def _alembic_heads() -> tuple[str, ...]:
     return _heads_cache
 
 
+def _sync_create_all_with_metadata_events(sync_conn, bases, tables) -> None:
+    """Create tables in global FK order while keeping each base's metadata events & sequences."""
+    from sqlalchemy import MetaData
+    from sqlalchemy.sql.ddl import SchemaGenerator, sort_tables_and_constraints
+
+    class _MultiBaseSchemaGenerator(SchemaGenerator):
+        def visit_metadata(self, metadata) -> None:
+            target_tables = (
+                self.tables if self.tables is not None else list(metadata.tables.values())
+            )
+            collection = sort_tables_and_constraints(
+                [table for table in target_tables if self._can_create_table(table)]
+            )
+            creatable = {table for table, _fkcs in collection if table is not None}
+            seen_seqs: set[int] = set()
+            with ExitStack() as stack:
+                for base in bases:
+                    base_tables = [
+                        table for table in base.metadata.tables.values() if table in creatable
+                    ]
+                    stack.enter_context(
+                        self.with_ddl_events(
+                            base.metadata, tables=base_tables, checkfirst=self.checkfirst
+                        )
+                    )
+                for base in bases:
+                    for seq in base.metadata._sequences.values():
+                        if (
+                            seq.column is None
+                            and id(seq) not in seen_seqs
+                            and self._can_create_sequence(seq)
+                        ):
+                            seen_seqs.add(id(seq))
+                            self.traverse_single(seq, create_ok=True)
+                for table, fkcs in collection:
+                    if table is not None:
+                        self.traverse_single(
+                            table,
+                            create_ok=True,
+                            include_foreign_key_constraints=fkcs,
+                            _is_metadata_operation=True,
+                        )
+                    else:
+                        for fkc in fkcs:
+                            self.traverse_single(fkc)
+
+    sync_conn._run_ddl_visitor(
+        _MultiBaseSchemaGenerator, MetaData(), checkfirst=True, tables=tables
+    )
+
+
 async def _create_all_tables(engine) -> None:
     """Create all module tables in a single connection.
 
@@ -70,15 +121,17 @@ async def _create_all_tables(engine) -> None:
 
     from simple_module_test.db.database import prepare_schema_once
 
-    bases = _ensure_models_imported()
+    _ensure_models_imported()
+    resolve_foreign_keys_if_changed(_fk_resolution_state)
     heads = _alembic_heads()
+    bases = list(all_module_bases)
+    tables = [table for base in bases for table in base.metadata.tables.values()]
 
     async def _build(engine) -> None:
         async with engine.begin() as conn:
 
             def _sync_create_all(sync_conn):
-                for base in bases:
-                    base.metadata.create_all(sync_conn)
+                _sync_create_all_with_metadata_events(sync_conn, bases, tables)
 
             await conn.run_sync(_sync_create_all)
             # Part of the build, so a reused Postgres schema's fingerprint covers it.
@@ -92,7 +145,6 @@ async def _create_all_tables(engine) -> None:
                 )
             )
 
-    tables = [table for base in bases for table in base.metadata.tables.values()]
     # Postgres reuses the schema built for an earlier test, emptied of rows.
     await prepare_schema_once(engine, tables, _build)
 

@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -3497,6 +3497,7 @@ dependencies = [
     { name = "itsdangerous" },
     { name = "jinja2" },
     { name = "pydantic-settings" },
+    { name = "python-multipart" },
     { name = "simple-module-core" },
     { name = "simple-module-db" },
     { name = "simple-module-inertia" },
@@ -3521,6 +3522,7 @@ requires-dist = [
     { name = "itsdangerous", specifier = ">=2.0,<3" },
     { name = "jinja2", specifier = ">=3.1,<4" },
     { name = "pydantic-settings", specifier = ">=2.7,<3" },
+    { name = "python-multipart", specifier = ">=0.0.18,<0.1" },
     { name = "redis", marker = "extra == 'redis'", specifier = ">=5,<9" },
     { name = "sentry-sdk", extras = ["fastapi", "celery"], marker = "extra == 'sentry'", specifier = ">=2.20,<3" },
     { name = "simple-module-core", editable = "framework/core" },

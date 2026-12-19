@@ -3,6 +3,8 @@ anonymous routes so both apply the same headers and the same safety rules."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 
@@ -139,3 +141,36 @@ async def public_file_response(
         )
     except StorageNotFoundError as exc:
         raise not_found(t) from exc
+
+
+BINARY_SCHEMA: dict[str, str] = {"type": "string", "format": "binary"}
+
+THUMBNAIL_OPENAPI_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_200_OK: {
+        "description": "Thumbnail image",
+        "content": {constants.THUMBNAIL_CONTENT_TYPE: {"schema": BINARY_SCHEMA}},
+    },
+}
+
+PUBLIC_THUMBNAIL_OPENAPI_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **THUMBNAIL_OPENAPI_RESPONSES,
+    status.HTTP_304_NOT_MODIFIED: {"description": "Not modified"},
+}
+
+BINARY_DOWNLOAD_OPENAPI_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_200_OK: {
+        "description": "File content stream",
+        "content": {"*/*": {"schema": BINARY_SCHEMA}},
+    },
+    status.HTTP_206_PARTIAL_CONTENT: {
+        "description": "Partial file content stream",
+        "content": {"*/*": {"schema": BINARY_SCHEMA}},
+    },
+    status.HTTP_302_FOUND: {"description": "Redirect to presigned download URL"},
+    status.HTTP_416_RANGE_NOT_SATISFIABLE: {"description": "Range not satisfiable"},
+}
+
+PUBLIC_DOWNLOAD_OPENAPI_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **BINARY_DOWNLOAD_OPENAPI_RESPONSES,
+    status.HTTP_304_NOT_MODIFIED: {"description": "Not modified"},
+}

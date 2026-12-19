@@ -255,7 +255,7 @@ def test_makefile_gets_docker_targets(tmp_path: Path) -> None:
         ("workspace", "postgres"),
     ],
 )
-def test_web_workers_default_to_two(tmp_path, layout, db):
+def test_web_workers_default_by_database(tmp_path, layout, db):
     if layout == "repo":
         target = Path(__file__).resolve().parents[4]
         dockerfile = target / "Dockerfile"
@@ -264,6 +264,17 @@ def test_web_workers_default_to_two(tmp_path, layout, db):
         _create(target, db=db, flat=layout == "flat")
         dockerfile = target / "docker/host.Dockerfile"
     runtime = dockerfile.read_text().split(" AS runtime", 1)[1]
-    assert "ENV WEB_CONCURRENCY=2" in runtime
+    expected_workers = "1" if (layout != "repo" and db == "sqlite") else "2"
+    assert f"ENV WEB_CONCURRENCY={expected_workers}" in runtime
     assert "--workers" not in runtime
-    assert "${WEB_CONCURRENCY:-2}" in (target / "docker-compose.yml").read_text()
+    expected = f"${{WEB_CONCURRENCY:-{expected_workers}}}"
+    assert expected in (target / "docker-compose.yml").read_text()
+
+
+def test_deployment_docs_match_sqlite_dockerfile_worker_default() -> None:
+    repo = Path(__file__).resolve().parents[4]
+    deployment = (repo / "docs/reference/deployment.md").read_text(encoding="utf-8")
+    env_vars = (repo / "docs/reference/env-vars.md").read_text(encoding="utf-8")
+    assert "newly scaffolded Docker images (`docker/host.Dockerfile`)" in deployment
+    assert "SM_PUBLIC_BASE_URL" in deployment
+    assert "newly scaffolded Docker images, Compose setups" in env_vars

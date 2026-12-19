@@ -27,6 +27,7 @@ __all__ = ["scaffold_docker_assets"]
 _MAKEFILE_MARKER = "# --- docker --"
 _PG_DB_TOKEN = "{{PG_DB}}"
 _APP_EXTRA_ENV_TOKEN = "{{APP_EXTRA_ENV}}"
+_WEB_CONCURRENCY_TOKEN = "{{WEB_CONCURRENCY}}"
 
 # BackgroundTasksSettings refuses a localhost broker when
 # SM_ENVIRONMENT=production, so the app container needs the compose-network
@@ -58,15 +59,17 @@ def scaffold_docker_assets(target: Path, ctx: ScaffoldCtx, *, flat: bool = False
                 "Remove the file or run `smpy new` against an empty directory."
             )
 
-    dockerfile_dest.parent.mkdir(parents=True, exist_ok=True)
-    src_name = "host-flat.Dockerfile" if flat else "host.Dockerfile"
-    shutil.copy2(templates / src_name, dockerfile_dest)
-
     # The compose stack must match the scaffold's DB choice: a migration
     # history is dialect-frozen at autogenerate time (e.g. sa.false()
     # compiles to DEFAULT 0 on SQLite, which Postgres rejects), so pointing
     # a sqlite-scaffolded app at a Postgres container fails on first boot.
     db = "postgres" if ctx.db == "postgres" else "sqlite"
+    web_concurrency = "2" if db == "postgres" else "1"
+
+    dockerfile_dest.parent.mkdir(parents=True, exist_ok=True)
+    src_name = "host-flat.Dockerfile" if flat else "host.Dockerfile"
+    dockerfile = _read(templates / src_name).replace(_WEB_CONCURRENCY_TOKEN, web_concurrency)
+    dockerfile_dest.write_text(dockerfile, encoding="utf-8")
     # snake_case: a kebab name needs quoting in every psql call (GH #443).
     pg_db = to_snake_case(ctx.name)
     with_tasks = "background_tasks" in ctx.selected

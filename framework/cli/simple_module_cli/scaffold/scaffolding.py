@@ -31,14 +31,17 @@ from simple_module_cli.scaffold._lint_tooling import (
 from simple_module_cli.scaffold._templating import (
     _PACKAGE_PATH_TOKEN,
     _apply_template_files,
+    _host_landing_substitutions,
     _require_empty_dest,
     _resolve_template_root,
+    _workspace_cli_substitutions,
 )
 from simple_module_cli.scaffold.case import (
     to_kebab_case,
     to_pascal_case,
     to_singular,
     to_snake_case,
+    to_title_case,
     validate_scaffold_name,
 )
 
@@ -116,22 +119,14 @@ def create_workspace(
     framework_version: str = "*",
     *,
     preserve_existing: frozenset[str] = frozenset(),
+    include_cli: bool = False,
 ) -> list[Path]:
     """Materialize the workspace-root shell at ``dest``; return preserved paths.
 
-    Lays down the top-level ``pyproject.toml`` (uv workspace + dev tooling for
-    ``make test``/``lint``), ``package.json`` (npm workspace), ``Makefile``
-    (delegates to host), ``.env.example``, ``.gitignore``, and ``README.md``.
-    Does NOT create the host or any modules — those go under ``dest/host`` and
-    ``dest/modules/`` afterwards.
-
-    ``framework_version`` pins ``simple_module_test`` in the root dev group;
-    defaults to ``"*"`` for callers that don't need an exact pin.
-
-    ``preserve_existing`` lists top-level entry names that may already exist
-    in ``dest``; the scaffold's copy is skipped and the preserved path is
-    included in the returned list. Other pre-existing entries raise
-    ``FileExistsError``.
+    Lays down the top-level ``pyproject.toml``, ``package.json``, ``Makefile``,
+    ``.env.example``, ``.gitignore``, and ``README.md`` (host and modules are
+    created afterwards). ``framework_version`` pins ``simple_module_test`` in
+    the root dev group; ``preserve_existing`` skips listed pre-existing entries.
     """
     dest = Path(dest)
     _require_empty_dest(dest, preserve_existing=preserve_existing)
@@ -143,6 +138,7 @@ def create_workspace(
             "{{HOST_PYPI_NAME}}": to_kebab_case(name),
             "{{FRAMEWORK_VERSION}}": framework_version,
             "{{TY_REQUIREMENT}}": TY_REQUIREMENT,
+            **_workspace_cli_substitutions(include_cli=include_cli),
         },
         preserve_existing=preserve_existing,
     )
@@ -158,6 +154,7 @@ def create_host(
     framework_version: str = "*",
     *,
     preserve_existing: frozenset[str] = frozenset(),
+    flat: bool = True,
 ) -> list[Path]:
     """Scaffold a host project at ``dest``; return preserved pre-existing paths.
 
@@ -166,14 +163,17 @@ def create_host(
     dest = Path(dest)
     _require_empty_dest(dest, preserve_existing=preserve_existing)
     module_dep_lines = "\n".join(f'    "{_module_to_pypi_name(m)}>=0.1,<1.0",' for m in modules)
+    host_root = _resolve_template_root("host", template_root)
     preserved = _apply_template_files(
-        _resolve_template_root("host", template_root),
+        host_root,
         dest,
         {
             "{{HOST_NAME}}": validate_scaffold_name(name),
+            "{{APP_DISPLAY_NAME}}": to_title_case(name),
             "{{HOST_PYPI_NAME}}": to_kebab_case(name),
             "{{MODULE_DEPS}}": module_dep_lines,
             "{{FRAMEWORK_VERSION}}": framework_version,
+            **_host_landing_substitutions(host_root, flat=flat),
         },
         preserve_existing=preserve_existing,
     )

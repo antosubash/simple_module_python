@@ -22,7 +22,7 @@ pip install "simple_module_hosting[dev]"
 All fixtures below are auto-registered via the `pytest11` entry point — installing the package is enough.
 
 - `fake_event_bus` — a fresh recording `EventBus` per test that captures every `publish`/`publish_nowait` call.
-- `build_test_app` — callable returning a minimal FastAPI app that loads exactly one module.
+- `build_test_app` — callable `(module, *extra_modules, register_settings=True) -> FastAPI` returning a minimal FastAPI app loading one or more modules in dependency order, running `register_settings` by default (pass `register_settings=False` to skip settings registration).
 - `settings` — a ready-to-use `Settings` instance with an in-memory SQLite database and multi-tenancy enabled.
 - `db_state`, `engine`, `db_session` — fresh `DatabaseState` per test; `db_session` also creates all module tables and stamps `alembic_version` at head so the boot-time migration check passes.
 - `app` — a `create_app(settings)` instance with `lifespan` started and stopped.

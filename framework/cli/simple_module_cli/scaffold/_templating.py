@@ -80,3 +80,30 @@ def _apply_template_files(
         else:
             shutil.copy2(src, target)
     return preserved
+
+
+def _workspace_cli_substitutions(*, include_cli: bool) -> dict[str, str]:
+    """Build README directory-tree and workspace-member substitutions for workspace scaffolds."""
+    return {
+        "{{CLI_TREE_ENTRY}}": (
+            "├── cli/               # Project CLI package (workspace member)\n"
+            if include_cli
+            else ""
+        ),
+        "{{CLI_WORKSPACE_MEMBER}}": ", `cli`, " if include_cli else " ",
+    }
+
+
+def _host_landing_substitutions(host_root: Path, *, flat: bool) -> dict[str, str]:
+    """Build layout-specific Landing.tsx substitutions for workspace vs flat hosts."""
+    step_tpl = host_root / "_optional" / "landing-add-step.tsx.tpl"
+    return {
+        "{{LANDING_PAGE_PATH}}": (
+            "client_app/pages/Landing.tsx" if flat else "host/client_app/pages/Landing.tsx"
+        ),
+        "{{ADD_MODULE_STEP}}": (
+            "\n" + step_tpl.read_text(encoding="utf-8").rstrip()
+            if flat and step_tpl.is_file()
+            else ""
+        ),
+    }

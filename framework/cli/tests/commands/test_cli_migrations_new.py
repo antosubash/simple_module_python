@@ -1,5 +1,6 @@
 """Module migrations choose a branch in flat and workspace hosts (#984)."""
 
+import os
 from os import pathsep
 from pathlib import Path
 from shutil import copyfile
@@ -117,3 +118,166 @@ def test_first_root_with_multiple_version_locations_is_created_in_configured_dir
     assert revision.down_revision is None
     assert Path(revision.path).parent == destination
     assert [path.name for path in versions.glob("*.py")] == ["local.py"]
+
+
+def test_new_root_adds_depends_on_for_existing_branches_and_sets_target_env(
+    alembic_host, monkeypatch
+):
+    from simple_module_core import ModuleBase, ModuleMeta
+    from simple_module_core.modules import discovery
+
+    host, versions = alembic_host
+    (versions / "auth_root.py").write_text(
+        "revision = 'auth1'\ndown_revision = None\nbranch_labels = ('auth',)\n"
+    )
+    (versions / "users_root.py").write_text(
+        "revision = 'users1'\ndown_revision = None\nbranch_labels = ('users',)\n"
+    )
+
+    class _OrdersModule(ModuleBase):
+        meta = ModuleMeta(
+            name="Orders",
+            route_prefix="/api/orders",
+            view_prefix="/orders",
+            depends_on=("Users", "auth", "missing_branch"),
+        )
+
+    _OrdersModule.__module__ = "orders.module"
+    monkeypatch.setattr(discovery, "discover_modules", lambda strict=False: [_OrdersModule()])
+
+    recorded: list[tuple[list[str], str | None]] = []
+
+    def fake_runner(cmd, cwd):
+        recorded.append((cmd, os.environ.get("SM_MIGRATION_TARGET_MODULE")))
+        return 0
+
+    monkeypatch.setattr(migrations_cmd, "_default_exec_runner", fake_runner)
+    monkeypatch.delenv("SM_MIGRATION_TARGET_MODULE", raising=False)
+    result = CliRunner().invoke(app, ["migrations", "new", "orders", "-m", "init"])
+    assert result.exit_code == 0, result.output
+    assert "SM_MIGRATION_TARGET_MODULE" not in os.environ
+    assert recorded == [
+        (
+            [
+                "uv",
+                "run",
+                "alembic",
+                "-c",
+                str(host / "alembic.ini"),
+                "revision",
+                "--autogenerate",
+                "-m",
+                "init",
+                "--head",
+                "base",
+                "--branch-label",
+                "orders",
+                "--version-path",
+                str(versions),
+                "--depends-on",
+                "auth@head",
+                "--depends-on",
+                "users@head",
+            ],
+            "orders",
+        )
+    ]
+
+
+def test_new_root_resolves_package_labelled_and_namespaced_dependencies(alembic_host, monkeypatch):
+    from simple_module_core import ModuleBase, ModuleMeta
+    from simple_module_core.modules import discovery
+
+    _host, versions = alembic_host
+    (versions / "accounts_root.py").write_text(
+        "revision = 'acc1'\ndown_revision = None\nbranch_labels = ('customer_accounts',)\n"
+    )
+
+    class _AccountsModule(ModuleBase):
+        meta = ModuleMeta(
+            name="Accounts",
+            route_prefix="/api/accounts",
+            view_prefix="/accounts",
+        )
+
+    class _BillingModule(ModuleBase):
+        meta = ModuleMeta(
+            name="Billing",
+            route_prefix="/api/billing",
+            view_prefix="/billing",
+            depends_on=("Accounts",),
+        )
+
+    _AccountsModule.__module__ = "customer_accounts.module"
+    _BillingModule.__module__ = "acme.billing.module"
+    monkeypatch.setattr(
+        discovery,
+        "discover_modules",
+        lambda strict=False: [_AccountsModule(), _BillingModule()],
+    )
+
+    recorded: list[list[str]] = []
+    monkeypatch.setattr(
+        migrations_cmd, "_default_exec_runner", lambda cmd, cwd: recorded.append(cmd) or 0
+    )
+    result = CliRunner().invoke(app, ["migrations", "new", "acme_billing", "-m", "init"])
+    assert result.exit_code == 0, result.output
+    assert "--depends-on" in recorded[0]
+    assert "customer_accounts@head" in recorded[0]
+
+
+def test_new_root_fails_when_module_discovery_raises(alembic_host, monkeypatch):
+    from types import SimpleNamespace
+
+    from simple_module_core.modules import discovery
+
+    broken_ep = SimpleNamespace(
+        name="broken",
+        value="broken.module:BrokenModule",
+        dist=None,
+        load=lambda: (_ for _ in ()).throw(ImportError("missing dependency")),
+    )
+    monkeypatch.setattr(discovery, "entry_points", lambda group=None: [broken_ep])
+    called: list[list[str]] = []
+    monkeypatch.setattr(
+        migrations_cmd, "_default_exec_runner", lambda cmd, cwd: called.append(cmd) or 0
+    )
+    result = CliRunner().invoke(app, ["migrations", "new", "orders", "-m", "init"])
+    assert result.exit_code != 0
+    assert "Failed to load module entry point 'broken'" in result.output
+    assert called == []
+
+
+def test_new_root_fails_on_ambiguous_dependency_branch_labels(alembic_host, monkeypatch):
+    from simple_module_core import ModuleBase, ModuleMeta
+    from simple_module_core.modules import discovery
+
+    _host, versions = alembic_host
+    (versions / "a1.py").write_text(
+        "revision = 'a1'\ndown_revision = None\nbranch_labels = ('accounts',)\n"
+    )
+    (versions / "a2.py").write_text(
+        "revision = 'a2'\ndown_revision = None\nbranch_labels = ('customer_accounts',)\n"
+    )
+
+    class _AccountsModule(ModuleBase):
+        meta = ModuleMeta(name="Accounts", route_prefix="/api/accounts", view_prefix="/accounts")
+
+    class _BillingModule(ModuleBase):
+        meta = ModuleMeta(
+            name="Billing",
+            route_prefix="/api/billing",
+            view_prefix="/billing",
+            depends_on=("Accounts",),
+        )
+
+    _AccountsModule.__module__ = "customer_accounts.module"
+    _BillingModule.__module__ = "billing.module"
+    monkeypatch.setattr(
+        discovery,
+        "discover_modules",
+        lambda strict=False: [_AccountsModule(), _BillingModule()],
+    )
+    result = CliRunner().invoke(app, ["migrations", "new", "billing", "-m", "init"])
+    assert result.exit_code != 0
+    assert "Ambiguous migration branch labels" in result.output
