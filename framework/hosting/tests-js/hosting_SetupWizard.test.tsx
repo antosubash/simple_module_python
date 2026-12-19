@@ -132,8 +132,9 @@ describe('StepForm', () => {
 
     const emailInput = screen.getByLabelText('Email');
     await waitFor(() => expect(emailInput).toHaveAttribute('aria-invalid', 'true'));
-    expect(emailInput).toHaveAttribute('aria-describedby', 'setup-error-s-email');
-    expect(document.getElementById('setup-error-s-email')).toHaveTextContent(
+    const errorId = emailInput.getAttribute('aria-describedby')!;
+    expect(errorId).toBeTruthy();
+    expect(document.getElementById(errorId)).toHaveTextContent(
       'value is not a valid email address',
     );
     expect(screen.getByRole('alert')).toHaveTextContent('unexpected form error');
@@ -153,7 +154,8 @@ describe('StepForm', () => {
     let errorOnFocus: string | null = null;
     emailInput.addEventListener('focus', () => {
       invalidOnFocus = emailInput.getAttribute('aria-invalid');
-      errorOnFocus = document.getElementById('setup-error-s-email')?.textContent ?? null;
+      const id = emailInput.getAttribute('aria-describedby');
+      errorOnFocus = id ? (document.getElementById(id)?.textContent ?? null) : null;
     });
 
     fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
@@ -192,7 +194,9 @@ describe('StepForm', () => {
 
     fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
     await waitFor(() => expect(emailInput).toHaveFocus());
-    expect(document.getElementById('setup-error-s-email')).toHaveTextContent('valid email error');
+    expect(document.getElementById(emailInput.getAttribute('aria-describedby')!)).toHaveTextContent(
+      'valid email error',
+    );
     expect(constructorInput).toHaveAttribute('aria-invalid', 'false');
   });
 
@@ -211,20 +215,17 @@ describe('StepForm', () => {
 
     await waitFor(() => expect(protoInput).toHaveFocus());
     expect(protoInput).toHaveAttribute('aria-invalid', 'true');
-    expect(document.getElementById('setup-error-s-__proto__')).toHaveTextContent(
+    expect(document.getElementById(protoInput.getAttribute('aria-describedby')!)).toHaveTextContent(
       'bad proto value',
     );
     const [req] = fetchMock.mock.calls[0];
     expect(await req.text()).toBe('{"__proto__":"hello"}');
   });
 
-  it('keeps error IDs disjoint when another field is named <field>-error', async () => {
+  it('keeps input and error IDs unique across sibling forms and colliding field names', async () => {
     const colliding: StepAction = {
-      submitLabel: 'Create admin',
-      fields: [
-        action.fields[0],
-        { ...action.fields[0], name: 'email-error', label: 'Email error field', type: 'text' },
-      ],
+      submitLabel: 'Save',
+      fields: [field('email', 'Email'), field('email-error', 'Email error field')],
     };
     stub(422, {
       detail: [
@@ -232,16 +233,22 @@ describe('StepForm', () => {
         { loc: ['body', 'email-error'], msg: 'bad twin', type: 'value_error' },
       ],
     });
-    render(<StepForm stepId="s" action={colliding} csrfToken="t" />);
-    fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
-    const emailInput = screen.getByLabelText('Email');
-    const twinInput = screen.getByLabelText('Email error field');
-    await waitFor(() => expect(emailInput).toHaveFocus());
-    expect(emailInput.id).not.toBe(twinInput.id);
-    expect(emailInput).toHaveAttribute('aria-describedby', 'setup-error-s-email');
-    expect(twinInput).toHaveAttribute('aria-describedby', 'setup-error-s-email-error');
-    expect(document.getElementById('setup-error-s-email')).toHaveTextContent('bad email');
-    expect(document.getElementById('setup-error-s-email-error')).toHaveTextContent('bad twin');
+    render(
+      <>
+        <StepForm stepId="reports.setup" action={colliding} csrfToken="t" />
+        <StepForm stepId="error-reports.setup" action={colliding} csrfToken="t" />
+      </>,
+    );
+    const buttons = screen.getAllByRole('button', { name: 'Save' });
+    fireEvent.submit(buttons[0].closest('form')!);
+    const [emailA, emailB] = screen.getAllByLabelText('Email');
+    const [twinA] = screen.getAllByLabelText('Email error field');
+    await waitFor(() => expect(emailA).toHaveFocus());
+    const emailAErr = emailA.getAttribute('aria-describedby')!;
+    const twinAErr = twinA.getAttribute('aria-describedby')!;
+    expect(new Set([emailA.id, emailB.id, twinA.id, emailAErr, twinAErr]).size).toBe(5);
+    expect(document.getElementById(emailAErr)).toHaveTextContent('bad email');
+    expect(document.getElementById(twinAErr)).toHaveTextContent('bad twin');
   });
 
   it('disables inputs while submission is in flight', async () => {

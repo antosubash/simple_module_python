@@ -3,7 +3,7 @@ import { Button } from '@simple-module-py/ui/components/ui/button';
 import { Input } from '@simple-module-py/ui/components/ui/input';
 import { Label } from '@simple-module-py/ui/components/ui/label';
 import { type ApiResult, apiFetch, partitionValidationErrors } from '@simple-module-py/ui/lib/api';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 /** One input of a step's form — `SetupField` on the server. */
 export interface StepField {
@@ -81,6 +81,7 @@ export function StepForm({
   initialError?: string;
 }) {
   const { t } = useT();
+  const formId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(initialError ?? null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -92,9 +93,9 @@ export function StepForm({
     focusFirstError.current = false;
     const firstInvalid = action.fields.find((f) => Object.hasOwn(fieldErrors, f.name));
     if (firstInvalid) {
-      document.getElementById(`setup-${stepId}-${firstInvalid.name}`)?.focus();
+      document.getElementById(`${formId}-field-${firstInvalid.name}`)?.focus();
     }
-  }, [fieldErrors, action.fields, stepId]);
+  }, [fieldErrors, action.fields, formId]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -138,11 +139,11 @@ export function StepForm({
   return (
     <form onSubmit={submit} className="space-y-4">
       {action.fields.map((field) => {
-        const id = `setup-${stepId}-${field.name}`;
+        const id = `${formId}-field-${field.name}`;
         const fieldErr = Object.hasOwn(fieldErrors, field.name)
           ? fieldErrors[field.name]
           : undefined;
-        const errorId = `setup-error-${stepId}-${field.name}`;
+        const errorId = `${formId}-error-${field.name}`;
         return (
           <div key={field.name} className="space-y-1.5">
             <Label htmlFor={id}>{field.label}</Label>
