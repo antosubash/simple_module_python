@@ -87,7 +87,7 @@ def parse_counter(raw: str) -> int:
     """Parse a JSON integer counter strictly (rejects bool, float, and strings)."""
     try:
         value = json.loads(raw)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise CacheDecodeError(f"Cached counter is not valid JSON integer: {exc}") from exc
     if isinstance(value, bool) or not isinstance(value, int):
         raise CacheDecodeError(f"Cached counter must be an integer, got {type(value).__name__}")

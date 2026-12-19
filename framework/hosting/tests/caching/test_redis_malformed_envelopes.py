@@ -11,6 +11,7 @@ from simple_module_core.cache._types import CacheDecodeError
 from simple_module_core.cache.repository import CacheRepository
 from simple_module_hosting.caching import _redis_codec
 from simple_module_hosting.caching._redis import RedisCacheStore
+from simple_module_hosting.caching._redis_scripts import _MAX_SEQ
 
 
 class _TinyRedis:
@@ -46,6 +47,10 @@ class _TinyRedis:
         json.dumps({"v": '"x"', "e": 9999999999999, "ep": True, "wt": 1}),
         json.dumps({"v": '"x"', "e": 9999999999999, "ep": 1, "wt": 1.5}),
         json.dumps({"v": '"x"', "e": 9999999999999, "ep": 1, "wt": -1}),
+        json.dumps({"v": '"x"', "e": 9999999999999, "ep": 1, "wt": _MAX_SEQ + 1}),
+        json.dumps({"v": '"x"', "e": 9999999999999, "ep": "1_0", "wt": "1"}),
+        json.dumps({"v": '"x"', "e": 9999999999999, "ep": "1", "wt": "1_0"}),
+        json.dumps({"v": '"x"', "e": 9999999999999, "ep": "1", "wt": "\u0661"}),
         json.dumps({"v": '"x"', "e": 9999999999999, "ep": 1}),
         json.dumps({"v": '"x"', "e": 9999999999999, "g": 1}),
         '{"v": "x", "e": 9999999999999, "extra": ' + ("[" * 10000) + "1" + ("]" * 10000) + "}",
@@ -61,6 +66,10 @@ async def test_redis_decode_rejects_malformed_stamps_overflow_and_recursion(raw_
         await CacheRepository(store).platform().remember("bad", 10, lambda: "repaired")
         == "repaired"
     )
+    ok_max = _redis_codec.decode_envelope(
+        json.dumps({"v": '"x"', "e": 9999999999999, "ep": "1", "g": "0", "wt": str(_MAX_SEQ)})
+    )
+    assert ok_max is not None and ok_max.write_stamp is not None
 
 
 async def test_redis_forget_deletes_corrupt_entry_and_broadcasts_to_secondary() -> None:

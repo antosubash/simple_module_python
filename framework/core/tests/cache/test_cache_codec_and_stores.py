@@ -67,6 +67,8 @@ def test_codec_roundtrips_json_types_and_rejects_mismatch() -> None:
         decode_value(deep_json)
     with pytest.raises(CacheDecodeError):
         decode_value(deep_json, as_type=list)
+    with pytest.raises(CacheDecodeError):
+        parse_counter(deep_json)
 
 
 async def test_memory_store_ttl_swr_and_atomic_ops(clock) -> None:

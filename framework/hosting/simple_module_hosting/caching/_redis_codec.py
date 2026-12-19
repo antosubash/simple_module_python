@@ -45,7 +45,10 @@ def _parse_stamp_int(raw: Any, *, field: str, max_value: int | None = None) -> i
                 raise CacheDecodeError(f"Malformed Redis cache stamp: invalid float {field}")
         except OverflowError as exc:
             raise CacheDecodeError(f"Malformed Redis cache stamp: {exc}") from exc
-    elif not isinstance(raw, (int, str)):
+    elif isinstance(raw, str):
+        if not raw.isascii() or not raw.isdigit():
+            raise CacheDecodeError(f"Malformed Redis cache stamp: invalid {field} digits")
+    elif not isinstance(raw, int):
         raise CacheDecodeError(f"Malformed Redis cache stamp: invalid {field} type")
     try:
         val = int(raw)
@@ -91,7 +94,7 @@ def decode_envelope(
         gen = _parse_stamp_int(
             0 if g_raw is None else g_raw, field="g", max_value=_scripts._GEN_MASK
         )
-        wt = _parse_stamp_int(wt_raw, field="wt", max_value=_scripts._SEQ_MASK)
+        wt = _parse_stamp_int(wt_raw, field="wt", max_value=_scripts._MAX_SEQ)
         write_stamp = _scripts.pack_stamp(ep, gen, wt)
     return StoredEntry(
         raw=doc["v"],
