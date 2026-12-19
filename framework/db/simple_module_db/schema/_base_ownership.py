@@ -25,6 +25,11 @@ def _base_owned_by_package(base: Any, pkg: str) -> bool:
     return any(owner == pkg or owner.startswith(prefix) for owner in owners)
 
 
+def _meta_label(mod: Any) -> str | None:
+    name = getattr(getattr(mod, "meta", None), "name", None)
+    return to_snake_case(name).lower() if isinstance(name, str) and name else None
+
+
 def select_module_bases(
     mod: ModuleBase,
     bases: Sequence[Any],
@@ -54,12 +59,12 @@ def select_module_bases(
         for lbl in module_package_labels(other)[1]
     }
     other_meta_labels = {
-        to_snake_case(other.meta.name).lower() for other in modules if other is not mod
+        label for other in modules if other is not mod if (label := _meta_label(other)) is not None
     }
-    tiers = (
-        (pkg.replace(".", "_").lower(), other_pkg_labels),
-        (to_snake_case(mod.meta.name).lower(), other_pkg_labels | other_meta_labels),
-    )
+    tiers: list[tuple[str, set[str]]] = [(pkg.replace(".", "_").lower(), other_pkg_labels)]
+    meta_label = _meta_label(mod)
+    if meta_label is not None:
+        tiers.append((meta_label, other_pkg_labels | other_meta_labels))
     collision: str | None = None
     for alias, owned_by_other in tiers:
         matched = populated_by_name.get(alias)
@@ -75,8 +80,9 @@ def select_module_bases(
                 continue
         return list(matched)
     if raise_on_collision and collision is not None:
+        mod_label = getattr(getattr(mod, "meta", None), "name", pkg)
         raise ValueError(
-            f"Ambiguous migration table ownership for {mod.meta.name!r}: "
+            f"Ambiguous migration table ownership for {mod_label!r}: "
             f"alias {collision!r} collides with another installed module"
         )
     return []
