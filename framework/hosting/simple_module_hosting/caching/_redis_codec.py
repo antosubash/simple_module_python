@@ -63,11 +63,12 @@ def decode_envelope(
     stale_raw = doc.get("s")
     stale_until = ts_from_ms(stale_raw, field="s") if stale_raw is not None else None
     ep_raw, wt_raw = doc.get("ep"), doc.get("wt")
-    write_stamp = (
-        _scripts.pack_stamp(int(ep_raw), int(doc.get("g") or 0), int(wt_raw))
-        if ep_raw is not None and wt_raw is not None
-        else None
-    )
+    write_stamp: int | None = None
+    if ep_raw is not None and wt_raw is not None:
+        try:
+            write_stamp = _scripts.pack_stamp(int(ep_raw), int(doc.get("g") or 0), int(wt_raw))
+        except (TypeError, ValueError) as exc:
+            raise CacheDecodeError(f"Malformed Redis cache stamp: {exc}") from exc
     return StoredEntry(
         raw=doc["v"],
         expires_at=expires_at,
@@ -148,11 +149,10 @@ def check_forget_status(res: Any, cut_ep: int, epoch_order: Mapping[int, int]) -
         code = int(res[0])
         if code >= 0:
             return (code > 0), False
-        raw_ep = decode_text(res[1]) if len(res) > 1 and res[1] else ""
-        if raw_ep:
+        if len(res) > 1 and res[1]:
             try:
-                d_rank = epoch_order.get(int(raw_ep))
-            except ValueError:
+                d_rank = epoch_order.get(int(decode_text(res[1])))
+            except (UnicodeDecodeError, TypeError, ValueError):
                 return False, True
             w_rank = epoch_order.get(cut_ep)
             if d_rank is not None and w_rank is not None and d_rank > w_rank:

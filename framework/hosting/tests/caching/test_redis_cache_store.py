@@ -27,15 +27,9 @@ def _redis_glob_to_regex(pattern: str) -> re.Pattern[str]:
         if ch == "\\" and i + 1 < len(pattern):
             out.append(re.escape(pattern[i + 1]))
             i += 2
-        elif ch == "*":
-            out.append(".*")
-            i += 1
-        elif ch == "?":
-            out.append(".")
-            i += 1
-        else:
-            out.append(fnmatch.translate(ch).removeprefix("(?s:").removesuffix(")\\Z"))
-            i += 1
+            continue
+        out.append(".*" if ch == "*" else "." if ch == "?" else fnmatch.translate(ch)[4:-3])
+        i += 1
     out.append("$")
     return re.compile("".join(out))
 
@@ -119,16 +113,15 @@ class _FakeRedis:
                 doc["ep"], doc["g"], doc["wt"] = ep, g, wt
                 self.data[key] = json.dumps(doc)
                 return [b"OK", doc["v"].encode(), ep.encode(), g.encode(), wt.encode()]
-            self.data[key] = json.dumps(
-                {
-                    "v": str(amount),
-                    "e": now_ms + int(argv[1]),
-                    "s": None,
-                    "ep": ep,
-                    "g": g,
-                    "wt": wt,
-                }
-            )
+            doc = {
+                "v": str(amount),
+                "e": now_ms + int(argv[1]),
+                "s": None,
+                "ep": ep,
+                "g": g,
+                "wt": wt,
+            }
+            self.data[key] = json.dumps(doc)
             return [b"OK", str(amount).encode(), ep.encode(), g.encode(), wt.encode()]
         if "cjson.encode({v = ARGV[1]" in script:
             ep, g, wt = self._next_gen_wt(keys[1], now_ms)
@@ -235,9 +228,15 @@ async def test_redis_forget_if_stale_preserves_newer_writes() -> None:
     assert await store.flush_if_stale(prefix="t:1:", before_stamp=later) == 1
     assert await store.get_entry("t:1:v") is None
 
-    fake.data["sm:cache:t:1:badep"] = json.dumps({"v": '"x"', "wt": "1", "ep": "bad-ep"})
+    fake.data["sm:cache:t:1:badep"] = json.dumps(
+        {"v": '"x"', "e": 9999999999999, "wt": "1", "ep": "bad-ep"}
+    )
     assert await store.forget_if_stale_checked("t:1:badep", later) == (False, True)
     assert await store.flush_if_stale_checked(prefix="t:1:", before_stamp=later) == (0, True)
+    assert _redis_codec.check_forget_status([-1, b"\xff"], 1, {}) == (False, True)
+    with pytest.raises(CacheDecodeError):
+        await store.get_entry("t:1:badep")
+    assert await CacheRepository(store, tenant_id="1").remember("badep", 10, lambda: "ok") == "ok"
 
 
 async def test_redis_skewed_clocks_and_decimal_string_precision(clock) -> None:
@@ -245,33 +244,29 @@ async def test_redis_skewed_clocks_and_decimal_string_precision(clock) -> None:
     from simple_module_core.cache._memory import MemoryCacheStore
     from simple_module_core.cache.manager import CacheManager
 
-    # Simulate Redis server clock +600s ahead AND 16-digit sequence counter.
-    fake = _FakeRedis(time_offset_ms=600_000)
+    fake = _FakeRedis(time_offset_ms=600_000)  # +600s clock skew & 16-digit sequence counter
     redis_sec = RedisCacheStore("redis://unused/0", factory=lambda: fake)
     fake.seqs[redis_sec._seq_key] = 1_790_000_000_000_000
-
-    p1 = MemoryCacheStore()
     await redis_sec.put_entry("p:stale", '"old"', ttl=60)
     await redis_sec.put_entry("p:k", '"old-k"', ttl=60)
     assert isinstance(json.loads(fake.data["sm:cache:p:k"])["wt"], str)
 
     clock.freeze("2026-06-01T11:59:00+00:00")
-    fo1 = FailoverCacheStore([p1, redis_sec])
+    fo1 = FailoverCacheStore([p1 := MemoryCacheStore(), redis_sec])
     mgr1 = CacheManager({"default": fo1})
     for k, v in (("stale", "from-p1"), ("k", "from-p1")):
         await mgr1.default().platform().put(k, v, 60)
 
     clock.freeze("2026-06-01T12:01:00+00:00")
-    mgr2 = CacheManager({"default": redis_sec})
-    await mgr2.default().platform().put("k", "newer-p2", 60)
+    await CacheManager({"default": redis_sec}).default().platform().put("k", "newer-p2", 60)
 
-    # Simulate primary failure -> replay removes stale entry and keeps genuinely newer write.
     async def fail_get(_key: str):
         raise CacheUnavailableError("down")
 
     p1.get_entry = fail_get  # type: ignore[method-assign]
-    assert await fo1.get_entry("p:stale") is None
-    assert (await fo1.get_entry("p:k")).raw == '"newer-p2"'  # type: ignore[union-attr]
+    assert (
+        await fo1.get_entry("p:stale") is None and (await fo1.get_entry("p:k")).raw == '"newer-p2"'
+    )  # type: ignore[union-attr]
 
 
 async def test_redis_sequence_eviction_preserves_newer_and_removes_older() -> None:
@@ -288,13 +283,14 @@ async def test_redis_sequence_eviction_preserves_newer_and_removes_older() -> No
     fake.time_offset_ms += 5
     await store.put_entry("t:1:k", '"gen2-newer"', ttl=60)
 
-    # Gen1 cutoff fails closed across epoch loss and preserves gen2 write even with wt=="1".
-    assert await store.forget_if_stale("t:1:k", cutoff_gen1) is False
-    assert (await store.get_entry("t:1:k")).raw == '"gen2-newer"'  # type: ignore[union-attr]
-
-    # Gen2 cutoff removes older gen2 writes while preserving newer and other-epoch keys.
+    assert (
+        await store.forget_if_stale("t:1:k", cutoff_gen1) is False
+        and (await store.get_entry("t:1:k")).raw == '"gen2-newer"'
+    )  # type: ignore[union-attr]
     cutoff_gen2 = await store.acquire_write_stamp()
     await store.put_entry("t:1:after", '"gen2-after"', ttl=60)
     assert await store.flush_if_stale(prefix="t:1:", before_stamp=cutoff_gen2) == 1
-    assert await store.get_entry("t:1:k") is None
-    assert (await store.get_entry("t:1:after")).raw == '"gen2-after"'  # type: ignore[union-attr]
+    assert (
+        await store.get_entry("t:1:k") is None
+        and (await store.get_entry("t:1:after")).raw == '"gen2-after"'
+    )  # type: ignore[union-attr]
