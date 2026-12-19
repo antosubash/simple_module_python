@@ -1,4 +1,4 @@
-.PHONY: gen gen-api-types install dev dev-api dev-ui build test test-py test-js lint doctor migrate migration gen-pages sync-js-deps kill gen-i18n
+.PHONY: gen gen-api-types install dev dev-api dev-ui build test test-py test-js lint typecheck-js doctor migrate migration gen-pages sync-js-deps kill gen-i18n
 
 # smpy dev owns both processes and picks the Vite port automatically.
 # Override with `make dev ARGS="--port 8010 --vite-port 5201"`.
@@ -13,7 +13,7 @@ dev:
 	uv run smpy dev $(ARGS)
 
 dev-api:
-	uv run uvicorn main:app --reload --reload-include '*locales/*.json' --port $(API_PORT)
+	@uv run python -c "import sys; from simple_module_cli.commands.dev_cmd import exec_dev_api; sys.exit(exec_dev_api(argv=sys.argv[1:]))" --reload-include '*locales/*.json' --port $(API_PORT)
 
 dev-ui:
 	cd client_app && npm run dev
@@ -32,11 +32,18 @@ test-py:
 test-js:
 	cd client_app && npm run test --if-present
 
-# Lint + typecheck (Python). Mirrors the framework's own quality gate.
+# Lint + typecheck (Python + JS when node_modules is installed). Mirrors the framework's own quality gate.
 lint:
 	uv run ruff format --check .
 	uv run ruff check .
 	uv run ty check
+	@if [ -x client_app/node_modules/.bin/tsc ] || [ -x node_modules/.bin/tsc ]; then \
+		$(MAKE) typecheck-js; \
+	fi
+
+typecheck-js:
+	@if [ ! -f client_app/modules.manifest.json ] || [ ! -f client_app/modules.generated.ts ]; then uv run smpy gen; fi
+	uv run smpy host typecheck --host-dir=client_app
 
 # Module diagnostics: structural checks also run at development boot, not production.
 # Doctor additionally checks migration state and table coverage (SM010/SM011).

@@ -31,6 +31,7 @@ from simple_module_cli.scaffold._lint_tooling import (
 from simple_module_cli.scaffold._templating import (
     _PACKAGE_PATH_TOKEN,
     _apply_template_files,
+    _host_landing_substitutions,
     _require_empty_dest,
     _resolve_template_root,
 )
@@ -39,6 +40,7 @@ from simple_module_cli.scaffold.case import (
     to_pascal_case,
     to_singular,
     to_snake_case,
+    to_title_case,
     validate_scaffold_name,
 )
 
@@ -158,6 +160,7 @@ def create_host(
     framework_version: str = "*",
     *,
     preserve_existing: frozenset[str] = frozenset(),
+    flat: bool = True,
 ) -> list[Path]:
     """Scaffold a host project at ``dest``; return preserved pre-existing paths.
 
@@ -166,14 +169,17 @@ def create_host(
     dest = Path(dest)
     _require_empty_dest(dest, preserve_existing=preserve_existing)
     module_dep_lines = "\n".join(f'    "{_module_to_pypi_name(m)}>=0.1,<1.0",' for m in modules)
+    host_root = _resolve_template_root("host", template_root)
     preserved = _apply_template_files(
-        _resolve_template_root("host", template_root),
+        host_root,
         dest,
         {
             "{{HOST_NAME}}": validate_scaffold_name(name),
+            "{{APP_DISPLAY_NAME}}": to_title_case(name),
             "{{HOST_PYPI_NAME}}": to_kebab_case(name),
             "{{MODULE_DEPS}}": module_dep_lines,
             "{{FRAMEWORK_VERSION}}": framework_version,
+            **_host_landing_substitutions(host_root, flat=flat),
         },
         preserve_existing=preserve_existing,
     )

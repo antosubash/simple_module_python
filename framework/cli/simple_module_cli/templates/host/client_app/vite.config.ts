@@ -9,6 +9,9 @@ export { findNodeModulesRoot } from '@simple-module-py/vite-plugin';
 
 const { origin: devUrl, port: devPort } = viteDevServer();
 
+// Minimum byte size for an `advancedChunks` group to emit its own chunk.
+const MIN_CHUNK_BYTES = 20_000;
+
 export default defineConfig(({ command }) => ({
   plugins: [...simpleModule({ root: import.meta.dirname }), react(), tailwindcss()],
   root: import.meta.dirname,
@@ -19,6 +22,27 @@ export default defineConfig(({ command }) => ({
     manifest: true,
     rollupOptions: {
       input: path.resolve(import.meta.dirname, 'main.tsx'),
+      output: {
+        // Vite 8 bundles with Rolldown; `advancedChunks` separates stable vendor
+        // groups and skips emitting groups smaller than `minSize`.
+        advancedChunks: {
+          minSize: MIN_CHUNK_BYTES,
+          groups: [
+            {
+              name: 'react-vendor',
+              test: /node_modules\/(react|react-dom|scheduler)\//,
+              priority: 100,
+            },
+            {
+              name: 'ui',
+              test: /node_modules\/@simple-module-py\/ui\//,
+              priority: 75,
+              minShareCount: 2,
+            },
+            { name: 'vendor', test: /node_modules\//, priority: 50 },
+          ],
+        },
+      },
     },
   },
   server: {

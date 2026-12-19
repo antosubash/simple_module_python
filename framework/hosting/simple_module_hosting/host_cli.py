@@ -6,7 +6,6 @@ and the manifest helpers; they're not part of the standalone scaffolder.
 
 from __future__ import annotations
 
-import json
 import logging
 import shutil
 import subprocess
@@ -16,21 +15,13 @@ from typing import Annotated
 import typer
 from simple_module_core import discover_modules, resolve_auth_provider, select_auth_provider
 
+from simple_module_hosting.frontend._npm_workspaces import resolve_npm_install_context
 from simple_module_hosting.frontend.generation import FRONTEND_BUILD_STEPS
 from simple_module_hosting.frontend.manifest import (
     collect_module_js_deps,
     repo_root_from_client_app,
     write_module_pages_manifest,
 )
-
-
-def _declares_workspaces(root: Path) -> bool:
-    """True when ``root/package.json`` is an npm workspace root."""
-    try:
-        return "workspaces" in json.loads((root / "package.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return False
-
 
 app = typer.Typer(
     help="Project-time helpers (frontend pages manifest, module JS dep sync).",
@@ -195,7 +186,11 @@ def sync_js_deps(
 
 
 def sync_module_js_deps(
-    host_client_app: Path, by_module: dict[str, dict[str, str]], *, dry_run: bool = False
+    host_client_app: Path,
+    by_module: dict[str, dict[str, str]],
+    *,
+    dry_run: bool = False,
+    install_context: tuple[Path, list[str]] | None = None,
 ) -> None:
     """Install exactly the collected graph used by the generation fingerprint."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -223,13 +218,14 @@ def sync_module_js_deps(
         typer.echo("ERROR: npm not found on PATH.", err=True)
         raise typer.Exit(code=1)
 
-    repo_root = repo_root_from_client_app(host_client_app)
-    client_app = host_client_app.resolve()
-    if _declares_workspaces(repo_root) and client_app.is_relative_to(repo_root):
-        cwd, target = repo_root, ["--workspace", str(client_app.relative_to(repo_root))]
+    if install_context is None:
+        try:
+            cwd, target = resolve_npm_install_context(host_client_app, npm=npm)
+        except RuntimeError as exc:
+            typer.echo(f"ERROR: {exc}", err=True)
+            raise typer.Exit(code=1) from None
     else:
-        # A flat app's client_app is its own npm project, with no workspace root above it.
-        cwd, target = client_app, []
+        cwd, target = install_context
 
     cmd = [
         npm,

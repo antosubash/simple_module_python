@@ -1,0 +1,117 @@
+"""Tests for scaffolded Makefile `lint`, `typecheck-js`, and `dev-api` targets."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+
+@pytest.mark.parametrize("flat", [False, True], ids=["workspace", "flat"])
+def test_makefile_lint_runs_typecheck_js_only_when_tsc_exists(tmp_path: Path, flat: bool) -> None:
+    """DX-02: `make lint` runs `typecheck-js` only with `tsc` and preserves existing manifests."""
+    from simple_module_cli.scaffold.app_project import create_app_project
+
+    target = tmp_path / "demo"
+    create_app_project(target, name="demo", db="sqlite", tenancy=False, selected=[], flat=flat)
+    stub_bin, uv_log = tmp_path / "stub_bin", tmp_path / "uv.log"
+    stub_bin.mkdir()
+    uv_stub = stub_bin / "uv"
+    uv_stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{uv_log}"\nexit 0\n', encoding="utf-8")
+    uv_stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{stub_bin}:{os.environ['PATH']}"}
+
+    def run_lint() -> str:
+        uv_log.unlink(missing_ok=True)
+        res = subprocess.run(["make", "lint"], cwd=target, env=env, capture_output=True, text=True)
+        assert res.returncode == 0, res.stdout + res.stderr
+        return uv_log.read_text(encoding="utf-8")
+
+    assert "smpy host typecheck" not in run_lint()
+    client_app = target / ("client_app" if flat else "host/client_app")
+    tsc = client_app / "node_modules/.bin/tsc"
+    tsc.parent.mkdir(parents=True, exist_ok=True)
+    tsc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    tsc.chmod(0o755)
+    logged = run_lint()
+    assert "smpy gen" in logged and "smpy host typecheck" in logged and "gen-pages" not in logged
+
+    manifest = client_app / "modules.manifest.json"
+    generated_ts = client_app / "modules.generated.ts"
+    manifest.write_text('{"modules": ["filtered"]}\n', encoding="utf-8")
+    # Missing modules.generated.ts must still trigger `smpy gen`.
+    partial_log = run_lint()
+    assert "smpy gen" in partial_log and "smpy host typecheck" in partial_log
+
+    # When both outputs exist, `make lint` preserves the filtered manifest without re-running gen.
+    generated_ts.write_text("// generated\n", encoding="utf-8")
+    kept_log = run_lint()
+    assert "smpy host typecheck" in kept_log and "smpy gen" not in kept_log
+    assert "gen-pages" not in kept_log
+    assert manifest.read_text(encoding="utf-8") == '{"modules": ["filtered"]}\n'
+
+
+@pytest.mark.parametrize("flat", [False, True], ids=["workspace", "flat"])
+def test_makefile_dev_api_adjusts_default_public_base_url_for_custom_port(
+    tmp_path: Path, flat: bool
+) -> None:
+    from simple_module_cli.scaffold.app_project import create_app_project
+
+    target = tmp_path / "demo"
+    create_app_project(target, name="demo", db="sqlite", tenancy=False, selected=[], flat=flat)
+    stub_bin, fake_pkg, out_file = (
+        tmp_path / "stub_bin",
+        tmp_path / "fake_pkg",
+        tmp_path / "pub.txt",
+    )
+    stub_bin.mkdir()
+    (fake_pkg / "uvicorn").mkdir(parents=True)
+    (fake_pkg / "uvicorn/__init__.py").write_text("", encoding="utf-8")
+    (fake_pkg / "uvicorn/__main__.py").write_text(
+        "import os, pathlib\n"
+        f'pathlib.Path("{out_file}").write_text(\n'
+        '    os.environ.get("SM_PUBLIC_BASE_URL", "<UNSET>"), encoding="utf-8"\n'
+        ")\n",
+        encoding="utf-8",
+    )
+    uv_stub = stub_bin / "uv"
+    uv_stub.write_text(
+        f'#!/bin/sh\nshift 2\nexec "{sys.executable}" "$@"\n',
+        encoding="utf-8",
+    )
+    uv_stub.chmod(0o755)
+    base_env = {k: v for k, v in os.environ.items() if k.upper() != "SM_PUBLIC_BASE_URL"}
+    base_env["PATH"] = f"{stub_bin}:{base_env['PATH']}"
+    base_env["PYTHONPATH"] = f"{fake_pkg}:{os.pathsep.join(sys.path)}"
+
+    def run_dev_api(extra_env: dict[str, str] | None = None) -> str:
+        out_file.unlink(missing_ok=True)
+        env = {**base_env, **(extra_env or {})}
+        res = subprocess.run(
+            ["make", "dev-api", "API_PORT=8201"],
+            cwd=target,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+        return out_file.read_text(encoding="utf-8")
+
+    # 1. Scaffold default in .env is rewritten for custom API_PORT.
+    assert run_dev_api() == "http://localhost:8201"
+
+    # 2. Duplicate .env entries where the final assignment is custom must not be overridden.
+    (target / ".env").write_text(
+        "SM_PUBLIC_BASE_URL=http://localhost:8000\nSM_PUBLIC_BASE_URL=https://custom.example\n",
+        encoding="utf-8",
+    )
+    assert run_dev_api() == "<UNSET>"
+
+    # 3. Explicitly empty or mixed-case shell overrides win over the .env scaffold default.
+    (target / ".env").write_text("SM_PUBLIC_BASE_URL=http://localhost:8000\n", encoding="utf-8")
+    assert run_dev_api({"SM_PUBLIC_BASE_URL": ""}) == ""
+    assert run_dev_api({"Sm_Public_Base_Url": "https://mixed.example"}) == "https://mixed.example"

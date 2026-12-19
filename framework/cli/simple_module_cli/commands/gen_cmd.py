@@ -28,11 +28,16 @@ def _settings_and_modules():
     return settings, discover_modules(strict=True)
 
 
-def _sync_deps(client: Path, deps: dict[str, dict[str, str]]) -> None:
+def _sync_deps(
+    client: Path,
+    deps: dict[str, dict[str, str]],
+    *,
+    install_context: tuple[Path, list[str]] | None = None,
+) -> None:
     from simple_module_hosting.host_cli import sync_module_js_deps
 
     try:
-        sync_module_js_deps(client, deps)
+        sync_module_js_deps(client, deps, install_context=install_context)
     except typer.Exit as exc:
         if exc.exit_code:
             raise
@@ -41,6 +46,7 @@ def _sync_deps(client: Path, deps: dict[str, dict[str, str]]) -> None:
 def run_generation(project_root: Path | None = None) -> list[str]:
     from simple_module_core import discover_modules, get_module_package_name, select_auth_provider
     from simple_module_core.settings.dotenv import load_dotenv_into_environ
+    from simple_module_hosting.frontend._npm_workspaces import resolve_npm_install_context
     from simple_module_hosting.frontend.admin_surfaces import render_admin_surfaces
     from simple_module_hosting.frontend.assets import (
         compute_module_assets,
@@ -50,9 +56,9 @@ def run_generation(project_root: Path | None = None) -> list[str]:
     from simple_module_hosting.frontend.generation import FRONTEND_BUILD_STEPS
     from simple_module_hosting.frontend.manifest import (
         collect_module_js_deps,
+        repo_root_and_workspaces_from_client_app,
         write_module_pages_manifest,
     )
-    from simple_module_hosting.host_cli import _declares_workspaces
     from simple_module_hosting.i18n._i18n_modules import module_key_outputs
     from simple_module_hosting.i18n._i18n_target import app_i18n_dir, resolve_i18n_types_dir
     from simple_module_hosting.i18n.i18n_manifest import emit_frontend_types_for_modules
@@ -161,23 +167,43 @@ def run_generation(project_root: Path | None = None) -> list[str]:
     )
 
     deps = collect_module_js_deps(installed)
-    npm_root = root if _declares_workspaces(root) else client
+    npm_repo_root, has_workspaces = repo_root_and_workspaces_from_client_app(client)
+    if deps:
+        install_ctx = resolve_npm_install_context(
+            client, repo_root=npm_repo_root, has_workspaces=has_workspaces
+        )
+        npm_root = install_ctx[0]
+        manifests = [
+            npm_repo_root / "package.json",
+            client / "package.json",
+            npm_root / "package-lock.json",
+        ]
+    else:
+        install_ctx = None
+        npm_root = client
+        manifests = [npm_repo_root / "package.json", client / "package.json"]
     dep_files = [
         base / "node_modules" / dep / "package.json"
         for block in deps.values()
         for dep in block
         for base in {npm_root, client}
     ]
-    manifests = [root / "package.json", client / "package.json", npm_root / "package-lock.json"]
+
     add_step(
         "deps",
         lambda: {
             "dependencies": deps,
             "manifests": file_hashes(manifests),
-            "generator": file_hashes([hosting / "host_cli.py", hosting / "frontend/manifest.py"]),
+            "generator": file_hashes(
+                [
+                    hosting / "host_cli.py",
+                    hosting / "frontend/manifest.py",
+                    hosting / "frontend/_npm_workspaces.py",
+                ]
+            ),
         },
         dep_files,
-        lambda: _sync_deps(client, deps),
+        lambda: _sync_deps(client, deps, install_context=install_ctx),
     )
 
     targets = module_targets(modules, root, [])

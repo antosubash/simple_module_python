@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path
 from typing import Annotated
@@ -81,21 +82,72 @@ def stop_children(children: list[subprocess.Popen]) -> None:
             typer.echo(f"warning: could not reap child {child.pid}: {exc}", err=True)
 
 
+def apply_dev_public_base_url(
+    env: dict[str, str],
+    *,
+    root: Path,
+    port: int,
+    base_environ: Mapping[str, str],
+) -> dict[str, str]:
+    """Adjust scaffold-default ``SM_PUBLIC_BASE_URL`` for non-default dev ports."""
+    from simple_module_core.settings.dotenv import _lookup_case_insensitive, parse_dotenv
+
+    explicit_public_url = _lookup_case_insensitive(base_environ, "SM_PUBLIC_BASE_URL")
+    if explicit_public_url is not None:
+        env["SM_PUBLIC_BASE_URL"] = explicit_public_url
+        return env
+    if port != 8000:
+        dotenv_val = _lookup_case_insensitive(parse_dotenv(root / ".env"), "SM_PUBLIC_BASE_URL")
+        if dotenv_val is not None and dotenv_val.rstrip("/") == "http://localhost:8000":
+            env["SM_PUBLIC_BASE_URL"] = f"http://localhost:{port}"
+    return env
+
+
+def exec_dev_api(*, chdir: str | None = None, argv: Sequence[str] = ()) -> int:
+    """Launch ``uvicorn`` for ``make dev-api`` with consistent ``SM_PUBLIC_BASE_URL`` handling."""
+    args = list(argv)
+    port = 8000
+    for idx, item in enumerate(args):
+        if item == "--port" and idx + 1 < len(args):
+            port = int(args[idx + 1])
+            break
+        if item.startswith("--port="):
+            port = int(item.split("=", 1)[1])
+            break
+    root = Path.cwd().resolve()
+    env = apply_dev_public_base_url(
+        os.environ.copy(), root=root, port=port, base_environ=os.environ
+    )
+    if chdir is not None:
+        os.chdir(root / chdir)
+    cmd = [sys.executable, "-m", "uvicorn", "main:app", "--reload", *args]
+    if os.name == "nt":
+        return subprocess.call(cmd, env=env)
+    os.execvpe(sys.executable, cmd, env)
+    return 0
+
+
 def run_dev(root: Path, *, port: int = 8000, vite_port: int | None = None) -> int:
     from simple_module_core.settings.dotenv import load_dotenv_into_environ
 
     root = root.resolve()
     client = client_app_dir(root)
+    base_environ = os.environ.copy()
     load_dotenv_into_environ(root / ".env")
     run_generation(root)
     check_port(port)
     selected = choose_vite_port(vite_port, api_port=port)
-    env = {
-        **os.environ,
-        "SM_PROJECT_ROOT": str(root),
-        "SM_DEV_SUPERVISED": "1",
-        "SM_VITE_DEV_URL": f"http://localhost:{selected}",
-    }
+    env = apply_dev_public_base_url(
+        {
+            **os.environ,
+            "SM_PROJECT_ROOT": str(root),
+            "SM_DEV_SUPERVISED": "1",
+            "SM_VITE_DEV_URL": f"http://localhost:{selected}",
+        },
+        root=root,
+        port=port,
+        base_environ=base_environ,
+    )
     npm = shutil.which("npm")
     if npm is None:
         raise ValueError("npm not found on PATH; install Node.js first")

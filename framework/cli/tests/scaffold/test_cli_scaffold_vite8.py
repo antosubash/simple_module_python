@@ -34,6 +34,9 @@ def test_vite_config_uses_rolldown_options() -> None:
     config = (_CLIENT_APP / "vite.config.ts").read_text(encoding="utf-8")
     assert "esbuildOptions" not in config
     assert "simpleModule(" in config
+    assert "advancedChunks" in config
+    for group in ("react-vendor", "ui", "vendor"):
+        assert group in config
     plugin = (_REPO_ROOT / "packages/vite-plugin/src/index.ts").read_text()
     assert "rolldownOptions" in plugin
 

@@ -12,7 +12,7 @@ A SimpleModule application, scaffolded by `smpy new`.
 │   ├── alembic.ini
 │   └── migrations/
 └── modules/           # Your feature modules (each is a uv + npm workspace member)
-    └── hello/         # Sample module — copy and rename to add your own.
+    └── hello/         # Sample module — add more with `uv run smpy create-module`.
 ```
 
 ## Quick start
@@ -52,20 +52,20 @@ container alone (DB on a named volume), `--db postgres` apps also get a
 `postgres` service you can reuse as a local dev database
 (`docker compose up -d postgres`).
 
-The container and non-reloading Python entry point use two Uvicorn workers.
-Set `WEB_CONCURRENCY=1` in the process environment to run a single worker.
-For PostgreSQL, budget up to 60 web connections per replica at the default
+Non-reloading Python launches and Compose default `WEB_CONCURRENCY` to one
+Uvicorn worker on SQLite (avoiding multi-process write contention) and two on
+PostgreSQL. Override `WEB_CONCURRENCY` in the process environment as needed.
+For PostgreSQL, budget up to 20 web connections per replica at the default
 pool settings. Development hot reload uses one worker.
 
 ## Adding a module
 
 ```bash
-# Workspace mode — drops a new module under modules/<name>/
+# Workspace mode — drops a new module under modules/<name>/, wires it into
+# host/pyproject.toml, and syncs Python + JS workspace dependencies
 uv run smpy create-module my-feature --dest modules/my-feature
 
-# Wire it into the host: adds the dependency and a `{ workspace = true }`
-# source to host/pyproject.toml (the path is relative to host/)
-uv run smpy add ../modules/my-feature --path host
+# Generate and apply the new module's migration
 uv run smpy migrations new my_feature -m "add my-feature" && make migrate
 ```
 

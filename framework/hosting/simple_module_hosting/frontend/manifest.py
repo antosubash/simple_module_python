@@ -49,8 +49,8 @@ _GENERATED_TS_HEADER = """\
 """
 
 
-def repo_root_from_client_app(client_app_dir: Path) -> Path:
-    """Locate the workspace/repo root that contains ``client_app_dir``.
+def repo_root_and_workspaces_from_client_app(client_app_dir: Path) -> tuple[Path, bool]:
+    """Return ``(repo_root, has_workspaces)`` for the host's ``client_app`` directory.
 
     Both ``write_module_pages_manifest`` and the ``sync-js-deps`` CLI
     derive the workspace root from the host's client_app directory.
@@ -72,16 +72,21 @@ def repo_root_from_client_app(client_app_dir: Path) -> Path:
             fallback = parent
         try:
             data = json.loads(pkg.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+        except (OSError, json.JSONDecodeError):
             continue
-        if "workspaces" in data:
-            return parent
+        if isinstance(data, dict) and "workspaces" in data:
+            return parent, True
     if fallback is not None:
-        return fallback
+        return fallback, False
     # No package.json found anywhere on the way up — preserve the legacy
     # two-levels-up shape so framework-internal callers still get a valid
     # path even before any npm setup has happened.
-    return here.parent.parent
+    return here.parent.parent, False
+
+
+def repo_root_from_client_app(client_app_dir: Path) -> Path:
+    """Locate the workspace/repo root that contains ``client_app_dir``."""
+    return repo_root_and_workspaces_from_client_app(client_app_dir)[0]
 
 
 def compute_module_pages(modules: Sequence[ModuleBase]) -> dict[str, Path]:

@@ -18,7 +18,7 @@ Users reset and verification keys are derived from it; no secret env variable is
 
 | Variable | Default | Notes |
 |---|---|---|
-| `WEB_CONCURRENCY` | `2` | Uvicorn workers in shipped app images and non-reloading Python entry points. Set in the process environment. [Size the database pool per worker](/reference/deployment#sizing-the-web-process). |
+| `WEB_CONCURRENCY` | `2` (`1` on SQLite) | Uvicorn workers in shipped app images (`2`), repository `docker-compose.yml` (`2`), and newly scaffolded Compose / non-reloading Python entry points (`1` on SQLite, `2` on PostgreSQL). Set in the process environment. [Size the database pool per worker](/reference/deployment#sizing-the-web-process). |
 | `SM_DATABASE_URL` | `sqlite+aiosqlite:///./app.db` | Async database URL. For PostgreSQL, use `postgresql+asyncpg://user:pw@host:5432/db`. Relative SQLite paths resolve against the project root. |
 | `SM_REDIS_URL` | unset | Enables shared Redis rate limits and leases and seeds both the Celery broker and result backend. Without it the host uses in-process rate limits and database-backed leases. |
 | `SM_IN_PROCESS_SCHEDULER` | `false` | Enables the opt-in in-process periodic scheduler inside the web lifespan. Refused in production when leases use `InProcessLeaseBackend`. See [Schedules](/framework/schedules). |

@@ -138,6 +138,14 @@ def build_host_app(
     return create_app(settings, routers=_resolve_routers(routers), **options)
 
 
+def configure_default_workers(app: FastAPI) -> None:
+    """Default ``WEB_CONCURRENCY`` for non-reloading launches (``1`` on SQLite, ``2`` otherwise)."""
+    settings = app.state.sm.settings
+    if not settings.is_development:
+        dialect = app.state.sm.db.engine.dialect.name
+        os.environ.setdefault("WEB_CONCURRENCY", "1" if dialect == "sqlite" else "2")
+
+
 def _resolve_routers(routers: Iterable[APIRouter | str]) -> Iterator[APIRouter]:
     # Resolve lazily, after environment and module registrations, as before.
     for router in routers:

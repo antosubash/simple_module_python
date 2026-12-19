@@ -21,6 +21,21 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
+  - `DX-13`: `sync-js-deps` now checks whether `client_app` is actually a member of the nearest `package.json` `workspaces` list (including globs and `!` negations) before passing `--workspace`, and both `sync-js-deps` and `smpy module verify` pass `--workspaces=false` when running `npm install` in a non-member nested `client_app` (such as `.smpy/verify-host/client_app`).
+  - `DX-02`: add a `typecheck-js` target (`smpy host typecheck`) to workspace and flat scaffold `Makefile`s and run it from `make lint` whenever `node_modules/.bin/tsc` is installed.
+  - `DX-05`: add Rolldown `advancedChunks` vendor splitting (`react-vendor`, `ui`, `vendor`) to the scaffolded `vite.config.ts`.
+  - `DX-06`: set `app_name` in scaffolded `host/main.py` to the title-cased app display name (`invoice-manager` → `Invoice Manager`) and include `.python-version` (`3.12`) in workspace and flat scaffolds.
+  - `DX-04`: seed `SM_PUBLIC_BASE_URL=http://localhost:8000` in scaffolded `.env.example` / `.env` so local `make doctor` and account-email origin checks start clean without `SM035`.
+  - `DX-14`: default `WEB_CONCURRENCY` to `1` on SQLite apps (in `host/main.py`, scaffolded `main.py`, and `docker-compose.yml` for SQLite) while keeping `2` on PostgreSQL, and document the per-database default in scaffold READMEs.
+  - `DOC-02`: update scaffolded workspace `README.md` and `Landing.tsx` to reference `host/client_app/pages/Landing.tsx`, document `smpy create-module` directly, and drop the redundant `smpy add` step.
+
+### Fixed
+
+- CLI / Scaffolding: remove `from __future__ import annotations` from the module `models.py.tpl` scaffold so SQLModel `Relationship` forward references configure cleanly (`DX-11`, #1466), and replace `session.get()` + un-flushed `session.delete()` in `service.py.tpl` with `select(...).where(...)` and `await self.db.flush()` so `SoftDeleteMixin` hides deleted rows immediately in the same session (`DX-12`, #1466).
+
 ## [0.0.54] — 2026-12-14
 
 ### Added

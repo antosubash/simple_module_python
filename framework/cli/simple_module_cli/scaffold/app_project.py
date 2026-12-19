@@ -57,6 +57,7 @@ _SAMPLE_MODULE_PKG = _module_to_pypi_name(_SAMPLE_MODULE_NAME)
 _HOST_FILES_OWNED_BY_WORKSPACE = (
     ".env.example",
     ".gitignore",
+    ".python-version",
     "README.md",
     "Makefile",
 )
@@ -110,6 +111,7 @@ def create_app_project(
             modules=display_names,
             framework_version=_FRAMEWORK_VERSION,
             preserve_existing=SAFE_PRESERVED_NAMES if flat else frozenset(),
+            flat=flat,
         )
     )
     if not flat:

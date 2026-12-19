@@ -56,8 +56,10 @@ class TestRunVerify:
         host = str(module_root / ".smpy" / "verify-host")
         assert calls[idx["sync"]][1] == host
         assert calls[idx["install"]][1] == f"{host}/client_app"
+        assert "--workspaces=false" in calls[idx["install"]][0]
         assert calls[idx["smpy gen"]][1] == host
         assert calls[idx["typecheck"]][1] == host
+        assert "--installed-only" in calls[idx["typecheck"]][0]
         assert calls[idx["run build"]][1] == f"{host}/client_app"
 
     async def test_module_npm_install_runs_first_when_package_json_exists(self, module_root):
@@ -95,3 +97,26 @@ class TestRunVerify:
             run_verify(read_module_info(module_root), runner=failing_runner)
         assert excinfo.value.exit_code == 1
         assert len(calls) == 2  # uv sync + npm install, nothing after the failure
+
+
+def test_run_typecheck_installed_only_ignores_unrelated_sibling_modules(tmp_path, monkeypatch):
+    from simple_module_hosting.frontend import module_tsconfig
+
+    sibling = tmp_path / "modules/other_mod"
+    (sibling / "other_mod/pages").mkdir(parents=True)
+    (sibling / "pyproject.toml").write_text("[project]\nname = 'simple_module_other'\n")
+    (sibling / "other_mod/pages/Browse.tsx").write_text("export default () => null;")
+    host_dir = tmp_path / "modules/my_mod/.smpy/verify-host/client_app"
+    host_dir.mkdir(parents=True)
+    (host_dir / "tsconfig.json").write_text("{}")
+
+    monkeypatch.setattr(module_tsconfig.shutil, "which", lambda _n: "npx")
+    monkeypatch.setattr(
+        module_tsconfig.subprocess,
+        "run",
+        lambda *_a, **_kw: subprocess.CompletedProcess(["npx"], 0),
+    )
+
+    with pytest.raises(ValueError, match="uv sync --all-packages"):
+        module_tsconfig.run_typecheck([], host_dir, tmp_path, installed_only=False)
+    assert module_tsconfig.run_typecheck([], host_dir, tmp_path, installed_only=True) == 0
