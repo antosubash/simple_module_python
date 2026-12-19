@@ -25,7 +25,7 @@ export type ApiResult<T> =
       data: null;
       /** The server's `detail` when it is a string (a message or a stable code). */
       detail: string | null;
-      /** 422 validation errors: the last `loc` element → `msg`. */
+      /** 422 validation errors: the last `loc` element → last nonblank `msg`. */
       fieldErrors: FieldErrors;
       /** The parsed error body, for codes that carry more than `detail`. */
       error: unknown;
@@ -43,44 +43,39 @@ function setField(out: FieldErrors, key: string, msg: string) {
   });
 }
 
-function fieldErrorsOf(status: number, body: unknown): FieldErrors {
+function parseValidationDetail(
+  status: number,
+  body: unknown,
+  fieldNames?: Set<string>,
+): { fieldErrors: FieldErrors; formMessages: string[] } | null {
   const detail = (body as { detail?: unknown } | null)?.detail;
-  if (status !== 422 || !Array.isArray(detail)) return {};
-  const out: FieldErrors = {};
-  for (const item of detail as { loc?: unknown[]; msg?: unknown }[]) {
-    const field = item?.loc?.[item.loc.length - 1];
-    if (field !== undefined && typeof item.msg === 'string' && item.msg.trim()) {
-      setField(out, String(field), item.msg);
-    }
-  }
-  return out;
-}
-
-/**
- * Partition an API error's 422 validation entries into matching `fieldErrors`
- * (reusing `result.fieldErrors`) and unmatched form-level messages.
- */
-export function partitionValidationErrors(
-  result: Pick<ApiResult<unknown>, 'status' | 'fieldErrors' | 'error'>,
-  fieldNames: Set<string>,
-): { fieldErrors: FieldErrors; formMessages: string[] } {
+  if (status !== 422 || !Array.isArray(detail)) return null;
   const fieldErrors: FieldErrors = {};
-  for (const [name, msg] of Object.entries(result.fieldErrors)) {
-    if (fieldNames.has(name) && msg.trim()) setField(fieldErrors, name, msg);
-  }
-  const detail = (result.error as { detail?: unknown } | null)?.detail;
-  if (result.status !== 422 || !Array.isArray(detail)) {
-    return { fieldErrors, formMessages: [] };
-  }
   const formMessages: string[] = [];
   for (const item of detail as { loc?: unknown[]; msg?: unknown }[]) {
     const msg = typeof item === 'string' ? item : item?.msg;
     if (typeof msg !== 'string' || !msg.trim()) continue;
     const locField = item?.loc?.[item.loc.length - 1];
     const fieldKey = locField !== undefined ? String(locField) : null;
-    if (!fieldKey || !fieldNames.has(fieldKey)) formMessages.push(msg);
+    if (fieldKey && (!fieldNames || fieldNames.has(fieldKey))) {
+      setField(fieldErrors, fieldKey, msg);
+    } else {
+      formMessages.push(msg);
+    }
   }
   return { fieldErrors, formMessages };
+}
+
+/**
+ * Partition an API error's 422 validation detail array into matching
+ * `fieldErrors` (last nonblank message per field) and unmatched form-level
+ * messages, or `null` when the response is not a 422 detail array.
+ */
+export function partitionValidationErrors(
+  result: Pick<ApiResult<unknown>, 'status' | 'error'>,
+  fieldNames: Set<string>,
+): { fieldErrors: FieldErrors; formMessages: string[] } | null {
+  return parseValidationDetail(result.status, result.error, fieldNames);
 }
 
 export function success<T>(status: number, data: T, headers = new Headers()): ApiResult<T> {
@@ -95,7 +90,7 @@ export function failure<T>(status: number, body: unknown, headers = new Headers(
     headers,
     data: null,
     detail: typeof detail === 'string' ? detail : null,
-    fieldErrors: fieldErrorsOf(status, body),
+    fieldErrors: parseValidationDetail(status, body)?.fieldErrors ?? {},
     error: body ?? null,
   };
 }

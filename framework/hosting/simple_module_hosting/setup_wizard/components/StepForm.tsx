@@ -46,26 +46,19 @@ export function errorMessage(body: unknown, fallback: string): string {
 }
 
 function splitErrors(
-  result: Pick<ApiResult<unknown>, 'status' | 'fieldErrors' | 'error'>,
+  result: Pick<ApiResult<unknown>, 'status' | 'error'>,
   fieldNames: Set<string>,
   fallback: string,
 ): { fieldErrors: Record<string, string>; formError: string | null } {
-  if (
-    result.status === 422 &&
-    Array.isArray((result.error as { detail?: unknown } | null)?.detail)
-  ) {
-    const { fieldErrors, formMessages } = partitionValidationErrors(result, fieldNames);
-    const hasFieldErrors = Object.keys(fieldErrors).length > 0;
-    return {
-      fieldErrors,
-      formError:
-        formMessages.length > 0 ? formMessages.join('; ') : hasFieldErrors ? null : fallback,
-    };
+  const partitioned = partitionValidationErrors(result, fieldNames);
+  if (!partitioned) {
+    return { fieldErrors: {}, formError: errorMessage(result.error, fallback) };
   }
-
+  const { fieldErrors, formMessages } = partitioned;
+  const hasFieldErrors = Object.keys(fieldErrors).length > 0;
   return {
-    fieldErrors: {},
-    formError: errorMessage(result.error, fallback),
+    fieldErrors,
+    formError: formMessages.length > 0 ? formMessages.join('; ') : hasFieldErrors ? null : fallback,
   };
 }
 
@@ -110,17 +103,13 @@ export function StepForm({
     setFieldErrors({});
 
     const form = new FormData(event.currentTarget);
-    const data: Record<string, string | null> = {};
-    for (const field of action.fields) {
-      const value = form.get(field.name);
-      // An empty optional field is "not given", not an empty string.
-      Object.defineProperty(data, field.name, {
-        value: typeof value === 'string' && value !== '' ? value : null,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-    }
+    const data = Object.fromEntries(
+      action.fields.map((field) => {
+        const value = form.get(field.name);
+        // An empty optional field is "not given", not an empty string.
+        return [field.name, typeof value === 'string' && value !== '' ? value : null];
+      }),
+    );
 
     // `/setup/*` is outside the OpenAPI document and its token is the page
     // prop, not the session one, so it is passed explicitly (`apiFetch` leaves
@@ -151,7 +140,7 @@ export function StepForm({
       {action.fields.map((field) => {
         const id = `setup-${stepId}-${field.name}`;
         const fieldErr = Object.hasOwn(fieldErrors, field.name)
-          ? Object.getOwnPropertyDescriptor(fieldErrors, field.name)?.value
+          ? fieldErrors[field.name]
           : undefined;
         const errorId = `${id}-error`;
         return (

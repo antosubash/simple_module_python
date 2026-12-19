@@ -316,7 +316,8 @@ if (!result.ok) toast.error(result.detail ?? t(keys.tenants.errors.generic));
 - `apiResult(call)` normalises any call to `{ ok, status, headers, data, detail,
   fieldErrors, error }`. `detail` is the server's string `detail` (a message or
   a stable error code), `fieldErrors` maps each 422 error's last `loc` element
-  to its `msg`, `error` is the raw error body (for codes that carry more, like
+  to its last nonblank `msg` (ignoring blank/whitespace-only messages), `error` is
+  the raw error body (for codes that carry more, like
   a limit), and a request that never reached the server is `status: 0` instead
   of a thrown exception. `headers` is the response's `Headers` on both success
   and failure (for example, `result.headers.get('Retry-After')` on a 429 or

@@ -7,18 +7,13 @@ configureI18n({ locale: 'en', messages: {} });
 
 import { StepForm, type StepAction } from '../simple_module_hosting/setup_wizard/components/StepForm';
 import Wizard from '../simple_module_hosting/setup_wizard/pages/Wizard';
+import { stubSetupFetch as stub } from './hosting_setup_fixtures';
 
 const { page } = vi.hoisted(() => ({ page: { props: {} } }));
 vi.mock('@inertiajs/react', () => ({
   usePage: () => page,
   Head: () => null,
 }));
-
-function stub(status: number, body: unknown) {
-  const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }));
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
 
 const action = {
   submitLabel: 'Create admin',
@@ -114,7 +109,7 @@ describe('StepForm', () => {
     fireEvent.submit(screen.getByRole('button', { name: 'Create admin' }).closest('form')!);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const [req] = fetchMock.mock.calls[0] as unknown as [Request];
+    const [req] = fetchMock.mock.calls[0];
     expect(req.method).toBe('POST');
     expect(new URL(req.url).pathname).toBe('/setup/steps/admin%20user');
     expect(req.headers.get('X-CSRF-Token')).toBe('page-token');
@@ -236,7 +231,7 @@ describe('StepForm', () => {
     expect(document.getElementById('setup-s-__proto__-error')).toHaveTextContent(
       'bad proto value',
     );
-    const [req] = fetchMock.mock.calls[0] as unknown as [Request];
+    const [req] = fetchMock.mock.calls[0];
     expect(await req.text()).toBe('{"__proto__":"hello"}');
   });
 

@@ -6,12 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 configureI18n({ locale: 'en', messages: {} });
 
 import { ConnectionList } from '../simple_module_hosting/setup_wizard/components/ConnectionList';
-
-function stub(status: number, body: unknown) {
-  const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }));
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
+import { stubSetupFetch as stub } from './hosting_setup_fixtures';
 
 describe('ConnectionList', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -23,7 +18,7 @@ describe('ConnectionList', () => {
     render(<ConnectionList initial={[]} csrfToken="page-token" />);
     fireEvent.click(screen.getByRole('button', { name: keys.hosting.setup.connections.retest }));
     expect(await screen.findByText('redis')).toBeInTheDocument();
-    const [req] = fetchMock.mock.calls[0] as unknown as [Request];
+    const [req] = fetchMock.mock.calls[0];
     expect(new URL(req.url).pathname).toBe('/setup/test-connections');
     expect(req.headers.get('X-CSRF-Token')).toBe('page-token');
   });
