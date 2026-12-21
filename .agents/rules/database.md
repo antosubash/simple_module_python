@@ -33,7 +33,8 @@ description: Database bases, mixins, AwareDateTime, SQLite/Postgres sessions, mu
   stamped `default_tenant` when set, else `DEFAULT_TENANT_ID` (`"default"`).
   Unique keys on tenant tables must include `tenant_id` (`SM024`). Tenant-level
   routes act on the *active* tenant, never a tenant id from the URL. The `tenants`
-  module owns memberships and `app.state.tenant_resolver` (`SM025` if missing). Map tenant
+  module owns memberships and `app.state.tenant_resolver` (`SM025` if missing). A table without `MultiTenantMixin` is shared by every
+  organisation: `SM038` warns unless the model sets `__tenant_scope__ = "global"`. Map tenant
   roles with `tenant_role(TenantRole.MEMBER)` from `simple_module_core.access.tenancy`,
   never by importing `tenants`. `docs/framework/multi-tenancy.md`.
 - **Migrations** live in `host/migrations/versions/`, never in module packages.

@@ -14,6 +14,8 @@ isolation and no per-tenant key rule.
 
 SM025: ``multi_tenant`` is on but no module registered
 ``app.state.tenant_resolver`` — see :func:`check_tenant_resolver`.
+
+SM038 (a table with no tenant scope) lives in ``_tenant_scope.py``.
 """
 
 from __future__ import annotations

@@ -78,6 +78,11 @@ def _load_i18n_settings_from_env() -> tuple[list[str] | None, str]:
     return supported, default
 
 
+def _multi_tenant_enabled() -> bool:
+    """``SM_MULTI_TENANT`` as pydantic reads it (``.env`` is merged in by the i18n loader)."""
+    return os.environ.get("SM_MULTI_TENANT", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _database_url() -> str:
     """``SM_DATABASE_URL``, defaulting and anchored like ``Settings.database_url``."""
     return resolve_database_url()
@@ -187,6 +192,7 @@ def run_doctor_checks() -> tuple[int, list[Diagnostic]]:
         i18n_unknown_overrides=unknown_overrides,
         database_dialect=_database_dialect(database_url),
         existing_index_names=sqlite_file_index_names(database_url),
+        multi_tenant=_multi_tenant_enabled(),
     )
     diagnostics.extend(override_findings)
     diagnostics.extend(migration_diagnostics(modules, database_url))

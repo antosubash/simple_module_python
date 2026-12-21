@@ -21,8 +21,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Diagnostics: `SM038` (`make doctor` and dev boot) warns when `multi_tenant` is on and a module the app owns maps a table with no tenant scope. Child tables of a scoped table in the same module and models with `__tenant_scope__ = "global"` are not flagged; the framework's bundled plugins are skipped.
+- CLI: `smpy create-module --tenancy/--no-tenancy` (default: follow the app's `SM_MULTI_TENANT`) and `make new-module ARGS=--tenancy`.
+
 ### Changed
 
+- CLI / Scaffolding: in a multi-tenant app the sample `hello` module and `smpy create-module` modules are tenant-scoped: `MultiTenantMixin`, `require_tenant()` on the routers, `tenant_role` permission mappings and an isolation test. Output for non-tenant apps is unchanged.
+- Hosting / Tenants: the default `require_tenant()` raises `TenantRequired` (an `HTTPException`); with the `tenants` module a signed-in user's page `GET`/`HEAD` is redirected to `/tenants/?reason=tenant_required` instead of a bare 403. `/api`, mutations, anonymous requests, an explicit `on_missing` or `detail`, and hosts without `tenants` keep the 403.
 - CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
   - `DX-13`: `sync-js-deps` now checks whether `client_app` is actually a member of the nearest `package.json` `workspaces` list (including globs and `!` negations) before passing `--workspace`, and both `sync-js-deps` and `smpy module verify` pass `--workspaces=false` when running `npm install` in a non-member nested `client_app` (such as `.smpy/verify-host/client_app`).
   - `DX-02`: add a `typecheck-js` target (`smpy host typecheck`) to workspace and flat scaffold `Makefile`s and run it from `make lint` whenever `node_modules/.bin/tsc` is installed.

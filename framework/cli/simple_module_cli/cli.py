@@ -35,6 +35,7 @@ from simple_module_cli.commands.plugins import discover_and_mount
 from simple_module_cli.commands.schedule_cmd import schedule_app
 from simple_module_cli.commands.skills_cmd import app as skills_app
 from simple_module_cli.commands.update_cmd import update_modules
+from simple_module_cli.scaffold._env import resolve_module_tenancy
 from simple_module_cli.scaffold.case import to_kebab_case
 from simple_module_cli.scaffold.scaffolding import create_host as _create_host
 from simple_module_cli.scaffold.scaffolding import create_module as _create_module
@@ -193,6 +194,15 @@ def create_module(
     with_settings: Annotated[
         bool, typer.Option("--with-settings", help="Include DB-backed settings and services.")
     ] = False,
+    tenancy: Annotated[
+        bool | None,
+        typer.Option(
+            "--tenancy/--no-tenancy",
+            help="Scope the sample entity to the request's organisation. "
+            "Default: follow the app's SM_MULTI_TENANT (process env, then .env, "
+            "then .env.example).",
+        ),
+    ] = None,
 ) -> None:
     """Scaffold a publishable SimpleModule module package."""
     slug = to_kebab_case(name)
@@ -203,6 +213,8 @@ def create_module(
     # is a PyPI footgun. --standalone forces the standalone layout for a module
     # that lives in its own repo. See GH #210.
     standalone_mode = standalone or not is_inside_existing_repo(target)
+    app_root = find_workspace_root(target.parent)
+    tenant_scoped, app_multi_tenant = resolve_module_tenancy(tenancy, app_root)
     try:
         # Pin framework deps to the installed framework version so the module
         # resolves against the app that created it (the template's >=1.0,<2.0
@@ -213,12 +225,23 @@ def create_module(
             framework_version=resolve_framework_version(),
             standalone=standalone_mode,
             with_settings=with_settings,
+            tenancy=tenant_scoped,
         )
     except FileExistsError as exc:
         typer.echo(f"ERROR: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 
     typer.echo(f"Created module 'simple_module_{package}' at {target}")
+    if tenant_scoped:
+        typer.echo(
+            "Tenant-scoped: each organisation sees only its own rows "
+            "(MultiTenantMixin + require_tenant()). Pass --no-tenancy to share them."
+        )
+    elif app_multi_tenant:
+        typer.echo(
+            "Not tenant-scoped (--no-tenancy) in a multi-tenant app: its rows are "
+            "shared by all organisations. Drop --no-tenancy to scope them."
+        )
     if not standalone_mode:
         typer.echo(
             "Skipped .github/ workflows: this module is inside an existing repo, "
