@@ -41,10 +41,24 @@ from simple_module_test.fakes.feature_flags import override_flags  # noqa: F401
 from simple_module_test.fakes.mail import captured_mail  # noqa: F401
 from simple_module_test.fakes.oidc_issuer import oidc_test_issuer  # noqa: F401
 from simple_module_test.fakes.tasks import captured_tasks  # noqa: F401
+from simple_module_test.fakes.upload_root import _isolated_upload_root  # noqa: F401
 from simple_module_test.web.tenant_client import tenant_client  # noqa: F401
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addini(
+        "sm_test_multi_tenant",
+        "Whether the test `settings` fixture turns multi-tenancy on (default true). Set it "
+        "to false in an app without tenancy so tests run as the app does.",
+        type="bool",
+        default=True,
+    )
+
+
 def pytest_configure(config: pytest.Config) -> None:
+    from simple_module_test.app._settings import set_default_multi_tenant
+
+    set_default_multi_tenant(bool(config.getini("sm_test_multi_tenant")))
     config.addinivalue_line(
         "markers",
         "postgres: needs a PostgreSQL test database (SM_TEST_DATABASE_URL=postgresql+...)",

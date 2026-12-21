@@ -118,6 +118,32 @@ See the [module authoring guide](/module-authoring) for the full contract.
 
 Never hand-edit the `.generated.*` files — they are overwritten on the next `uv run smpy gen` run.
 
+## Removing a module
+
+`smpy new --no-sample` scaffolds a workspace without the sample `hello` module
+(`modules/` stays, empty). To drop `hello`, or any in-repo module, from an app
+that already has it, from the app root:
+
+1. Delete the directory: `rm -rf modules/hello`.
+2. In `host/pyproject.toml`, remove `simple_module_hello` from `dependencies` and
+   its `[tool.uv.sources.simple_module_hello]` table (`workspace = true`).
+3. Sync and regenerate: `uv sync --all-packages && uv run smpy host gen-i18n --allow-removals && uv run smpy gen`.
+   `gen-i18n` refuses to drop a module's keys without `--allow-removals`. The
+   app Makefile's `gen-i18n` target takes no arguments, so run the command
+   itself.
+4. Handle the table. Its schema lives in your own `host/migrations`:
+   - Not applied anywhere yet (a fresh scaffold): delete the `hello_hello` table
+     from the `initial` revision (and its drop from `downgrade()`), then
+     delete your local database file.
+   - Applied somewhere: keep history and add a revision that drops it. Autogenerate
+     cannot, because the model is gone, so create an empty one and write the drop
+     by hand. A scaffold's baseline carries the `initial` label for every module's
+     tables, `hello` included:
+     `uv run --project host alembic -c host/alembic.ini revision -m "drop hello" --head initial@head`,
+     put `op.drop_table("hello_hello")` in `upgrade()`, then `make migrate`.
+
+Finish with `uv run smpy doctor`.
+
 ## Where things intentionally *don't* live
 
 - **No per-module `migrations/` folder.** All migrations live in `host/migrations/versions/`. Autogenerate discovers every installed module's metadata through the framework runner in `host/migrations/env.py`. Each module's first migration sets a `branch_labels` marker, a named target for that revision (it does not make `alembic downgrade <module>@base` a per-module rollback; see [Migrations](/database/migrations)).

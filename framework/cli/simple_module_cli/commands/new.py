@@ -29,7 +29,7 @@ from simple_module_cli.scaffold.case import (
 from simple_module_cli.scaffold.cli_assets import validate_cli_name
 from simple_module_cli.scaffold.wizard import run_wizard
 from simple_module_cli.sources._version_check import warn_if_outdated
-from simple_module_cli.sources.catalog import PRESETS, expand_deps
+from simple_module_cli.sources.catalog import expand_deps, preset_modules
 from simple_module_cli.sources.pins import resolve_framework_version
 
 __all__ = ["new_project"]
@@ -96,6 +96,13 @@ def new_project(
             ),
         ),
     ] = False,
+    sample: Annotated[
+        bool,
+        typer.Option(
+            "--sample/--no-sample",
+            help="Include the sample `hello` module in a workspace app (not used with --flat).",
+        ),
+    ] = True,
     include_cli: Annotated[
         bool,
         typer.Option(
@@ -136,7 +143,12 @@ def new_project(
 
     wizard_git: list[str] = []
     if yes or flag_driven:
-        chosen = list(PRESETS[(preset or Preset.standard).value]) + extra_list
+        chosen, dropped = preset_modules((preset or Preset.standard).value, extra_list)
+        for dropped_name in dropped:
+            typer.echo(
+                f"Left out {dropped_name}: the selected auth provider signs users in "
+                f"(add `--with {dropped_name}` to install it as well)."
+            )
         try:
             resolved, added = expand_deps(chosen)
         except KeyError as exc:
@@ -169,6 +181,7 @@ def new_project(
             flat=flat,
             include_cli=include_cli,
             cli_name=cli_name,
+            sample=sample,
         )
     except FileExistsError as exc:
         typer.echo(f"ERROR: {exc}", err=True)

@@ -21,8 +21,23 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- CLI: `smpy migrations autogenerate -m ...` writes one unscoped revision for every module's schema changes and picks the head itself (the host's `initial` branch, or `--head`), so the upgrade flow no longer stops at `Multiple heads are present` in apps that own a module. It says when the revision came out empty and can be deleted.
+- CLI: `smpy new --no-sample` scaffolds a workspace without the sample `hello` module; `docs/guide/project-structure.md` gains a "Removing a module" recipe.
+- Testing: `sm_test_multi_tenant = false` under `[tool.pytest.ini_options]` makes the `settings` fixture follow an app without tenancy. The default stays `multi_tenant=True`; `smpy new` writes the option when scaffolding without `--tenancy`.
+- Docs: `docs/guide/upgrading.md` lists the scaffold-owned files and how to diff them against a fresh scaffold of the new version.
+
 ### Changed
 
+- **Behaviour change:** `smpy new --with oidc|keycloak` leaves out the preset's `users` module (and says so), so the host's auth provider really is the one asked for instead of Users being installed and dropped at boot. Name `users` in `--with` to keep both.
+- **Behaviour change:** the scaffolded landing page links to the active auth provider's login URL and to the shared `homeUrl` instead of `/users/login` and `/dashboard/`, and hides the button when there is nowhere to go.
+- **Behaviour change:** `simple_module_test` redirects `file_storage`'s default `./uploads` root to a per-test temp directory, so tests no longer write into the app's `uploads/`; an explicit `fs_root_path` is respected.
+- CLI: `smpy migrations new` says to run `make migrate` when the database is behind head, and to use `uv run smpy ...` when Alembic is not importable, instead of a raw Alembic error or `Invalid value`.
+- CLI: `smpy add` reports a missing path, an unknown git ref (listing tags and branches) and failed git calls as one `ERROR:` line, without a traceback. A module dependency cycle ends `smpy` with one line naming each edge and whether it is `depends_on` or `optional_depends_on`; `CircularDependencyError.edges` carries them.
+- CLI: `smpy create-host` next steps are `make install`, `uv run smpy migrations new initial`, `make migrate`, `make dev`, and `--with Settings` no longer declares `simple_module_settings` twice.
+- CLI: `smpy settings import-from-env` no longer warns that it ignores a variable it just stored, and reminds you to restart a running app. `smpy users create-admin --help` no longer marks the prompted `--password` as required.
+- Scaffold: `.gitignore` covers `*.db-wal`, `*.db-shm` and `uploads/`; a flat app skips `cli/` in `ty`, and apps without the sample module get `tests/test_smoke.py`, so `make lint` and `make test` pass in a fresh app; `smpy add <path>` keeps the comment above `[tool.pytest.ini_options]` where it was.
 - CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
   - `DX-13`: `sync-js-deps` now checks whether `client_app` is actually a member of the nearest `package.json` `workspaces` list (including globs and `!` negations) before passing `--workspace`, and both `sync-js-deps` and `smpy module verify` pass `--workspaces=false` when running `npm install` in a non-member nested `client_app` (such as `.smpy/verify-host/client_app`).
   - `DX-02`: add a `typecheck-js` target (`smpy host typecheck`) to workspace and flat scaffold `Makefile`s and run it from `make lint` whenever `node_modules/.bin/tsc` is installed.

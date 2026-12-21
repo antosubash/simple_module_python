@@ -74,6 +74,7 @@ def _rewrite_pyproject(
     *,
     sources: Sequence[str] = (),
     project_name: str | None = None,
+    ty_exclude: Sequence[str] = (),
 ) -> str:
     """Replace deps in a host ``pyproject.toml`` and pin workspace sources.
 
@@ -83,6 +84,10 @@ def _rewrite_pyproject(
 
     ``project_name`` overrides ``[project].name`` — set in workspace mode
     so the host's package name differs from the workspace root's.
+
+    ``ty_exclude`` lists directories ``ty check`` must skip. A flat host's
+    ``cli/`` is a separate uv project whose dependencies are not in the host
+    venv, so checking it from the root cannot resolve them.
     """
     import tomlkit
 
@@ -99,4 +104,25 @@ def _rewrite_pyproject(
         uv_sources = uv_table.setdefault("sources", tomlkit.table())
         for src in sources:
             uv_sources[src] = {"workspace": True}
+    if ty_exclude:
+        tool = doc.setdefault("tool", tomlkit.table())
+        ty_table = tool.setdefault("ty", tomlkit.table())
+        ty_table.setdefault("src", tomlkit.table())["exclude"] = list(ty_exclude)
+    return tomlkit.dumps(doc)
+
+
+def disable_test_tenancy(text: str) -> str:
+    """Set ``sm_test_multi_tenant = false`` in the pytest table of a ``pyproject.toml``.
+
+    ``simple_module_test`` turns multi-tenancy on in its ``settings`` fixture by
+    default. An app scaffolded without tenancy would then test a different app
+    than the one it runs: the row policies treat every caller as anonymous.
+    """
+    import tomlkit
+
+    doc = tomlkit.parse(text)
+    tool = doc.setdefault("tool", tomlkit.table(is_super_table=True))
+    pytest_table = tool.setdefault("pytest", tomlkit.table(is_super_table=True))
+    options = pytest_table.setdefault("ini_options", tomlkit.table())
+    options["sm_test_multi_tenant"] = False
     return tomlkit.dumps(doc)

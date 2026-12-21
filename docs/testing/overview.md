@@ -22,6 +22,14 @@ The default `pytest` invocation pins `-m 'not e2e and not perf'` (your app's `py
 | `npm test` (or `npx vitest run`) | Run every JS test (from the repo root). |
 | `npx vitest run <path>` | Single JS test file. |
 
+## Tenancy in tests
+
+The `settings` fixture turns `multi_tenant` on by default, whatever your app's
+`.env` says. If your app has no tenancy, set `sm_test_multi_tenant = false` under
+`[tool.pytest.ini_options]` (a scaffold made without `--tenancy` already has it) or
+tests of row policies and tenant-scoped writes fail in ways the running app does not.
+See [Fixtures](./fixtures.md#multi-tenancy-in-tests).
+
 ## Postgres suite
 
 `make test-py-pg` runs the Python suite on Postgres in parallel, with 4 workers

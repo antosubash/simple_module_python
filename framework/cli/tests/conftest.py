@@ -182,7 +182,14 @@ def require_cli_asset():
 
 @pytest.fixture
 def alembic_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """A flat host: ``alembic.ini`` and one head, ``local``. Returns (host, versions)."""
+    """A flat host: ``alembic.ini`` and one head, ``local``. Returns (host, versions).
+
+    The host has no database, so the "database is behind" pre-flight of
+    ``smpy migrations new`` is switched off; tests of it restore the real check.
+    """
+    from simple_module_cli.commands import migrations_cmd
+
+    monkeypatch.setattr(migrations_cmd, "database_behind_message", lambda ini: None)
     monkeypatch.delenv("SM_PROJECT_ROOT", raising=False)
     versions = tmp_path / "migrations/versions"
     versions.mkdir(parents=True)

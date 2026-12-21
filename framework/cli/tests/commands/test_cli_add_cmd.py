@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
 import typer
-from simple_module_cli.commands.add_cmd import run_add
+from simple_module_cli.commands.add_cmd import _unknown_ref_message, run_add
+from simple_module_cli.sources.git_source import RefNotFoundError
 
 HOST = (
     '[project]\nname = "myhost"\nversion = "0.1.0"\n'
@@ -208,3 +210,80 @@ def test_path_spec_adds_editable_source(tmp_path, make_git_module_repo, host_pyp
     assert added == ["simple_module_local"]
     text = host_pyproject.read_text(encoding="utf-8")
     assert "editable = true" in text
+
+
+def test_add_nonexistent_path_is_one_clear_line(host_pyproject, capsys) -> None:
+    with pytest.raises(typer.Exit) as exc:
+        run_add("../nonexistent", pyproject=host_pyproject, no_sync=True)
+    assert exc.value.exit_code == 1
+    err = capsys.readouterr().err
+    assert "path ../nonexistent does not exist" in err
+    assert "entry point" not in err
+
+
+def test_add_unknown_git_ref_lists_what_exists(
+    make_git_module_repo, host_pyproject, capsys
+) -> None:
+    repo = make_git_module_repo([("simple_module_blog", "0.2.0", None, True)], tags=["v0.2.0"])
+    with pytest.raises(typer.Exit):
+        run_add(f"git+{repo.as_uri()}@v9.9.9", pyproject=host_pyproject, no_sync=True)
+    err = capsys.readouterr().err
+    assert "ref 'v9.9.9' not found" in err
+    assert "tags: v0.2.0" in err and "branches: main" in err
+    assert "Traceback" not in err
+
+
+def test_unknown_ref_message_shows_the_newest_few_refs() -> None:
+    tags = {f"v0.0.{n}" for n in range(1, 31)}
+    text = _unknown_ref_message("https://x/y.git", RefNotFoundError("nope", tags, set()))
+    assert "tags: v0.0.30, v0.0.29, v0.0.28," in text
+    assert "v0.0.23 and 22 more; branches: none" in text
+
+
+def test_add_unknown_commit_id_shows_gits_own_error(
+    make_git_module_repo, host_pyproject, capsys
+) -> None:
+    repo = make_git_module_repo([("simple_module_blog", "0.2.0", None, True)])
+    with pytest.raises(typer.Exit):
+        run_add(f"git+{repo.as_uri()}@deadbeef", pyproject=host_pyproject, no_sync=True)
+    err = capsys.readouterr().err
+    assert err.startswith("ERROR: git fetch failed:")
+    assert "Traceback" not in err and err.count("\n") == 1
+
+
+def test_add_unreachable_repository_is_one_line(host_pyproject, tmp_path, capsys) -> None:
+    missing = (tmp_path / "no-such-repo").as_uri()
+    with pytest.raises(typer.Exit):
+        run_add(f"git+{missing}", pyproject=host_pyproject, no_sync=True)
+    err = capsys.readouterr().err
+    assert err.startswith(("ERROR: git ls-remote failed:", "ERROR: git clone failed:"))
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("has_cli", [True, False])
+def test_module_next_steps_mention_cli_schema_only_with_a_project_cli(has_cli, capsys) -> None:
+    from simple_module_cli.cli import _echo_app_next_steps
+
+    _echo_app_next_steps("orders", has_cli=has_cli)
+    assert ("make cli-schema" in capsys.readouterr().out) is has_cli
+
+
+@pytest.mark.parametrize("failure", ["unknown ref", "git error"])
+def test_git_errors_never_print_the_token_in_the_url(tmp_path, capsys, failure):
+    host = tmp_path / "pyproject.toml"
+    host.write_text('[project]\nname = "app"\nversion = "0"\ndependencies = []\n')
+    url = "https://x-access-token:ghs_SECRET@github.com/acme/mod.git"
+
+    def git(args, **_kwargs):
+        if failure == "git error":
+            raise subprocess.CalledProcessError(
+                128, ["git", *args], stderr=f"fatal: unable to access '{url}'"
+            )
+        return ""
+
+    with pytest.raises(typer.Exit):
+        run_add(f"git+{url}@no-such-tag", pyproject=host, no_sync=True, git_runner=git)
+    err = capsys.readouterr().err
+    assert err.startswith("ERROR: ")
+    assert "ghs_SECRET" not in err
+    assert "github.com/acme/mod.git" in err

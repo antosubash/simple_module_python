@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import tomlkit
-from tomlkit.items import Array, Table
+from tomlkit.items import Array, Comment, Table
 
 from simple_module_cli.sources.git_source import RefInfo
 from simple_module_cli.sources.requirements import parse_requirement
@@ -104,7 +104,28 @@ def write_dependency(
 def _uv_sources(doc: tomlkit.TOMLDocument) -> Table:
     tool = doc.setdefault("tool", tomlkit.table(is_super_table=True))
     uv = tool.setdefault("uv", tomlkit.table(is_super_table=True))
-    return uv.setdefault("sources", tomlkit.table())
+    if "sources" in uv:
+        return uv["sources"]
+    sources = tomlkit.table()
+    uv["sources"] = sources
+    _keep_comments_above_next_table(uv)
+    return sources
+
+
+def _keep_comments_above_next_table(container: Table) -> None:
+    """Move the last entry of ``container`` ahead of the comments that precede the next table.
+
+    A comment block between a table and the one after it belongs to that next
+    table, but tomlkit stores it at the end of the first table's body, so an
+    entry appended there would sit between the comment and its subject.
+    """
+    body = container.value.body
+    last = len(body) - 1
+    first = last
+    while first > 0 and body[first - 1][0] is None:
+        first -= 1
+    if any(isinstance(item, Comment) for _, item in body[first:last]):
+        body.insert(first, body.pop(last))
 
 
 def _set_source(doc: tomlkit.TOMLDocument, dist_name: str, src: Any) -> bool:
@@ -112,7 +133,10 @@ def _set_source(doc: tomlkit.TOMLDocument, dist_name: str, src: Any) -> bool:
     sources = _uv_sources(doc)
     if dist_name in sources and dict(sources[dist_name]) == dict(src):
         return False
+    existed = dist_name in sources
     sources[dist_name] = src
+    if not existed:
+        _keep_comments_above_next_table(sources)
     return True
 
 

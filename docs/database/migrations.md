@@ -90,25 +90,30 @@ module's schema changes since your previous version:
    covering all remaining module schema changes at once:
 
    ```bash
-   # Workspace host (from the repo root)
+   # Bring the copy to head (workspace host, from the repo root)
    SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
      uv run --project host alembic -c host/alembic.ini upgrade heads
-   SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
-     uv run --project host alembic -c host/alembic.ini revision --autogenerate -m "upgrade framework"
-   # Flat host
+   # ...or, for a flat host
    SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
      uv run alembic -c alembic.ini upgrade heads
+   # Then, in either layout
    SM_DATABASE_URL="sqlite+aiosqlite:///./upgrade-copy.db" \
-     uv run alembic -c alembic.ini revision --autogenerate -m "upgrade framework"
+     uv run smpy migrations autogenerate -m "upgrade framework"
    ```
 
-   If your host graph has multiple heads (for example after preparing a labelled
-   data recipe), pass `--head <rev_id>` for an unlabelled head or
-   `--head <label>@head` for an existing branch label on the unscoped Alembic
-   command above. Avoid `make migration LABEL=<module> ...` / `smpy migrations new`
-   for framework-wide upgrades when `<module>` owns tables, because that command
-   scopes autogenerate to `<module>`'s tables (and creates a new independent root
-   with `--head base` if the label does not exist).
+   The command attaches an
+   unscoped revision to the host's `initial` branch, because a plain
+   `alembic revision --autogenerate` fails with `Multiple heads are present` in
+   every app that owns a module (one head for `initial`, one per module). If your
+   graph has no `initial` label, it asks for `--head <rev_id>` or
+   `--head <label>@head`. An **empty** revision (`pass` in `upgrade()` and
+   `downgrade()`) is a valid result when the new packages changed no schema; the
+   command says so, and you delete the file. Do not use `make migration LABEL=<module> ...`
+   / `smpy migrations new` for framework-wide upgrades when `<module>` owns tables:
+   that command scopes autogenerate to `<module>`'s tables (and creates a new
+   independent root with `--head base` if the label does not exist). The raw
+   equivalent is `uv run --project host alembic -c host/alembic.ini revision --autogenerate -m "..." --head initial@head`
+   (workspace host) or the same without `--project host` and with `-c alembic.ini` (flat host).
 4. **Inspect the generated revision** against the checklist below. Add any
    partial/expression index updates, pre-migration conflict checks, data
    backfills, or SQLite `batch_alter_table` wrappers that autogenerate cannot

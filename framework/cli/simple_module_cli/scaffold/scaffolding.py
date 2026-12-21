@@ -29,6 +29,7 @@ from simple_module_cli.scaffold._lint_tooling import (
 # The template engine lives in _templating.py; the private names are imported
 # here because long-standing tests monkeypatch them on this module.
 from simple_module_cli.scaffold._templating import (
+    _HOST_TEMPLATE_DEPS,
     _PACKAGE_PATH_TOKEN,
     _apply_template_files,
     _host_landing_substitutions,
@@ -162,7 +163,10 @@ def create_host(
     """
     dest = Path(dest)
     _require_empty_dest(dest, preserve_existing=preserve_existing)
-    module_dep_lines = "\n".join(f'    "{_module_to_pypi_name(m)}>=0.1,<1.0",' for m in modules)
+    packages = dict.fromkeys(_module_to_pypi_name(m) for m in modules)
+    module_dep_lines = "\n".join(
+        f'    "{p}>=0.1,<1.0",' for p in packages if p not in _HOST_TEMPLATE_DEPS
+    )
     host_root = _resolve_template_root("host", template_root)
     preserved = _apply_template_files(
         host_root,

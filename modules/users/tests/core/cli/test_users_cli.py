@@ -165,3 +165,41 @@ def test_app_help() -> None:
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
     assert "create-admin" in result.output
+
+
+def test_create_admin_help_does_not_mark_the_prompted_password_required() -> None:
+    """The password is prompted for, so ``--help`` must not call it required."""
+    import re
+
+    result = runner.invoke(app, ["create-admin", "--help"], terminal_width=200)
+    assert result.exit_code == 0
+    text = re.sub(r"\s+", " ", result.output)
+    password_help = text[text.index("--password") : text.index("--full-name")]
+    assert "required" not in password_help
+    assert "Prompted for" in password_help
+    assert re.search(r"--email.*required", text)  # email genuinely is
+
+
+def test_create_admin_prompts_for_a_missing_password() -> None:
+    seen: dict[str, str] = {}
+
+    async def _fake_create_admin(session, *, email, password, full_name=None, force=False):
+        seen["password"] = password
+        return _make_result(created=True)
+
+    with (
+        patch("users.cli.create_admin", side_effect=_fake_create_admin),
+        patch("users.cli.Settings") as settings_cls,
+        patch("users.cli.create_async_engine") as engine,
+        patch("users.cli.async_sessionmaker") as factory,
+    ):
+        session = AsyncMock()
+        session.__aenter__ = AsyncMock(return_value=session)
+        session.__aexit__ = AsyncMock(return_value=False)
+        factory.return_value.return_value = session
+        engine.return_value = AsyncMock()
+        settings_cls.return_value = SimpleNamespace(database_url="sqlite+aiosqlite:///:memory:")
+        result = runner.invoke(app, ["create-admin", "--email", "a@b.test"], input="typed-secret\n")
+
+    assert result.exit_code == 0, result.output
+    assert seen["password"] == "typed-secret"

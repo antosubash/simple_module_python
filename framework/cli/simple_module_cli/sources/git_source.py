@@ -11,6 +11,7 @@ tomlkit alone (see test_no_framework_deps.py); clones are read with tomllib.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import tomllib
 from collections.abc import Callable
@@ -31,6 +32,7 @@ __all__ = [
     "GitAddSpec",
     "ParsedSpec",
     "RefInfo",
+    "RefNotFoundError",
     "SpecError",
     "classify_ref",
     "derive_range",
@@ -141,6 +143,17 @@ def list_remote_refs(
     return tags, branches
 
 
+class RefNotFoundError(Exception):
+    """A ref that is neither a remote tag/branch nor shaped like a commit id."""
+
+    def __init__(self, ref: str, tags: set[str], branches: set[str]) -> None:
+        self.ref, self.tags, self.branches = ref, tags, branches
+        super().__init__(ref)
+
+
+_SHA_RE = re.compile(r"[0-9a-fA-F]{4,40}")
+
+
 def classify_ref(url: str, ref: str | None, *, run: GitRunner = _default_git_runner) -> RefInfo:
     if ref is None:
         return RefInfo("default", None)
@@ -149,6 +162,8 @@ def classify_ref(url: str, ref: str | None, *, run: GitRunner = _default_git_run
         return RefInfo("tag", ref)
     if ref in branches:
         return RefInfo("branch", ref)
+    if not _SHA_RE.fullmatch(ref):
+        raise RefNotFoundError(ref, tags, branches)
     return RefInfo("rev", ref)
 
 

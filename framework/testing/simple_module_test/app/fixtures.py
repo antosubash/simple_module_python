@@ -79,9 +79,10 @@ def settings() -> Settings:
     """Settings configured for testing with in-memory SQLite.
 
     Multi-tenancy stays on so the existing ``TenantMiddleware`` tests
-    (and the ``X-Tenant-ID`` header paths they rely on) keep working.
-    Individual tests that want the tenant middleware absent construct
-    their own ``Settings(multi_tenant=False, ...)`` in the test body.
+    (and the ``X-Tenant-ID`` header paths they rely on) keep working. An app
+    without tenancy sets ``sm_test_multi_tenant = false`` under
+    ``[tool.pytest.ini_options]`` (``smpy new`` writes it when tenancy is off);
+    a single test can build its own ``Settings(multi_tenant=False, ...)``.
 
     Pin the auth provider and Vite URL even when the developer's shell exports
     different values. Project dotenv files are ignored by the plugin.

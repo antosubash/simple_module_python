@@ -19,6 +19,7 @@ The `smpy` command is provided by `simple_module_cli` (install globally with `uv
 | `uv run smpy update` | Update every `simple_module_*` / `simple-module-*` dependency, optional extra and dependency group to its latest non-yanked PyPI release, and `@simple-module-py/*` npm pins to the same core version (git tags update together per repo; workspace/path/URL sources stay local). Sync Python/npm lockfiles and run generation |
 | `uv run smpy fix-imports [paths] [--check\|--diff]` | Rewrite imports of deprecated framework paths (the domain-area moves, e.g. `simple_module_core.cors` → `simple_module_core.web.cors`) across the app; `--check` exits 1 when anything would change, `--diff` previews. Re-run the formatter afterwards |
 | `uv run smpy migrations prepare <upgrade-id> --head <label>@head` | Write the host-side revision for a framework data upgrade that boot or `make doctor` reported (`mail.settings_namespace_v1`, `users.hashed_bearer_tokens_v1`); it never applies it — run your migrate step afterwards |
+| `uv run smpy migrations autogenerate -m "<msg>"` | One unscoped revision for every module's schema changes (after bumping packages); picks the `initial` head itself, so it works when the app owns a module and has several heads |
 | `uv run smpy doctor` | Run the module diagnostics (`SM0xx`, including `SM033` data-compatibility findings) against this host's database |
 | `uv run smpy skills …` | Install / update the bundled agent-skill packs into a project (`add`, `list`, `update`) |
 | `uv run smpy host …` | Project-time helpers run from inside a host directory (page manifest, JS dep sync) |
@@ -52,6 +53,12 @@ smpy new my_app --preset standard --flat --yes
 
 # Scaffold only — skip uv sync / npm install / the initial migration
 smpy new my_app --no-install
+
+# Workspace app without the sample `hello` module
+smpy new my_app --no-sample
+
+# Sign in through OIDC/Keycloak: the preset's `users` is left out (add `--with users,oidc` to keep both)
+smpy new my_app --preset minimal --with oidc --yes
 ```
 
 **Module presets:**

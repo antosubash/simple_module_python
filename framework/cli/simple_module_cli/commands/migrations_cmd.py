@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import ast
-import os
 import re
-from collections.abc import Generator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -20,6 +17,19 @@ from simple_module_cli.migrations._migration_support import (
     resolve_alembic_ini,
     resolve_project_root,
 )
+from simple_module_cli.migrations._module_scope import (
+    module_depends_on_labels,
+    scoped_env,
+    target_module_env_var,
+)
+from simple_module_cli.migrations._revision_support import (
+    alembic_missing,
+    database_behind_message,
+    fail,
+    is_empty_revision,
+    pick_unscoped_head,
+    version_files,
+)
 from simple_module_cli.migrations._status import (
     collect_migration_status,
     format_migration_status_human,
@@ -30,73 +40,12 @@ from simple_module_cli.sources._add_install import _default_exec_runner
 migrations_app = typer.Typer(help="Create and prepare host-owned Alembic revisions.")
 
 
-@contextmanager
-def _scoped_env(key: str, value: str) -> Generator[None]:
-    previous = os.environ.get(key)
-    os.environ[key] = value
-    try:
-        yield
-    finally:
-        if previous is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = previous
-
-
-def _target_module_env_var() -> str:
-    try:
-        from simple_module_core.modules.discovery import SM_MIGRATION_TARGET_MODULE_ENV
-    except ImportError:
-        return "SM_MIGRATION_TARGET_MODULE"
-    return SM_MIGRATION_TARGET_MODULE_ENV
-
-
-def _module_depends_on_labels(label: str, existing_labels: set[str]) -> list[str]:
-    """Return sorted existing branch labels that ``label``'s module depends on."""
-    try:
-        from simple_module_core.modules.discovery import (
-            discover_modules,
-            resolve_dependency_branch_label,
-            resolve_target_module,
-        )
-        from simple_module_core.modules.discovery import (
-            to_snake_case as core_to_snake_case,
-        )
-    except ImportError:
-        return []
-    try:
-        modules = discover_modules(strict=True)
-        mod = resolve_target_module(label, modules)
-    except Exception as exc:
-        raise typer.BadParameter(
-            f"Failed to discover modules while resolving migration dependencies: {exc}"
-        ) from exc
-
-    if mod is None:
-        return []
-
-    by_name = {candidate.meta.name: candidate for candidate in modules}
-    deps: set[str] = set()
-    for dep in mod.meta.depends_on:
-        dep_norm = core_to_snake_case(dep)
-        try:
-            dep_mod = by_name.get(dep) or resolve_target_module(dep_norm, modules)
-            if dep_mod is None:
-                if dep_norm != label and dep_norm in existing_labels:
-                    deps.add(dep_norm)
-                continue
-            resolved = resolve_dependency_branch_label(
-                dep_mod,
-                dep,
-                modules,
-                existing_labels,
-                exclude_label=label,
-            )
-        except ValueError as exc:
-            raise typer.BadParameter(str(exc)) from exc
-        if resolved is not None:
-            deps.add(resolved)
-    return sorted(deps)
+def _alembic_revision_cmd(ini: Path, root: Path, message: str) -> list[str]:
+    cmd = ["uv", "run"]
+    if ini.parent == root / "host":
+        cmd.extend(["--project", str(ini.parent)])
+    cmd.extend(["alembic", "-c", str(ini), "revision", "--autogenerate", "-m", message])
+    return cmd
 
 
 @migrations_app.command("new")
@@ -110,8 +59,8 @@ def new_revision(
         from alembic.config import Config
         from alembic.script import ScriptDirectory
         from alembic.util.exc import CommandError
-    except ImportError as exc:
-        raise typer.BadParameter("Run this command in a host with Alembic installed") from exc
+    except ImportError:
+        alembic_missing(f'migrations new {module} -m "{message}"')
 
     label = to_snake_case(module)
     if not re.fullmatch(r"[a-z][a-z0-9_]*", label):
@@ -127,11 +76,11 @@ def new_revision(
             script.get_revision(f"{label}@head")  # refuse ambiguous module heads
     except CommandError as exc:
         raise typer.BadParameter(str(exc)) from exc
+    behind = database_behind_message(ini)
+    if behind:
+        fail(behind)
     root = resolve_project_root().resolve()
-    cmd = ["uv", "run"]
-    if ini.parent == root / "host":
-        cmd.extend(["--project", str(ini.parent)])
-    cmd.extend(["alembic", "-c", str(ini), "revision", "--autogenerate", "-m", message])
+    cmd = _alembic_revision_cmd(ini, root, message)
     if label in labels:
         cmd.extend(["--head", f"{label}@head"])
     else:
@@ -145,10 +94,65 @@ def new_revision(
                 str(script._version_locations[0]),
             ]
         )
-        for dep_label in _module_depends_on_labels(label, labels):
+        for dep_label in module_depends_on_labels(label, labels):
             cmd.extend(["--depends-on", f"{dep_label}@head"])
-    with _scoped_env(_target_module_env_var(), label):
+    with scoped_env(target_module_env_var(), label):
         raise typer.Exit(_default_exec_runner(cmd, root))
+
+
+@migrations_app.command("autogenerate")
+def autogenerate(
+    message: Annotated[str, typer.Option("--message", "-m", help="Revision description.")],
+    head: Annotated[
+        str | None,
+        typer.Option("--head", help="Revision or label@head to base it on (default: initial)."),
+    ] = None,
+    config: Annotated[Path | None, typer.Option("--config", help="Host alembic.ini.")] = None,
+) -> None:
+    """Autogenerate one revision for every module's schema changes (e.g. after an upgrade).
+
+    Unlike ``new`` this is not scoped to one module's tables. It picks a head
+    itself, so it works for apps that own a module and therefore have several.
+    """
+    try:
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+        from alembic.util.exc import CommandError
+    except ImportError:
+        alembic_missing(f'migrations autogenerate -m "{message}"')
+
+    ini = resolve_alembic_ini(override=config)
+    if ini is None:
+        raise typer.BadParameter(NO_ALEMBIC_CONFIG)
+    ini = ini.resolve()
+    try:
+        script = ScriptDirectory.from_config(Config(str(ini)))
+        chosen = head if head is not None else pick_unscoped_head(script)
+        before = version_files(script)
+    except CommandError as exc:
+        fail(str(exc))
+    if chosen is None:
+        heads = ", ".join(sorted(script.get_heads()))
+        fail(
+            f"The migration graph has several heads ({heads}); pass `--head <revision>` or "
+            "`--head <label>@head` to choose where the new revision attaches."
+        )
+    behind = database_behind_message(ini)
+    if behind:
+        fail(behind)
+    root = resolve_project_root().resolve()
+    cmd = _alembic_revision_cmd(ini, root, message)
+    if chosen:
+        cmd.extend(["--head", chosen])
+    code = _default_exec_runner(cmd, root)
+    if code == 0:
+        for path in sorted(version_files(script) - before):
+            if is_empty_revision(path):
+                typer.echo(
+                    f"No schema changes were detected: {path.name} is empty. "
+                    "Delete it; nothing needs migrating."
+                )
+    raise typer.Exit(code)
 
 
 @migrations_app.command("prepare")

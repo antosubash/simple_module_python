@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from typing import Annotated
 
 import typer
@@ -80,12 +82,14 @@ async def import_from_env_impl(
     *,
     only: Sequence[str] = (),
     prefixes: Sequence[str] = (),
+    imported: list[str] | None = None,
 ) -> int:
     """Validate a selected batch, then write SYSTEM overrides and print names.
 
     The project .env is overlaid by process env (real env wins). Filters are
     additive. Only registered DB settings fields are eligible: there is no
     general env-only field marker. Any validation failure aborts all writes.
+    Each stored variable's name is appended to ``imported`` when given.
     """
     if environ is None:
         environ = {**parse_dotenv(find_env_file()), **os.environ}
@@ -141,7 +145,50 @@ async def import_from_env_impl(
     for package, field_name, raw, vtype in pending:
         await store.set_override(package, field_name, raw, vtype)
         typer.echo(f"Stored {package}.{field_name}")
+        if imported is not None:
+            imported.append(f"{env_prefix_for(package)}{field_name.upper()}")
     return len(pending)
+
+
+_IGNORED_ENV_LOGGER = "simple_module_core.settings.settings_base"
+
+
+class _Collect(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+@contextmanager
+def _held_ignored_env_warnings() -> Generator[list[logging.LogRecord]]:
+    """Hold boot's "Ignoring environment variable X" warnings instead of printing them.
+
+    Booting the app warns about every ``SM_<MODULE>_<FIELD>`` variable that the
+    DB-backed settings ignore, which is exactly what this command imports. It
+    prints the ones it did not import afterwards (:func:`_release_unimported`).
+    """
+    log = logging.getLogger(_IGNORED_ENV_LOGGER)
+    handler = _Collect()
+    was_propagating = log.propagate
+    log.addHandler(handler)
+    log.propagate = False
+    try:
+        yield handler.records
+    finally:
+        log.propagate = was_propagating
+        log.removeHandler(handler)
+
+
+def _release_unimported(records: list[logging.LogRecord], imported: Sequence[str]) -> None:
+    done = set(imported)
+    for record in records:
+        args = record.args
+        if isinstance(args, tuple) and args and args[0] in done:
+            continue
+        logging.getLogger(record.name).handle(record)
 
 
 @app.command("import-from-env")
@@ -160,7 +207,9 @@ def import_from_env(
 
     from settings.core.service import SettingService
 
-    fastapi_app = create_app(Settings())
+    with _held_ignored_env_warnings() as held:
+        fastapi_app = create_app(Settings())
+    imported: list[str] = []
 
     async def run() -> int:
         async with (
@@ -170,13 +219,24 @@ def import_from_env(
             store = SettingsStore(SettingService(session))
             try:
                 n = await import_from_env_impl(
-                    fastapi_app, store, only=only or (), prefixes=prefix or ()
+                    fastapi_app,
+                    store,
+                    only=only or (),
+                    prefixes=prefix or (),
+                    imported=imported,
                 )
             except typer.Exit:
+                _release_unimported(held, ())
                 typer.echo("Imported 0 override(s) from environment.")
                 raise
             await session.commit()
+            _release_unimported(held, imported)
             typer.echo(f"Imported {n} override(s) from environment.")
+            if n:
+                typer.echo(
+                    "A running app keeps the values it loaded at start-up: restart it "
+                    "to apply the imported settings."
+                )
             if n == 0 and find_env_file().is_file():
                 typer.echo(
                     "Hint: variables must be named SM_<MODULE>_<FIELD> "

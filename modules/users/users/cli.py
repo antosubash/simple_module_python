@@ -30,7 +30,15 @@ def _main() -> None:
 @app.command("create-admin")
 def create_admin_cli(
     email: str = typer.Option(..., "--email", "-e"),
-    password: str = typer.Option(..., "--password", "-p", prompt=True, hide_input=True),
+    # Not marked required: it is prompted for (hidden) when omitted.
+    password: str = typer.Option(
+        None,
+        "--password",
+        "-p",
+        prompt=True,
+        hide_input=True,
+        help="Password. Prompted for (hidden) when omitted.",
+    ),
     full_name: str | None = typer.Option(None, "--full-name"),
     force: bool = typer.Option(
         False,

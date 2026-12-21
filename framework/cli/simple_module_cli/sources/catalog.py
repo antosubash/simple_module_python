@@ -15,7 +15,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-__all__ = ["CATALOG", "PRESETS", "ModuleEntry", "expand_deps"]
+__all__ = [
+    "CATALOG",
+    "EXTERNAL_AUTH_PROVIDERS",
+    "PRESETS",
+    "ModuleEntry",
+    "expand_deps",
+    "preset_modules",
+]
 
 
 @dataclass(frozen=True)
@@ -80,6 +87,28 @@ PRESETS: dict[str, tuple[str, ...]] = {
     "standard": ("users", "dashboard", "permissions"),
     "full": tuple(CATALOG),
 }
+
+
+#: Modules that sign users in through an identity provider instead of Users.
+EXTERNAL_AUTH_PROVIDERS = ("oidc", "keycloak")
+
+
+def preset_modules(preset: str, extra: Iterable[str] = ()) -> tuple[list[str], list[str]]:
+    """Return ``(modules to expand, dropped)`` for a preset plus ``--with`` extras.
+
+    Choosing ``oidc``/``keycloak`` means the host signs in through that
+    provider. A preset's ``users`` would only be installed and then removed at
+    boot by auth-provider selection, so it is left out (and reported). Naming
+    ``users`` in ``extra`` keeps both installed.
+    """
+    extra_list = list(extra)
+    base = list(PRESETS[preset])
+    dropped: list[str] = []
+    wants_provider = any(name in extra_list for name in EXTERNAL_AUTH_PROVIDERS)
+    if "users" in base and "users" not in extra_list and wants_provider:
+        base.remove("users")
+        dropped.append("users")
+    return [*base, *extra_list], dropped
 
 
 def expand_deps(selected: Iterable[str]) -> tuple[list[str], list[tuple[str, str]]]:

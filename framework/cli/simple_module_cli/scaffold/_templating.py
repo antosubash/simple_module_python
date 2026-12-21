@@ -107,3 +107,9 @@ def _host_landing_substitutions(host_root: Path, *, flat: bool) -> dict[str, str
             else ""
         ),
     }
+
+
+# Packages the host template already depends on; a module list must not repeat them.
+_HOST_TEMPLATE_DEPS = {"simple_module_core", "simple_module_db", "simple_module_hosting"} | {
+    "simple_module_settings"
+}

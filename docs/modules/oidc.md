@@ -68,7 +68,9 @@ SM_OIDC_ROLE_MAPPING='{"admin":"admin","user":"user"}' \
 
 (Without `simple_module_settings`, seed the `oidc.role_mapping` JSON row in
 `settings_setting` from your host bootstrap script.) A value saved in the
-Settings UI later wins over the seeded value.
+Settings UI later wins over the seeded value. The import writes to the database
+only: **restart an app that is already running**, or it keeps the mapping it
+loaded at start-up and signs users in without the new roles.
 
 Here `<app>` includes the application's scheme and host, and `<server>` is the
 Keycloak server (including any deployment prefix). Discovery is exactly

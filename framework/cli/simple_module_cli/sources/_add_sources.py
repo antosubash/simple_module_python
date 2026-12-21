@@ -54,6 +54,11 @@ def _add_path(
     doc, pyproject: Path, spec_path: Path, no_sync: bool, exec_runner: ExecRunner
 ) -> list[str]:
     root, written = _resolve_local_path(pyproject.parent, spec_path)
+    if not root.exists():
+        raise _fail(
+            f"path {spec_path} does not exist (relative paths resolve against the "
+            f"--path project, {pyproject.parent}, falling back to the current directory)"
+        )
     found = [m for m in scan_modules(root) if m.subdirectory is None]
     if not found:
         raise _fail(

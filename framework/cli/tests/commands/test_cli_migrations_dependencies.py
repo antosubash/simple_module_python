@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import pytest
 from simple_module_cli.cli import app
 from simple_module_cli.commands import migrations_cmd
 from typer.testing import CliRunner
+
+
+@pytest.fixture(autouse=True)
+def _database_is_current(monkeypatch):
+    """These hosts have no database; the "behind head" pre-flight is not under test."""
+    monkeypatch.setattr(migrations_cmd, "database_behind_message", lambda ini: None)
 
 
 def test_new_root_resolves_depends_on_by_exact_meta_name_when_packages_collide(
