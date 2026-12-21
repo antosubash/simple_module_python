@@ -21,6 +21,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Doctor: six new diagnostics for mistakes that used to pass silently (`SM039`–`SM044`):
+  - `SM039` (`make doctor`): a model column or table with no revision, found by the same comparison `alembic check` makes, with the `smpy migrations new <module> -m "..."` command to run.
+  - `SM040`: a `RequiresPermission` or menu permission key no module registered, with a "did you mean". `SM042`: a mutating `/api` route gated only by a `*.view`/`*.read` permission.
+  - `SM041`: two modules with the same `route_prefix`, `view_prefix` or permission key.
+  - `SM043`: a `NAVBAR` menu item with `requires_auth=True` that anonymous visitors never see. `SM044`: a menu icon name `NavIcon` cannot draw; the list is in `docs/framework/menus.md`.
+
 ### Changed
 
 - CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
@@ -39,6 +47,8 @@ All notable changes to this project are documented in this file. The format is b
   - `DOC-04`: update `docs/reference/make-commands.md`, `docs/frontend/pages.md`, `docs/database/{models,mixins,migrations}.md`, `docs/framework/{permissions,lifecycle}.md`, `docs/frontend/extensions.md`, `docs/reference/diagnostic-codes.md`, `docs/testing/{fixtures,overview}.md`, and `skills/simple-module-{testing,doctor,registries}/SKILL.md` (`PageShell` and `@simple-module-py/ui` components, `vitest.config.mts`, `session.execute`, `AwareDateTime`, `GUID`, `SoftDeleteMixin`, `smpy migrations new`, `make typecheck-js`, `PermissionCatalogue`, `/admin/permissions/`, `/users/me`, and `SM001–SM037`).
 
 ### Fixed
+
+- Doctor: `SM036` no longer blames a module when the database is down (it is a warning that names the exception class, never its text), and the `SM011` suggestion is `smpy migrations new <module> -m "..."` instead of a `make migration` command the scaffolded Makefile rejects.
 
 - CLI / Scaffolding: remove `from __future__ import annotations` from the module `models.py.tpl` scaffold so SQLModel `Relationship` forward references configure cleanly (`DX-11`, #1466), and replace `session.get()` + un-flushed `session.delete()` in `service.py.tpl` with `select(...).where(...)` and `await self.db.flush()` so `SoftDeleteMixin` hides deleted rows immediately in the same session (`DX-12`, #1466).
 - Testing / CLI / Hosting / OpenAPI (#1466):

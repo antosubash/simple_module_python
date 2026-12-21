@@ -30,8 +30,10 @@ from simple_module_core.diagnostics import (
     print_diagnostics,
     run_diagnostics,
 )
+from simple_module_core.diagnostics._collisions import check_permission_collisions
 from simple_module_core.diagnostics._data_doctor import data_compatibility_diagnostics
 from simple_module_core.diagnostics._dependencies import CODE as MISSING_DEPENDENCY_CODE
+from simple_module_core.diagnostics._doctor_hooks import run_doctor_hooks
 from simple_module_core.diagnostics._expression_index import sqlite_file_index_names
 from simple_module_core.diagnostics._i18n import unknown_overrides_for
 from simple_module_core.diagnostics._migration_doctor import migration_diagnostics
@@ -189,30 +191,10 @@ def run_doctor_checks() -> tuple[int, list[Diagnostic]]:
         existing_index_names=sqlite_file_index_names(database_url),
     )
     diagnostics.extend(override_findings)
+    diagnostics.extend(check_permission_collisions(modules))
     diagnostics.extend(migration_diagnostics(modules, database_url))
     diagnostics.extend(data_compatibility_diagnostics(modules, database_url))
-    for module in modules:
-        try:
-            findings = tuple(module.doctor_diagnostics(database_url))
-            if any(
-                not isinstance(finding, Diagnostic)
-                or not isinstance(finding.level, DiagnosticLevel)
-                or not isinstance(finding.code, str)
-                for finding in findings
-            ):
-                raise TypeError("Invalid module doctor diagnostic")
-            diagnostics.extend(findings)
-        except Exception:
-            # Diagnostic hooks may touch credentials; do not print exception text.
-            diagnostics.append(
-                Diagnostic(
-                    level=DiagnosticLevel.ERROR,
-                    code="SM036",
-                    module_name=module.meta.name,
-                    message="The module's doctor_diagnostics hook failed.",
-                    suggestion="Check the module's diagnostic hook and deployment configuration.",
-                )
-            )
+    diagnostics.extend(run_doctor_hooks(modules, database_url, diagnostics))
     # A missing dependency only warns at a dev boot, but production refuses
     # to start with it (GH #501), so doctor reports it as what it will be.
     for finding in diagnostics:

@@ -11,8 +11,16 @@ orders them, groups them and nests them on the server, so every render site
 |---|---|
 | `MenuSection.SIDEBAR` | The app sidebar (`SidebarLayout`) |
 | `MenuSection.ADMIN_SIDEBAR` | The admin sidebar (`AdminLayout`). Screens served by an `AdminSurface` belong here |
-| `MenuSection.NAVBAR` | The public site's top navigation |
+| `MenuSection.NAVBAR` | The public site's top navigation. Pass `requires_auth=False`: the default `True` hides the entry from anonymous visitors, who are the ones who see this bar (`SM043` warns) |
 | `MenuSection.USER_DROPDOWN` | The account menu (Profile, Logout) |
+
+## Icons
+
+`MenuItem.icon` takes one of these names (the `NavIcon` component's built-in set):
+
+`activity`, `alert-circle`, `archive`, `bar-chart-3`, `bell`, `bookmark`, `box`, `briefcase`, `calendar`, `camera`, `check`, `chevron-down`, `chevron-right`, `clock`, `cloud`, `code`, `cog`, `copy`, `cpu`, `credit-card`, `database`, `download`, `edit`, `eye`, `eye-off`, `file`, `file-text`, `files`, `filter`, `flag`, `folder`, `gift`, `globe`, `heart`, `home`, `image`, `inbox`, `info`, `key`, `layers`, `layout`, `link`, `list`, `lock`, `log-out`, `mail`, `map`, `menu`, `message-square`, `package`, `palette`, `pencil`, `plus`, `refresh-cw`, `save`, `scroll-text`, `search`, `send`, `server`, `settings`, `share`, `shield`, `shield-check`, `shopping-bag`, `shopping-cart`, `sparkles`, `star`, `stethoscope`, `tag`, `terminal`, `trash`, `upload`, `user`, `users`, `x`, `zap`
+
+Anything else renders without an icon, logs `Unknown navigation icon` in the browser console, and `SM044` warns at a dev boot. A lucide icon outside the list (`ticket`, say) needs `registerIcon('my_module.ticket', TicketIcon)` in the app's client code ([extensions](/frontend/extensions)); `SM044` skips names it finds in a `registerIcon('…')` call and names containing a `.`.
 
 ## Groups
 

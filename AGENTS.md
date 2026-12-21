@@ -183,7 +183,7 @@ Unlisted test directories are silently never collected.
 ## Diagnostics
 
 `make doctor` and a development boot run the `SM0xx` checks; a dev boot adds
-`SM012` and `SM031` (they need the built app), and `SM025` runs at boot in every
+`SM012`, `SM031`, `SM037` and `SM040`/`SM042`–`SM044` (they need the built app), and `SM025` runs at boot in every
 environment. The table with triggers and fixes is
 `docs/reference/diagnostic-codes.md`. **Production does not run the suite.**
 What fails a production boot is strict discovery (a bad entry point, missing
@@ -199,7 +199,11 @@ migrations, `SM012` settings not on `app.state`, `SM013`–`SM016` locale drift,
 call to `/api`, `SM019` views with no menu item or permission, `SM022`/`SM023`
 CSS in the wrong file, `SM024` unique key without `tenant_id`, `SM028` heavy
 import in `tasks.py`, `SM031` `/api` route with no permission/`Authenticated()`
-gate and not public, `SM034` `subscribe_durable` without `name=`.
+gate and not public, `SM034` `subscribe_durable` without `name=`, `SM039` model
+column/table change with no revision (doctor only), `SM040` permission key no module
+registered, `SM041` two modules with the same prefix or permission key, `SM042`
+mutating `/api` route behind a `*.view`/`*.read` permission, `SM043` navbar item that
+hides itself from anonymous visitors, `SM044` unknown menu icon name.
 
 ## Working in parallel
 
