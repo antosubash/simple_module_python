@@ -38,6 +38,15 @@
     "toast_switch_failed": "Organisation konnte nicht gewechselt werden",
     "notice_suspended_switched": "{name} wurde gesperrt. Sie arbeiten jetzt in {active}. Wenden Sie sich zur Wiederherstellung an Ihren Administrator."
   },
+  "switcher": {
+    "heading": "Organisation wechseln",
+    "current": "Aktuelle Organisation: {name}",
+    "menu_label": "Organisation: {name}. Organisation wechseln",
+    "choose": "Organisation wählen",
+    "create_or_join": "Organisation erstellen oder beitreten",
+    "manage": "Organisationen verwalten",
+    "create_or_join_short": "Erstellen oder beitreten"
+  },
   "members": {
     "head_title": "Mitglieder",
     "title": "Mitglieder",
@@ -83,7 +92,9 @@
     "pending_empty": "Keine ausstehenden Einladungen.",
     "pending_expires": "Läuft am {date} ab",
     "revoke_button": "Widerrufen",
-    "toast_revoked": "Einladung widerrufen"
+    "toast_revoked": "Einladung widerrufen",
+    "toast_invited_not_emailed": "Einladung erstellt. Es wurde nichts per E-Mail versendet, bitte teilen Sie den Link.",
+    "role_for": "Rolle für {email}"
   },
   "accept": {
     "head_title": "Einladung annehmen",
@@ -143,7 +154,8 @@
     "already_member": "Diese Person ist bereits Mitglied dieser Organisation.",
     "tenant_manager_required": "Nur ein Inhaber oder Administrator dieser Organisation kann dies tun.",
     "tenant_isolation": "Diese Aktion ist organisationsübergreifend nicht erlaubt.",
-    "admission_conflict": "Diese Organisation wurde gerade gleichzeitig geändert. Bitte versuchen Sie es erneut."
+    "admission_conflict": "Diese Organisation wurde gerade gleichzeitig geändert. Bitte versuchen Sie es erneut.",
+    "token_cannot_create_tenant": "Ein API-Token kann keine Organisation erstellen. Melden Sie sich mit Ihrem Konto an, um eine zu erstellen."
   },
   "settings": {
     "head_title": "Organisationseinstellungen",

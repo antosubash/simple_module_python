@@ -43,3 +43,31 @@ async def test_sidebar_entry_follows_the_permission(tenant_client):
 
     assert "/tenants/settings" in urls(admin_menu)
     assert "/tenants/settings" not in urls(member_menu)
+
+
+async def test_sidebar_entry_hidden_while_nothing_is_overridable(tenant_client, app):
+    from tenants.module import TenantsModule
+
+    registry = app.state.settings.registry
+    defs = {d.key: d for d in registry.tenant_overridable}
+    assert defs, "the autouse fixture registered one"
+    module = TenantsModule()
+    module._app = app
+    assert module._has_overridable_settings() is True
+    for key in defs:
+        registry._defs.pop(key)
+    assert module._has_overridable_settings() is False
+    module._app = None
+    assert module._has_overridable_settings() is False
+
+
+async def test_plain_label_travels_with_the_row(tenant_client, app):
+    app.state.settings.registry.add(
+        SettingDefinition(
+            key="demo.currency", default="EUR", tenant_overridable=True, label="Currency"
+        )
+    )
+    async with tenant_client() as me:
+        resp = await me.client.get("/tenants/settings", headers=INERTIA)
+    row = next(r for r in resp.json()["props"]["settings"] if r["key"] == "demo.currency")
+    assert row["label"] == "Currency"

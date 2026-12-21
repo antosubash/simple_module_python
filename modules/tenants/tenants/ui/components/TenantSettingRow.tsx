@@ -23,6 +23,8 @@ export interface TenantSetting {
   description_key?: string;
   /** i18n key for the row title, same rule; the raw `key` is the fallback. */
   label_key?: string;
+  /** Plain title declared with the key; used when `label_key` is unset or missing. */
+  label?: string;
 }
 
 interface Props {
@@ -44,9 +46,10 @@ export function TenantSettingRow({ setting, onChanged }: Props) {
   const description = setting.description_key
     ? t(setting.description_key as never, { defaultValue: setting.description })
     : setting.description;
+  const plainLabel = setting.label || setting.key;
   const label = setting.label_key
-    ? t(setting.label_key as never, { defaultValue: setting.key })
-    : setting.key;
+    ? t(setting.label_key as never, { defaultValue: plainLabel })
+    : plainLabel;
   const inputId = `tenant-setting-${setting.key}`;
 
   async function send(method: 'PUT' | 'DELETE') {

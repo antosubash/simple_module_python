@@ -15,13 +15,15 @@ def settings(settings: Settings, request: pytest.FixtureRequest) -> Settings:
 async def test_settings_route_and_menu_follow_module_availability(app, tenant_client):
     enabled = getattr(app.state, "settings", None) is not None
     registered_urls = {item.url for item in app.state.sm.menu_registry.all_items}
-    assert ("/tenants/settings" in registered_urls) is enabled
+    # No module declared a tenant_overridable key here, so the entry stays hidden
+    # even with Settings installed (the route itself exists and says so).
+    assert "/tenants/settings" not in registered_urls
     async with tenant_client() as me:
         page = await me.client.get("/tenants/", headers={"X-Inertia": "true"})
         assert page.status_code == 200, page.text
         urls = {item["url"] for item in page.json()["props"]["menus"]["sidebar"]}
         assert "/tenants/members" in urls
-        assert ("/tenants/settings" in urls) is enabled
+        assert "/tenants/settings" not in urls
 
         response = await me.client.get("/tenants/settings", headers={"X-Inertia": "true"})
         assert response.status_code == (200 if enabled else 404), response.text

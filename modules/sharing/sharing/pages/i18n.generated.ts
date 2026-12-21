@@ -7,7 +7,9 @@ export const keys = {
   sharing: {
     admin: {
       description: 'sharing.admin.description',
+      open_tenants: 'sharing.admin.open_tenants',
       tenant_required: 'sharing.admin.tenant_required',
+      tenant_required_description: 'sharing.admin.tenant_required_description',
       title: 'sharing.admin.title',
     },
     audit: {
@@ -15,9 +17,11 @@ export const keys = {
     },
     dialog: {
       button: 'sharing.dialog.button',
+      button_for: 'sharing.dialog.button_for',
       close: 'sharing.dialog.close',
       current: 'sharing.dialog.current',
       description: 'sharing.dialog.description',
+      description_for: 'sharing.dialog.description_for',
       failed: 'sharing.dialog.failed',
       grant: 'sharing.dialog.grant',
       loading: 'sharing.dialog.loading',
@@ -33,6 +37,7 @@ export const keys = {
       search_placeholder: 'sharing.dialog.search_placeholder',
       subject_type: 'sharing.dialog.subject_type',
       title: 'sharing.dialog.title',
+      title_for: 'sharing.dialog.title_for',
     },
     list: {
       actions: 'sharing.list.actions',
@@ -70,13 +75,17 @@ export const keys = {
 
 type ModuleTranslationResources = {
   readonly 'sharing.admin.description': '';
+  readonly 'sharing.admin.open_tenants': '';
   readonly 'sharing.admin.tenant_required': '';
+  readonly 'sharing.admin.tenant_required_description': '';
   readonly 'sharing.admin.title': '';
   readonly 'sharing.audit.share': '';
   readonly 'sharing.dialog.button': '';
+  readonly 'sharing.dialog.button_for': '';
   readonly 'sharing.dialog.close': '';
   readonly 'sharing.dialog.current': '';
   readonly 'sharing.dialog.description': '';
+  readonly 'sharing.dialog.description_for': '';
   readonly 'sharing.dialog.failed': '';
   readonly 'sharing.dialog.grant': '';
   readonly 'sharing.dialog.loading': '';
@@ -92,6 +101,7 @@ type ModuleTranslationResources = {
   readonly 'sharing.dialog.search_placeholder': '';
   readonly 'sharing.dialog.subject_type': '';
   readonly 'sharing.dialog.title': '';
+  readonly 'sharing.dialog.title_for': '';
   readonly 'sharing.list.actions': '';
   readonly 'sharing.list.empty_description': '';
   readonly 'sharing.list.empty_title': '';

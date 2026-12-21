@@ -9,7 +9,9 @@
   "admin": {
     "title": "Shares",
     "description": "Who has been given access to which resource in this workspace.",
-    "tenant_required": "Select a workspace to see its shares."
+    "tenant_required": "Select a workspace to see its shares.",
+    "tenant_required_description": "This page lists one organisation's shares, and you are not working in an organisation. Platform administrators manage organisations from the Tenants page.",
+    "open_tenants": "Open Tenants"
   },
   "list": {
     "resource": "Resource",
@@ -50,7 +52,10 @@
     "no_candidates": "No matching recipients available.",
     "failed": "Could not update sharing. Please try again.",
     "close": "Close",
-    "subject_type": "Recipient type"
+    "subject_type": "Recipient type",
+    "button_for": "Share {name}",
+    "title_for": "Share “{name}”",
+    "description_for": "Give other people access to “{name}”."
   },
   "subjects": {
     "user": "People",

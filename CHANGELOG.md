@@ -21,7 +21,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Tenants: the active organisation is shown in the topbar (and the mobile bar) with a switcher, filled by the `tenants` module through `topbar.actions` while `multi_tenant` is on. One organisation shows its name, several give a menu (a switch opens the app's home page), none gives a create-or-join link. Its data is the new `orgSwitcher` shared prop.
+- UI: `Table` takes `stacked` and `TableCell` takes `label`, so rows become cards below `sm` instead of scrolling sideways; the Members table uses it. See `docs/frontend/pages.md`.
+- Sharing: `ShareDialog` takes `resourceLabel` for the title, description and the trigger's accessible name.
+- Settings: `SettingDefinition` takes a plain `label` for the tenant settings row title.
+- API tokens: the scope picker groups scopes by permission group and shows catalogue labels.
+
 ### Changed
+
+- Tenants: the "Organisation settings" menu entry shows only while a key is `tenant_overridable`. The invitation toast says "Invitation created" when nothing was emailed. `POST /api/tenants/` with an API token answers `token_cannot_create_tenant`, no longer `self_service_disabled`. Platform admins on `/admin/sharing/` and `/admin/api-tokens/` get an explanation and a link to Tenants.
 
 - CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
   - `DX-13`: `sync-js-deps` now checks whether `client_app` is actually a member of the nearest `package.json` `workspaces` list (including globs and `!` negations) before passing `--workspace`, and both `sync-js-deps` and `smpy module verify` pass `--workspaces=false` when running `npm install` in a non-member nested `client_app` (such as `.smpy/verify-host/client_app`).

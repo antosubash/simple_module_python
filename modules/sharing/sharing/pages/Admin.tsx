@@ -4,6 +4,8 @@ import { ConfirmActionDialog } from '@simple-module-py/ui/components/ConfirmActi
 import { InlineBanner } from '@simple-module-py/ui/components/InlineBanner';
 import { PageShell } from '@simple-module-py/ui/components/PageShell';
 import { PaginationBar } from '@simple-module-py/ui/components/PaginationBar';
+import { Button } from '@simple-module-py/ui/components/ui/button';
+import { usePermissions } from '@simple-module-py/ui/hooks/use-permissions';
 import { AdminLayout } from '@simple-module-py/ui/layouts/AdminLayout';
 import { Building2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
@@ -25,6 +27,7 @@ const BASE_URL = '/admin/sharing';
 /** Every share in the active tenant; admins may revoke any of them. */
 function Admin(props: Props) {
   const { t } = useT();
+  const { can } = usePermissions();
   const [pending, setPending] = useState<Share | null>(null);
   const [busy, setBusy] = useState(false);
   // An audit-log link lands here as ?share=<id>; mark that row.
@@ -70,6 +73,14 @@ function Admin(props: Props) {
             icon={Building2}
             tone="warning"
             title={t(keys.sharing.admin.tenant_required)}
+            description={t(keys.sharing.admin.tenant_required_description)}
+            action={
+              can('tenants.platform.view') && (
+                <Button asChild variant="outline" size="sm">
+                  <a href="/admin/tenants/">{t(keys.sharing.admin.open_tenants)}</a>
+                </Button>
+              )
+            }
           />
         ) : (
           <>

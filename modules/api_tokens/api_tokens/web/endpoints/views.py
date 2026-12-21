@@ -17,7 +17,7 @@ from api_tokens.core.constants import (
     EXPIRY_PRESETS_DAYS,
     Permissions,
 )
-from api_tokens.credentials.scopes import assignable_roles, assignable_scopes
+from api_tokens.credentials.scopes import assignable_roles, assignable_scopes, scope_groups
 from api_tokens.web.deps import (
     ApiTokenServiceDep,
     SessionPrincipal,
@@ -57,12 +57,14 @@ async def index(
     offset: int = Query(0, ge=0),
 ) -> InertiaResponse:
     tokens = await service.list_for_owner(user_uuid(user, t), limit=limit + 1, offset=offset)
+    scopes = await assignable_scopes(request)
     return await inertia.render(
         "ApiTokens/Index",
         {
             "tokens": [service.to_view(tok).model_dump(mode="json") for tok in tokens[:limit]],
             "pagination": {"limit": limit, "offset": offset, "has_more": len(tokens) > limit},
-            "scopes": await assignable_scopes(request),
+            "scopes": scopes,
+            "scope_groups": scope_groups(request, scopes, t.t),
             **_form_props(settings.max_lifetime_days),
         },
     )
@@ -74,9 +76,11 @@ async def admin_index(
     inertia: InertiaDep,
     service: ApiTokenServiceDep,
     settings: SettingsDep,
+    t: TranslatorDep,
     limit: int = Query(100, ge=1, le=100),
     offset: int = Query(0, ge=0),
 ) -> InertiaResponse:
+    scopes = await assignable_scopes(request)
     try:
         views = await tenant_token_views(service, limit=limit + 1, offset=offset)
         tenant_required = False
@@ -89,7 +93,8 @@ async def admin_index(
         {
             "tokens": [v.model_dump(mode="json") for v in views[:limit]],
             "pagination": {"limit": limit, "offset": offset, "has_more": len(views) > limit},
-            "scopes": await assignable_scopes(request),
+            "scopes": scopes,
+            "scope_groups": scope_groups(request, scopes, t.t),
             "roles": assignable_roles(request),
             "tenant_required": tenant_required,
             **_form_props(settings.max_lifetime_days),

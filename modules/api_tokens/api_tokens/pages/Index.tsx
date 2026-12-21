@@ -75,6 +75,7 @@ function Index(props: TokenFormProps) {
         onOpenChange={setCreating}
         variant="personal"
         scopes={props.scopes}
+        scopeGroups={props.scope_groups}
         expiryPresets={props.expiry_presets}
         busy={actions.busy}
         onSubmit={submit}

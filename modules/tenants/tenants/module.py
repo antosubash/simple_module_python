@@ -132,6 +132,17 @@ class TenantsModule(ModuleBase):
     def _settings_available(self) -> bool:
         return self._app is not None and getattr(self._app.state, "settings", None) is not None
 
+    def _has_overridable_settings(self) -> bool:
+        """True once some module declared a ``tenant_overridable`` key.
+
+        Every module's ``register_settings`` runs before any ``register_menu_items``,
+        so the registry is complete here. Until then the page would be empty.
+        """
+        if not self._settings_available() or self._app is None:
+            return False
+        registry = getattr(self._app.state.settings, "registry", None)
+        return registry is not None and bool(registry.tenant_overridable)
+
     meta = ModuleMeta(
         name=c.DISPLAY_NAME,
         route_prefix="/api/tenants",
@@ -237,7 +248,7 @@ class TenantsModule(ModuleBase):
                 permissions=[c.Permissions.MEMBERS_VIEW],
             )
         )
-        if self._settings_available():
+        if self._has_overridable_settings():
             registry.add(
                 MenuItem(
                     key="tenants.settings",

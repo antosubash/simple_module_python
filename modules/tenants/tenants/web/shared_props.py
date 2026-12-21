@@ -13,6 +13,13 @@ from starlette.requests import Request
 from tenants.resolution.resolver import cached_memberships
 
 
+def _multi_tenant(request: Request) -> bool:
+    try:
+        return bool(request.app.state.sm.settings.multi_tenant)
+    except AttributeError:
+        return False
+
+
 def tenant_shared_props(request: Request) -> dict[str, Any]:
     user = getattr(request.state, "user", None)
     if user is None:
@@ -20,10 +27,20 @@ def tenant_shared_props(request: Request) -> dict[str, Any]:
     memberships = cached_memberships(str(user.id)) or []
     active_id = getattr(request.state, "tenant_id", None)
     active = next((m for m in memberships if m.id == active_id), None)
-    return {
+    props: dict[str, Any] = {
         "tenant": {
             "active": active.model_dump(mode="json") if active else None,
             "memberships": [m.model_dump(mode="json") for m in memberships],
             "suspended": bool(getattr(request.state, "tenant_suspended", False)),
         }
     }
+    if _multi_tenant(request):
+        # A key of its own: pages commonly have a `tenant` prop, and a page prop
+        # replaces the shared one, which would make the switcher disappear there.
+        props["orgSwitcher"] = {
+            "activeId": active.id if active else None,
+            "organisations": [
+                {"id": m.id, "name": m.name} for m in memberships if m.status == "active"
+            ],
+        }
+    return props
