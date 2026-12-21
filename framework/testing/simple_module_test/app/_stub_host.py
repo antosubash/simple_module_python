@@ -12,7 +12,7 @@ from pathlib import Path
 
 from simple_module_core.migrations.support import resolve_alembic_ini, resolve_project_root
 
-STUB_HOST = Path(__file__).resolve().parent.parent / "stub_host"
+STUB_HOST = Path(__file__).resolve().parent / "stub_host"
 
 
 def use_stub_host_without_a_host() -> None:
