@@ -51,6 +51,7 @@ class UserService(_UserAdminSafety):
         verification email (and with no request, no event is published here —
         the endpoint publishes ``UserCreated``)."""
         await self._check_roles(role_names)
+        await self._resolve_roles(role_names)  # refuse unknown names before writing
         user_create = UserCreate(
             email=email,
             password=password,
@@ -148,6 +149,7 @@ class UserService(_UserAdminSafety):
         this one has an outstanding email worth resending.
         """
         await self._check_roles(role_names)
+        await self._resolve_roles(role_names)  # refuse unknown names before writing
         password = secrets.token_urlsafe(32)
         user_create = UserCreate(
             email=email,
@@ -255,12 +257,11 @@ class UserService(_UserAdminSafety):
     ) -> User:
         user = await self._require_manageable_user(user_id)
         await self._check_roles(role_names)
+        roles = await self._resolve_roles(role_names)
         if ADMIN_ROLE_NAME in {r.name for r in user.roles} and ADMIN_ROLE_NAME not in role_names:
             await self._guard_admin_removal(user)
 
         await self._db.execute(delete(UserRole).where(col(UserRole.user_id) == user_id))
-
-        roles = await self._resolve_roles(role_names)
         for role in roles:
             self._db.add(UserRole(user_id=user_id, role_id=role.id, assigned_by=assigned_by))
 

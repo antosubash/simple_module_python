@@ -197,6 +197,11 @@ class PermissionRegistry:
         self._role_map[role].update(permissions)
         self._invalidate()
 
+    @property
+    def code_roles(self) -> frozenset[str]:
+        """Roles that hold at least one :meth:`map_role` grant."""
+        return frozenset(role for role, keys in self._role_map.items() if keys)
+
     def revoke_role(self, role: str, permission: str | None = None) -> None:
         """Revoke one or all map_role grants; DB overlays and other sources remain.
 

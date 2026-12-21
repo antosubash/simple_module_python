@@ -23,7 +23,11 @@ from users.accounts.session_version_cache import forget_session_version
 from users.admin.summary_cache import get_role_summary, get_state_counts
 from users.admin.user_state import STATUS_CONDITIONS, user_state
 from users.contracts.schemas import RoleListItem, UserListItem
-from users.core.exceptions import EmailAlreadyExistsError, UserNotFoundError
+from users.core.exceptions import (
+    EmailAlreadyExistsError,
+    UnknownRoleError,
+    UserNotFoundError,
+)
 from users.models import Role, User, UserRole
 
 
@@ -81,11 +85,14 @@ class _UserServiceBase:
         return clash.scalar_one_or_none() is not None
 
     async def _resolve_roles(self, role_names: list[str]) -> list[Role]:
-        """Return Role ORM objects matching the given names."""
+        """Role rows for the given names; ``UnknownRoleError`` if any has none."""
         if not role_names:
             return []
         result = await self._db.execute(select(Role).where(Role.name.in_(role_names)))
-        return list(result.scalars().all())
+        roles = list(result.scalars().all())
+        if missing := sorted(set(role_names) - {role.name for role in roles}):
+            raise UnknownRoleError(missing)
+        return roles
 
     @property
     def _invite_lifetime(self) -> timedelta:

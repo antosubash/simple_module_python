@@ -6,7 +6,17 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 from simple_module_hosting.frontend.inertia_deps import InertiaDep
-from simple_module_inertia import always, deep_merge, defer, merge, once, optional, prepend, scroll
+from simple_module_inertia import (
+    Head,
+    always,
+    deep_merge,
+    defer,
+    merge,
+    once,
+    optional,
+    prepend,
+    scroll,
+)
 from starlette.responses import RedirectResponse
 
 from host.e2e_inertia import constants as c
@@ -55,6 +65,7 @@ async def partial(inertia: InertiaDep):
             "b": loader("b"),
             "nested": {"x": loader("nested.x"), "y": loader("nested.y")},
         },
+        head=Head(title="Partial reload"),
     )
 
 

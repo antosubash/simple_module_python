@@ -59,7 +59,7 @@ doctor:
 
 # Prepare every generated frontend artifact incrementally.
 gen:
-	uv run smpy gen
+	uv run smpy gen $(ARGS)
 
 gen-api-types:
 	uv run smpy openapi gen-types $(ARGS)
@@ -75,7 +75,7 @@ sync-module-deps:
 
 # Individual generators remain available; normal install/dev/build use smpy gen.
 gen-i18n:
-	cd host && uv run smpy host gen-i18n
+	cd host && uv run smpy host gen-i18n $(ARGS)
 
 # `upgrade heads` (plural) applies every per-module branch head; `upgrade head`
 # (singular) errors once a second module adds its own migration branch label.
