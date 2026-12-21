@@ -1,8 +1,10 @@
 /**
  * The one result shape every `api.*` / `apiFetch` call resolves to (#504).
- * No English strings here: callers map `detail` codes and fall back to their
+ * No English strings here: 422 errors are worded by `validationMessage`, and callers map `detail` codes and fall back to their
  * own translated copy (see `useApiErrorToast`).
  */
+
+import { type ValidationDetail, validationMessage } from './validation-messages';
 
 export type FieldErrors = Record<string, string>;
 
@@ -25,7 +27,7 @@ export type ApiResult<T> =
       data: null;
       /** The server's `detail` when it is a string (a message or a stable code). */
       detail: string | null;
-      /** 422 validation errors: the last `loc` element → last nonblank `msg`. */
+      /** 422 validation errors: the last `loc` element → last nonblank message, in the UI language. */
       fieldErrors: FieldErrors;
       /** The parsed error body, for codes that carry more than `detail`. */
       error: unknown;
@@ -52,10 +54,11 @@ function parseValidationDetail(
   if (status !== 422 || !Array.isArray(detail)) return null;
   const fieldErrors: FieldErrors = {};
   const formMessages: string[] = [];
-  for (const item of detail as { loc?: unknown[]; msg?: unknown }[]) {
-    const msg = typeof item === 'string' ? item : item?.msg;
-    if (typeof msg !== 'string' || !msg.trim()) continue;
-    const locField = item?.loc?.[item.loc.length - 1];
+  for (const item of detail as (ValidationDetail | string | null)[]) {
+    const msg = typeof item === 'string' ? item : item ? validationMessage(item) : '';
+    if (!msg.trim()) continue;
+    const loc = typeof item === 'object' ? item?.loc : undefined;
+    const locField = loc?.[loc.length - 1];
     const fieldKey = locField !== undefined ? String(locField) : null;
     if (fieldKey && (!fieldNames || fieldNames.has(fieldKey))) {
       setField(fieldErrors, fieldKey, msg);

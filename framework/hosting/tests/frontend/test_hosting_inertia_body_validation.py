@@ -59,8 +59,10 @@ async def test_inertia_submission_redirects_back_with_field_errors(
     assert resp.headers["location"].endswith(_FORM)
 
     page = inertia_page(await form_client.get(_FORM, headers={"X-Inertia": "true"}))
-    assert set(page.props["errors"]) == {"name", "age"}
-    assert page.props["errors"]["age"].startswith("Input should be a valid integer")
+    assert page.props["errors"] == {
+        "name": "This field is required.",
+        "age": "Enter a whole number.",
+    }
 
 
 async def test_error_bag_scopes_the_errors(form_client: httpx.AsyncClient) -> None:

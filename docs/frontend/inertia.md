@@ -110,6 +110,34 @@ router.post("/orders", data, {
 
 Server-side validation errors arrive on the page's `errors` prop (fastapi-inertia's `use_flash_errors`, enabled in the Inertia config).
 
+## Showing validation errors
+
+`useForm` puts one message per field in `form.errors`. Render each next to its
+field, and put one `<FormError>` in the form for errors that belong to no single
+field: a DTO's `@model_validator` arrives as `errors.general`, and without a slot
+for it the form appears to do nothing.
+
+```tsx
+import { FormError } from '@simple-module-py/ui/components/FormError';
+import { Field, FieldError, FieldLabel } from '@simple-module-py/ui/components/ui/field';
+
+<FormError errors={form.errors} />
+<Field data-invalid={!!form.errors.name}>
+  <FieldLabel htmlFor="name">{t(keys.orders.form.name_label)}</FieldLabel>
+  <Input id="name" value={form.data.name} aria-invalid={!!form.errors.name} />
+  <FieldError>{form.errors.name}</FieldError>
+</Field>
+```
+
+The common Pydantic errors (required, length, range, number, date, email, URL,
+choice) are worded for end users and translated through `ui.validation.*`. The
+message of your own `ValueError` is shown as written, without Pydantic's
+"Value error, " prefix, so raise it with text a user can read. When a view
+validates by hand, pass the request to get the visitor's language:
+`redirect_back_with_errors(request, validation_errors_to_dict(exc, request))`.
+JSON 422 bodies are unchanged; `apiResult().fieldErrors` words them the same way
+in the browser.
+
 ## What the shared props look like
 
 Every Inertia response includes:
@@ -316,7 +344,8 @@ if (!result.ok) toast.error(result.detail ?? t(keys.tenants.errors.generic));
 - `apiResult(call)` normalises any call to `{ ok, status, headers, data, detail,
   fieldErrors, error }`. `detail` is the server's string `detail` (a message or
   a stable error code), `fieldErrors` maps each 422 error's last `loc` element
-  to its last nonblank `msg` (ignoring blank/whitespace-only messages), `error` is
+  to its last nonblank message, worded and translated as in
+  [Showing validation errors](#showing-validation-errors), `error` is
   the raw error body (for codes that carry more, like
   a limit), and a request that never reached the server is `status: 0` instead
   of a thrown exception. `headers` is the response's `Headers` on both success
@@ -325,6 +354,8 @@ if (!result.ok) toast.error(result.detail ?? t(keys.tenants.errors.generic));
   network failures (`status: 0`). The wrapper holds no English text.
 - `useApiErrorToast(fallbackKey)` (`@simple-module-py/ui/hooks/use-api-error-toast`)
   returns a function that toasts `detail ?? t(fallbackKey)` for a failed result.
+  On a signed-in page a 401 means the session has ended: the toast says so and
+  offers a "Sign in" button, which reloads the page into the sign-in redirect.
 - `apiFetch<T>(url, { method, json })` is the untyped twin with the same
   conventions and result shape, for routes outside the module's schema (another
   module's route, a server-supplied URL, `/setup/*`) and multipart uploads.

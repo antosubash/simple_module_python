@@ -1,0 +1,77 @@
+"""Form errors use end-user wording in the visitor's language."""
+
+import json
+from pathlib import Path
+
+import pytest
+import simple_module_hosting
+from pydantic import BaseModel, Field, ValidationError, model_validator
+from simple_module_hosting.error_handling.validation_messages import _KEYS, validation_message
+from simple_module_hosting.frontend.inertia_utils import validation_errors_to_dict
+
+LOCALES = Path(simple_module_hosting.__file__).parent / "ui_locales"
+DE = json.loads((LOCALES / "de.json").read_text(encoding="utf-8"))["validation"]
+
+
+def _german(key: str, **params: object) -> str:
+    return DE[key.removeprefix("ui.validation.")].format_map(params)
+
+
+class Deal(BaseModel):
+    name: str = Field(min_length=1, max_length=5)
+    contact_id: int
+    amount: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def _won_needs_amount(self) -> "Deal":
+        if self.name == "won" and not self.amount:
+            raise ValueError("a won deal needs an amount")
+        return self
+
+
+def _errors(**data: object) -> list:
+    with pytest.raises(ValidationError) as caught:
+        Deal.model_validate(data)
+    return caught.value.errors()
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        ({"name": "", "contact_id": 1}, DE["required"]),
+        ({"name": "a", "contact_id": ""}, DE["required"]),
+        ({"name": "a", "contact_id": None}, DE["required"]),
+        ({"name": "a"}, DE["required"]),
+        ({"name": "a", "contact_id": "x"}, DE["integer"]),
+        ({"name": "toolong", "contact_id": 1}, "Verwenden Sie höchstens 5 Zeichen."),
+        ({"name": "a", "contact_id": 1, "amount": -1}, "Muss mindestens 0 sein."),
+        ({"name": "won", "contact_id": 1}, "a won deal needs an amount"),
+    ],
+)
+def test_message_is_translated(data, expected):
+    assert [validation_message(e, _german) for e in _errors(**data)] == [expected]
+
+
+def test_email_message_is_translated():
+    error = {
+        "type": "value_error",
+        "msg": "value is not a valid email address: An email address must have an @-sign.",
+    }
+    assert validation_message(error, _german) == DE["email"]
+
+
+def test_missing_catalog_key_keeps_pydantics_text():
+    error = {"type": "missing", "msg": "Field required"}
+    assert validation_message(error, lambda key, **_: key) == "Field required"
+
+
+def test_without_a_request_only_the_prefix_goes():
+    with pytest.raises(ValidationError) as caught:
+        Deal.model_validate({"name": "won", "contact_id": 1})
+    assert validation_errors_to_dict(caught.value) == {"general": "a won deal needs an amount"}
+
+
+@pytest.mark.parametrize("locale", ["en", "de", "es"])
+def test_every_mapped_key_exists_in_every_language(locale):
+    catalog = json.loads((LOCALES / f"{locale}.json").read_text(encoding="utf-8"))["validation"]
+    assert {key for key, _ in _KEYS.values()} | {"email"} <= set(catalog)

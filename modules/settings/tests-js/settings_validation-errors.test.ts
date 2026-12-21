@@ -1,7 +1,7 @@
 import { configureI18n } from '@simple-module-py/i18n';
 import { beforeEach, describe, expect, it } from 'vitest';
-import de from '../settings/locales/de.json';
-import en from '../settings/locales/en.json';
+import de from '../../../framework/hosting/simple_module_hosting/ui_locales/de.json';
+import en from '../../../framework/hosting/simple_module_hosting/ui_locales/en.json';
 import { splitValidationErrors } from '../settings/ui/components/validation-errors';
 
 describe('splitValidationErrors', () => {
@@ -39,7 +39,7 @@ describe('splitValidationErrors', () => {
   });
 });
 
-function flatten(catalog: object, prefix = 'settings'): Record<string, string> {
+function flatten(catalog: object, prefix = 'ui'): Record<string, string> {
   return Object.fromEntries(
     Object.entries(catalog).flatMap(([key, value]) =>
       typeof value === 'string'

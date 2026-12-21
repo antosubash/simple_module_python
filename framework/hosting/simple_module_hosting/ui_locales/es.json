@@ -6,7 +6,8 @@
     "generic_title": "Algo salió mal",
     "generic_description": "La página encontró un error inesperado. Intenta recargar o volver al inicio.",
     "reload_button": "Recargar página",
-    "go_home_button": "Ir al inicio"
+    "go_home_button": "Ir al inicio",
+    "session_expired": "Tu sesión ha caducado. Vuelve a iniciar sesión para continuar."
   },
   "nav": {
     "admin": "Administración",
@@ -122,5 +123,26 @@
     "title": "Sin conexión",
     "description": "Es posible que los cambios no se guarden hasta que se restablezca la conexión.",
     "restored": "Conexión restablecida"
+  },
+  "validation": {
+    "greater_than": "Debe ser mayor que {limit}.",
+    "greater_than_equal": "Debe ser como mínimo {limit}.",
+    "less_than": "Debe ser menor que {limit}.",
+    "less_than_equal": "Debe ser como máximo {limit}.",
+    "integer": "Introduce un número entero.",
+    "number": "Introduce un número.",
+    "boolean": "Introduce true o false.",
+    "required": "Este campo es obligatorio.",
+    "string_too_short": "Usa al menos {limit} caracteres.",
+    "string_too_long": "Usa como máximo {limit} caracteres.",
+    "too_long": "Usa como máximo {limit} elementos.",
+    "url": "Introduce una URL válida.",
+    "url_scheme": "Usa una URL con uno de estos esquemas: {expected}.",
+    "choice": "Elige uno de: {expected}.",
+    "json": "Introduce un JSON válido.",
+    "too_short": "Añade al menos {limit} elementos.",
+    "date": "Introduce una fecha válida.",
+    "datetime": "Introduce una fecha y hora válidas.",
+    "email": "Introduce una dirección de correo válida."
   }
 }

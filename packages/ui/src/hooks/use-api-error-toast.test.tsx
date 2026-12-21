@@ -2,8 +2,18 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const error = vi.fn();
-vi.mock('sonner', () => ({ toast: { error: (msg: string) => error(msg) } }));
-vi.mock('@simple-module-py/i18n', () => ({ useT: () => ({ t: (key: string) => `t:${key}` }) }));
+const page = vi.hoisted(() => ({ signedIn: false }));
+vi.mock('sonner', () => ({
+  toast: {
+    error: (msg: string, options?: { action: { label: string } }) =>
+      options ? error(msg, options.action.label) : error(msg),
+  },
+}));
+vi.mock('@simple-module-py/i18n', async (original) => ({
+  ...(await original<object>()),
+  useT: () => ({ t: (key: string) => `t:${key}` }),
+}));
+vi.mock('../lib/csrf-token', () => ({ pageIsSignedIn: () => page.signedIn }));
 
 import { failure, success } from '../lib/api-result';
 import { useApiErrorToast } from './use-api-error-toast';
@@ -22,5 +32,18 @@ describe('useApiErrorToast', () => {
     const show = renderHook(() => useApiErrorToast('ui.errors.generic' as never)).result.current;
     show(success(200, {}));
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it('offers to sign in again when the session of a signed-in page has ended', () => {
+    page.signedIn = true;
+    const show = renderHook(() => useApiErrorToast('ui.errors.generic' as never)).result.current;
+    show(failure(401, { detail: 'Not authenticated' }));
+    page.signedIn = false;
+    const anonymous = renderHook(() => useApiErrorToast('ui.errors.generic' as never)).result;
+    anonymous.current(failure(401, { detail: 'Wrong password' }));
+    expect(error.mock.calls).toEqual([
+      ['t:ui.errors.session_expired', 't:ui.public_nav.sign_in'],
+      ['Wrong password'],
+    ]);
   });
 });

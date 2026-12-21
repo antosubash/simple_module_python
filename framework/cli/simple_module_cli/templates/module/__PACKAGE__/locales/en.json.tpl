@@ -10,6 +10,9 @@
     "empty_description": "Get started by creating your first {{SINGULAR}}.",
     "edit_link": "Edit",
     "delete_button": "Delete",
+    "delete_title": "Delete {name}?",
+    "delete_description": "This cannot be undone.",
+    "cancel_button": "Cancel",
     "delete_failed": "Could not delete the {{SINGULAR}}."
   },
   "form": {

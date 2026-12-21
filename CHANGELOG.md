@@ -21,8 +21,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- UI: `FormError` shows the validation error that belongs to no single field (`errors.general`), such as one from a `model_validator`.
+
 ### Changed
 
+- **Behaviour change:** form validation errors are worded for end users and translated (`ui.validation.*`, en/de/es) instead of showing Pydantic's English text and "Value error, " prefix. This applies to Inertia form posts and to `apiResult().fieldErrors`; JSON 422 bodies are unchanged. `validation_errors_to_dict(exc, request)` takes the request to pick the language.
+- UI: `useApiErrorToast` tells a signed-in user whose session has ended to sign in again, with a button, instead of toasting "Not authenticated".
+- CLI: scaffolded Create and Edit pages show server validation errors and use the UI kit; Browse asks before deleting.
 - CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
   - `DX-13`: `sync-js-deps` now checks whether `client_app` is actually a member of the nearest `package.json` `workspaces` list (including globs and `!` negations) before passing `--workspace`, and both `sync-js-deps` and `smpy module verify` pass `--workspaces=false` when running `npm install` in a non-member nested `client_app` (such as `.smpy/verify-host/client_app`).
   - `DX-02`: add a `typecheck-js` target (`smpy host typecheck`) to workspace and flat scaffold `Makefile`s and run it from `make lint` whenever `node_modules/.bin/tsc` is installed.

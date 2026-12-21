@@ -6,7 +6,8 @@
     "generic_title": "Etwas ist schiefgelaufen",
     "generic_description": "Auf der Seite ist ein unerwarteter Fehler aufgetreten. Laden Sie sie neu oder kehren Sie zur Startseite zurück.",
     "reload_button": "Seite neu laden",
-    "go_home_button": "Zur Startseite"
+    "go_home_button": "Zur Startseite",
+    "session_expired": "Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an, um fortzufahren."
   },
   "nav": {
     "admin": "Administration",
@@ -122,5 +123,26 @@
     "title": "Sie sind offline",
     "description": "Änderungen werden möglicherweise erst gespeichert, wenn die Verbindung wiederhergestellt ist.",
     "restored": "Wieder online"
+  },
+  "validation": {
+    "greater_than": "Muss größer als {limit} sein.",
+    "greater_than_equal": "Muss mindestens {limit} sein.",
+    "less_than": "Muss kleiner als {limit} sein.",
+    "less_than_equal": "Darf höchstens {limit} sein.",
+    "integer": "Geben Sie eine ganze Zahl ein.",
+    "number": "Geben Sie eine Zahl ein.",
+    "boolean": "Geben Sie true oder false ein.",
+    "required": "Dieses Feld ist erforderlich.",
+    "string_too_short": "Verwenden Sie mindestens {limit} Zeichen.",
+    "string_too_long": "Verwenden Sie höchstens {limit} Zeichen.",
+    "too_long": "Verwenden Sie höchstens {limit} Einträge.",
+    "url": "Geben Sie eine gültige URL ein.",
+    "url_scheme": "Verwenden Sie eine URL mit einem dieser Schemata: {expected}.",
+    "choice": "Wählen Sie einen dieser Werte: {expected}.",
+    "json": "Geben Sie gültiges JSON ein.",
+    "too_short": "Geben Sie mindestens {limit} Einträge an.",
+    "date": "Geben Sie ein gültiges Datum ein.",
+    "datetime": "Geben Sie ein gültiges Datum mit Uhrzeit ein.",
+    "email": "Geben Sie eine gültige E-Mail-Adresse ein."
   }
 }
