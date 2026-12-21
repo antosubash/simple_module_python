@@ -40,6 +40,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Site lock: the password page follows the visitor's language (en, de) instead of always being English.
+- Hosting: an expired or broken signed link shows a translated page that says which it is, instead of "Invalid URL signature". `RequiresSignedUrl` raises `SignedUrlDenied` (still a 403), which a module can handle to offer a new link. `build_signed_url(..., require_origin=True)` raises instead of returning a bare path.
+- Hosting: the page for 429 and 413 responses is fully translated, and a 429 says how long to wait. JSON responses are unchanged.
 - CLI / Scaffolding: remove `from __future__ import annotations` from the module `models.py.tpl` scaffold so SQLModel `Relationship` forward references configure cleanly (`DX-11`, #1466), and replace `session.get()` + un-flushed `session.delete()` in `service.py.tpl` with `select(...).where(...)` and `await self.db.flush()` so `SoftDeleteMixin` hides deleted rows immediately in the same session (`DX-12`, #1466).
 - Testing / CLI / Hosting / OpenAPI (#1466):
   - `DX-09`: `simple_module_test.db._schema._create_all_tables` now resolves cross-module SQL foreign keys on original mapped tables (cached via `resolve_foreign_keys_if_changed`) and creates all module tables in a single topologically sorted DDL pass while preserving each module base's metadata events, standalone sequences, `.ddl_if(...)` rules, and per-module table ownership so ORM flushes and `create_all` succeed without `NoReferencedTableError`; `_ensure_models_imported` shares `simple_module_db.schema._metadata.import_module_models` and re-raises inner `ModuleNotFoundError`s inside `<pkg>.models`.

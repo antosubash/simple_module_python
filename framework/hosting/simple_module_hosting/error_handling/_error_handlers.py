@@ -9,11 +9,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from simple_module_core.access.permission_denied import PermissionDenied
 from simple_module_core.runtime.exceptions import NotFoundError
+from simple_module_core.web.rate_limit import RATE_LIMITED_DETAIL
 from simple_module_inertia import errors_from_validation, is_inertia_request
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 
+from simple_module_hosting.auth.signed_url_denied import SignedUrlDenied
 from simple_module_hosting.auth.token_guard import (
     SIGNED_URL_HEADERS_STATE_KEY,
     SIGNED_URL_RESPONSE_HEADERS,
@@ -49,7 +51,13 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> Respon
             detail = "Forbidden"
     if exc.status_code in _INERTIA_ERROR_STATUSES and not _wants_json(request):
         message = str(detail) if detail else ""
-        return await render_error_page(request, exc.status_code, message, headers, required)
+        reason: str | None = None
+        if isinstance(exc, SignedUrlDenied):
+            # The page words it for a person; the detail stays for API clients.
+            message, reason = "", exc.reason
+        elif detail == RATE_LIMITED_DETAIL:
+            message = ""
+        return await render_error_page(request, exc.status_code, message, headers, required, reason)
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": detail},

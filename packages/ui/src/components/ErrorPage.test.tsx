@@ -26,6 +26,12 @@ configureI18n({
       "Your role doesn't include {permission}. Ask an admin to grant it.",
     'ui.error_page.not_found_title': 'Not found',
     'ui.error_page.not_found_description': 'That page is not here.',
+    'ui.error_page.link_expired_title': 'This link has expired',
+    'ui.error_page.link_expired_description': 'Ask for a new one.',
+    'ui.error_page.rate_limited_title': 'Too many requests',
+    'ui.error_page.rate_limited_description': 'Wait a moment.',
+    'ui.error_page.rate_limited_seconds': 'Try again in {seconds} seconds.',
+    'ui.error_page.rate_limited_minutes': 'Try again in about {minutes} minutes.',
     'ui.error_page.go_home': 'Go home',
     'ui.error_page.sign_in': 'Sign in',
     'ui.error_page.retry': 'Retry',
@@ -200,5 +206,20 @@ describe('an unknown URL outside /admin (#575)', () => {
     renderError({ status: 404, message: '' });
 
     expect(screen.queryByTestId('app-layout')).not.toBeInTheDocument();
+  });
+
+  test('words an expired link itself', () => {
+    renderError({ status: 403, message: '', reason: 'link_expired' });
+    expect(screen.getByText('This link has expired')).toBeInTheDocument();
+    expect(screen.getByText('Ask for a new one.')).toBeInTheDocument();
+  });
+
+  test.each([
+    [null, 'Wait a moment.'],
+    [42, 'Try again in 42 seconds.'],
+    [600, 'Try again in about 10 minutes.'],
+  ])('says how long a rate limit lasts: %s', (retry_after, text) => {
+    renderError({ status: 429, message: '', retry_after });
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 });

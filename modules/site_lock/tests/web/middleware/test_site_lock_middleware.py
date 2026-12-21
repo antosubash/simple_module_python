@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import httpx
+from _site_lock_i18n import host_services
 from fastapi import FastAPI
 from site_lock.core import constants as c
 from site_lock.core.settings import SiteLockSettings
@@ -28,6 +29,7 @@ class _StubProvider:
 def _build_app(settings: SiteLockSettings, *, provider=None) -> FastAPI:
     app = FastAPI()
     app.state.site_lock = SiteLockState(settings=settings)
+    app.state.sm = host_services()
     app.state.auth = type("_AuthState", (), {"auth_provider": provider})()
 
     async def _handler(path: str = ""):
@@ -235,12 +237,26 @@ def test_fingerprint_is_keyed_by_the_application_secret():
 
 
 async def test_secret_rotation_invalidates_unlock_marker():
-    from types import SimpleNamespace
 
     app = _build_app(SiteLockSettings(enabled=True, password=PASSWORD))
-    app.state.sm = SimpleNamespace(settings=SimpleNamespace(secret_key="first"))
+    app.state.sm = host_services("first")
     async with _client(app) as client:
         await client.post(c.UNLOCK_PATH, data={"password": PASSWORD})
         assert (await client.get("/dashboard/")).status_code == 200
         app.state.sm.settings.secret_key = "second"
         assert (await client.get("/dashboard/")).status_code == 302
+
+
+async def test_the_gate_speaks_the_visitors_language() -> None:
+    """The gate runs before LocaleMiddleware, so it resolves the language itself."""
+    app = _build_app(SiteLockSettings(enabled=True, password=PASSWORD))
+    async with _client(app) as client:
+        german = {"Accept-Language": "de-AT,de;q=0.9,en;q=0.5"}
+        page = await client.get(c.UNLOCK_PATH, headers=german)
+        assert '<html lang="de">' in page.text
+        assert "Diese Website ist noch nicht öffentlich." in page.text
+        wrong = await client.post(c.UNLOCK_PATH, data={"password": "x"}, headers=german)
+        assert wrong.status_code == 401
+        assert "Falsches Passwort." in wrong.text
+        cookie = await client.get(c.UNLOCK_PATH, headers={**german, "Cookie": "locale=en"})
+        assert '<html lang="en">' in cookie.text

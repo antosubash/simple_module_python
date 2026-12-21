@@ -11,6 +11,7 @@ import html
 import importlib.resources
 from string import Template
 
+from simple_module_core.localization.i18n import Translator
 from simple_module_core.web.redirect_safety import safe_next as _safe_next
 
 __all__ = ["render_unlock_page"]
@@ -21,19 +22,27 @@ _TEMPLATE = Template(
     )
 )
 
-_DEFAULT_MESSAGE = "This site is not public yet. Enter the password to continue."
 _ERROR_BLOCK = '<p class="error" role="alert">{message}</p>'
 
 
 def render_unlock_page(
+    translator: Translator,
     *,
     message: str = "",
-    error: str = "",
+    error_key: str = "",
     next_url: str = "/",
 ) -> str:
-    """Render the gate page. Every interpolated value is HTML-escaped."""
+    """Render the gate page in the visitor's language. Every value is HTML-escaped."""
+
+    def text(key: str) -> str:
+        return html.escape(translator.t(f"site_lock.gate.{key}"))
+
     return _TEMPLATE.safe_substitute(
-        message=html.escape(message or _DEFAULT_MESSAGE),
-        error=_ERROR_BLOCK.format(message=html.escape(error)) if error else "",
+        lang=html.escape(translator.locale, quote=True),
+        title=text("title"),
+        password_label=text("password"),
+        submit=text("submit"),
+        message=html.escape(message) if message else text("default_message"),
+        error=_ERROR_BLOCK.format(message=text(error_key)) if error_key else "",
         next_url=html.escape(_safe_next(next_url), quote=True),
     )

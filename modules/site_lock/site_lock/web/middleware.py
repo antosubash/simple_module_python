@@ -20,6 +20,7 @@ from urllib.parse import quote
 
 from simple_module_core.modules.app_state import get_auth_provider
 from simple_module_core.web.redirect_safety import safe_next
+from simple_module_hosting.i18n.i18n_deps import request_translator
 from simple_module_hosting.pipeline.path_matching import matches_path, validated_prefixes
 from starlette.requests import Request
 from starlette.responses import (
@@ -37,8 +38,8 @@ logger = logging.getLogger(__name__)
 
 _HEALTH_PREFIXES = validated_prefixes(c.HEALTH_PREFIX)
 _NO_STORE = {"Cache-Control": "no-store"}
-_ERR_WRONG = "Incorrect password."
-_ERR_THROTTLED = "Too many attempts. Try again later."
+_ERR_WRONG = "wrong_password"
+_ERR_THROTTLED = "throttled"
 
 
 def password_fingerprint(password: str, secret_key: str = "") -> str:
@@ -130,6 +131,7 @@ class SiteLockMiddleware:
         if method == "GET":
             return HTMLResponse(
                 render_unlock_page(
+                    request_translator(request),
                     message=settings.message,
                     next_url=request.query_params.get("next", "/"),
                 ),
@@ -141,7 +143,7 @@ class SiteLockMiddleware:
         client = scope.get("client")
         key = client[0] if client else "unknown"
         if state.limiter.is_blocked(key):
-            return self._page(settings, _ERR_THROTTLED, "/", status=429)
+            return self._page(request, settings, _ERR_THROTTLED, "/", status=429)
 
         form = await request.form()
         supplied = str(form.get("password", ""))
@@ -154,12 +156,19 @@ class SiteLockMiddleware:
             return RedirectResponse(target, status_code=303, headers=_NO_STORE)
 
         state.limiter.record_failure(key)
-        return self._page(settings, _ERR_WRONG, target, status=401)
+        return self._page(request, settings, _ERR_WRONG, target, status=401)
 
     @staticmethod
-    def _page(settings, error: str, next_url: str, *, status: int) -> HTMLResponse:
+    def _page(
+        request: Request, settings, error_key: str, next_url: str, *, status: int
+    ) -> HTMLResponse:
         return HTMLResponse(
-            render_unlock_page(message=settings.message, error=error, next_url=next_url),
+            render_unlock_page(
+                request_translator(request),
+                message=settings.message,
+                error_key=error_key,
+                next_url=next_url,
+            ),
             status_code=status,
             headers=_NO_STORE,
         )

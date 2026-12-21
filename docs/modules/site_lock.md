@@ -21,7 +21,7 @@ That ordering is the point of the design: an anonymous visitor gets the gate rat
 
 ## Routes
 
-The module registers **no routes**. The gate is served entirely from middleware at `/__unlock`, which keeps it reachable before auth runs and means a locked site serves exactly one document — no menus, no branding, no JS bundle. The gate keeps working even if the frontend build is broken.
+The module registers **no routes**. The gate is served entirely from middleware at `/__unlock`, which keeps it reachable before auth runs and means a locked site serves exactly one document — no menus, no branding, no JS bundle. Its text follows the visitor's language (the locale cookie, then `Accept-Language`); your own `message` is shown as written, in every language. The gate keeps working even if the frontend build is broken.
 
 | Method + path | Response |
 |---|---|

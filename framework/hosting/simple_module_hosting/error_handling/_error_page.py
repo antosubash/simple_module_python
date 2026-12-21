@@ -91,11 +91,14 @@ async def render_error_page(
     message: str,
     headers: Mapping[str, str] | None = None,
     required_permission: str | None = None,
+    reason: str | None = None,
 ) -> Response:
     """Render the Inertia error page for *status_code*.
 
     ``required_permission`` names the permission a 403 lacked (from
     :class:`PermissionDenied`); the page words its own sentence around it.
+
+    ``reason`` is a stable code the page has its own words for (see ``ErrorPage.tsx``).
 
     ``headers`` carries an ``HTTPException``'s own headers through to the
     response. A rendered page is still the same status as the JSON body it
@@ -156,6 +159,8 @@ async def render_error_page(
                 "login_url": (_login_url(request) if status_code in _SIGN_IN_STATUSES else None),
                 # Set by MaintenanceMiddleware. A planned outage reads very
                 # differently from the same status code arriving unbidden.
+                "reason": reason,
+                "retry_after": _retry_after(headers) if status_code == 429 else None,
                 "maintenance": bool(getattr(request.state, "maintenance", False)),
             },
         )
@@ -176,6 +181,12 @@ async def render_error_page(
             content={"detail": message or "Internal Server Error"},
             headers=dict(headers) if headers else None,
         )
+
+
+def _retry_after(headers: Mapping[str, str] | None) -> int | None:
+    """Seconds from a ``Retry-After`` header; ``None`` when absent or a date."""
+    value = {k.lower(): v for k, v in (headers or {}).items()}.get("retry-after", "")
+    return int(value) if value.isdecimal() else None
 
 
 def _apply_headers(response: Response, headers: Mapping[str, str] | None) -> None:
