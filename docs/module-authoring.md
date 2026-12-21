@@ -135,6 +135,42 @@ supplied headers (for example, `Retry-After`). `required_permission` optionally
 names a missing permission on a 403 page. Rendering failures fall back to JSON.
 Modules need no imports from private hosting modules.
 
+### Constraint violations: `IntegrityError` to 409
+
+A delete that another module's row still references (`ondelete="RESTRICT"`), or an insert that loses a unique-key race, raises `sqlalchemy.exc.IntegrityError` at `flush()`. Nothing maps it, so the client gets a bare 500. Catch it in the service, inside a savepoint so the request's session stays usable, and raise a domain error that the endpoint layer turns into 409:
+
+```python
+from sqlalchemy.exc import IntegrityError
+
+
+class ContactInUse(ContactsError):  # core/errors.py
+    """Another record still refers to this contact."""
+
+
+async def delete(self, contact: Contact) -> None:
+    try:
+        async with self.db.begin_nested():  # savepoint: a failure leaves the session usable
+            await self.db.delete(contact)
+            await self.db.flush()
+    except IntegrityError as exc:
+        raise ContactInUse(contact.id) from exc
+
+
+# module.py
+from simple_module_hosting import render_error_page
+
+
+async def handle_in_use(request, exc: ContactInUse):
+    return await render_error_page(request, 409, detail="Contact is still referenced")
+
+
+class ContactsModule(ModuleBase):
+    def register_exception_handlers(self, app: FastAPI) -> None:
+        app.add_exception_handler(ContactInUse, handle_in_use)
+```
+
+Do not echo `str(exc)` to the client: it names constraints and values. Checked on SQLite and the same on Postgres; SQLite enforces foreign keys because the framework turns the pragma on.
+
 ### Minimal `pyproject.toml`
 
 ```toml
@@ -198,6 +234,21 @@ registration. See [Permissions](framework/permissions.md). Render literal
 `"MetaName/Page"` keys directly: the hardcoded-string checker verifies the owning
 module and TSX file, so new `PAGE_*` aliases are unnecessary. Existing constants
 and explicit registration hooks remain supported.
+
+### Depending on another in-repo module
+
+A module that imports another module of the same workspace (`from contacts.contracts import ...`) needs all three of these; `make doctor` does not tell you if one is missing:
+
+1. `depends_on=["Contacts"]` in `ModuleMeta`, so discovery loads `Contacts` first. A dependency cycle is an error; see [two modules that talk both ways](/framework/events#two-modules-that-talk-both-ways) for the way out.
+2. The distribution in the depending module's `pyproject.toml`: `dependencies = [..., "simple_module_contacts"]`.
+3. A workspace source for it in the same file, or `uv sync --all-packages` fails with "is included as a workspace member, but is missing an entry in `tool.uv.sources`":
+
+```toml
+[tool.uv.sources]
+simple_module_contacts = { workspace = true }
+```
+
+Import only the other module's `contracts/` (its public surface), never its tables or services.
 
 ### Administrative screens
 

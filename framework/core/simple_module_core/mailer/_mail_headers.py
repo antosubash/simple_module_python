@@ -35,7 +35,18 @@ _RESERVED_PREFIXES = ("content-", "resent-", "arc-", "x-original-", "x-delivered
 
 
 def parse_mailbox(value: str, *, allow_smtputf8: bool = False) -> Address:
-    """Parse one complete mailbox, optionally accepting SMTPUTF8 local parts."""
+    """Parse one complete mailbox, optionally accepting SMTPUTF8 local parts.
+
+    Raises ``ValueError`` for anything else, including input the stdlib parser
+    itself trips over with ``IndexError`` or ``AttributeError`` (GH #1467).
+    """
+    try:
+        return _parse_mailbox(value, allow_smtputf8)
+    except (IndexError, AttributeError) as exc:
+        raise ValueError("expected one complete mailbox") from exc
+
+
+def _parse_mailbox(value: str, allow_smtputf8: bool) -> Address:
     header = policy.default.header_factory("To", value)
     if (
         any(

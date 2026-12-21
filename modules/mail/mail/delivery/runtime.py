@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
@@ -21,6 +22,18 @@ from mail.core import constants as c
 from mail.core.settings import MailSettings
 from mail.core.transports import get_mail_transport
 from mail.delivery.sender import build_sender
+
+logger = logging.getLogger(__name__)
+
+
+def warn_if_console_in_production(backend: str, environment: str) -> None:
+    """One boot warning: production mail on the ``console`` backend goes nowhere."""
+    if backend == c.BACKEND_CONSOLE and environment not in NON_PROD_ENVIRONMENTS:
+        logger.warning(
+            "Mail backend is 'console' in %s: messages are not delivered and bodies are not "
+            "logged. Set Settings -> Modules -> Mail -> backend to 'smtp'.",
+            environment,
+        )
 
 
 async def resolve_sender_from_db(db: Any) -> MailSender:

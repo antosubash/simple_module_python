@@ -101,12 +101,12 @@ def smtp_address_header(value: str) -> str:
         raise ValueError("mail address domains must be IDNA-encodable") from exc
 
 
-def _validate_reply_to(value: str) -> None:
-    error = "reply_to must be one email address without control characters"
+def _validate_mailbox(value: str, name: str, *, allow_smtputf8: bool = False) -> None:
+    error = f"{name} must be one email address without control characters"
     if not value or any(ord(c) < 32 or ord(c) == 127 for c in value):
         raise ValueError(error)
     try:
-        parse_mailbox(value)
+        parse_mailbox(value, allow_smtputf8=allow_smtputf8)
     except (ValueError, HeaderParseError) as exc:
         raise ValueError(error) from exc
 
@@ -125,9 +125,12 @@ class MailMessage:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "headers", validate_mail_headers(self.headers))
+        # Exactly one mailbox: the SMTP sender derives its envelope recipients
+        # from this header, so a list would mail every address in it.
+        _validate_mailbox(self.to, "to", allow_smtputf8=True)
         smtp_address_header(self.to)
         if self.reply_to is not None:
-            _validate_reply_to(self.reply_to)
+            _validate_mailbox(self.reply_to, "reply_to")
             smtp_address_header(self.reply_to)
         object.__setattr__(self, "attachments", tuple(self.attachments))
         validate_unique_content_ids(self.attachments)
@@ -160,8 +163,11 @@ class ConsoleMailSender:
 
     delivers_email = False
 
-    def __init__(self, *, include_body: bool = True) -> None:
+    def __init__(self, *, include_body: bool = True, configured: bool = False) -> None:
         self.include_body = include_body
+        #: ``True`` when an admin or default settings selected the ``console``
+        #: backend, so the log names that setting instead of a missing install.
+        self.configured = configured
 
     async def send(self, message: MailMessage) -> None:
         extra = {
@@ -187,6 +193,15 @@ class ConsoleMailSender:
                 reply_to,
                 message.subject,
                 message.text,
+                extra=extra,
+            )
+        elif self.configured:
+            logger.warning(
+                "Mail to %s%s not sent: the mail backend is 'console', which only logs. "
+                "Set Settings -> Modules -> Mail -> backend to 'smtp' (%s)",
+                message.to,
+                reply_to,
+                message.subject,
                 extra=extra,
             )
         else:

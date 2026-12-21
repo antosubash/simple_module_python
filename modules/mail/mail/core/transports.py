@@ -25,7 +25,7 @@ class MailTransport:
 
 
 def _console(settings: Any, log_bodies: bool) -> MailSender:
-    return ConsoleMailSender(include_body=log_bodies)
+    return ConsoleMailSender(include_body=log_bodies, configured=True)
 
 
 def _smtp(settings: Any, log_bodies: bool) -> MailSender:

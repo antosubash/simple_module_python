@@ -39,6 +39,38 @@ def test_reply_to_rejects_invalid_addresses_and_header_injection(address) -> Non
         mail.MailMessage("visitor@example.com", "Booking", "Confirmed", reply_to=address)
 
 
+@pytest.mark.parametrize(
+    "address",
+    [
+        "",
+        "guide@",
+        "guide@example.com, other@example.com",
+        "guide@example.com;other@example.com",
+        "Guides: guide@example.com;",
+        "guide@example.com\nBcc: other@example.com",
+        "guide@example.com\x00",
+        ',\\,([)"',
+        " : ;[a;",
+    ],
+)
+def test_to_must_be_exactly_one_mailbox(address) -> None:
+    with pytest.raises(ValueError, match=r"^to must be one email address"):
+        mail.MailMessage(address, "Booking", "Confirmed")
+
+
+@pytest.mark.parametrize(
+    "address", ["guide@example.com", "Guide <guide@example.com>", "jäne@example.com"]
+)
+def test_to_accepts_one_mailbox(address) -> None:
+    assert mail.MailMessage(address, "Booking", "Confirmed").to == address
+
+
+@pytest.mark.parametrize("value", ["guide@", ',\\,([)"', " : ;[a;", ":;@,aa "])
+def test_parse_mailbox_turns_stdlib_crashes_into_value_errors(value) -> None:
+    with pytest.raises(ValueError):
+        mail.parse_mailbox(value)
+
+
 @pytest.mark.parametrize("field", ["to", "reply_to"])
 @pytest.mark.parametrize("domain", ["é" * 64 + ".de", "a.\u200b.de"])
 @pytest.mark.parametrize("display_name", [False, True])

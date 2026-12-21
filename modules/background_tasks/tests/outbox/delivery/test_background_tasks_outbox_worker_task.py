@@ -146,3 +146,11 @@ def test_beat_sweeps_the_outbox_on_its_interval() -> None:
     entry = celery.conf.beat_schedule[BEAT_SWEEP_OUTBOX]
     assert entry["task"] == INTERNAL_TASK_SWEEP_OUTBOX
     assert entry["schedule"].run_every.total_seconds() == 45
+
+
+def test_builtin_beat_entries_expire_before_a_backlog_can_build() -> None:
+    settings = BackgroundTasksSettings(outbox_sweep_interval_seconds=45)
+    entries = build_celery(settings).conf.beat_schedule
+    for name in (BEAT_SWEEP_OUTBOX, "background-tasks-sweep-stuck", "background-tasks-purge-old"):
+        entry = entries[name]
+        assert entry["options"]["expires"] == entry["schedule"].run_every.total_seconds() * 3

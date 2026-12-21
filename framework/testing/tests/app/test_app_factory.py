@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import pytest
 from fastapi import APIRouter, FastAPI
 from pydantic_settings import BaseSettings
 from simple_module_core import Event, ModuleBase, ModuleMeta
@@ -213,3 +214,16 @@ class TestPluginFixtures:
         """The fixture exposes the helper as a callable, composable with other fixtures."""
         app = build_test_app(_EchoModule)
         assert isinstance(app, FastAPI)
+
+
+def test_build_test_app_names_the_missing_depends_on_module() -> None:
+    class _NeedsSettingsModule(ModuleBase):
+        meta = ModuleMeta(name="Needs", depends_on=["Settings"], requires_framework=">=1.0,<2.0")
+
+        def register_settings(self, app: FastAPI) -> None:
+            app.state.settings.registry.add(object())  # the Settings module never ran
+
+    from simple_module_test import build_test_app
+
+    with pytest.raises(RuntimeError, match="module Needs depends on Settings which was not passed"):
+        build_test_app(_NeedsSettingsModule)

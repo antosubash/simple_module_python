@@ -92,6 +92,16 @@ async def test_fallback_sender_never_logs_the_body(caplog) -> None:
     assert "s3cr3t" not in caplog.text
 
 
+async def test_console_backend_without_body_names_the_setting(caplog) -> None:
+    sender = ConsoleMailSender(include_body=False, configured=True)
+    with caplog.at_level(logging.INFO, logger="simple_module.mail"):
+        await sender.send(MailMessage("a@example.com", "Hi", "token=s3cr3t"))
+    assert "backend is 'console'" in caplog.text
+    assert "'smtp'" in caplog.text
+    assert "no mail transport is installed" not in caplog.text
+    assert "s3cr3t" not in caplog.text
+
+
 async def test_transport_installed_tracks_sender_or_resolver() -> None:
     from simple_module_core.mailer.mail import mail_transport_installed
 

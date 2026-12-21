@@ -61,14 +61,18 @@ async def test_smtp_envelope_uses_only_from_and_to(monkeypatch, resent) -> None:
     monkeypatch.setattr("mail.delivery.sender.EmailMessage", lambda: email)
     send = AsyncMock()
     monkeypatch.setattr("aiosmtplib.SMTP.sendmail", send)
+    message = MailMessage(
+        "reader@example.com",
+        "Hi",
+        "Body",
+        reply_to="reply@example.net",
+        headers={"List-Unsubscribe": "<https://example.com/unsubscribe>"},
+    )
+    # MailMessage now accepts one mailbox; the sender's envelope derivation is
+    # still checked against a group in case a payload bypasses validation.
+    object.__setattr__(message, "to", 'Readers: "Doe, Jane" <jane@bücher.de>, second@example.com;')
     await SmtpMailSender("smtp.test", 25, "", "", "Platform <sender@bücher.de>", False).send(
-        MailMessage(
-            'Readers: "Doe, Jane" <jane@bücher.de>, second@example.com;',
-            "Hi",
-            "Body",
-            reply_to="reply@example.net",
-            headers={"List-Unsubscribe": "<https://example.com/unsubscribe>"},
-        )
+        message
     )
     assert send.call_args.args[0] == "sender@xn--bcher-kva.de"
     assert send.call_args.args[1] == ["jane@xn--bcher-kva.de", "second@example.com"]

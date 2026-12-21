@@ -93,9 +93,12 @@ class MailModule(ModuleBase):
         return await check_data_compatibility(db)
 
     async def on_startup(self, app: FastAPI) -> None:
-        from mail.delivery.runtime import install_app_sender
+        from mail.delivery.runtime import install_app_sender, warn_if_console_in_production
 
         install_app_sender(app)
+        warn_if_console_in_production(
+            app.state.mail.settings.backend, app.state.sm.settings.environment
+        )
         if hasattr(self, "_refresh"):
             self._refresh.start()
 

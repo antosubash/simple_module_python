@@ -13,6 +13,23 @@ from simple_module_hosting.config._settings_registration import run_register_set
 from simple_module_test.app._settings import build_test_settings
 
 
+def _missing_dependencies(instances: list[ModuleBase]) -> dict[str, list[str]]:
+    """``{module: [depends_on names not among the instances]}``."""
+    present = {inst.meta.name for inst in instances}
+    return {
+        inst.meta.name: missing
+        for inst in instances
+        if (missing := [dep for dep in inst.meta.depends_on if dep not in present])
+    }
+
+
+def _describe_missing(missing: dict[str, list[str]]) -> str:
+    return "; ".join(
+        f"module {name} depends on {', '.join(deps)} which was not passed"
+        for name, deps in missing.items()
+    )
+
+
 def build_test_app(
     module: ModuleBase | type[ModuleBase],
     *extra_modules: ModuleBase | type[ModuleBase],
@@ -34,7 +51,17 @@ def build_test_app(
     app.state.modules = instances
     app.state.boot_settings = build_test_settings(isolated=True)
     if register_settings:
-        run_register_settings(app, ordered)
+        try:
+            run_register_settings(app, ordered)
+        except (KeyError, AttributeError) as exc:
+            missing = _missing_dependencies(ordered)
+            if not missing:
+                raise
+            raise RuntimeError(
+                f"build_test_app: {_describe_missing(missing)}. Registering settings failed "
+                f"with {type(exc).__name__}: {exc}. Pass the missing module(s) to "
+                "build_test_app as well, ahead of the module under test."
+            ) from exc
     for instance in ordered:
         wire_module_routes(app, instance)
     for instance in ordered:

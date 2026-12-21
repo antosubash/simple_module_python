@@ -19,7 +19,7 @@ DB-backed (`MailSettings`, package `mail`), hot-reloaded without a restart.
 
 | Field | Default | Notes |
 |---|---|---|
-| `backend` | `console` | Registered transport name; the admin select lists all registered transports. `console` logs, `smtp` delivers |
+| `backend` | `console` | Registered transport name; the admin select lists all registered transports. `console` logs, `smtp` delivers. Outside development `console` logs no body and the module warns once at boot: switch to `smtp` before going live |
 | `smtp_host` | `""` | |
 | `smtp_port` | `587` | |
 | `smtp_username` | `""` | blank means no authentication |
@@ -183,6 +183,7 @@ sender = current_mail_sender()
 await sender.send(MailMessage(to="a@example.com", subject="Hi", text="Plain body"))
 ```
 
+- `to` must be exactly **one** mailbox, optionally with a display name (`Jane <jane@example.com>`). Lists, groups and control characters raise `ValueError` at construction and when a durable payload is restored: the SMTP envelope is derived from the `To` header, so a list would mail every address in it. To reach several people, send one message each.
 - `current_mail_sender()` is synchronous and never raises; with nothing installed it returns a console sender that logs only the recipient, subject and attachment metadata (bodies carry one-time tokens).
 - `sender.delivers_email` is `False` for console senders, so a screen can show a link instead of promising an inbox.
 - Code that may run in the outbox worker (no `app`) uses `await resolve_mail_sender(db)`. The module installs a resolver in `register_event_handlers` before its `app is None` return; it hydrates `MailSettings` from the given session. A worker restricted with `SM_MODULES_ENABLED` must therefore list `Mail` (and any module whose durable handler sends mail, such as `Tenants`); without it the tenants invitation handler raises, so the outbox retries the row (and marks it `dead` after its retries) instead of dropping the email.
@@ -337,6 +338,15 @@ their message inside the handler; this flow stays unchanged. See
 Base64 adds roughly one third to stored attachment size; outbox payloads contain
 the file content, so keep sensitive files under the same access controls as
 other queued event data. Admin outbox lists omit payloads and attachment content.
+
+### Public forms that send mail
+
+A form open to anonymous visitors (a booking, a contact or a newsletter form) that sends mail to the address typed in it is an open relay unless you shape it:
+
+- **One address, checked at the boundary.** Declare the field as `pydantic.EmailStr`: it rejects `a@x.org,b@y.org`, control characters and spaces, and a `Name <a@x.org>` input comes back as the bare address. `MailMessage` rejects the rest, but a 500 from a `ValueError` is not the answer you want to give a visitor. Also reject what a name field should never hold (control characters, `<>`, URL-like text).
+- **No visitor text in mail to an unverified address.** Anything the visitor typed (name, message) that lands in a mail to the address they typed lets a stranger send a chosen text to anybody under your sender name. Send a fixed template with a link, or put the visitor's text only in the mail to the site owner.
+- **Same answer for a known and an unknown address.** "Already registered" on the page tells anyone which addresses have accounts. Return the same redirect and message either way, and let the mail differ: the new address gets the confirmation, the known one gets "you already have a booking". Check capacity or other global limits before the duplicate check, so "full" is the same for everybody.
+- **Rate limit the route** per client with a rule in [request guards](/framework/request-guards), and cap how many mails one target address can receive per hour yourself.
 
 ## Lifecycle
 

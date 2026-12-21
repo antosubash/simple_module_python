@@ -173,6 +173,15 @@ task_id = enqueue_after_commit(db, job)
 
 The helper returns a cloned signature and merges validated headers. The type must be a dotted resource type name, and the ID a nonempty string of at most 255 characters without control characters. Register the type in `app.state.sm.resource_types` through the module's `register_resource_types` hook. The reference survives worker-only tracking and administrative retries; unrelated child tasks never inherit it automatically. Resource viewers receive only the status DTO, with no retry or admin authority. Progress messages are visible to these viewers: avoid secrets in them. Migration `b31a70971001` adds nullable `resource_type` / `resource_id` columns with a both-or-neither constraint; existing tasks keep their owner/operator visibility.
 
+## Domain rows that mirror a task
+
+A module often keeps its own status for work done by a task (`dataset.status = "validating"`). Nothing tells that row when the task dies: a `kill -9` of the worker fires no `on_failure`, the beat sweep only flips the **execution** row to `stuck` after the threshold, and no event is published for `stuck`. `TaskFailed` covers only ordinary failures, and only in the web process. Design the row so it never depends on being told:
+
+1. Store the task id on the row (`dataset.task_id = enqueue_after_commit(...)`) and keep the status you set yourself coarse: `pending`, `done`, `failed`.
+2. Set the final state inside the task body, in a `try`/`except` that records `failed` for errors you can catch, and make that write idempotent. A killed task is redelivered after the broker's visibility timeout and may also be retried by an admin, so the body runs twice.
+3. For everything the task body cannot report (killed worker, stuck, revoked), read the execution row instead of trusting your own: the page polls `GET /api/background_tasks/tasks/{task_id}/status` while the row is not final and shows "failed, retry" when it answers `stuck`, `failed` or `revoked`. A beat entry of your own can do the same for rows older than your stuck threshold: select your non-final rows, read `TaskExecution.status` by `celery_task_id` (read-only; the module needs `depends_on=["BackgroundTasks"]`) and flip them.
+4. An admin **Retry** creates a new execution with a new task id, so your stored id goes stale. Subscribe to `TaskRetried` (fields `original_id` and `new_id` are execution ids; load both rows to get their `celery_task_id`) and move your row to the new id. `TaskRetried` is published from the web process, in-process only.
+
 ## Execution tracking
 
 The DB-backed, restart-required settings `execution_tracking` (default `full`) and `track_publish` (default `True`) control execution history (#710). They deliberately have no environment source. Web and worker processes freeze them into Celery configuration at startup; the publish signal never queries settings.
@@ -672,6 +681,8 @@ Postgres keep synchronous history writes.
 | `background_tasks.sweep_stuck_tasks` | every `stuck_sweep_interval_seconds` | flips `running` rows whose heartbeat is older than their task's `stuck_after` (else `stuck_after_seconds`) to `stuck` |
 | `background_tasks.purge_old_executions` | every `purge_interval_seconds` | deletes terminal rows, and delivered outbox rows, older than `retention_days` |
 | `background_tasks.sweep_outbox` | every `outbox_sweep_interval_seconds` | reclaims expired outbox leases and delivers every due outbox row |
+
+Each built-in entry carries `expires` of three of its own intervals: a message nobody consumed by then is dropped, so a worker outage does not replay hours of sweeps on restart. All three are safe to skip, because the next tick does the same work.
 
 Retention clears retry links to expired executions before deleting them. Recent retries survive with `retried_from_id=None`; links to retained executions are unchanged. Execution, delivered outbox and log cleanup share one transaction.
 

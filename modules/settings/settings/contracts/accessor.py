@@ -9,7 +9,7 @@ Consumers depend on this instead of ``SettingService`` directly so they get:
 
 Example in another module's endpoint:
 
-    from settings.contracts import SettingsDep
+    from settings.web.deps import SettingsDep
 
     @router.get("/whatever")
     async def handler(settings: SettingsDep):
