@@ -1095,8 +1095,10 @@ uv run smpy module build
 
 It bundles `assets_src/` into `<pkg>/static/dist/` (IIFE, via the verify
 host's Vite toolchain — your repo needs no bundler devDependency). The
-scaffolded `pyproject.toml` already ships `static/dist` in the wheel via a
-hatch `artifacts` entry; the command warns if that entry has been removed.
+scaffolded `pyproject.toml` already ships `static/dist` via `artifacts` under
+`[tool.hatch.build]`; the command warns if that entry has been removed. Modules
+scaffolded up to 0.0.54 have it under `[tool.hatch.build.targets.wheel]`. Move it:
+`uv build` makes the wheel from the sdist, so the bundle was left out there.
 
 ## Templates
 

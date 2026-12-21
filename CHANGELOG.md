@@ -40,6 +40,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- CLI: `uv build` after `smpy module verify` no longer makes a wheel without the module's code. Verify left links to the module under `.smpy/`, which Hatch followed. Run verify again with this version, or delete `.smpy/`, before building.
+- CLI: a module's prebuilt `static/dist/` assets are now in the wheel `uv build` makes. Existing modules: move `artifacts` from `[tool.hatch.build.targets.wheel]` to `[tool.hatch.build]`.
+- CLI / Testing: a module scaffolded with `--standalone` passes its own tests and lint. It gets pytest and Ruff settings, and `simple_module_test` uses a built-in stub host when the tests run outside any host.
+- CLI: `smpy module verify` refreshes the module's `pages/api.generated.ts`, and `smpy openapi gen-types --module <name>` works for a module installed from a source directory outside the app. Installed wheels are still never written to.
+- CLI: the scaffolded `publish.yml` builds and publishes in separate jobs, so tests and dependencies never run with permission to publish. `smpy add` explains that it does not take a built `.whl` or `.tar.gz`.
 - CLI / Scaffolding: remove `from __future__ import annotations` from the module `models.py.tpl` scaffold so SQLModel `Relationship` forward references configure cleanly (`DX-11`, #1466), and replace `session.get()` + un-flushed `session.delete()` in `service.py.tpl` with `select(...).where(...)` and `await self.db.flush()` so `SoftDeleteMixin` hides deleted rows immediately in the same session (`DX-12`, #1466).
 - Testing / CLI / Hosting / OpenAPI (#1466):
   - `DX-09`: `simple_module_test.db._schema._create_all_tables` now resolves cross-module SQL foreign keys on original mapped tables (cached via `resolve_foreign_keys_if_changed`) and creates all module tables in a single topologically sorted DDL pass while preserving each module base's metadata events, standalone sequences, `.ddl_if(...)` rules, and per-module table ownership so ORM flushes and `create_all` succeed without `NoReferencedTableError`; `_ensure_models_imported` shares `simple_module_db.schema._metadata.import_module_models` and re-raises inner `ModuleNotFoundError`s inside `<pkg>.models`.

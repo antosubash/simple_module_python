@@ -67,6 +67,33 @@ class TestRunVerify:
         assert calls[idx["vite build"]][1] == f"{host}/client_app"
         assert "--no" in calls[idx["vite build"]][0]
 
+    @pytest.mark.parametrize("exit_code", [0, 1])
+    async def test_leaves_no_links_into_the_module(self, module_root, exit_code):
+        """Hatch followed them and then built a wheel without the package."""
+        from simple_module_cli.commands.module_cmd import run_verify
+        from simple_module_cli.tooling._module_host import read_module_info
+
+        package = module_root / "my_feature"
+        package.mkdir()
+        (package / "module.py").write_text("x = 1\n")
+        links = module_root / ".smpy/verify-host/client_app/.module-tsconfig/node_modules"
+
+        def fake_runner(cmd, cwd=None, **kwargs):
+            if "typecheck" not in cmd:
+                return subprocess.CompletedProcess(cmd, 0)
+            links.mkdir(parents=True, exist_ok=True)
+            (links / "my_feature").symlink_to(package, target_is_directory=True)
+            return subprocess.CompletedProcess(cmd, exit_code)
+
+        info = read_module_info(module_root)
+        if exit_code:
+            with pytest.raises(typer.Exit):
+                run_verify(info, runner=fake_runner)
+        else:
+            run_verify(info, runner=fake_runner)
+        assert not links.parent.exists()
+        assert (package / "module.py").read_text() == "x = 1\n"
+
     async def test_strips_virtual_env_from_subprocess_env(self, module_root, monkeypatch):
         from simple_module_cli.commands.module_cmd import run_verify
         from simple_module_cli.tooling._module_host import read_module_info

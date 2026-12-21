@@ -113,12 +113,25 @@ def untyped_operations(schema: dict) -> list[str]:
     return found
 
 
+def _owned(pages_dir: Path, root: Path) -> bool:
+    """Whether ``pages_dir`` is source: in this project, or an editable install.
+
+    Same rule as the i18n keys: a source package sits beside its ``pyproject.toml``.
+    """
+    pages = pages_dir.resolve()
+    in_venv = "site-packages" in pages.parts
+    return not in_venv and (
+        pages.is_relative_to(root) or (pages.parent.parent / "pyproject.toml").is_file()
+    )
+
+
 def module_targets(modules: Iterable[Any], project_root: Path, wanted: list[str]) -> list[Target]:
     """Modules to generate: every ``wanted`` one, else those already opted in.
 
-    A module opts in by having ``pages/api.generated.ts``. Only modules whose
-    source lives under ``project_root`` are written — an installed wheel's
-    copy is never touched.
+    A module opts in by having ``pages/api.generated.ts``. By default only modules
+    whose source lives under ``project_root`` are written. Naming one also allows a
+    module installed from a source directory elsewhere. An installed wheel's copy
+    is never touched.
     """
     root = project_root.resolve()
     targets: list[Target] = []
@@ -133,8 +146,11 @@ def module_targets(modules: Iterable[Any], project_root: Path, wanted: list[str]
             if not keys & {norm(w) for w in wanted}:
                 continue
             found |= keys
-            if not pages_dir.resolve().is_relative_to(root):
-                raise GenTypesError(f"{package} is installed outside {root}; not writing into it")
+            if not _owned(pages_dir, root):
+                raise GenTypesError(
+                    f"{package} is an installed package; not writing into it. Install its "
+                    "source directory instead (`smpy add <path>`)"
+                )
             targets.append(target)
         elif target.output.is_file() and pages_dir.resolve().is_relative_to(root):
             targets.append(target)

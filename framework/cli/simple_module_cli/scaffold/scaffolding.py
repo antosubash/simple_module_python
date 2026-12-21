@@ -35,6 +35,7 @@ from simple_module_cli.scaffold._templating import (
     _require_empty_dest,
     _resolve_template_root,
     _workspace_cli_substitutions,
+    standalone_substitutions,
 )
 from simple_module_cli.scaffold.case import (
     to_kebab_case,
@@ -248,6 +249,7 @@ def create_module(
             "{{SINGULAR}}": singular,
             "{{SINGULAR_UPPER}}": singular.upper(),
             "{{SINGULAR_CLASS}}": to_pascal_case(singular),
+            **standalone_substitutions(standalone),
             "{{MODEL_CONFIG_TY_IGNORE}}": MODEL_CONFIG_TY_IGNORE if framework_repo else "",
             # npm-side pin for @simple-module-py/* devDependencies; "*" when the
             # caller skips pinning (mirrors _should_pin_framework_version).
