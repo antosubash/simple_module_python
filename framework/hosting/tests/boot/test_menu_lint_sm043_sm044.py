@@ -1,8 +1,9 @@
 """SM043 (navbar entry hidden from anonymous visitors) and SM044 (unknown icon name)."""
 
+import pytest
 from simple_module_core.diagnostics import DiagnosticLevel
 from simple_module_core.web.menu import MenuItem, MenuRegistry, MenuSection
-from simple_module_hosting.boot._menu_lint import check_menu_entries
+from simple_module_hosting.boot._menu_lint import check_menu_entries, module_source_roots
 
 
 def _check(*items: MenuItem, roots=()):
@@ -53,6 +54,33 @@ def test_icon_registered_with_register_icon_in_app_sources_is_not_flagged(tmp_pa
 
     assert not _check(MenuItem("Tickets", "/t", icon="ticket"), roots=[client])
     assert _check(MenuItem("Tickets", "/t", icon="ticket"), roots=[tmp_path / "missing"])
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        ".venv/lib/python3.12/site-packages/tickets",  # an installed module
+        "app/client_app",  # a flat host
+        "app/host/client_app",
+    ],
+)
+def test_register_icon_is_found_wherever_an_app_can_call_it(tmp_path, source):
+    package = tmp_path / ".venv/lib/python3.12/site-packages/tickets"
+    folder = tmp_path / source
+    folder.mkdir(parents=True)
+    (folder / "icons.ts").write_text('registerIcon("ticket", TicketIcon);\n')
+
+    roots = [*module_source_roots([], tmp_path / "app"), package]
+
+    assert not _check(MenuItem("Tickets", "/t", icon="ticket"), roots=roots)
+
+
+def test_register_icon_in_node_modules_does_not_count(tmp_path):
+    nested = tmp_path / "node_modules/pkg"
+    nested.mkdir(parents=True)
+    (nested / "icons.ts").write_text("registerIcon('ticket', TicketIcon);\n")
+
+    assert _check(MenuItem("Tickets", "/t", icon="ticket"), roots=[tmp_path])
 
 
 def test_one_finding_per_icon_lists_every_entry():

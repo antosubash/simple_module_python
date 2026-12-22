@@ -7,6 +7,7 @@ from simple_module_core.access.permissions import PermissionRegistry
 from simple_module_core.diagnostics import DiagnosticLevel
 from simple_module_core.web.menu import MenuItem, MenuRegistry
 from simple_module_hosting.auth.permissions import RequiresPermission
+from simple_module_hosting.auth.token_guard import GATE_SESSION, mark_token_gate
 from simple_module_hosting.pipeline._permission_checks import (
     check_unknown_permissions,
     check_write_behind_read,
@@ -175,6 +176,42 @@ def test_non_api_routes_are_not_checked():
 
     @app.post("/contacts/search", dependencies=[Depends(RequiresPermission("x.view"))])
     async def search() -> None: ...
+
+    assert not check_write_behind_read(app)
+
+
+def test_one_finding_per_read_key_lists_the_first_routes():
+    app = _write_routes(*[("POST", f"/{name}", ("x.view",)) for name in "abcde"])
+
+    [found] = check_write_behind_read(app)
+
+    assert "POST /api/contacts/a" in found.message
+    assert "and 2 more" in found.message
+
+
+def test_a_post_that_only_reads_is_clean_but_other_methods_are_not():
+    app = _write_routes(
+        ("POST", "/search", ("x.view",)),
+        ("POST", "/segments/preview/", ("x.view",)),
+        ("DELETE", "/search", ("x.view",)),
+    )
+
+    [found] = check_write_behind_read(app)
+
+    assert "DELETE /api/contacts/search" in found.message
+    assert "POST" not in found.message
+
+
+def test_a_route_that_refuses_tokens_is_clean():
+    app, router = _app()
+
+    def session_only() -> None: ...
+
+    mark_token_gate(session_only, GATE_SESSION)
+    router.delete(
+        "/{id}", dependencies=[Depends(RequiresPermission("x.view")), Depends(session_only)]
+    )(lambda id: None)
+    app.include_router(router)
 
     assert not check_write_behind_read(app)
 

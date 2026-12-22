@@ -68,7 +68,8 @@ permission a route's gate names reaches every branch behind that gate. A
 the service is open to a token scoped to `comments.view`, because the ownership
 check sees an author. Gate a mutating route on a write permission, and require
 that permission in the service branch too. `SM042` warns about a `POST`/`PUT`/
-`PATCH`/`DELETE` under `/api` whose only gates end in `.view` or `.read`.
+`PATCH`/`DELETE` under `/api` whose only gates end in `.view` or `.read`, except a `POST` whose path ends in
+`search`, `query`, `preview` or `validate`.
 
 So an admin's token with scope `feature_flags.view` can `GET /api/feature_flags/`
 and nothing else. The cap sits on top of the owner's live grants, so demoting

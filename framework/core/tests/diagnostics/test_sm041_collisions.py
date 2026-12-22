@@ -9,9 +9,9 @@ from simple_module_core.diagnostics._collisions import (
 )
 
 
-def _module(name: str, *, route="", view="", permissions=()):
+def _module(name: str, *, route="", view="", admin="", permissions=()):
     class _M(ModuleBase):
-        meta = ModuleMeta(name=name, route_prefix=route, view_prefix=view)
+        meta = ModuleMeta(name=name, route_prefix=route, view_prefix=view, admin_view_prefix=admin)
 
         def register_permissions(self, registry):
             for key in permissions:
@@ -44,6 +44,14 @@ def test_same_route_prefix_ignores_a_trailing_slash():
     assert [d.message.split(" both set ")[1].split(";")[0] for d in found] == [
         "route_prefix='/api/tickets'"
     ]
+
+
+def test_same_admin_view_prefix_is_a_warning():
+    [found] = _sm041(
+        _module("Tickets", admin="/admin/tickets"), _module("Support", admin="/admin/tickets")
+    )
+
+    assert "admin_view_prefix='/admin/tickets'" in found.message
 
 
 def test_same_permission_key_in_two_modules_is_a_warning():

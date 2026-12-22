@@ -26,7 +26,7 @@ All notable changes to this project are documented in this file. The format is b
 - Doctor: six new diagnostics for mistakes that used to pass silently (`SM039`–`SM044`):
   - `SM039` (`make doctor`): a model column or table with no revision, found by the same comparison `alembic check` makes, with the `smpy migrations new <module> -m "..."` command to run.
   - `SM040`: a `RequiresPermission` or menu permission key no module registered, with a "did you mean". `SM042`: a mutating `/api` route gated only by a `*.view`/`*.read` permission.
-  - `SM041`: two modules with the same `route_prefix`, `view_prefix` or permission key.
+  - `SM041`: two modules with the same `route_prefix`, `view_prefix`, `admin_view_prefix` or permission key.
   - `SM043`: a `NAVBAR` menu item with `requires_auth=True` that anonymous visitors never see. `SM044`: a menu icon name `NavIcon` cannot draw; the list is in `docs/framework/menus.md`.
 
 ### Changed

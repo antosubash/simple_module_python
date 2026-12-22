@@ -58,3 +58,19 @@ def test_a_failed_comparison_is_a_warning_naming_only_the_exception_class(monkey
     assert found.level == DiagnosticLevel.WARNING
     assert "ConnectionRefusedError" in found.message
     assert "hunter2" not in str(found)
+
+
+class _User(ModuleBase):
+    meta = ModuleMeta(name="User")
+
+
+def test_a_table_is_not_given_to_a_module_whose_name_is_only_a_partial_word(monkeypatch):
+    monkeypatch.setattr(
+        "simple_module_db.schema.drift.schema_drift",
+        lambda url, ini: [SchemaDifference("remove_table", "users_old")],
+    )
+
+    [found] = sd.schema_drift_diagnostics([_User()], "sqlite:///x", Path("a.ini"))
+
+    assert found.module_name == "migrations"
+    assert "smpy migrations new <module>" in found.suggestion

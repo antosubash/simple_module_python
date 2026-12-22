@@ -42,9 +42,9 @@ def _names(owners: list[str]) -> str:
 
 
 def check_prefix_collisions(modules: list[ModuleBase]) -> list[Diagnostic]:
-    """SM041 for each route prefix and each view prefix two modules share."""
+    """SM041 for each route, view and admin view prefix two modules share."""
     found: list[Diagnostic] = []
-    for field in ("route_prefix", "view_prefix"):
+    for field in ("route_prefix", "view_prefix", "admin_view_prefix"):
         owners: dict[str, list[str]] = defaultdict(list)
         for mod in modules:
             prefix = (getattr(mod.meta, field) or "").rstrip("/")

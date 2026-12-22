@@ -30,7 +30,8 @@ def _owner_of(table: str, modules: Iterable[ModuleBase]) -> str | None:
         if any(t.name == table for t in module_all_tables(mod)):
             return label
         labels.append(label)
-    return next((lb for lb in sorted(labels, key=len, reverse=True) if table.startswith(lb)), None)
+    owners = [label for label in labels if table.startswith(f"{label}_")]
+    return max(owners, key=len, default=None)
 
 
 def schema_drift_diagnostics(

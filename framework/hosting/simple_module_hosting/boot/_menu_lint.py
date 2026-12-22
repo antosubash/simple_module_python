@@ -26,7 +26,10 @@ def _registered_icon_names(roots: Iterable[Path]) -> set[str]:
         if not root.is_dir():
             continue
         for path in root.rglob("*"):
-            if path.suffix not in (".ts", ".tsx") or _SKIP_DIRS.intersection(path.parts):
+            # Relative parts: an installed module's own root sits inside ``.venv``.
+            if path.suffix not in (".ts", ".tsx") or _SKIP_DIRS.intersection(
+                path.relative_to(root).parts
+            ):
                 continue
             try:
                 names.update(_REGISTER_ICON.findall(path.read_text(encoding="utf-8")))
@@ -37,7 +40,8 @@ def _registered_icon_names(roots: Iterable[Path]) -> set[str]:
 
 def module_source_roots(modules: Iterable[object], project_root: Path) -> list[Path]:
     """Where an app or module could call ``registerIcon``: its host client app and packages."""
-    roots = [project_root / "host" / "client_app"]
+    # A flat host keeps its client app at the project root.
+    roots = [project_root / "host" / "client_app", project_root / "client_app"]
     for mod in modules:
         package = type(mod).__module__.split(".", 1)[0]
         init = getattr(sys.modules.get(package), "__file__", None)
