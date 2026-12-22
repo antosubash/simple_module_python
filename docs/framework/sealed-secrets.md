@@ -64,3 +64,7 @@ SealedSecret = Annotated[
 
 `SM_SECRET_KEY_PREVIOUS`, the variable the `simple_module_*` add-ons documented
 first, is read as well: one key used exactly as given, or a JSON list.
+
+If you never set `SM_SECRET_KEY`, the framework generated one and stored it in
+the database. Copy that stored key into `SM_PREVIOUS_SECRET_KEYS` when you set
+your own, or the values sealed under it no longer open.
