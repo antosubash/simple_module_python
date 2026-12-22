@@ -46,10 +46,10 @@ export function OrgSwitcher({ surface = 'desktop' }: Props) {
 
   const mobile = surface === 'mobile';
   const nameClass = mobile ? 'max-w-24 truncate' : 'max-w-48 truncate';
-  const usable = orgSwitcher.organisations;
-  const active = usable.find((org) => org.id === orgSwitcher.activeId);
+  const { activeId, organisations } = orgSwitcher;
+  const active = organisations.find((org) => org.id === activeId);
 
-  if (usable.length === 0) {
+  if (organisations.length === 0) {
     return (
       <Button asChild variant="outline" size="sm" className="max-lg:min-h-11">
         <a href={TENANTS_URL} aria-label={t(keys.tenants.switcher.create_or_join)}>
@@ -61,7 +61,7 @@ export function OrgSwitcher({ surface = 'desktop' }: Props) {
   }
 
   const label = t(keys.tenants.switcher.current, { name: active?.name ?? '' });
-  if (usable.length === 1 && active) {
+  if (organisations.length === 1 && active) {
     return (
       <span className="inline-flex items-center gap-2 text-sm font-medium" title={label}>
         <Building2 className="size-4 shrink-0" aria-hidden="true" />
@@ -104,9 +104,9 @@ export function OrgSwitcher({ surface = 'desktop' }: Props) {
       <DropdownMenuContent align="end" className="min-w-56">
         <DropdownMenuLabel>{t(keys.tenants.switcher.heading)}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={active?.id ?? ''} onValueChange={handleSwitch}>
-          {usable.map((m) => (
-            <DropdownMenuRadioItem key={m.id} value={m.id} className="pointer-coarse:min-h-11">
-              <span className="truncate">{m.name}</span>
+          {organisations.map((org) => (
+            <DropdownMenuRadioItem key={org.id} value={org.id} className="pointer-coarse:min-h-11">
+              <span className="truncate">{org.name}</span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
