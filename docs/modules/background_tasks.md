@@ -88,7 +88,7 @@ async def place(self, data: OrderCreate) -> OrderOut:
 - `task` is a task (`send_receipt`), a signature for routing options (`send_receipt.s().set(queue="mail", countdown=30)`), or a registered task name (`"orders.send_receipt"`, sent through `celery.current_app`).
 - In a request (`get_db`), the publish runs from the session's `on_commit` hook — after the commit, before the response leaves.
 - Any other session — a task body's sync session, a CLI script's own `async with session.begin()` — hangs it off SQLAlchemy's `after_commit` event instead, and drops it when the outermost transaction ends without committing. Publishing then blocks the committing thread for the length of one kombu publish.
-- The task runs as the tenant bound when you called `enqueue_after_commit`, not whatever is bound at commit time.
+- The task runs as the tenant bound when you called `enqueue_after_commit` and belongs to the user bound then, not whatever is bound at commit time.
 - Releasing a savepoint never publishes early. Rolling back a savepoint discards its queued publishes, including those from released child savepoints; other publishes still wait for the root commit.
 
 **Delivery is at-most-once.** The publish intent lives only in memory. A broker
@@ -154,7 +154,7 @@ def rebuild(report_id: int) -> None:
 
 `progress=(done, total)`, `message` (255 characters) and `phase` (64) are stored on the execution row. They share the heartbeat's 30-second throttle: a throttled call keeps only the latest report and the next write carries it, and `done == total` bypasses the throttle. Eager SQLite writes on an event-loop thread are queued in call order, so progress may appear after the task returns. None of these columns is audited, so reporting progress adds no `audit_log` rows.
 
-The enqueuing user is recorded as `owner_user_id` from the `sm_owner_id` message header (stamped from `current_user_id` at publish, next to the tenant header). A task that enqueues another task passes the owner on, and a retry keeps the original owner rather than adopting the operator. Beat and other platform publishes have no owner.
+The enqueuing user is recorded as `owner_user_id` from the `sm_owner_id` message header (stamped from `current_user_id` next to the tenant header, at publish or when you call `enqueue_after_commit`). A task that enqueues another task passes the owner on, and a retry keeps the original owner rather than adopting the operator. Beat and other platform publishes have no owner.
 
 `GET /api/background_tasks/tasks/{celery_task_id}/status` returns a `TaskStatusDTO`: status, the progress fields, timestamps and the exception's type name. It never returns args, kwargs, result, traceback or an error message. Holders of `background_tasks.view` may see any task. Everyone else must act in the task's active tenant when multi-tenancy is enabled, and must either own the task or have `view` access to its attached resource. Unknown tasks, unknown resource types, malformed IDs, missing/deleted resources and denied access all return the same `404`. Resource authorization is checked afresh through the registered policy's filtered loader, so revoking a share removes visibility immediately. The task detail page shows a progress bar once a report exists.
 

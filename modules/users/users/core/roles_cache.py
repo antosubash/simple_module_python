@@ -1,7 +1,8 @@
 """Cached list of roles for admin-page rendering.
 
-Roles are seed data: migrations seed ``user`` and ``create_admin`` adds
-``admin`` the first time an administrator is created (the setup wizard).
+Roles are seed data: migrations seed ``user``, ``create_admin`` adds
+``admin`` the first time an administrator is created (the setup wizard), and
+startup adds a row for every role a module names in ``map_role``.
 Caching on ``app.state`` lets admin views build Inertia payloads without a
 per-request ``SELECT * FROM users_role``.
 

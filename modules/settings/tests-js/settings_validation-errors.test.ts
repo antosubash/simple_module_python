@@ -1,7 +1,7 @@
 import { configureI18n } from '@simple-module-py/i18n';
 import { beforeEach, describe, expect, it } from 'vitest';
-import de from '../settings/locales/de.json';
-import en from '../settings/locales/en.json';
+import de from '../../../framework/hosting/simple_module_hosting/ui_locales/de.json';
+import en from '../../../framework/hosting/simple_module_hosting/ui_locales/en.json';
 import { splitValidationErrors } from '../settings/ui/components/validation-errors';
 
 describe('splitValidationErrors', () => {
@@ -39,7 +39,7 @@ describe('splitValidationErrors', () => {
   });
 });
 
-function flatten(catalog: object, prefix = 'settings'): Record<string, string> {
+function flatten(catalog: object, prefix = 'ui'): Record<string, string> {
   return Object.fromEntries(
     Object.entries(catalog).flatMap(([key, value]) =>
       typeof value === 'string'
@@ -87,20 +87,20 @@ describe.each([
     [
       'url_scheme',
       { expected_schemes: "'http' or 'https'" },
-      "Use a URL with one of these schemes: 'http' or 'https'.",
-      "Verwenden Sie eine URL mit einem dieser Schemata: 'http' or 'https'.",
+      "Use a URL with one of these schemes: 'http', 'https'.",
+      "Verwenden Sie eine URL mit einem dieser Schemata: 'http', 'https'.",
     ],
     [
       'literal_error',
       { expected: "'a' or 'b'" },
-      "Choose one of: 'a' or 'b'.",
-      "Wählen Sie einen dieser Werte: 'a' or 'b'.",
+      "Choose one of: 'a', 'b'.",
+      "Wählen Sie einen dieser Werte: 'a', 'b'.",
     ],
     [
       'enum',
       { expected: '1, 2 or 3' },
-      'Choose one of: 1, 2 or 3.',
-      'Wählen Sie einen dieser Werte: 1, 2 or 3.',
+      'Choose one of: 1, 2, 3.',
+      'Wählen Sie einen dieser Werte: 1, 2, 3.',
     ],
     [
       'json_invalid',

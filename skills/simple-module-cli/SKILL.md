@@ -110,6 +110,10 @@ uv run smpy create-module orders --dest modules/orders   # inside an app: a work
 uv run smpy create-module orders                         # writes ./simple_module_orders/
 ```
 
+`--tenancy` / `--no-tenancy` makes the sample entity tenant-scoped or not (`MultiTenantMixin`,
+`require_tenant()`, tenant-role permissions, an isolation test). The default follows the app's
+`SM_MULTI_TENANT` (process env, then `.env`, then `.env.example`) and in a multi-tenant app the command says which it chose.
+
 Inside a workspace app, `uv run smpy create-module` wires the module into the host,
 runs `uv sync --all-packages` and `npm install` from the app root, then `uv run smpy gen`.
 The next step is `uv run smpy migrations new orders -m "init"`; review the revision,

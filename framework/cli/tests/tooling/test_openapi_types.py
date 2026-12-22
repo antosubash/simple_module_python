@@ -120,8 +120,30 @@ def test_never_writes_outside_the_project(importable: Path, tmp_path: Path) -> N
     elsewhere = tmp_path / "project"
     elsewhere.mkdir()
     assert ot.module_targets(mods, elsewhere, []) == []
-    with pytest.raises(ot.GenTypesError, match="outside"):
+    with pytest.raises(ot.GenTypesError, match="installed package"):
         ot.module_targets(mods, elsewhere, ["far"])
+
+
+def test_writes_to_a_module_installed_from_source_elsewhere(
+    importable: Path, tmp_path: Path
+) -> None:
+    mods = [_fake_module(importable, "gt_source", "Source", opted_in=True)]
+    (importable / "pyproject.toml").write_text("[project]\nname = 'gt_source'\n")
+    elsewhere = tmp_path / "project"
+    elsewhere.mkdir()
+    assert ot.module_targets(mods, elsewhere, []) == []  # only when named
+    assert [t.package for t in ot.module_targets(mods, elsewhere, ["source"])] == ["gt_source"]
+
+
+def test_never_writes_a_wheel_in_a_venv_under_the_project(tmp_path: Path, monkeypatch) -> None:
+    """An installed wheel in ``<project>/.venv`` is inside the project but is not source."""
+    site = tmp_path / ".venv" / "lib" / "python3.12" / "site-packages"
+    site.mkdir(parents=True)
+    monkeypatch.syspath_prepend(str(site))
+    mods = [_fake_module(site, "gt_wheel", "Wheel", opted_in=True)]
+    assert ot.module_targets(mods, tmp_path, []) == []
+    with pytest.raises(ot.GenTypesError, match="installed package"):
+        ot.module_targets(mods, tmp_path, ["wheel"])
 
 
 def test_generate_writes_header_and_is_idempotent(importable: Path) -> None:

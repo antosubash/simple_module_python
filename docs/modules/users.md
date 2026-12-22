@@ -66,7 +66,7 @@ fires `on_after_verify` followed by `on_after_update`, then signs the user in.
 | `PATCH /api/users/admin/{user_id}/disable` | → `UserListItem` |
 | `PATCH /api/users/admin/{user_id}/enable` | → `UserListItem` |
 | `PATCH /api/users/admin/{user_id}/unlock` | → `UserListItem` — lifts a [login lockout](#login-lockout) and clears the failure count (audited) |
-| `PUT /api/users/admin/{user_id}/roles` | `RoleAssignment` → `UserListItem` |
+| `PUT /api/users/admin/{user_id}/roles` | `RoleAssignment` → `UserListItem` (`422` for an unknown role) |
 | `PATCH /api/users/admin/{user_id}/verify` | → `UserListItem` (mark verified; idempotent) |
 | `POST /api/users/admin/{user_id}/reset-password-link` | → `PasswordResetLink` (`409` for external/SSO users) |
 
@@ -181,6 +181,8 @@ Two pre-seeded roles get fixed UUIDs so other modules can reference them safely:
 |---|---|---|
 | `admin` | `00000000-0000-0000-0000-000000000001` | implicitly all (admin bypass in `RequiresPermission`) |
 | `user` | `00000000-0000-0000-0000-000000000002` | `users.self.profile`, `file_storage.{upload,download,delete}` |
+
+Startup also creates a row for every other role a module maps with `registry.map_role(...)`; see [Defining your own roles](/framework/permissions#defining-your-own-roles).
 
 ## Settings
 

@@ -59,6 +59,11 @@ def _add_path(
             f"path {spec_path} does not exist (relative paths resolve against the "
             f"--path project, {pyproject.parent}, falling back to the current directory)"
         )
+    if root.name.endswith((".whl", ".tar.gz")):
+        raise _fail(
+            f"{root.name} is a built package. Pass the module's source directory, a "
+            "git+ URL, or a package name from an index"
+        )
     found = [m for m in scan_modules(root) if m.subdirectory is None]
     if not found:
         raise _fail(

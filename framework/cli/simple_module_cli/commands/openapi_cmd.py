@@ -187,6 +187,9 @@ def gen_types(module: _ModuleOption = None) -> None:
         typer.echo("no module has pages/api.generated.ts; pass --module to start one")
     for target, changed, untyped in results:
         state = "wrote" if changed else "unchanged"
-        typer.echo(f"{state} {target.output.resolve().relative_to(project_root.resolve())}")
+        shown = target.output.resolve()
+        if shown.is_relative_to(project_root.resolve()):
+            shown = shown.relative_to(project_root.resolve())
+        typer.echo(f"{state} {shown}")
         for op in untyped:
             typer.echo(f"  untyped response: {op} (add response_model=)", err=True)

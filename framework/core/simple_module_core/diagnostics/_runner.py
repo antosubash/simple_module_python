@@ -22,6 +22,7 @@ from simple_module_core.diagnostics._expression_index import (
 )
 from simple_module_core.diagnostics._migration import MigrationDiagnostics
 from simple_module_core.diagnostics._module import ModuleDiagnostics
+from simple_module_core.diagnostics._tenant_scope import check_unscoped_tables
 from simple_module_core.diagnostics._types import Diagnostic, DiagnosticLevel
 
 if TYPE_CHECKING:
@@ -43,6 +44,7 @@ def run_diagnostics(
     database_dialect: str | None = None,
     i18n_unknown_overrides: dict[str, list[str]] | None = None,
     existing_index_names: frozenset[str] | None = None,
+    multi_tenant: bool = False,
 ) -> list[Diagnostic]:
     """Convenience function to run all diagnostics.
 
@@ -57,8 +59,11 @@ def run_diagnostics(
     modules declaring ``db_extensions`` on SQLite. ``existing_index_names``
     (``sqlite_file_index_names``) limits SM026 to indexes the database lacks.
     ``i18n_unknown_overrides`` (``I18nRegistry.unknown_override_keys``) enables SM027.
+    ``multi_tenant`` (the host's setting) enables SM038, which flags tables
+    of the app's own modules that are not tenant-scoped.
     """
     diagnostics = ModuleDiagnostics().run(modules)
+    diagnostics.extend(check_unscoped_tables(modules, multi_tenant=multi_tenant))
 
     if database_dialect is not None:
         for mod in modules:

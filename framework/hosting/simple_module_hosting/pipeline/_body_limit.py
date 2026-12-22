@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 
-from simple_module_core.web.body_limits import BodyLimitRegistry
+from simple_module_core.web.body_limits import BODY_TOO_LARGE_DETAIL, BodyLimitRegistry
 from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
@@ -27,8 +27,6 @@ from simple_module_hosting.pipeline._request_guard_responses import send_guard_r
 from simple_module_hosting.pipeline._request_policy import request_policy
 
 logger = logging.getLogger("simple_module.request_guard")
-
-_MESSAGE = "Request body is too large."
 
 
 class _BodyTooLargeError(Exception):
@@ -142,13 +140,13 @@ class BodyLimitMiddleware:
             nonlocal seen
             if too_big:
                 self._log(scope, limit, seen)
-                raise HTTPException(status_code=413, detail=_MESSAGE)
+                raise HTTPException(status_code=413, detail=BODY_TOO_LARGE_DETAIL)
             message = await receive()
             if message["type"] == "http.request":
                 seen += len(message.get("body", b""))
                 if seen > limit:
                     self._log(scope, limit, seen)
-                    raise HTTPException(status_code=413, detail=_MESSAGE)
+                    raise HTTPException(status_code=413, detail=BODY_TOO_LARGE_DETAIL)
             return message
 
         started = False
@@ -188,7 +186,7 @@ class BodyLimitMiddleware:
             receive,
             send,
             413,
-            _MESSAGE,
+            BODY_TOO_LARGE_DETAIL,
             headers={"Connection": "close"},
             extra={"max_bytes": limit},
         )

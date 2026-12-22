@@ -1,4 +1,12 @@
 {
+  "gate": {
+    "title": "Protected",
+    "default_message": "This site is not public yet. Enter the password to continue.",
+    "password": "Password",
+    "submit": "Continue",
+    "wrong_password": "Incorrect password.",
+    "throttled": "Too many attempts. Try again later."
+  },
   "settings_form": {
     "title": "Site lock",
     "description": "Require a shared password from visitors. Signed-in admins and health checks still get through.",

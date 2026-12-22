@@ -215,7 +215,7 @@ It is resolved against the **visible** menu, so a page never offers a parent cru
 
 `packages/ui` (`@simple-module-py/ui`) is a shared shadcn-based component library. It's a proper npm workspace — import via its package name, never relative paths.
 
-Top-level helpers, layouts, and common composite primitives (`PageShell`, `StatCard`, `ConfirmActionDialog`, `FilterPills`, `PaginationBar`, `ModuleTabs`, `SectionTitle`, `SegmentedControl`, `AuthenticatedLayout`, `usePageProps`, `apiFetch`, `apiResult`, etc.) are exported from `@simple-module-py/ui` as well as by subpath (`@simple-module-py/ui/components/...`, `@simple-module-py/ui/layouts/...`). Shadcn primitives (`@simple-module-py/ui/components/ui/...`) and subpath-only components (`EmptyState`, `CopyableId`, `InlineBanner`, `TableEmptyRow`) are imported via their subpath — prefer subpath imports in module pages for consistency with the scaffold:
+Top-level helpers, layouts, and common composite primitives (`PageShell`, `StatCard`, `ConfirmActionDialog`, `FilterPills`, `PaginationBar`, `ModuleTabs`, `SectionTitle`, `SegmentedControl`, `AuthenticatedLayout`, `usePageProps`, `apiFetch`, `apiResult`, etc.) are exported from `@simple-module-py/ui` as well as by subpath (`@simple-module-py/ui/components/...`, `@simple-module-py/ui/layouts/...`). Shadcn primitives (`@simple-module-py/ui/components/ui/...`) and subpath-only components (`EmptyState`, `FormError`, `CopyableId`, `InlineBanner`, `TableEmptyRow`) are imported via their subpath — prefer subpath imports in module pages for consistency with the scaffold:
 
 ```tsx
 // ✅
@@ -237,6 +237,7 @@ The package's `exports` map resolves `@simple-module-py/ui/*` in built hosts and
 |---|---|---|
 | `StatCard` | `@simple-module-py/ui/components/StatCard` (or root) | `label`, `value`, `icon?`, `delta?`, `deltaTone?` (`'success' \| 'info' \| 'warning' \| 'destructive' \| 'secondary'`), `suffix?`, `tone?` (`'default' \| 'warning' \| 'destructive'`), `valueClassName?`, `className?` |
 | `EmptyState` | `@simple-module-py/ui/components/EmptyState` | `icon`, `title`, `description?`, `action?`, `className?` — standard empty list panel |
+| `FormError` | `@simple-module-py/ui/components/FormError` | `errors` (the `useForm` errors), `className?` — renders `errors.general`, the validation error of no single field; put one in every form |
 | `ConfirmActionDialog` | `@simple-module-py/ui/components/ConfirmActionDialog` (or root) | `open`, `onOpenChange`, `onCloseAutoFocus?`, `tone?` (`'destructive' \| 'primary'`), `icon`, `title`, `description`, `confirmLabel`, `cancelLabel`, `onConfirm`, `busy?`, `confirmText?`, `children?` |
 | `FilterPills` | `@simple-module-py/ui/components/FilterPills` (or root) | `options` (`{ value, label }[]`), `value`, `onChange`, `className?` |
 | `PaginationBar` | `@simple-module-py/ui/components/PaginationBar` (or root) | `page`, `perPage`, `total`, `onPageChange`, `hideWhenSinglePage?`, `className?` |

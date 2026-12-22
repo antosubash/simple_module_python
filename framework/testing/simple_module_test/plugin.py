@@ -74,9 +74,11 @@ def pytest_load_initial_conftests(early_config, parser, args) -> None:
     test helper that reads the URL at import time already sees the worker's.
     """
     from simple_module_test.app._dotenv import isolate_project_dotenv
+    from simple_module_test.app._stub_host import use_stub_host_without_a_host
     from simple_module_test.db.database import isolate_worker_database
 
     isolate_project_dotenv(early_config)
+    use_stub_host_without_a_host()
     if not any(arg == "--import-mode" or arg.startswith("--import-mode=") for arg in args):
         args.insert(0, "--import-mode=importlib")
         early_config.known_args_namespace.importmode = "importlib"
