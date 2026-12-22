@@ -11,7 +11,7 @@ from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from simple_module_core.diagnostics._expression_index import module_all_tables
+from simple_module_core.diagnostics._migration import MIGRATION_OWNER, module_table_owners
 from simple_module_core.diagnostics._types import Diagnostic, DiagnosticLevel
 from simple_module_core.modules._module_conventions import to_snake_case
 
@@ -22,16 +22,11 @@ SCHEMA_DRIFT_CODE = "SM039"
 _SHOWN = 3
 
 
-def _owner_of(table: str, modules: Iterable[ModuleBase]) -> str | None:
-    """The module label whose models declare *table* (else the one its name prefixes)."""
-    labels = []
-    for mod in modules:
-        label = to_snake_case(mod.meta.name)
-        if any(t.name == table for t in module_all_tables(mod)):
-            return label
-        labels.append(label)
+def _label_by_prefix(table: str, modules: Iterable[ModuleBase]) -> str:
+    """The module a table no model declares belongs to, by its ``<module>_`` prefix."""
+    labels = (to_snake_case(mod.meta.name) for mod in modules)
     owners = [label for label in labels if table.startswith(f"{label}_")]
-    return max(owners, key=len, default=None)
+    return max(owners, key=len, default="<module>")
 
 
 def schema_drift_diagnostics(
@@ -56,15 +51,17 @@ def schema_drift_diagnostics(
                     f"Could not compare the models with the database ({type(exc).__name__}); "
                     "column drift was not checked"
                 ),
-                module_name="migrations",
+                module_name=MIGRATION_OWNER,
                 suggestion="Run `uv run alembic -c <alembic.ini> check` to see the error.",
             )
         ]
     # SM011 already names a table no revision creates; its indexes come with it.
     differences = [d for d in differences if d.table not in reported_missing_tables]
+    owners = module_table_owners(modules)
     by_module: dict[str, list[str]] = {}
     for diff in differences:
-        by_module.setdefault(_owner_of(diff.table, modules) or "<module>", []).append(str(diff))
+        label = owners.get(diff.table) or _label_by_prefix(diff.table, modules)
+        by_module.setdefault(label, []).append(str(diff))
     found: list[Diagnostic] = []
     for label, items in sorted(by_module.items()):
         extra = len(items) - _SHOWN
@@ -77,7 +74,7 @@ def schema_drift_diagnostics(
                     f"The models differ from the database at head, so no revision covers "
                     f"them: {listed}"
                 ),
-                module_name=label if label != "<module>" else "migrations",
+                module_name=label if label != "<module>" else MIGRATION_OWNER,
                 suggestion=(
                     f'Run: smpy migrations new {label} -m "describe the change", review the '
                     "revision, then `make migrate`"

@@ -57,9 +57,8 @@ def check_menu_entries(
     found: list[Diagnostic] = []
     unknown: dict[str, list[str]] = {}
     for item in items:
-        section = item.section
         if (
-            section == MenuSection.NAVBAR
+            item.section == MenuSection.NAVBAR
             and item.requires_auth
             and not item.permissions
             and not item.roles
@@ -100,7 +99,7 @@ def check_menu_entries(
                     ),
                     module_name="Menus",
                     suggestion=(
-                        "Use a built-in icon name (listed in docs/framework/menus.md), or call "
+                        "Use a built-in icon name (listed under Icons in the Menus docs), or call "
                         f"registerIcon({icon!r}, Component) in the app's client code"
                     ),
                 )

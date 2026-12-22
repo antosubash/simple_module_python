@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from fastapi import Depends
 from simple_module_core.web.menu import MenuItem, MenuSection
 from simple_module_hosting.auth.permissions import RequiresPermission
@@ -11,13 +12,9 @@ from simple_module_hosting.boot.app_builder import create_app
 _CODES = {"SM040", "SM042", "SM043", "SM044"}
 
 
-def test_bundled_modules_have_no_misconfiguration_findings(settings):
-    app = create_app(settings)
-
-    assert _misconfigurations(app, Path.cwd()) == []
-
-
-def test_development_boot_reports_and_doctor_screen_reruns(settings, monkeypatch):
+@pytest.fixture
+def dev_settings(settings, monkeypatch):
+    """Development settings, without the static suite and the generated files."""
     monkeypatch.setattr("simple_module_hosting.boot._dev_boot.run_diagnostics", lambda *a, **k: [])
     monkeypatch.setattr(
         "simple_module_hosting.boot._dev_boot.emit_frontend_types_for_modules", lambda *a, **k: None
@@ -25,7 +22,16 @@ def test_development_boot_reports_and_doctor_screen_reruns(settings, monkeypatch
     monkeypatch.setattr(
         "simple_module_hosting.frontend.manifest.write_module_pages_manifest", lambda *a, **k: None
     )
-    dev_settings = settings.model_copy(update={"environment": "development"})
+    return settings.model_copy(update={"environment": "development"})
+
+
+def test_bundled_modules_have_no_misconfiguration_findings(settings):
+    app = create_app(settings)
+
+    assert _misconfigurations(app, Path.cwd()) == []
+
+
+def test_development_boot_reports_and_doctor_screen_reruns(dev_settings):
 
     def customize(app):
         @app.delete("/api/widgets/{id}", dependencies=[Depends(RequiresPermission("users.view"))])
@@ -44,16 +50,11 @@ def test_development_boot_reports_and_doctor_screen_reruns(settings, monkeypatch
     assert {d.code for d in app.state.sm.diagnostics.rerun()} >= _CODES
 
 
-def test_two_modules_with_the_same_permission_warn_and_the_app_still_boots(settings, monkeypatch):
+def test_two_modules_with_the_same_permission_warn_and_the_app_still_boots(
+    dev_settings, monkeypatch
+):
     from simple_module_core.access.permissions import PermissionRegistry
 
-    monkeypatch.setattr("simple_module_hosting.boot._dev_boot.run_diagnostics", lambda *a, **k: [])
-    monkeypatch.setattr(
-        "simple_module_hosting.boot._dev_boot.emit_frontend_types_for_modules", lambda *a, **k: None
-    )
-    monkeypatch.setattr(
-        "simple_module_hosting.frontend.manifest.write_module_pages_manifest", lambda *a, **k: None
-    )
     original = PermissionRegistry.set_owner
 
     def clash(self, name):
@@ -62,7 +63,6 @@ def test_two_modules_with_the_same_permission_warn_and_the_app_still_boots(setti
             self.add("dashboard.view")
 
     monkeypatch.setattr(PermissionRegistry, "set_owner", clash)
-    dev_settings = settings.model_copy(update={"environment": "development"})
 
     app = create_app(dev_settings)
     (found,) = [d for d in app.state.sm.diagnostics.results if d.code == "SM041"]
