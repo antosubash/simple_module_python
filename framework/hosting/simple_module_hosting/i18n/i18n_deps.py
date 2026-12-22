@@ -31,12 +31,10 @@ async def get_translator(request: Request) -> Translator:
     Reads the registry from ``request.app.state.sm.i18n_registry`` and the
     default locale from ``request.app.state.sm.settings.i18n_default_locale``.
 
-    ``request.state.locale`` is populated by LocaleMiddleware.
+    ``request.state.locale`` is populated by LocaleMiddleware; without it the
+    locale is resolved from the request, as in :func:`request_translator`.
     """
-    sm = request.app.state.sm
-    default_locale = sm.settings.i18n_default_locale
-    locale = getattr(request.state, "locale", default_locale)
-    return Translator(sm.i18n_registry, locale=locale, default_locale=default_locale)
+    return request_translator(request)
 
 
 TranslatorDep = Annotated[Translator, Depends(get_translator)]

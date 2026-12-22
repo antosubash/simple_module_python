@@ -216,7 +216,11 @@ describe('an unknown URL outside /admin (#575)', () => {
 
   test.each([
     [null, 'Wait a moment.'],
+    [1, 'Wait a moment.'],
+    [2, 'Try again in 2 seconds.'],
     [42, 'Try again in 42 seconds.'],
+    [90, 'Try again in 90 seconds.'],
+    [91, 'Try again in about 2 minutes.'],
     [600, 'Try again in about 10 minutes.'],
   ])('says how long a rate limit lasts: %s', (retry_after, text) => {
     renderError({ status: 429, message: '', retry_after });
