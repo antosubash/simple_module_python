@@ -130,3 +130,31 @@ def test_db_doctor_warns_on_a_broken_alembic_ini(tmp_path, run_doctor):
 
     assert code == 0
     assert "could not read the migration state" in err.lower()
+
+
+def test_db_doctor_reports_a_failed_hook_as_a_warning_when_the_database_is_down(
+    tmp_path, monkeypatch, run_doctor
+):
+    """SM036 recognises the messages SM010 and SM033 really print."""
+
+    class _Hooked(_Module):
+        def doctor_diagnostics(self, database_url):
+            raise ConnectionRefusedError
+
+        async def check_data_compatibility(self, db):
+            return ()
+
+    monkeypatch.setattr(doctor, "discover_modules", lambda strict: [_Hooked()])
+    unreadable = f"sqlite+aiosqlite:///{tmp_path}"
+
+    code, err = run_doctor(unreadable)  # no Alembic project: SM033 alone
+    assert code == 0
+    assert "SM033" in err
+    assert "SM036 [WARNING]" in err
+
+    write_alembic_project(tmp_path, ["a:"])
+    monkeypatch.setattr(doctor, "data_compatibility_diagnostics", lambda *a: [])
+    code, err = run_doctor(unreadable)  # SM010 alone
+    assert code == 0
+    assert "Could not read the migration state" in err
+    assert "SM036 [WARNING]" in err

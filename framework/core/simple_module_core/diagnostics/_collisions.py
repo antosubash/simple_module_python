@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 from simple_module_core.access.permissions import PermissionRegistry
 from simple_module_core.diagnostics._types import Diagnostic, DiagnosticLevel
+from simple_module_core.modules._module_conventions import to_snake_case
 
 if TYPE_CHECKING:
     from simple_module_core.modules.module import ModuleBase
@@ -68,8 +69,8 @@ def permission_key_collisions(key_owners: Mapping[str, Sequence[str]]) -> list[D
     return [
         _warning(
             f"Modules {_names(names)} both register permission {key!r}",
-            "Keep it in one module's register_permissions and rename it in the other "
-            f"(permission keys start with the module name, e.g. '{names[-1].lower()}.<action>')",
+            "Keep it in one module's register_permissions and rename it in the other (permission "
+            f"keys start with the module name, e.g. '{to_snake_case(names[-1])}.<action>')",
         )
         for key, names in sorted(key_owners.items())
         if len(names) > 1

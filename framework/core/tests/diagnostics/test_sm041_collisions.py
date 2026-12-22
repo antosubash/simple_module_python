@@ -109,3 +109,9 @@ def test_registry_owner_tracking_feeds_the_dev_boot_check():
     ]
     assert len(found) == 2
     assert all(d.level == DiagnosticLevel.WARNING for d in found)
+
+
+def test_the_suggested_key_uses_the_snake_case_module_name():
+    [found] = permission_key_collisions({"shared.x": ["Users", "ApiTokens"]})
+
+    assert "'api_tokens.<action>'" in found.suggestion
