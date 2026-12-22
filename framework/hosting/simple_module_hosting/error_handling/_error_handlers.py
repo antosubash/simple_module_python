@@ -27,6 +27,7 @@ from simple_module_hosting.error_handling._error_page import (
     should_expose_permission,
 )
 from simple_module_hosting.error_handling.sanitization import sanitize_error_payload
+from simple_module_hosting.error_handling.validation_messages import request_message_formatter
 from simple_module_hosting.frontend.inertia_utils import redirect_back_with_errors
 from simple_module_hosting.observability._observability import CorrelationIdMiddleware
 
@@ -90,7 +91,9 @@ async def request_validation_error_handler(
         body_errors = [error for error in exc.errors() if tuple(error["loc"][:1]) == ("body",)]
         if body_errors:
             # Only body errors: a bad path/query value alongside them is no form field.
-            errors = errors_from_validation(body_errors, request_source=True)
+            errors = errors_from_validation(
+                body_errors, request_source=True, message=request_message_formatter(request)
+            )
             return redirect_back_with_errors(request, errors)
     if _wants_json(request):
         return JSONResponse(

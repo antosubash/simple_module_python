@@ -70,6 +70,8 @@ async def export_orders(...): ...
 
 `RequiresPermission` raises `HTTPException(403)` if the current user lacks the permission. Unauthenticated requests return 401 — `AuthMiddleware` runs earlier and attaches `request.state.user` (a `UserContext`) plus the resolved permission set on `request.state.resolved_permissions`.
 
+> **Reading another module's table skips that module's permission.** `RequiresPermission(Permissions.VIEW)` guards *your* routes. A route that selects from another module's table (`select(Contact)` in an `Orders` endpoint) never checks the permission that module's own routes require, so a user without `contacts.view` can read its rows through yours. Go through the other module's `contracts/` or service, which owns the rule, or require its permission on your route too.
+
 ## Roles
 
 Roles are named collections of permissions stored in the `users_role` table (owned by the `users` module). The mapping from role to permissions lives in `DEFAULT_ROLE_PERMISSIONS` (framework default) + per-role overrides in the DB.

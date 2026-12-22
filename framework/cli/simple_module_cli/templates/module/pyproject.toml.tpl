@@ -23,7 +23,7 @@ dev = [
     "simple_module_test>=0.1,<1.0",
     # `smpy module verify` / `smpy module build` for out-of-tree frontend work.
     "simple_module_cli>=0.1,<1.0",
-]
+{{STANDALONE_DEV_DEPS}}]
 
 [build-system]
 requires = ["hatchling"]
@@ -32,7 +32,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["{{PACKAGE_NAME}}"]
 exclude = ["**/*.test.*", "**/*.spec.*", "**/test-dom.tsx", "**/page-tests/**"]
+
 # Ship optional prebuilt static assets; Inertia pages are built by the host.
-# static/dist/ is gitignored, so it needs an explicit artifacts entry.
+# static/dist/ is gitignored, so it needs an explicit artifacts entry. It is set
+# for every target because `uv build` makes the wheel from the sdist.
 # Unlike force-include, artifacts tolerates the directory not existing yet.
+[tool.hatch.build]
 artifacts = ["{{PACKAGE_NAME}}/static/dist/"]
+{{STANDALONE_TOOLS}}

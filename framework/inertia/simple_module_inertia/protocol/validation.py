@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 # The first ``loc`` segment FastAPI adds to a RequestValidationError.
@@ -42,7 +42,10 @@ def sanitize_error_payload(value: Any) -> Any:
 
 
 def errors_from_validation(
-    errors: Iterable[Mapping[str, Any]], *, request_source: bool = False
+    errors: Iterable[Mapping[str, Any]],
+    *,
+    request_source: bool = False,
+    message: Callable[[Mapping[str, Any]], str] | None = None,
 ) -> dict[str, str]:
     """Keep the first message for each top-level form field.
 
@@ -50,7 +53,7 @@ def errors_from_validation(
     segments never become keys. ``request_source`` drops the leading
     ``body``/``query``/… segment of a FastAPI ``RequestValidationError``; a
     plain ``model_validate`` error has none, so a field really named ``path``
-    keeps its key.
+    keeps its key. ``message`` words each error; the default is its ``msg``.
     """
     result: dict[str, str] = {}
     for error in errors:
@@ -58,7 +61,8 @@ def errors_from_validation(
         if request_source and loc and loc[0] in _REQUEST_SOURCES:
             loc = loc[1:]
         field = str(loc[0]) if loc else "general"
-        result.setdefault(field, error["msg"])
+        if field not in result:
+            result[field] = message(error) if message else error["msg"]
     return result
 
 

@@ -7,16 +7,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from simple_module_core.migrations.support import NO_ALEMBIC_CONFIG, resolve_alembic_ini
+from simple_module_db.schema.alembic_attributes import (
+    DATABASE_URL_ATTRIBUTE as ALEMBIC_DATABASE_URL_ATTRIBUTE,  # noqa: F401  (re-exported)
+)
 
 if TYPE_CHECKING:
     from alembic.script import ScriptDirectory
 
 logger = logging.getLogger(__name__)
-
-#: ``alembic.config.Config.attributes`` key carrying the database URL to migrate.
-#: The setup wizard sets it to the app's own engine URL, and ``env.py`` prefers
-#: it over ``Settings()`` so the migrated database is the one the lock covers.
-ALEMBIC_DATABASE_URL_ATTRIBUTE = "sm.database_url"
 
 
 def default_alembic_ini() -> str:

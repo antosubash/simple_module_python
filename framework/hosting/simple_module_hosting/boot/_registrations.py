@@ -76,7 +76,9 @@ def run_module_registrations(
     for mod in modules:
         with menu_registry.admin_surface(mod.meta.admin):
             mod.register_menu_items(menu_registry)
+        perm_registry.set_owner(mod.meta.name)
         mod.register_permissions(perm_registry)
+        perm_registry.set_owner("")
         mod.register_feature_flags(ff_registry)
         mod.register_event_handlers(event_bus, app=app)
         mod.register_invalidations(invalidation_bus, app)

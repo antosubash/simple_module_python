@@ -1,5 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
+import { FormError } from '@simple-module-py/ui/components/FormError';
 import { PageShell } from '@simple-module-py/ui/components/PageShell';
 import { Button } from '@simple-module-py/ui/components/ui/button';
 import { Card } from '@simple-module-py/ui/components/ui/card';
@@ -15,7 +16,6 @@ import {
 import { Textarea } from '@simple-module-py/ui/components/ui/textarea';
 import { AdminLayout } from '@simple-module-py/ui/layouts/AdminLayout';
 import type React from 'react';
-import { FormLevelError } from '../ui/components/FormLevelError';
 import { KeyField, type KnownKey } from '../ui/components/KeyField';
 import { ResolvedValue } from '../ui/components/ResolvedValue';
 import ValueInput from '../ui/components/ValueInput';
@@ -54,7 +54,7 @@ function Create({ known_keys }: Props) {
         <div className="grid items-start gap-4 lg:grid-cols-[1.3fr_1fr]">
           <Card className="border-border p-6">
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-              <FormLevelError errors={errors} />
+              <FormError errors={errors} />
               <div className="grid gap-3.5 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label className={LABEL}>{t(keys.settings.form.scope_label)}</Label>

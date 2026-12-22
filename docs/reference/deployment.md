@@ -87,9 +87,9 @@ localhost broker or result-backend URLs.
 The compose file pins `SM_ENVIRONMENT=production` for the app service — a container has no Vite dev server, so development mode would emit asset tags pointing at nothing.
 
 ::: warning `SM_ENVIRONMENT=production` doesn't make the default stack production-ready
-A default (SQLite) scaffold's compose file also pins `SM_DATABASE_URL=sqlite+aiosqlite:////app/data/app.db`, which fails the second item in the checklist above. That stack is for local and demo runs — a real deployment wants a `--db postgres` scaffold.
+A default (SQLite) scaffold's compose file defaults `SM_DATABASE_URL` to `sqlite+aiosqlite:////app/data/app.db`, which fails the second item in the checklist above. That stack is for local and demo runs — a real deployment wants a `--db postgres` scaffold, or a Postgres URL in `SM_COMPOSE_DATABASE_URL`.
 
-The reason it isn't just a URL swap: a migration history is **dialect-frozen at autogenerate time** (`sa.false()` renders as `DEFAULT 0` under SQLite, which Postgres rejects), so containers must run the same dialect the migrations were generated against. Moving an existing SQLite scaffold to Postgres means regenerating migrations against Postgres, not editing one env var.
+To move an existing SQLite scaffold to Postgres, follow [Moving from SQLite to Postgres](/guide/installation#moving-from-sqlite-to-postgres).
 :::
 
 ### Additional worker images

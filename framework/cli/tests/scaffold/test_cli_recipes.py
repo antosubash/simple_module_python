@@ -75,6 +75,9 @@ def test_recipe_appends_makefile_targets(tmp_path: Path) -> None:
     assert "worker:" in makefile
     assert "beat:" in makefile
     assert "worker-docker:" in makefile
+    # A dev worker defaults to a small pool, overridable per run.
+    assert "WORKER_CONCURRENCY ?= 2" in makefile
+    assert "--concurrency=$(WORKER_CONCURRENCY)" in makefile
 
 
 def test_recipe_sets_broker_url_env_var(tmp_path: Path) -> None:

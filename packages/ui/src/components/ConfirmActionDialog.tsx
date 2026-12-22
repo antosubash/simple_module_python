@@ -124,8 +124,12 @@ export function ConfirmActionDialog({
           >
             <Icon className="h-5 w-5" aria-hidden="true" />
           </span>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
+          {/* Both often hold a user's own text: a long word must wrap, or it
+              widens the dialog and pushes the buttons off the screen. */}
+          <AlertDialogTitle className="[overflow-wrap:anywhere]">{title}</AlertDialogTitle>
+          <AlertDialogDescription className="[overflow-wrap:anywhere]">
+            {description}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         {children}
         {confirmText && (

@@ -35,6 +35,17 @@ The key must resolve against the page map built from `modules.generated.ts`. Mis
 
 Both fire at app boot.
 
+## Shared components and helpers
+
+Not every `.tsx` under `pages/` is a page, but the generator cannot tell a component from one by name. Keep components, hooks and helpers that several pages share in **`<module>/ui/`**, next to `pages/`, and import them with a relative path:
+
+```tsx
+// modules/orders/orders/pages/Browse.tsx
+import { StatusBadge } from "../ui/components/StatusBadge";
+```
+
+This is how `file_storage` and `background_tasks` lay out their pages. A `StatusBadge.tsx` left directly in `pages/` is reported as `SM003` ("no matching `inertia.render()` found"), and the suggested fix, adding a route, is the wrong one for a component. Two things are never reported by `SM003` as pages: files ending `.test.tsx` / `.spec.tsx` (also kept out of the Vite page glob), and anything below a **lowercase** subfolder of `pages/` (`pages/components/`, `pages/hooks/`; the diagnostic skips these, but Vite still globs them into the page map). `ui/` is the convention; the lowercase subfolder is the escape hatch for a helper used by one page.
+
 ## The generation pipeline
 
 `make gen-pages` (invoked automatically by `make dev` before starting Vite) runs `smpy host gen-pages --host-dir=host/client_app` (`simple_module_hosting.frontend.manifest.write_module_pages_manifest`). It:
@@ -215,7 +226,7 @@ It is resolved against the **visible** menu, so a page never offers a parent cru
 
 `packages/ui` (`@simple-module-py/ui`) is a shared shadcn-based component library. It's a proper npm workspace — import via its package name, never relative paths.
 
-Top-level helpers, layouts, and common composite primitives (`PageShell`, `StatCard`, `ConfirmActionDialog`, `FilterPills`, `PaginationBar`, `ModuleTabs`, `SectionTitle`, `SegmentedControl`, `AuthenticatedLayout`, `usePageProps`, `apiFetch`, `apiResult`, etc.) are exported from `@simple-module-py/ui` as well as by subpath (`@simple-module-py/ui/components/...`, `@simple-module-py/ui/layouts/...`). Shadcn primitives (`@simple-module-py/ui/components/ui/...`) and subpath-only components (`EmptyState`, `CopyableId`, `InlineBanner`, `TableEmptyRow`) are imported via their subpath — prefer subpath imports in module pages for consistency with the scaffold:
+Top-level helpers, layouts, and common composite primitives (`PageShell`, `StatCard`, `ConfirmActionDialog`, `FilterPills`, `PaginationBar`, `ModuleTabs`, `SectionTitle`, `SegmentedControl`, `AuthenticatedLayout`, `usePageProps`, `apiFetch`, `apiResult`, etc.) are exported from `@simple-module-py/ui` as well as by subpath (`@simple-module-py/ui/components/...`, `@simple-module-py/ui/layouts/...`). Shadcn primitives (`@simple-module-py/ui/components/ui/...`) and subpath-only components (`EmptyState`, `FormError`, `CopyableId`, `InlineBanner`, `TableEmptyRow`) are imported via their subpath — prefer subpath imports in module pages for consistency with the scaffold:
 
 ```tsx
 // ✅
@@ -261,6 +272,7 @@ naming the row. Tables of two or three short columns need no change.
 |---|---|---|
 | `StatCard` | `@simple-module-py/ui/components/StatCard` (or root) | `label`, `value`, `icon?`, `delta?`, `deltaTone?` (`'success' \| 'info' \| 'warning' \| 'destructive' \| 'secondary'`), `suffix?`, `tone?` (`'default' \| 'warning' \| 'destructive'`), `valueClassName?`, `className?` |
 | `EmptyState` | `@simple-module-py/ui/components/EmptyState` | `icon`, `title`, `description?`, `action?`, `className?` — standard empty list panel |
+| `FormError` | `@simple-module-py/ui/components/FormError` | `errors` (the `useForm` errors), `className?` — renders `errors.general`, the validation error of no single field; put one in every form |
 | `ConfirmActionDialog` | `@simple-module-py/ui/components/ConfirmActionDialog` (or root) | `open`, `onOpenChange`, `onCloseAutoFocus?`, `tone?` (`'destructive' \| 'primary'`), `icon`, `title`, `description`, `confirmLabel`, `cancelLabel`, `onConfirm`, `busy?`, `confirmText?`, `children?` |
 | `FilterPills` | `@simple-module-py/ui/components/FilterPills` (or root) | `options` (`{ value, label }[]`), `value`, `onChange`, `className?` |
 | `PaginationBar` | `@simple-module-py/ui/components/PaginationBar` (or root) | `page`, `perPage`, `total`, `onPageChange`, `hideWhenSinglePage?`, `className?` |

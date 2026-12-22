@@ -39,6 +39,10 @@ class NotesModule(ModuleBase):
 
 A module that uses `sharing.core.policy` must list `Sharing` in `depends_on`.
 
+**When you delete the row, call `forget_resource`.** Registering the type does not clean up after it: a deleted note leaves its `sharing_resource_share` rows behind, and nothing at boot, in tests or in `make doctor` says so. In the module's delete path, call `forget_resource(db, NOTE_TYPE, note.id.hex)` in the same transaction (see [Cleanup](#cleanup)).
+
+Shares go to **users and tenant roles**. There is no share-by-link: "anyone with the link" needs a signed capability URL, which [signed URLs](/framework/signed-urls) provides as a building block.
+
 By default, `ROLE_IMPLIES` supplies two roles: `view` grants view; `edit` grants
 view and edit. Set the keyword-only `ResourceType.share_roles` to a mapping of
 role ids to tuples of implied actions. Pass **the same mapping** to

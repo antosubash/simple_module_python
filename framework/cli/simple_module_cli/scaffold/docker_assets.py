@@ -59,10 +59,9 @@ def scaffold_docker_assets(target: Path, ctx: ScaffoldCtx, *, flat: bool = False
                 "Remove the file or run `smpy new` against an empty directory."
             )
 
-    # The compose stack must match the scaffold's DB choice: a migration
-    # history is dialect-frozen at autogenerate time (e.g. sa.false()
-    # compiles to DEFAULT 0 on SQLite, which Postgres rejects), so pointing
-    # a sqlite-scaffolded app at a Postgres container fails on first boot.
+    # The compose stack matches the scaffold's DB choice. A sqlite scaffold
+    # defaults its containers to SQLite; SM_COMPOSE_DATABASE_URL in .env
+    # points them at Postgres instead.
     db = "postgres" if ctx.db == "postgres" else "sqlite"
     web_concurrency = "2" if db == "postgres" else "1"
 

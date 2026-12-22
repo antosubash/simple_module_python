@@ -135,6 +135,43 @@ supplied headers (for example, `Retry-After`). `required_permission` optionally
 names a missing permission on a 403 page. Rendering failures fall back to JSON.
 Modules need no imports from private hosting modules.
 
+### Constraint violations: `IntegrityError` to 409
+
+A delete that another module's row still references (`ondelete="RESTRICT"`), or an insert that loses a unique-key race, raises `sqlalchemy.exc.IntegrityError` at `flush()`. Nothing maps it, so the client gets a bare 500. Catch it in the service, inside a savepoint so the request's session stays usable, and raise a domain error that the endpoint layer turns into 409:
+
+```python
+from sqlalchemy.exc import IntegrityError
+
+
+class ContactInUse(ContactsError):  # core/errors.py
+    """Another record still refers to this contact."""
+
+
+async def delete(self, contact: Contact) -> None:
+    contact_id = contact.id  # read before the savepoint: a rollback can expire the instance
+    try:
+        async with self.db.begin_nested():  # savepoint: a failure leaves the session usable
+            await self.db.delete(contact)
+            await self.db.flush()
+    except IntegrityError as exc:
+        raise ContactInUse(contact_id) from exc
+
+
+# module.py
+from simple_module_hosting import render_error_page
+
+
+async def handle_in_use(request, exc: ContactInUse):
+    return await render_error_page(request, 409, detail="Contact is still referenced")
+
+
+class ContactsModule(ModuleBase):
+    def register_exception_handlers(self, app: FastAPI) -> None:
+        app.add_exception_handler(ContactInUse, handle_in_use)
+```
+
+Do not echo `str(exc)` to the client: it names constraints and values. Checked on SQLite and the same on Postgres; SQLite enforces foreign keys because the framework turns the pragma on.
+
 ### Minimal `pyproject.toml`
 
 ```toml
@@ -198,6 +235,21 @@ registration. See [Permissions](framework/permissions.md). Render literal
 `"MetaName/Page"` keys directly: the hardcoded-string checker verifies the owning
 module and TSX file, so new `PAGE_*` aliases are unnecessary. Existing constants
 and explicit registration hooks remain supported.
+
+### Depending on another in-repo module
+
+A module that imports another module of the same workspace (`from contacts.contracts import ...`) needs all three of these; `make doctor` does not tell you if one is missing:
+
+1. `depends_on=["Contacts"]` in `ModuleMeta`, so discovery loads `Contacts` first. A dependency cycle is an error; see [two modules that talk both ways](/framework/events#two-modules-that-talk-both-ways) for the way out.
+2. The distribution in the depending module's `pyproject.toml`: `dependencies = [..., "simple_module_contacts"]`.
+3. A workspace source for it in the same file, or `uv sync --all-packages` fails with "is included as a workspace member, but is missing an entry in `tool.uv.sources`":
+
+```toml
+[tool.uv.sources]
+simple_module_contacts = { workspace = true }
+```
+
+Import only the other module's `contracts/` (its public surface), never its tables or services.
 
 ### Administrative screens
 
@@ -1066,8 +1118,10 @@ survive a real host build (Vite import resolution, Tailwind scanning, the
 `gen-pages` CSS emission). `verify` answers that by scaffolding a
 throwaway host into `.smpy/verify-host/` (cached, gitignored), installing
 your module into it as an editable path dependency, and running the host's
-real dependency sync, `gen-pages`, `gen-i18n` (so pages that read `keys.<module>` type-check)
-and `npm run build`:
+real dependency sync, `gen-pages`, `gen-i18n` (so pages that read `keys.<module>` type-check),
+`smpy openapi gen-types` for the module (when it has a `pages/api.generated.ts`, which
+it rewrites) and `npm run build`. It removes the links into your module that the
+typecheck leaves in the cached host, so a later `uv build` sees the real package:
 
 ```bash
 uv run smpy module verify          # warm re-runs reuse the cached host
@@ -1095,8 +1149,10 @@ uv run smpy module build
 
 It bundles `assets_src/` into `<pkg>/static/dist/` (IIFE, via the verify
 host's Vite toolchain — your repo needs no bundler devDependency). The
-scaffolded `pyproject.toml` already ships `static/dist` in the wheel via a
-hatch `artifacts` entry; the command warns if that entry has been removed.
+scaffolded `pyproject.toml` already ships `static/dist` via `artifacts` under
+`[tool.hatch.build]`; the command warns if that entry has been removed. Modules
+scaffolded up to 0.0.54 have it under `[tool.hatch.build.targets.wheel]`. Move it:
+`uv build` makes the wheel from the sdist, so the bundle was left out there.
 
 ## Templates
 

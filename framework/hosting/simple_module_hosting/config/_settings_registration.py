@@ -33,13 +33,29 @@ def _policy_keys(app: FastAPI) -> frozenset[str]:
     return frozenset(owner for owner, _ in registry.items())
 
 
+def _definition_keys(app: FastAPI) -> frozenset[str]:
+    """Keys in the Settings registry (``app.state.settings.registry``), if one exists.
+
+    Read by duck typing: hosting must not import the ``settings`` plugin.
+    """
+    registry = getattr(getattr(app.state, "settings", None), "registry", None)
+    definitions = getattr(registry, "all_definitions", None)
+    if definitions is None:
+        return frozenset()
+    return frozenset(d.key for d in definitions)
+
+
 def run_register_settings(app: FastAPI, modules: list) -> None:
-    """Run each module's register_settings(app) and record which added file access policies."""
+    """Run each module's register_settings(app) and record which added something.
+
+    "Added something" is a file access policy or a definition in the Settings
+    registry: a module that only declares keys has no state of its own.
+    """
     attributed: set[str] = set()
     for mod in modules:
-        before = _policy_keys(app)
+        before = (_policy_keys(app), _definition_keys(app))
         mod.register_settings(app)
-        if _policy_keys(app) - before:
+        if (_policy_keys(app), _definition_keys(app)) != before:
             attributed.add(mod.meta.name)
     setattr(app.state, _POLICY_MODULES_ATTR, frozenset(attributed))
 
