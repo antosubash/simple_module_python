@@ -30,7 +30,11 @@ from simple_module_core.mailer._mail_attachments import (
     MailAttachment,
     validate_unique_content_ids,
 )
-from simple_module_core.mailer._mail_headers import parse_mailbox, validate_mail_headers
+from simple_module_core.mailer._mail_headers import (
+    encode_mail_domain,
+    parse_mailbox,
+    validate_mail_headers,
+)
 
 logger = logging.getLogger("simple_module.mail")
 
@@ -73,34 +77,39 @@ def _check_encoded_attachment_size(value: Any) -> Any:
 def smtp_address_header(value: str) -> str:
     """Encode IDN domains for SMTP, preserving ASCII headers and mailbox syntax.
 
-    Raises ValueError if a domain cannot be IDNA-encoded.
+    Raises ValueError if a domain is not a host name, or if the encoded header
+    would not contain exactly the addresses of *value*.
     """
     # The stdlib writes a decoded encoded word back without quotes, so a comma in
     # the display name would read as a second recipient. Rebuild those as well.
     if value.isascii() and "=?" not in value:
         return value
+    # Encoded words are valid in display names, but domains need ASCII IDNA.
+    groups = [
+        Group(
+            display_name=group.display_name,
+            addresses=[
+                Address(
+                    display_name=address.display_name,
+                    username=address.username,
+                    domain=encode_mail_domain(address.domain),
+                )
+                for address in group.addresses
+            ],
+        )
+        for group in _parse_address_header(value).groups
+    ]
+    header = ", ".join(str(group) for group in groups)
+    expected = [address.addr_spec for group in groups for address in group.addresses]
+    if [address.addr_spec for address in _parse_address_header(header).addresses] != expected:
+        raise ValueError("mail address header does not keep its addresses")
+    return header
+
+
+def _parse_address_header(value: str) -> Any:
     parsed = EmailMessage()
     parsed["To"] = value
-    # Encoded words are valid in display names, but domains need ASCII IDNA.
-    try:
-        return ", ".join(
-            str(
-                Group(
-                    display_name=group.display_name,
-                    addresses=[
-                        Address(
-                            display_name=address.display_name,
-                            username=address.username,
-                            domain=address.domain.encode("idna").decode("ascii"),
-                        )
-                        for address in group.addresses
-                    ],
-                )
-            )
-            for group in parsed["To"].groups
-        )
-    except UnicodeError as exc:
-        raise ValueError("mail address domains must be IDNA-encodable") from exc
+    return parsed["To"]
 
 
 def _validate_mailbox(value: str, name: str, *, allow_smtputf8: bool = False) -> None:
@@ -110,7 +119,7 @@ def _validate_mailbox(value: str, name: str, *, allow_smtputf8: bool = False) ->
     try:
         parse_mailbox(value, allow_smtputf8=allow_smtputf8)
     except (ValueError, HeaderParseError) as exc:
-        raise ValueError(error) from exc
+        raise ValueError(f"{error}: {exc}") from exc
 
 
 @dataclass(frozen=True)

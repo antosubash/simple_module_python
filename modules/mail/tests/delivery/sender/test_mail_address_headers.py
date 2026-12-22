@@ -127,16 +127,30 @@ async def test_idn_domains_are_ascii_in_smtp_headers_and_envelopes(
         assert email["To"].groups[0].display_name == "Visitors"
 
 
-async def test_an_encoded_display_name_cannot_add_a_recipient_to_the_to_header(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "to, header",
+    [
+        ("visitor@example.com", b"visitor@example.com"),
+        ("visitor@ok\uff0ecom", b"visitor@ok.com"),
+        ("Visitor <visitor@bücher.de>", b"Visitor <visitor@xn--bcher-kva.de>"),
+        (
+            "=?utf-8?q?x=2C_other=40example=2Ecom=2C?= <visitor@example.com>",
+            b'"x, other@example.com," <visitor@example.com>',
+        ),
+    ],
+)
+async def test_one_message_has_one_recipient_in_the_envelope_and_header(
+    monkeypatch, to, header
+) -> None:
     smtp = _SocketSMTP()
     monkeypatch.setattr("mail.delivery._destination._SocketSMTP", lambda **kwargs: smtp)
     monkeypatch.setattr(smtp, "connect", AsyncMock())
     monkeypatch.setattr(smtp, "quit", AsyncMock())
     sendmail = AsyncMock(return_value=({}, "OK"))
     monkeypatch.setattr(smtp, "sendmail", sendmail)
-    to = "=?utf-8?q?x=2C_other=40example=2Ecom=2C?= <visitor@example.com>"
     sender = SmtpMailSender("smtp.test", 25, "", "", "sender@example.com", False)
     await sender.send(MailMessage(to, "Booking", "Confirmed"))
     _, envelope_to, wire = sendmail.call_args.args
-    assert envelope_to == ["visitor@example.com"]
-    assert b'\r\nTo: "x, other@example.com," <visitor@example.com>\r\n' in wire
+    assert len(envelope_to) == 1
+    assert envelope_to[0].encode() in header
+    assert b"\r\nTo: " + header + b"\r\n" in wire

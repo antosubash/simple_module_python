@@ -65,10 +65,56 @@ def test_to_accepts_one_mailbox(address) -> None:
     assert mail.MailMessage(address, "Booking", "Confirmed").to == address
 
 
+NOT_PLAIN_HOSTS = [
+    "user@=?utf-8?q?a=2Ecom=2Cevil=40x=2Ecom?=",
+    "u@=?utf-8?q?ok=2Ecom=3E=2C_=3Cevil=40x=2Ecom?=",
+    "u@ok.com\uff1e\uff0c\uff1cevil\uff20x.com",
+    "u@a\u2100b.com",
+    "u@=?utf-8?q?ok=2Ecom?=",
+    "ü=?utf-8?q?=2Cevil=40x.com=2C?=@ok.com",
+    "u@a/b.com",
+    "u@[not-an-ip]",
+    "u@[IPv6:fe80::1%eth0]",
+]
+
+
 @pytest.mark.parametrize("value", ["guide@", ',\\,([)"', " : ;[a;", ":;@,aa ", '"@,"< @[ '])
 def test_parse_mailbox_turns_stdlib_crashes_into_value_errors(value) -> None:
     with pytest.raises(ValueError):
         mail.parse_mailbox(value)
+
+
+@pytest.mark.parametrize("field", ["to", "reply_to"])
+@pytest.mark.parametrize("address", NOT_PLAIN_HOSTS)
+def test_recipient_domains_must_be_plain_host_names(field, address) -> None:
+    values = {"to": "visitor@example.com", "subject": "Booking", "text": "Confirmed"}
+    values[field] = address
+    with pytest.raises(ValueError, match=f"^{field} must be one email address"):
+        mail.MailMessage(**values)
+
+
+@pytest.mark.parametrize(
+    "address, header",
+    [
+        ("guide@ok\uff0ecom", "guide@ok.com"),
+        ("guide@bücher.de", "guide@xn--bcher-kva.de"),
+        ("guide@my_host.example.com", "guide@my_host.example.com"),
+        ("guide@localhost", "guide@localhost"),
+        ("guide@[127.0.0.1]", "guide@[127.0.0.1]"),
+        ("guide@[IPv6:2001:db8::1]", "guide@[IPv6:2001:db8::1]"),
+        ('"Doe, Jane" <jane@example.com>', '"Doe, Jane" <jane@example.com>'),
+        ('"Doe, Jäne" <jane@bücher.de>', '"Doe, Jäne" <jane@xn--bcher-kva.de>'),
+        ("=?utf-8?q?Doe=2C_Jane?= <jane@example.com>", '"Doe, Jane" <jane@example.com>'),
+    ],
+)
+def test_plain_hosts_and_display_names_with_commas_still_work(address, header) -> None:
+    assert mail.smtp_address_header(mail.MailMessage(address, "Hi", "Hi").to) == header
+
+
+def test_a_rebuilt_header_keeps_the_same_addresses(monkeypatch) -> None:
+    monkeypatch.setattr(mail, "encode_mail_domain", lambda _: "a.example,other@b.example")
+    with pytest.raises(ValueError, match="does not keep its addresses"):
+        mail.smtp_address_header("jäne@example.com")
 
 
 @pytest.mark.parametrize("field", ["to", "reply_to"])
