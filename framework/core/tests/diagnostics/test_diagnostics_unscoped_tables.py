@@ -8,7 +8,12 @@ from itertools import count
 
 import pytest
 from simple_module_core.diagnostics import DiagnosticLevel, run_diagnostics
-from simple_module_core.diagnostics._tenant_scope import check_unscoped_tables, is_framework_package
+from simple_module_core.diagnostics._tenant_scope import (
+    check_unscoped_tables,
+    is_app_package,
+    is_framework_package,
+    is_local_package,
+)
 from sqlalchemy import Column, ForeignKey, Integer, MetaData, String, Table
 
 _ids = count()
@@ -50,8 +55,8 @@ def _plain(table="demo_plain", *columns, **attrs):
     return _model("x", table, *columns, **attrs)
 
 
-def _run(mod, *, multi_tenant=True, is_framework=lambda _pkg: False):
-    return check_unscoped_tables([mod], multi_tenant=multi_tenant, is_framework=is_framework)
+def _run(mod, *, multi_tenant=True, is_app=lambda _pkg: True):
+    return check_unscoped_tables([mod], multi_tenant=multi_tenant, is_app=is_app)
 
 
 def test_unscoped_table_is_flagged_once_per_module(make_module):
@@ -95,9 +100,7 @@ def test_link_to_a_scoped_table_in_another_module_is_flagged(make_module):
     owner = make_module(classes=[_scoped("demo_contact")], name="contacts")
     fk = Column("contact_id", Integer, ForeignKey("demo_contact.id"), nullable=False)
     deals = make_module(classes=[_plain("demo_deal", fk)], name="deals")
-    (diag,) = check_unscoped_tables(
-        [owner, deals], multi_tenant=True, is_framework=lambda _p: False
-    )
+    (diag,) = check_unscoped_tables([owner, deals], multi_tenant=True, is_app=lambda _p: True)
     assert diag.module_name == "deals"
 
 
@@ -121,9 +124,9 @@ def test_tenancy_off_reports_nothing(make_module):
     assert _run(make_module(classes=[_plain()]), multi_tenant=False) == []
 
 
-def test_framework_bundled_module_is_skipped(make_module):
+def test_module_the_app_does_not_own_is_skipped(make_module):
     mod = make_module(classes=[_plain()])
-    assert _run(mod, is_framework=lambda _pkg: True) == []
+    assert _run(mod, is_app=lambda _pkg: False) == []
 
 
 def test_models_a_module_only_imports_are_not_its_own(make_module):
@@ -180,3 +183,33 @@ def test_is_framework_package_reads_the_distribution_metadata(monkeypatch):
     assert is_framework_package("orders", lookup) is False
     assert is_framework_package("extras", lookup) is False
     assert is_framework_package("unknown", lookup) is False
+
+
+@pytest.mark.parametrize(
+    ("location", "direct_url", "expected"),
+    [
+        ("app/modules/orders", None, True),
+        ("venv/lib/python3.12/site-packages", None, False),
+        ("venv/lib/python3.12/site-packages", '{"url": "file:///o", "dir_info": {}}', True),
+        ("venv/lib/python3.12/site-packages", '{"url": "https://x/o", "vcs_info": {}}', False),
+    ],
+    ids=["source", "index", "local-directory", "git"],
+)
+def test_only_source_the_author_holds_is_local(
+    tmp_path, monkeypatch, location, direct_url, expected
+):
+    pkg = f"sm038local{next(_ids)}"
+    root = tmp_path / location
+    (root / pkg).mkdir(parents=True)
+    (root / pkg / "__init__.py").touch()
+    monkeypatch.syspath_prepend(str(root))
+    dist = types.SimpleNamespace(read_text=lambda _name: direct_url)
+    monkeypatch.setattr(
+        "simple_module_core.diagnostics._tenant_scope._distribution", lambda _name: dist
+    )
+    assert is_local_package(pkg, lambda _pkg: ["orders-dist"]) is expected
+
+
+def test_bundled_plugin_is_not_the_apps_even_as_local_source():
+    assert is_local_package("tenants") is True
+    assert is_app_package("tenants") is False

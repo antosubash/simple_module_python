@@ -385,6 +385,12 @@ mutations and anonymous requests keep the 403 JSON, a host without `tenants`
 keeps it everywhere, and passing `on_missing` or `detail` keeps exactly that
 answer.
 
+**Order matters.** List `require_tenant()` *before* `get_db`. Yield
+dependencies exit in reverse order, and the session's commit has to run while
+the tenant is still bound. A router-level dependency, as above, always runs
+before the route's own parameters, so `db: RequestSession = Depends(get_db)` on
+the endpoint is safe.
+
 ### Scoping a new module's tables
 
 A table without `MultiTenantMixin` is shared by every organisation. With
@@ -399,8 +405,9 @@ finding per module of the app, listing the tables). A table is fine when:
   class attribute.
 
 The framework's own bundled plugins are skipped (told apart by their
-distribution metadata, not by name). Installed third-party modules are checked
-too: ask their author to scope the table or mark it global.
+distribution metadata, not by name). So are modules installed from a
+package index or git: only source you hold (workspace members, editable and
+local-path installs) is checked.
 
 `smpy new --tenancy` scaffolds the sample `hello` module tenant-scoped, and
 `smpy create-module` follows the app: it reads `SM_MULTI_TENANT` from the
@@ -412,12 +419,6 @@ permission of the module, members only `view`) and a test that two
 organisations cannot list, read, change or delete each other's rows. The API
 tests use `tenant_client`, so they skip when the `tenants` module is not
 installed; the service-level tests run in `tenant_context(...)` either way.
-
-**Order matters.** List `require_tenant()` *before* `get_db`. Yield
-dependencies exit in reverse order, and the session's commit has to run while
-the tenant is still bound. A router-level dependency, as above, always runs
-before the route's own parameters, so `db: RequestSession = Depends(get_db)` on
-the endpoint is safe.
 
 ## Tenant roles
 

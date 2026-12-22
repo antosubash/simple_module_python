@@ -6,10 +6,13 @@ like the SM024 checks next door in ``_tenancy.py``.
 
 from __future__ import annotations
 
+import importlib
+import json
 from collections.abc import Callable, Iterable
 from functools import cache
+from importlib.metadata import PackageNotFoundError, entry_points, packages_distributions
 from importlib.metadata import distribution as _distribution
-from importlib.metadata import entry_points, packages_distributions
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from simple_module_core.diagnostics._tenancy import _is_tenant_scoped, import_models
@@ -75,6 +78,32 @@ def _dist_names(package: str) -> list[str]:
     return _package_distributions().get(package, [])
 
 
+def is_local_package(package: str, dist_names: Callable[[str], list[str]] | None = None) -> bool:
+    """Whether ``package`` is source the app's author holds, not a downloaded install.
+
+    True for workspace members, editable installs and anything else outside
+    ``site-packages``, and for a copied install of a local directory (PEP 610
+    ``direct_url.json`` with ``dir_info``). False for an index or git install.
+    """
+    module = importlib.import_module(package)
+    paths = [Path(p) for p in getattr(module, "__path__", ())]
+    if not any("site-packages" in path.parts for path in paths):
+        return True
+    for name in (dist_names or _dist_names)(package):
+        try:
+            direct_url = json.loads(_distribution(name).read_text("direct_url.json") or "{}")
+        except (PackageNotFoundError, ValueError):
+            continue
+        if "dir_info" in direct_url:
+            return True
+    return False
+
+
+def is_app_package(package: str) -> bool:
+    """Whether the app's author can edit ``package``: local source, not the framework's."""
+    return is_local_package(package) and not is_framework_package(package)
+
+
 def _model_classes(mod: ModuleBase) -> list[type]:
     """Mapped classes the module's own ``models`` defines (not ones it imports)."""
     pkg = get_module_package_name(mod)
@@ -126,14 +155,15 @@ def check_unscoped_tables(
     modules: Iterable[ModuleBase],
     *,
     multi_tenant: bool,
-    is_framework: Callable[[str], bool] = is_framework_package,
+    is_app: Callable[[str], bool] = is_app_package,
 ) -> list[Diagnostic]:
     """SM038: a multi-tenant app maps a table that every organisation can read.
 
     A model without ``MultiTenantMixin`` is shared by all tenants: with
     ``multi_tenant`` on, one organisation reads and writes another's rows and
-    nothing complains. Flagged per module, for every module but the framework's bundled
-    plugins, whose tables are global or scoped on purpose.
+    nothing complains. Flagged per module, for modules the app's author can fix:
+    not the framework's bundled plugins, nor packages installed from an index or
+    git, whose tables are their own author's decision.
     Not flagged: tables of a ``MultiTenantMixin`` model, their child tables in the
     same module (a required foreign key to the parent), and models that opt out
     with ``__tenant_scope__ = "global"``.
@@ -142,7 +172,7 @@ def check_unscoped_tables(
         return []
     diags: list[Diagnostic] = []
     for mod in modules:
-        if is_framework(get_module_package_name(mod)):
+        if not is_app(get_module_package_name(mod)):
             continue
         classes = _model_classes(mod)
         scoped = _scoped_tables(classes)
@@ -172,4 +202,9 @@ def check_unscoped_tables(
     return diags
 
 
-__all__ = ["check_unscoped_tables", "is_framework_package"]
+__all__ = [
+    "check_unscoped_tables",
+    "is_app_package",
+    "is_framework_package",
+    "is_local_package",
+]
