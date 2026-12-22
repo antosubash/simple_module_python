@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import time
+import threading
 from unittest.mock import MagicMock
 
 from celery import Celery
-
-PROBE_DELAY = 0.25
-# Sequential would be 4x PROBE_DELAY; allow well under that but above one probe.
-SEQUENTIAL_SLACK = 2.5
 
 
 def _make_celery_with_dead_broker() -> Celery:
@@ -132,27 +128,25 @@ def test_probes_run_concurrently_not_sequentially():
     /admin/background-tasks/workers take ~4s — exactly the state an admin
     opens that page to diagnose.
 
-    Each mocked probe sleeps for PROBE_DELAY. Sequential would be 4x that;
-    the assertion allows generous slack so this cannot flake on a loaded box
-    while still failing outright if the calls go back to being serial.
+    Each mocked probe waits until all four are running, so the test does not
+    depend on how fast the machine is. Sequential probes break the barrier.
     """
     from background_tasks.worker.inspector import WorkerInspector
 
-    def _slow_probe(*_: object, **__: object) -> None:
-        time.sleep(PROBE_DELAY)  # intentional-sleep: simulated slow probe
+    all_running = threading.Barrier(4, timeout=5)
+    met: list[int] = []
+
+    def _probe(*_: object, **__: object) -> None:
+        met.append(all_running.wait())
 
     celery, _ = _celery_with_live_broker_no_workers()
     inspect = celery.control.inspect.return_value
     for name in ("ping", "stats", "active_queues", "active"):
-        getattr(inspect, name).side_effect = _slow_probe
+        getattr(inspect, name).side_effect = _probe
 
-    start = time.perf_counter()
-    snapshot = WorkerInspector(celery, timeout=PROBE_DELAY).snapshot()
-    elapsed = time.perf_counter() - start
+    snapshot = WorkerInspector(celery, timeout=0.25).snapshot()
 
-    assert elapsed < PROBE_DELAY * SEQUENTIAL_SLACK, (
-        f"probes took {elapsed:.2f}s; {PROBE_DELAY * 4:.2f}s means they are still sequential"
-    )
+    assert len(met) == 4, "the probes ran one after another"
     assert snapshot.broker_reachable is True
     assert snapshot.workers == []
 
