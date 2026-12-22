@@ -219,7 +219,8 @@ def test_no_shim_outlives_its_remove_in_release() -> None:
         pytest.fail(
             "These deprecations reached their removal release; delete them (or move "
             f"remove_in on purpose). Shims marked {_PROMISED_REMOVE_IN} must stay until "
-            f"{_PROMISED_UNTIL}: do not release {_PROMISED_REMOVE_IN} earlier, or move their "
-            "remove_in to the next minor first (docs/framework/deprecations.md, "
+            f"{_PROMISED_UNTIL}: do not release {_PROMISED_REMOVE_IN} (or a pre-release) "
+            "earlier, or move their remove_in to the next minor in the shim sources and run "
+            "scripts/gen_import_renames.py (docs/framework/deprecations.md, "
             f"'How long a shim lives').\n{listing}"
         )

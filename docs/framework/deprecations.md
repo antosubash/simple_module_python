@@ -46,9 +46,10 @@ least **2027-03-22**. `test_layout_shims_stay_until_the_promised_date` fails if 
 deleted earlier.
 
 The next minor release is `0.1.0`, so `test_no_shim_outlives_its_remove_in_release`
-blocks that release until the shims are removed. Do not cut `0.1.0` before 2027-03-22.
+blocks that release (and any `0.1.0` pre-release) until the shims are removed. Do not cut `0.1.0` or a pre-release of it before 2027-03-22.
 If it must ship earlier, first move these shims' `remove_in` to the next minor
-(`0.2.0`), regenerate `import_renames.json`, and keep them.
+(`0.2.0`) in their `deprecate(...)` / `deprecated_module(...)` calls, run
+`uv run python scripts/gen_import_renames.py`, and keep them.
 
 ## Removed early (#989)
 
