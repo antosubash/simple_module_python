@@ -39,7 +39,7 @@ from simple_module_cli.scaffold._local_env import (
 from simple_module_cli.scaffold.case import to_kebab_case, to_pascal_case, to_snake_case
 from simple_module_cli.scaffold.cli_assets import scaffold_cli_package
 from simple_module_cli.scaffold.docker_assets import scaffold_docker_assets
-from simple_module_cli.scaffold.recipes import RECIPES, ScaffoldCtx
+from simple_module_cli.scaffold.recipes import RECIPES, ScaffoldCtx, _optional_template_root
 from simple_module_cli.scaffold.scaffolding import (
     SAFE_PRESERVED_NAMES,
     _module_to_pypi_name,
@@ -228,8 +228,7 @@ def _seed_smoke_test(target: Path) -> None:
     if dest.exists():
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
-    template = Path(__file__).parent.parent / "templates" / "host" / "_optional" / "test_smoke.py"
-    shutil.copy2(template, dest)
+    shutil.copy2(_optional_template_root("test_smoke.py"), dest)
 
 
 def _prepare_empty_modules_dir(target: Path) -> None:

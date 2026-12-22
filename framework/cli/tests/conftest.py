@@ -199,3 +199,19 @@ def alembic_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
     monkeypatch.chdir(tmp_path)
     return tmp_path, versions
+
+
+@pytest.fixture
+def new_app(tmp_path: Path):
+    """Run ``smpy new demo --yes --no-install <args>``; returns ``(app dir, output)``."""
+    from simple_module_cli.cli import app
+    from typer.testing import CliRunner
+
+    def run(*args: str, parent: Path = tmp_path) -> tuple[Path, str]:
+        target = parent / "demo"
+        command = ["new", "demo", "--yes", "--no-install", "--dest", str(target), *args]
+        result = CliRunner().invoke(app, command)
+        assert result.exit_code == 0, result.output
+        return target, result.output
+
+    return run

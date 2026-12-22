@@ -95,7 +95,6 @@ def topological_sort(modules: Sequence[ModuleBase], *, strict: bool = False) -> 
         kinds = {
             (a, b): "depends_on" if b in by_name[a].meta.depends_on else "optional_depends_on"
             for a, b in itertools.pairwise(cycle)
-            if a in by_name
         }
         raise CircularDependencyError(cycle, kinds)
 
