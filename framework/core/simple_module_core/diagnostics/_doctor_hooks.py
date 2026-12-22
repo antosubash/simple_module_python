@@ -25,8 +25,14 @@ def database_unreachable(findings: Iterable[Diagnostic]) -> bool:
 
 
 def _is_code_bug(exc: Exception) -> bool:
-    """A plain Python error (``KeyError``); database drivers raise ``OSError`` or their own."""
-    return type(exc).__module__ == "builtins" and not isinstance(exc, OSError)
+    """A plain Python error (``KeyError``, ``FileNotFoundError``), not a failed connection.
+
+    Drivers raise their own classes. asyncio raises a bare ``OSError`` when every
+    address of a host refuses.
+    """
+    if type(exc) is OSError or isinstance(exc, (ConnectionError, TimeoutError)):
+        return False
+    return type(exc).__module__ == "builtins"
 
 
 def _hook_failed(module_name: str, exc: Exception, *, db_down: bool) -> Diagnostic:

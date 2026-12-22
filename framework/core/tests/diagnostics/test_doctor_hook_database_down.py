@@ -1,5 +1,8 @@
 """SM036 does not blame a module for a database SM010/SM033 already reported."""
 
+import socket
+
+import pytest
 from simple_module_core import ModuleBase, ModuleMeta
 from simple_module_core.diagnostics import Diagnostic, DiagnosticLevel
 from simple_module_core.diagnostics._doctor_hooks import database_unreachable, run_doctor_hooks
@@ -77,3 +80,24 @@ def test_a_driver_error_is_blamed_on_the_database_not_the_module():
     [finding] = run_doctor_hooks([_NoDatabase()], _SECRET, [SM033])
 
     assert finding.level == DiagnosticLevel.WARNING
+
+
+@pytest.mark.parametrize(
+    ("error", "level"),
+    [
+        (OSError("Multiple exceptions: refused"), DiagnosticLevel.WARNING),
+        (ConnectionResetError(), DiagnosticLevel.WARNING),
+        (TimeoutError(), DiagnosticLevel.WARNING),
+        (socket.gaierror(), DiagnosticLevel.WARNING),
+        (FileNotFoundError(), DiagnosticLevel.ERROR),
+        (PermissionError(), DiagnosticLevel.ERROR),
+    ],
+)
+def test_only_connection_errors_are_blamed_on_the_database(error, level):
+    class _Fails(_NeedsDatabase):
+        def doctor_diagnostics(self, database_url):
+            raise error
+
+    [finding] = run_doctor_hooks([_Fails()], _SECRET, [SM033])
+
+    assert finding.level == level

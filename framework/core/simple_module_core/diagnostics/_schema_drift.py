@@ -51,11 +51,17 @@ def schema_drift_diagnostics(
                     "column drift was not checked"
                 ),
                 module_name=MIGRATION_OWNER,
-                suggestion="Run `uv run alembic -c <alembic.ini> check` to see the error.",
+                suggestion=(
+                    "Run `uv run alembic -c <alembic.ini> check` to see the error. If a module "
+                    "needs a database extension that is not installed, run `make migrate` first"
+                ),
             )
         ]
-    # SM011 already names a table no revision creates; its indexes come with it.
-    differences = [d for d in differences if d.table not in reported_missing_tables]
+    # SM011 already names a table no revision creates; its indexes come with it. SM011
+    # does not look inside named schemas, so trust it only where Alembic agrees.
+    new_tables = {d.table for d in differences if d.operation == "add_table"}
+    skipped = new_tables.intersection(reported_missing_tables)
+    differences = [d for d in differences if d.table not in skipped]
     owners = module_table_owners(modules)
     by_module: dict[str, list[str]] = {}
     for diff in differences:

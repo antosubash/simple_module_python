@@ -18,12 +18,12 @@ _SUGGEST_MIGRATE = "Run: make migrate"
 
 
 def module_table_owners(modules: Iterable[ModuleBase]) -> dict[str, str]:
-    """Table name -> the module label ``smpy migrations new`` takes for it."""
-    return {
-        table.name: to_snake_case(mod.meta.name)
-        for mod in modules
-        for table in module_all_tables(mod)
-    }
+    """Table name -> the module label ``smpy migrations new`` takes for it (first owner wins)."""
+    owners: dict[str, str] = {}
+    for mod in modules:
+        for table in module_all_tables(mod):
+            owners.setdefault(table.name, to_snake_case(mod.meta.name))
+    return owners
 
 
 class MigrationDiagnostics:
