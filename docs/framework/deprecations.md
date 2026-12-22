@@ -43,8 +43,12 @@ only in releases can close before anyone sees the warning (#1496).
 
 The layout shims added for the framework's domain areas stay until **0.1.0** and at
 least **2027-03-22**. `test_layout_shims_stay_until_the_promised_date` fails if one is
-deleted earlier. If 0.1.0 is ready before that date, move `remove_in` to the next
-minor version.
+deleted earlier.
+
+The next minor release is `0.1.0`, so `test_no_shim_outlives_its_remove_in_release`
+blocks that release until the shims are removed. Do not cut `0.1.0` before 2027-03-22.
+If it must ship earlier, first move these shims' `remove_in` to the next minor
+(`0.2.0`), regenerate `import_renames.json`, and keep them.
 
 ## Removed early (#989)
 

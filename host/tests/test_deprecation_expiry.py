@@ -171,30 +171,33 @@ def test_gen_import_renames_preserves_removed_shims() -> None:
 
 
 # Apps upgrade every few months, releases ship every few days: a removal version alone
-# once gave them a week (#1496). The 0.1.0 layout shims also stay until this date.
-_KEEP_LAYOUT_SHIMS_UNTIL = ("0.1.0", date(2027, 3, 22))
+# once gave them a week (#1496). Shims marked `_PROMISED_REMOVE_IN` also stay until
+# `_PROMISED_UNTIL`. To release earlier, move their `remove_in` to the next minor and
+# regenerate the JSON; then this guard no longer applies to them.
+_PROMISED_REMOVE_IN = "0.1.0"
+_PROMISED_UNTIL = date(2027, 3, 22)
 
 
 def _removed_early(renames: dict[str, dict[str, str]], live: set[str], today: date) -> list[str]:
-    """Shims of the promised removal release that are gone before the promised date."""
-    remove_in, until = _KEEP_LAYOUT_SHIMS_UNTIL
-    if today >= until:
+    """Old paths in the JSON, marked for the promised release, with no live shim before the date."""
+    if today >= _PROMISED_UNTIL:
         return []
-    return sorted(o for o, e in renames.items() if e["remove_in"] == remove_in and o not in live)
+    return sorted(
+        o for o, e in renames.items() if e["remove_in"] == _PROMISED_REMOVE_IN and o not in live
+    )
 
 
 def test_layout_shims_stay_until_the_promised_date() -> None:
     shipped = json.loads(_RENAMES_JSON.read_text(encoding="utf-8"))["renames"]
     gone = _removed_early(shipped, set(_layout_shims()), datetime.now(UTC).date())
-    assert not gone, f"keep these shims until {_KEEP_LAYOUT_SHIMS_UNTIL[1]}: {gone}"
+    assert not gone, f"keep these shims until {_PROMISED_UNTIL}: {gone}"
 
 
 def test_removed_early_reports_only_before_the_date() -> None:
-    until = _KEEP_LAYOUT_SHIMS_UNTIL[1]
     renames = {"pkg.a": {"remove_in": "0.1.0"}, "pkg.old": {"remove_in": "0.0.46"}}
     assert _removed_early(renames, set(), date(2027, 3, 21)) == ["pkg.a"]
     assert _removed_early(renames, {"pkg.a"}, date(2027, 3, 21)) == []
-    assert _removed_early(renames, set(), until) == []
+    assert _removed_early(renames, set(), _PROMISED_UNTIL) == []
 
 
 def test_every_known_shim_is_registered() -> None:
@@ -215,6 +218,8 @@ def test_no_shim_outlives_its_remove_in_release() -> None:
         listing = "\n".join(f"  - {d.name} (remove_in {d.remove_in})" for d in expired)
         pytest.fail(
             "These deprecations reached their removal release; delete them (or move "
-            "remove_in on purpose). The 0.1.0 layout shims must stay until 2027-03-22: "
-            f"see docs/framework/deprecations.md#how-long-a-shim-lives.\n{listing}"
+            f"remove_in on purpose). Shims marked {_PROMISED_REMOVE_IN} must stay until "
+            f"{_PROMISED_UNTIL}: do not release {_PROMISED_REMOVE_IN} earlier, or move their "
+            "remove_in to the next minor first (docs/framework/deprecations.md, "
+            f"'How long a shim lives').\n{listing}"
         )
