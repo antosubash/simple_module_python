@@ -352,7 +352,7 @@ reading the middleware stack or hardcoding `"default"` (#418):
 | `TenancyMode` | `SINGLE` (one tenant for every request: no `TenantMiddleware`, or one pinned by `default_tenant`) or `MULTI` (`multi_tenant` on, each request resolves its own). |
 | `tenancy_mode(app)` | The host's mode, recorded on `app.state.sm.tenancy` where `create_app` decides on `TenantMiddleware`. |
 | `single_tenant_id(app)` | The tenant a single-tenant host runs in: `default_tenant`, else `DEFAULT_TENANT_ID`. Use it instead of a literal `"default"`. |
-| `require_tenant(*, on_missing=403, detail="tenant_required")` | A dependency that binds the request's tenant and yields it. |
+| `require_tenant(*, on_missing=None, detail=None)` | A dependency that binds the request's tenant and yields it. With no tenant: a 403 `{"detail": "tenant_required"}`, or, by default, a redirect to the organisation picker (below). |
 | `tenant_vary(request)` | The request headers the resolved tenant depended on, for a route that sets its own cache headers. |
 
 Put `require_tenant()` on every router that reads or writes `MultiTenantMixin`
@@ -364,7 +364,7 @@ binds what the middleware resolved and refuses the request when nothing was:
 from fastapi import APIRouter, Depends, HTTPException
 from simple_module_hosting.pipeline.tenancy import require_tenant
 
-# Admin surface: no tenant is a 403 {"detail": "tenant_required"}.
+# Admin surface: no tenant leads to the organisation picker (a 403 on /api).
 admin = APIRouter(dependencies=[Depends(require_tenant())])
 
 # Public surface: a page that does not exist for this visitor is a 404.
@@ -373,6 +373,17 @@ public = APIRouter(dependencies=[Depends(require_tenant(on_missing=lambda _r: HT
 
 `on_missing` is a status code, or a callable taking the request and returning
 the exception to raise.
+
+With neither `on_missing` nor `detail`, the 403 is a `TenantRequired`
+(`simple_module_core.access.tenant_required`, an `HTTPException`). With the
+`tenants` module installed, a **signed-in** user's `GET`/`HEAD` page request
+(anything outside `/api`) is then redirected (303) to
+`/tenants/?reason=tenant_required` instead, the same screen `MissingTenantError`
+leads to, so a user with no organisation yet lands on the picker and not on a
+bare 403. An Inertia visit follows the redirect like any other. `/api` routes,
+mutations and anonymous requests keep the 403 JSON, a host without `tenants`
+keeps it everywhere, and passing `on_missing` or `detail` keeps exactly that
+answer.
 
 **Order matters.** List `require_tenant()` *before* `get_db`. Yield
 dependencies exit in reverse order, and the session's commit has to run while
@@ -423,6 +434,35 @@ class EventsModule(ModuleBase):
   refuses to replace a different tenant that is already bound.
 - **`vary_on_tenant(response, request)`** adds the headers that picked the tenant
   to a public response's `Vary`.
+
+### Scoping a new module's tables
+
+A table without `MultiTenantMixin` is shared by every organisation. With
+`multi_tenant` on, `smpy doctor` and a dev boot warn about it (`SM038`, one
+finding per module of the app, listing the tables). A table is fine when:
+
+- its model has `MultiTenantMixin`;
+- it is a child of a scoped table in the same module: it has a required foreign
+  key to it, and you only read it through that parent. A foreign key to another
+  module's table, or an optional one, does not count;
+- its model says it is shared on purpose: `__tenant_scope__ = "global"` as a
+  class attribute.
+
+The framework's own bundled plugins are skipped (told apart by their
+distribution metadata, not by name). So are modules installed from a
+package index, a wheel or git, your own included: only source you hold (workspace members, editable and
+local-path installs) is checked.
+
+`smpy new --tenancy` scaffolds the sample `hello` module tenant-scoped, and
+`smpy create-module` follows the app: it reads `SM_MULTI_TENANT` from the
+process environment, then the app root's `.env`, then `.env.example`. Pass
+`--tenancy` or `--no-tenancy` to override. A scoped module has
+`MultiTenantMixin` on its model, `Depends(require_tenant())` on its routers,
+`tenant_role(...)` mappings (organisation owners and admins get every
+permission of the module, members only `view`) and a test that two
+organisations cannot list, read, change or delete each other's rows. The API
+tests use `tenant_client`, so they skip when the `tenants` module is not
+installed; the service-level tests run in `tenant_context(...)` either way.
 
 ## Tenant roles
 

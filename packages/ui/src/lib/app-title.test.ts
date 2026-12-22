@@ -26,4 +26,11 @@ describe('formatTitle', () => {
     setTitleAppName(null);
     expect(formatTitle('X')).toBe('X — SimpleModule');
   });
+
+  it('keeps a title that already ends with the app name suffix', () => {
+    // Inertia hands the server-rendered <title> of Head(title=...) to the callback.
+    setTitleAppName('Acme');
+    expect(formatTitle('Events — Acme')).toBe('Events — Acme');
+    expect(formatTitle('About Acme')).toBe('About Acme — Acme');
+  });
 });

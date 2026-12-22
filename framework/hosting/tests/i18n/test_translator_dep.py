@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from fastapi import FastAPI
 from simple_module_core.localization.i18n import I18nRegistry, Translator
 from simple_module_hosting.i18n.i18n_deps import TranslatorDep
@@ -9,7 +11,7 @@ from simple_module_hosting.i18n.i18n_middleware import LocaleMiddleware
 from starlette.testclient import TestClient
 
 
-def _build_app() -> FastAPI:
+def _build_app(*, middleware: bool = True) -> FastAPI:
     reg = I18nRegistry(default_locale="en", supported_locales=["en", "es"])
     reg._messages = {
         "en": {"hello": "Hello, {name}"},
@@ -22,7 +24,11 @@ def _build_app() -> FastAPI:
     class MockServices:
         def __init__(self, registry, default_locale):
             self.i18n_registry = registry
-            self.settings = type("Settings", (), {"i18n_default_locale": default_locale})()
+            self.settings = SimpleNamespace(
+                i18n_default_locale=default_locale,
+                i18n_supported_locales=["en", "es"],
+                i18n_cookie_name="lang",
+            )
 
     app.state.sm = MockServices(reg, "en")
 
@@ -30,11 +36,12 @@ def _build_app() -> FastAPI:
     def hi(t: TranslatorDep, name: str = "friend") -> dict[str, str]:
         return {"greeting": t.t("hello", name=name), "locale": t.locale}
 
-    app.add_middleware(
-        LocaleMiddleware,
-        supported_locales=["en", "es"],
-        default_locale="en",
-    )
+    if middleware:
+        app.add_middleware(
+            LocaleMiddleware,
+            supported_locales=["en", "es"],
+            default_locale="en",
+        )
     return app
 
 
@@ -59,3 +66,8 @@ def test_translator_dep_returned_is_translator_instance() -> None:
 
     client = TestClient(app)
     assert client.get("/type").json() == {"is_translator": True}
+
+
+def test_translator_dep_reads_the_request_without_the_middleware() -> None:
+    client = TestClient(_build_app(middleware=False), cookies={"lang": "es"})
+    assert client.get("/hi").json()["locale"] == "es"

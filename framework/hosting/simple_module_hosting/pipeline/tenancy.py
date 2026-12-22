@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 from simple_module_core.access.tenancy import TenancyMode
+from simple_module_core.access.tenant_required import TENANT_REQUIRED_DETAIL, TenantRequired
 from simple_module_core.modules.app_state import get_services
 from simple_module_db import DEFAULT_TENANT_ID, is_valid_tenant_id, tenant_context
 
@@ -63,8 +64,8 @@ def tenant_vary(request: Request) -> tuple[str, ...]:
 
 def require_tenant(
     *,
-    on_missing: int | Callable[[Request], Exception] = 403,
-    detail: str = "tenant_required",
+    on_missing: int | Callable[[Request], Exception] | None = None,
+    detail: str | None = None,
 ) -> Callable[[Request], AsyncIterator[str]]:
     """FastAPI yield-dependency that binds the request's tenant for the rest of the request.
 
@@ -73,6 +74,11 @@ def require_tenant(
     what the middleware resolved, and with nothing resolved raises
     ``HTTPException(on_missing, detail)`` — or ``on_missing(request)`` when that
     is a callable, for a surface that should answer, say, 404 instead.
+
+    With neither argument given the 403 is a ``TenantRequired``, which the
+    ``tenants`` module answers with a redirect to its organisation picker on a
+    signed-in user's page request (``/api`` and mutations keep the 403, as does
+    a host without ``tenants``). Passing ``on_missing`` or ``detail`` opts out.
 
     It is an *async* generator on purpose: a sync generator dependency runs in
     a threadpool, and the contextvar it set would never reach the endpoint.
@@ -84,8 +90,13 @@ def require_tenant(
         else:
             tenant = getattr(request.state, "tenant_id", None)
             if tenant is None or not is_valid_tenant_id(tenant):
-                if isinstance(on_missing, int):
-                    raise HTTPException(status_code=on_missing, detail=detail)
+                if on_missing is None and detail is None:
+                    raise TenantRequired
+                if on_missing is None or isinstance(on_missing, int):
+                    raise HTTPException(
+                        status_code=403 if on_missing is None else on_missing,
+                        detail=TENANT_REQUIRED_DETAIL if detail is None else detail,
+                    )
                 raise on_missing(request)
         with tenant_context(tenant):
             yield tenant

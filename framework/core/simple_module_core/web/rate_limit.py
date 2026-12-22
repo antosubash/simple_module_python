@@ -23,6 +23,7 @@ from typing import Literal, Protocol
 from simple_module_core.web.path_rules import KIND_EXACT, KIND_PREFIX, KIND_REGEX, PathRuleSet
 
 __all__ = [
+    "RATE_LIMITED_DETAIL",
     "InProcessWindowStore",
     "RateKey",
     "RateLimitError",
@@ -33,6 +34,9 @@ __all__ = [
     "WindowStore",
     "parse_rate",
 ]
+
+#: The ``detail`` of every 429 the framework sends. Browsers get translated page copy.
+RATE_LIMITED_DETAIL = "Too many requests. Please slow down and try again shortly."
 
 _PERIODS = {
     "second": 1,

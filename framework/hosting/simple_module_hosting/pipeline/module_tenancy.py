@@ -30,6 +30,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request
 from simple_module_core.access.tenancy import TenancyMode
+from simple_module_core.access.tenant_required import TENANT_REQUIRED_DETAIL
 from simple_module_db import (
     DEFAULT_TENANT_ID,
     TenantIsolationError,
@@ -49,7 +50,7 @@ from simple_module_hosting.pipeline._module_tenancy_mode import (
 from simple_module_hosting.pipeline._tenant import merge_vary
 from simple_module_hosting.pipeline.tenancy import tenant_vary as recorded_vary
 
-TENANT_REQUIRED = "tenant_required"
+TENANT_REQUIRED = TENANT_REQUIRED_DETAIL
 
 
 def _tenant_required(_detail: str) -> Exception:

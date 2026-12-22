@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import typer
 from simple_module_cli.commands.gen_cmd import _sync_deps as original_sync_deps
 
 
@@ -268,3 +269,22 @@ def test_generation_honors_core_allowlist_selectors(project, monkeypatch, enable
     monkeypatch.setattr(gen_cmd, "_settings_and_modules", lambda: (settings, modules))
     gen_cmd.run_generation(root)
     assert "Widget" in json.loads((client / "modules.manifest.json").read_text())
+
+
+def test_gen_command_drops_a_removed_modules_keys_only_when_told(project, monkeypatch, capsys):
+    from simple_module_cli.commands import gen_cmd
+
+    root, _, _, _ = project
+    gen_cmd.gen_command()
+    keys = root / "packages/i18n/src/keys.generated.ts"
+    assert "widget" in keys.read_text()
+    settings, _ = gen_cmd._settings_and_modules()
+    monkeypatch.setattr(gen_cmd, "_settings_and_modules", lambda: (settings, []))
+
+    with pytest.raises(typer.Exit):
+        gen_cmd.gen_command()
+    assert "make gen-i18n ARGS=--allow-removals" in capsys.readouterr().err
+    assert "widget" in keys.read_text()
+
+    gen_cmd.gen_command(allow_removals=True)
+    assert "widget" not in keys.read_text()
