@@ -7,7 +7,7 @@ import { activeSection } from '../components/AppTopbar';
 import { BrandingBanner } from '../components/BrandingBanner';
 import { BrandingFooter } from '../components/BrandingFooter';
 import { BrandingHead } from '../components/BrandingHead';
-import { LocaleSwitcher } from '../components/LocaleSwitcher';
+import { LocaleSwitcher, useHasMultipleLocales } from '../components/LocaleSwitcher';
 import { NavIcon } from '../components/NavIcon';
 import { Button } from '../components/ui/button';
 import { Toaster } from '../components/ui/sonner';
@@ -21,6 +21,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
   const { t } = useT();
   const { auth, branding, menus } = usePageProps();
   const homeUrl = useHomeUrl();
+  const hasMultipleLocales = useHasMultipleLocales();
   const { url } = usePage();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
@@ -147,6 +148,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
               className="mt-4 flex flex-col gap-2 border-t border-border pt-4 sm:hidden"
             >
               {renderNavbar(true)}
+              {hasMultipleLocales && <LocaleSwitcher className="self-start" />}
               <Button asChild variant="outline" className="w-full min-h-11">
                 <a href={entry.href} onClick={closeMenu}>
                   {t(entry.labelKey)}

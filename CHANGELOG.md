@@ -23,6 +23,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- **Behaviour change:** Users: assigning, inviting or creating a user with a role name that does not exist returns 422 instead of silently dropping the role. A bulk invite reports it for each address.
+- Users: startup creates the role row for every role a module names in `registry.map_role(...)`, so it can be assigned without manual SQL. `tenant:<role>` names are skipped.
 - CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
   - `DX-13`: `sync-js-deps` now checks whether `client_app` is actually a member of the nearest `package.json` `workspaces` list (including globs and `!` negations) before passing `--workspace`, and both `sync-js-deps` and `smpy module verify` pass `--workspaces=false` when running `npm install` in a non-member nested `client_app` (such as `.smpy/verify-host/client_app`).
   - `DX-02`: add a `typecheck-js` target (`smpy host typecheck`) to workspace and flat scaffold `Makefile`s and run it from `make lint` whenever `node_modules/.bin/tsc` is installed.
@@ -40,6 +42,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- UI: pages with a server-side `Head(title=...)` no longer show the app name twice in the browser tab.
+- UI: the public layout's mobile menu now has the language switcher when more than one locale is configured.
+- CLI: after deleting a module, the command printed by `smpy gen` works in scaffolded apps: their `gen-i18n` and `gen` targets now pass `ARGS`. Existing apps need `$(ARGS)` added to `gen-i18n` in their `Makefile`.
 - Background tasks: a task sent with `enqueue_after_commit` belongs to the user who started it again. With a real broker the owner was lost, so `GET /api/background_tasks/tasks/{task_id}/status` answered 404 to that user (#1481).
 - `simple_module_db` and `simple_module_test` now require `sqlalchemy<2.1` (was `<3`). On 2.1, upserts inside a tenant context raised `ValueError` and a cross-module foreign key failed at boot with `AttributeError`. Hosts without `simple_module_users`, `simple_module_permissions` or `simple_module_api_tokens` (Keycloak/OIDC-only, `smpy create-host`, standalone modules) resolved to 2.1. Support for 2.1 is tracked in #1476. Releases up to 0.0.54 still allow `<3`: add `sqlalchemy<2.1` to your own dependencies until you upgrade.
 - CLI / Scaffolding: remove `from __future__ import annotations` from the module `models.py.tpl` scaffold so SQLModel `Relationship` forward references configure cleanly (`DX-11`, #1466), and replace `session.get()` + un-flushed `session.delete()` in `service.py.tpl` with `select(...).where(...)` and `await self.db.flush()` so `SoftDeleteMixin` hides deleted rows immediately in the same session (`DX-12`, #1466).

@@ -10,7 +10,7 @@ type Props = {
 };
 export default function Partial({ stamp, a, b, nested }: Props) {
   return (
-    <E2ePage title="Partial reloads">
+    <E2ePage>
       <div className="flex flex-wrap gap-3">
         <button
           type="button"

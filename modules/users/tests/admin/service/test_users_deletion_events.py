@@ -168,7 +168,7 @@ async def test_role_assigned_only_for_new_resolved_roles(db_session):
     for _ in range(2):
         await admin_set_roles(
             uid,
-            RoleAssignment(role_names=["held", "added", "added", "missing"]),
+            RoleAssignment(role_names=["held", "added", "added"]),
             request(),
             bus,
             UserService(db_session, None),
