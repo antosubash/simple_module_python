@@ -51,3 +51,29 @@ def test_hook_failure_with_a_reachable_database_stays_an_error_with_the_class():
 def test_other_sm033_findings_do_not_count_as_database_down():
     other = Diagnostic(DiagnosticLevel.ERROR, "SM033", "Token schema is outdated.", "Data")
     assert not database_unreachable([other])
+
+
+def test_hook_bug_stays_an_error_even_when_the_database_is_down():
+    class _Buggy(ModuleBase):
+        meta = ModuleMeta(name="Buggy")
+
+        def doctor_diagnostics(self, database_url):
+            raise KeyError("missing")
+
+    [finding] = run_doctor_hooks([_Buggy()], _SECRET, [SM033])
+
+    assert finding.level == DiagnosticLevel.ERROR
+    assert "(KeyError)" in finding.message
+
+
+def test_a_driver_error_is_blamed_on_the_database_not_the_module():
+    class InvalidCatalogNameError(Exception):  # asyncpg: the database does not exist
+        pass
+
+    class _NoDatabase(_NeedsDatabase):
+        def doctor_diagnostics(self, database_url):
+            raise InvalidCatalogNameError(_SECRET)
+
+    [finding] = run_doctor_hooks([_NoDatabase()], _SECRET, [SM033])
+
+    assert finding.level == DiagnosticLevel.WARNING

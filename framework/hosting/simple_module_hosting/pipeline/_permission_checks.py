@@ -22,6 +22,7 @@ from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 from simple_module_core.access.permissions import WILDCARD, PermissionRegistry
 from simple_module_core.diagnostics import Diagnostic, DiagnosticLevel
+from simple_module_core.diagnostics._types import first_few
 from simple_module_core.web.menu import MenuRegistry
 
 from simple_module_hosting.auth.token_guard import (
@@ -36,7 +37,6 @@ READ_SUFFIXES = (".view", ".read")
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # Last path segment of a POST that sends a body only to read with it.
 READ_ACTIONS = frozenset({"search", "query", "preview", "validate"})
-_SHOWN = 3
 
 
 class _Gated(NamedTuple):
@@ -48,11 +48,6 @@ class _Gated(NamedTuple):
 
     def label(self, methods: frozenset[str]) -> str:
         return f"{'/'.join(sorted(methods)) or 'ANY'} {self.path}"
-
-
-def _listed(labels: list[str]) -> str:
-    extra = len(labels) - _SHOWN
-    return ", ".join(labels[:_SHOWN]) + (f" and {extra} more" if extra > 0 else "")
 
 
 def _plain(key: str) -> str:
@@ -105,7 +100,7 @@ def _unknown(key: str, where: list[str], registry: PermissionRegistry) -> Diagno
         level=DiagnosticLevel.WARNING,
         code=UNKNOWN_PERMISSION_CODE,
         message=(
-            f"{_listed(where)} asks for permission {key!r}, which no module registered"
+            f"{first_few(where)} asks for permission {key!r}, which no module registered"
             + (f" (did you mean {close[0]!r}?)" if close else "")
         ),
         module_name="Permissions",
@@ -157,7 +152,7 @@ def check_write_behind_read(app: FastAPI) -> list[Diagnostic]:
             level=DiagnosticLevel.WARNING,
             code=WRITE_BEHIND_READ_CODE,
             message=(
-                f"Only read permission {', '.join(map(repr, keys))} guards {_listed(labels)}; "
+                f"Only read permission {', '.join(map(repr, keys))} guards {first_few(labels)}; "
                 "an API token scoped to it can change data"
             ),
             module_name="Permissions",

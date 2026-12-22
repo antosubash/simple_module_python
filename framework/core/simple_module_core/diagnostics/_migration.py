@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from simple_module_core.diagnostics._expression_index import module_all_tables
 from simple_module_core.diagnostics._types import Diagnostic, DiagnosticLevel
+from simple_module_core.modules._module_conventions import to_snake_case
 
 if TYPE_CHECKING:
     from simple_module_core.modules.module import ModuleBase
@@ -16,15 +17,8 @@ MIGRATION_OWNER = "migrations"
 _SUGGEST_MIGRATE = "Run: make migrate"
 
 
-def module_table_names(modules: Iterable[ModuleBase]) -> set[str]:
-    """Names of the tables declared in each module's ``models`` (the set SM026 checks)."""
-    return {table.name for mod in modules for table in module_all_tables(mod)}
-
-
 def module_table_owners(modules: Iterable[ModuleBase]) -> dict[str, str]:
     """Table name -> the module label ``smpy migrations new`` takes for it."""
-    from simple_module_core.modules._module_conventions import to_snake_case
-
     return {
         table.name: to_snake_case(mod.meta.name)
         for mod in modules

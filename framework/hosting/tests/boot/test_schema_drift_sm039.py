@@ -6,7 +6,8 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from simple_module_core import ModuleBase, ModuleMeta
-from simple_module_db.schema.drift import DATABASE_URL_ATTRIBUTE, schema_drift
+from simple_module_db.schema.alembic_attributes import DATABASE_URL_ATTRIBUTE
+from simple_module_db.schema.drift import schema_drift
 from sqlalchemy import Column, Integer, MetaData, String, Table
 
 
@@ -105,3 +106,14 @@ def test_doctor_names_the_module_and_the_runnable_command(project, monkeypatch):
     assert "add_column contacts_contact.nickname" in found.message
     assert "and 1 more" in found.message
     assert 'smpy migrations new contacts -m "' in found.suggestion
+
+
+def test_the_comparison_does_not_write_extensions_to_the_database(project):
+    from simple_module_hosting.boot import migrations_env
+
+    ini, url, _ = project
+    migrations_env.ensure_db_extensions.assert_called_once()  # the fixture's upgrade
+
+    schema_drift(url, ini)
+
+    migrations_env.ensure_db_extensions.assert_called_once()

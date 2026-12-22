@@ -23,6 +23,7 @@ from simple_module_db import (
     render_item,
 )
 from simple_module_db.schema._metadata import select_module_bases
+from simple_module_db.schema.alembic_attributes import READ_ONLY_ATTRIBUTE
 from sqlalchemy import MetaData, engine_from_config, pool
 from sqlalchemy.engine import make_url
 
@@ -171,8 +172,10 @@ def run_migrations(context) -> None:
 
                 # Extensions first, in their own committed transaction, so revisions
                 # that use their types find them installed (ModuleBase.db_extensions).
-                ensure_db_extensions(connection, modules)
-                connection.commit()
+                # A read-only run (doctor's SM039 drift check) must not write to the database.
+                if not config.attributes.get(READ_ONLY_ATTRIBUTE):
+                    ensure_db_extensions(connection, modules)
+                    connection.commit()
 
                 with context.begin_transaction():
                     context.run_migrations()

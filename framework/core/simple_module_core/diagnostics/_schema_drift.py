@@ -12,14 +12,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from simple_module_core.diagnostics._migration import MIGRATION_OWNER, module_table_owners
-from simple_module_core.diagnostics._types import Diagnostic, DiagnosticLevel
+from simple_module_core.diagnostics._types import Diagnostic, DiagnosticLevel, first_few
 from simple_module_core.modules._module_conventions import to_snake_case
 
 if TYPE_CHECKING:
     from simple_module_core.modules.module import ModuleBase
 
 SCHEMA_DRIFT_CODE = "SM039"
-_SHOWN = 3
 
 
 def _label_by_prefix(table: str, modules: Iterable[ModuleBase]) -> str:
@@ -64,15 +63,13 @@ def schema_drift_diagnostics(
         by_module.setdefault(label, []).append(str(diff))
     found: list[Diagnostic] = []
     for label, items in sorted(by_module.items()):
-        extra = len(items) - _SHOWN
-        listed = ", ".join(items[:_SHOWN]) + (f" and {extra} more" if extra > 0 else "")
         found.append(
             Diagnostic(
                 level=DiagnosticLevel.WARNING,
                 code=SCHEMA_DRIFT_CODE,
                 message=(
                     f"The models differ from the database at head, so no revision covers "
-                    f"them: {listed}"
+                    f"them: {first_few(items)}"
                 ),
                 module_name=label if label != "<module>" else MIGRATION_OWNER,
                 suggestion=(

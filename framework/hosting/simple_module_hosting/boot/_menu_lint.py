@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import os
 import re
 import sys
 from collections.abc import Iterable
@@ -25,16 +26,18 @@ def _registered_icon_names(roots: Iterable[Path]) -> set[str]:
     for root in roots:
         if not root.is_dir():
             continue
-        for path in root.rglob("*"):
-            # Relative parts: an installed module's own root sits inside ``.venv``.
-            if path.suffix not in (".ts", ".tsx") or _SKIP_DIRS.intersection(
-                path.relative_to(root).parts
-            ):
-                continue
-            try:
-                names.update(_REGISTER_ICON.findall(path.read_text(encoding="utf-8")))
-            except (OSError, UnicodeDecodeError):
-                continue
+        # Prune while walking: ``rglob`` would still descend into ``node_modules``.
+        # Only parts below *root* count: an installed module's own root sits inside ``.venv``.
+        for current, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
+            for file in files:
+                if not file.endswith((".ts", ".tsx")):
+                    continue
+                try:
+                    text = (Path(current) / file).read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    continue
+                names.update(_REGISTER_ICON.findall(text))
     return names
 
 

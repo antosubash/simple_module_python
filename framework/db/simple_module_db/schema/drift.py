@@ -17,8 +17,10 @@ from typing import Any
 from alembic import command, util
 from alembic.config import Config
 
-#: ``config.attributes`` key the hosting ``env.py`` reads the database URL from.
-DATABASE_URL_ATTRIBUTE = "sm.database_url"
+from simple_module_db.schema.alembic_attributes import (
+    DATABASE_URL_ATTRIBUTE,
+    READ_ONLY_ATTRIBUTE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +70,7 @@ def schema_drift(database_url: str, alembic_ini: str | Path) -> list[SchemaDiffe
     """
     config = Config(str(alembic_ini), stdout=io.StringIO())
     config.attributes[DATABASE_URL_ATTRIBUTE] = database_url
+    config.attributes[READ_ONLY_ATTRIBUTE] = True
     root = logging.getLogger()
     handlers, level = list(root.handlers), root.level
     # env.py's fileConfig also sets these two; put them back as found.

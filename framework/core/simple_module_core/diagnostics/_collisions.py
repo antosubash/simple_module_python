@@ -37,7 +37,7 @@ def _warning(message: str, suggestion: str) -> Diagnostic:
     )
 
 
-def _names(owners: list[str]) -> str:
+def _names(owners: Sequence[str]) -> str:
     return " and ".join(repr(name) for name in owners)
 
 
@@ -67,7 +67,7 @@ def permission_key_collisions(key_owners: Mapping[str, Sequence[str]]) -> list[D
     """SM041 for each permission key registered by more than one module."""
     return [
         _warning(
-            f"Modules {_names(list(names))} both register permission {key!r}",
+            f"Modules {_names(names)} both register permission {key!r}",
             "Keep it in one module's register_permissions and rename it in the other "
             f"(permission keys start with the module name, e.g. '{names[-1].lower()}.<action>')",
         )

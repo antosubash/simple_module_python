@@ -24,10 +24,15 @@ def database_unreachable(findings: Iterable[Diagnostic]) -> bool:
     )
 
 
+def _is_code_bug(exc: Exception) -> bool:
+    """A plain Python error (``KeyError``); database drivers raise ``OSError`` or their own."""
+    return type(exc).__module__ == "builtins" and not isinstance(exc, OSError)
+
+
 def _hook_failed(module_name: str, exc: Exception, *, db_down: bool) -> Diagnostic:
     # Hooks may touch credentials: the class name is shown, never the text.
     kind = type(exc).__name__
-    if db_down:
+    if db_down and not _is_code_bug(exc):
         # SM010/SM033 already name the database; this module is not at fault.
         return Diagnostic(
             level=DiagnosticLevel.WARNING,

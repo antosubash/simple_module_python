@@ -5,6 +5,7 @@ from pathlib import Path
 from simple_module_core import ModuleBase, ModuleMeta
 from simple_module_core.diagnostics import DiagnosticLevel, MigrationDiagnostics
 from simple_module_core.diagnostics import _schema_drift as sd
+from simple_module_core.diagnostics._types import first_few
 from simple_module_db.schema.drift import SchemaDifference
 
 
@@ -75,3 +76,8 @@ def test_a_table_is_not_given_to_a_module_whose_name_is_only_a_partial_word(monk
 
     assert found.module_name == "migrations"
     assert "smpy migrations new <module>" in found.suggestion
+
+
+def test_first_few_counts_only_what_it_leaves_out():
+    assert first_few(["a", "b", "c"]) == "a, b, c"
+    assert first_few(["a", "b", "c", "d"]) == "a, b, c and 1 more"

@@ -24,7 +24,9 @@ def run_doctor(tmp_path, monkeypatch, capsys):
     (tmp_path / ".env.example").touch()
     monkeypatch.setattr(doctor, "run_diagnostics", lambda *a, **kw: [])
     monkeypatch.setattr(
-        _migration_doctor, "module_table_names", lambda modules: {"orders_order", "orders_line"}
+        _migration_doctor,
+        "module_table_owners",
+        lambda modules: {"orders_order": "orders", "orders_line": "orders"},
     )
 
     def run(url: str) -> tuple[int, str]:
