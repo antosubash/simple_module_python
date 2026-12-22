@@ -6,10 +6,18 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-__all__ = ["app_multi_tenant", "env_values", "resolve_module_tenancy", "set_env_key"]
+__all__ = [
+    "app_multi_tenant",
+    "env_values",
+    "find_env_root",
+    "resolve_module_tenancy",
+    "set_env_key",
+]
 
 _TENANCY_KEY = "SM_MULTI_TENANT"
-_TRUTHY = frozenset({"1", "true", "yes", "on"})
+_ENV_FILES = (".env", ".env.example")
+# What pydantic accepts as true, so the CLI agrees with the running app.
+_TRUTHY = frozenset({"1", "true", "t", "yes", "y", "on"})
 
 
 def set_env_key(text: str, key: str, value: str) -> str:
@@ -26,6 +34,20 @@ def env_values(text: str) -> dict[str, str]:
     return {key.strip(): value for key, value in pairs}
 
 
+def find_env_root(start: Path) -> Path | None:
+    """Nearest ancestor of ``start`` (inclusive) with an env file; stops at a ``.git``.
+
+    Finds the root of any scaffolded app: a ``--flat`` one has no uv workspace.
+    """
+    current = start.resolve()
+    for candidate in (current, *current.parents):
+        if any((candidate / name).is_file() for name in _ENV_FILES):
+            return candidate
+        if (candidate / ".git").exists():
+            return None
+    return None
+
+
 def app_multi_tenant(app_root: Path | None, environ: Mapping[str, str] | None = None) -> bool:
     """Whether the app turns multi-tenancy on, read from where the app would.
 
@@ -35,14 +57,14 @@ def app_multi_tenant(app_root: Path | None, environ: Mapping[str, str] | None = 
     environ = os.environ if environ is None else environ
     candidates = [environ.get(_TENANCY_KEY, "")]
     if app_root is not None:
-        for name in (".env", ".env.example"):
+        for name in _ENV_FILES:
             path = app_root / name
             if path.is_file():
                 candidates.append(
                     env_values(path.read_text(encoding="utf-8")).get(_TENANCY_KEY, "")
                 )
     raw = next((value.strip() for value in candidates if value.strip()), "")
-    return raw.strip("\"'").lower() in _TRUTHY
+    return raw.split(" #", 1)[0].strip().strip("\"'").lower() in _TRUTHY
 
 
 def resolve_module_tenancy(

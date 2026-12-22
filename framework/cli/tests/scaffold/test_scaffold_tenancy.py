@@ -9,7 +9,11 @@ from pathlib import Path
 
 import pytest
 from simple_module_cli.cli import app
-from simple_module_cli.scaffold._env import app_multi_tenant, resolve_module_tenancy
+from simple_module_cli.scaffold._env import (
+    app_multi_tenant,
+    find_env_root,
+    resolve_module_tenancy,
+)
 from simple_module_cli.scaffold.scaffolding import create_module
 from typer.testing import CliRunner
 
@@ -140,6 +144,8 @@ def test_scaffolded_tests_pass_and_doctor_agrees(tmp_path, tenancy):
         (None, {}, "# nothing here\n", "SM_MULTI_TENANT=true\n", (True, True)),
         (None, {"SM_MULTI_TENANT": ""}, None, "SM_MULTI_TENANT=true\n", (True, True)),
         (None, {}, 'SM_MULTI_TENANT="True"\n', None, (True, True)),
+        (None, {}, "SM_MULTI_TENANT=true  # one row set per organisation\n", None, (True, True)),
+        (None, {"SM_MULTI_TENANT": "y"}, None, None, (True, True)),
         (None, {}, None, None, (False, False)),
     ],
 )
@@ -174,6 +180,25 @@ def test_cli_follows_a_multi_tenant_app(tmp_path, monkeypatch):
     assert "Tenant-scoped" in result.output
     assert "--no-tenancy" in result.output
     assert "MultiTenantMixin" in (dest / "orders/models.py").read_text()
+
+
+def test_cli_follows_a_flat_multi_tenant_app(tmp_path, monkeypatch):
+    """A ``smpy new --flat`` app has no uv workspace to find its root by."""
+    monkeypatch.delenv("SM_MULTI_TENANT", raising=False)
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'flat'\n")
+    (tmp_path / ".env.example").write_text("SM_MULTI_TENANT=true\n")
+    dest = tmp_path / "modules" / "orders"
+    result = CliRunner().invoke(app, ["create-module", "orders", "--dest", str(dest)])
+    assert result.exit_code == 0, result.output
+    assert "MultiTenantMixin" in (dest / "orders/models.py").read_text()
+
+
+def test_env_root_stops_at_a_repo_boundary(tmp_path):
+    (tmp_path / ".env.example").write_text("SM_MULTI_TENANT=true\n")
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    assert find_env_root(repo / "modules") is None
+    assert find_env_root(tmp_path / "modules") == tmp_path
 
 
 def test_cli_no_tenancy_in_a_tenant_app_warns_that_rows_are_shared(tmp_path, monkeypatch):

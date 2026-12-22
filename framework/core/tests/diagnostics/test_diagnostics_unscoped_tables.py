@@ -166,12 +166,17 @@ def test_is_framework_package_reads_the_distribution_metadata(monkeypatch):
             ["Repository, https://github.com/antosubash/simple_module_python"]
         ),
         "simple_module_orders": Dist([]),
+        "acme_extras": Dist(
+            ["Repository, https://github.com/antosubash/simple_module_python_extras"]
+        ),
     }
     monkeypatch.setattr(
         "simple_module_core.diagnostics._tenant_scope._distribution", dists.__getitem__
     )
     names = {"users": ["simple_module_users"], "orders": ["simple_module_orders"]}
+    names["extras"] = ["acme_extras"]
     lookup = lambda pkg: names.get(pkg, [])  # noqa: E731
     assert is_framework_package("users", lookup) is True
     assert is_framework_package("orders", lookup) is False
+    assert is_framework_package("extras", lookup) is False
     assert is_framework_package("unknown", lookup) is False

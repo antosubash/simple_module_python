@@ -35,7 +35,7 @@ from simple_module_cli.commands.plugins import discover_and_mount
 from simple_module_cli.commands.schedule_cmd import schedule_app
 from simple_module_cli.commands.skills_cmd import app as skills_app
 from simple_module_cli.commands.update_cmd import update_modules
-from simple_module_cli.scaffold._env import resolve_module_tenancy
+from simple_module_cli.scaffold._env import find_env_root, resolve_module_tenancy
 from simple_module_cli.scaffold.case import to_kebab_case
 from simple_module_cli.scaffold.scaffolding import create_host as _create_host
 from simple_module_cli.scaffold.scaffolding import create_module as _create_module
@@ -213,8 +213,7 @@ def create_module(
     # is a PyPI footgun. --standalone forces the standalone layout for a module
     # that lives in its own repo. See GH #210.
     standalone_mode = standalone or not is_inside_existing_repo(target)
-    app_root = find_workspace_root(target.parent)
-    tenant_scoped, app_multi_tenant = resolve_module_tenancy(tenancy, app_root)
+    tenant_scoped, app_multi_tenant = resolve_module_tenancy(tenancy, find_env_root(target.parent))
     try:
         # Pin framework deps to the installed framework version so the module
         # resolves against the app that created it (the template's >=1.0,<2.0

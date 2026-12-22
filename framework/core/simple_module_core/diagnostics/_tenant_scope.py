@@ -28,6 +28,12 @@ TENANT_SCOPE_ATTR = "__tenant_scope__"
 TENANT_SCOPE_GLOBAL = "global"
 
 
+def _is_framework_url(project_url: str) -> bool:
+    """``project_url`` is a ``"Label, URL"`` entry; another repo may share the prefix."""
+    _, found, rest = project_url.partition(FRAMEWORK_REPOSITORY)
+    return bool(found) and rest.removesuffix(".git")[:1] in ("", "/", "#", "?")
+
+
 def is_framework_package(
     package: str, dist_names: Callable[[str], list[str]] | None = None
 ) -> bool:
@@ -43,7 +49,7 @@ def is_framework_package(
             urls = _distribution(name).metadata.get_all("Project-URL") or []
         except Exception:  # pragma: no cover - a broken dist-info is not ours to report
             continue
-        if any(FRAMEWORK_REPOSITORY in url for url in urls):
+        if any(_is_framework_url(url) for url in urls):
             return True
     return False
 
