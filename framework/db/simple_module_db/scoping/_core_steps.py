@@ -35,10 +35,12 @@ from simple_module_db.scoping._core_walk import plain_froms
 class JoinScope:
     """What scoping one SELECT's joins produced, for the caller to install."""
 
-    def __init__(self, from_obj: tuple, setup_joins: tuple, where: list, covered: list) -> None:
+    def __init__(
+        self, from_obj: tuple, setup_joins: tuple, memoized: tuple, where: list, covered: list
+    ) -> None:
         self.from_obj = from_obj
         self.setup_joins = setup_joins
-        self.memoized: tuple = ()
+        self.memoized = memoized
         self.where = where
         self.covered = covered
 
@@ -83,7 +85,8 @@ def _scoped_from(stmt: Select, from_obj: Any, rescope: Callable[[Any], Any]) -> 
     an ``ON`` and a predicate name; a subquery named in ``stmt`` was scoped there.
     """
     if is_plain_leaf(from_obj):
-        return next(iter(from_obj.c)).table
+        column = next(iter(from_obj.c), None)  # ``table("t")`` has no columns to name it by
+        return from_obj if column is None else column.table
     named = (f for f in stmt._iterate_from_elements() if same_from(f, from_obj))
     copy = next(named, None)
     return rescope(from_obj) if copy is None else copy
@@ -120,16 +123,15 @@ def scope_joins(stmt: Select, predicates_for: Predicates) -> JoinScope:
             owed.extend(more)
         froms.append(from_obj)
     steps = [
-        tuple(_scope_step(stmt, g, i, scoper, owed) for i in range(len(group._setup_joins)))
-        for g, group in enumerate(groups)
+        tuple(_scope_step(stmt, group, i, scoper, owed) for i in range(len(group._setup_joins)))
+        for group in groups
     ]
     _scope_replaced_columns(stmt, entries, scoper, owed)
     if any(entry[3].get("full") for entry in entries):
         owed = [or_padded(o) for o in owed]
     *memoized, setup_joins = steps
-    scope = JoinScope(tuple(froms), setup_joins, flatten(owed), scoper.covered)
-    scope.memoized = tuple(map(_with_steps, stmt._memoized_select_entities, memoized))
-    return scope
+    kept = tuple(map(_with_steps, stmt._memoized_select_entities, memoized))
+    return JoinScope(tuple(froms), setup_joins, kept, flatten(owed), scoper.covered)
 
 
 def _joins_in(node: Any) -> Iterator[Join]:
@@ -141,7 +143,7 @@ def _joins_in(node: Any) -> Iterator[Join]:
         yield from _joins_in(node.right)
 
 
-def _scope_step(stmt: Select, group: int, index: int, scoper: Scoper, owed: list[tuple]) -> tuple:
+def _scope_step(stmt: Select, group: Any, index: int, scoper: Scoper, owed: list[tuple]) -> tuple:
     """One ``select(...).join(target, onclause)`` step over a Core target.
 
     The target is scoped like a ``Join``'s right side, and an explicit left
@@ -152,8 +154,7 @@ def _scope_step(stmt: Select, group: int, index: int, scoper: Scoper, owed: list
     infers is used; if it cannot be resolved, predicates fall back to plain
     ``WHERE`` (over-filters, never leaks).
     """
-    steps = [*stmt._memoized_select_entities, stmt][group]._setup_joins
-    target, onclause, from_, flags = steps[index]
+    target, onclause, from_, flags = group._setup_joins[index]
     full = bool(flags.get("full"))
     outer = full or bool(flags.get("isouter"))
     from_ = _scope_left(from_, scoper, owed)
@@ -227,16 +228,16 @@ def _target_entity(target: Any) -> Any:
     return getattr(target, "_annotations", {}).get("parententity")
 
 
-def _resolved_join(stmt: Select, group: int, index: int) -> Join | None:
+def _resolved_join(stmt: Select, group: Any, index: int) -> Join | None:
     """The ``Join`` SQLAlchemy builds for one step: its left side and ``ON``."""
-    memoized = stmt._memoized_select_entities
-    owner = [*memoized, stmt][group]
-    target, steps = owner._setup_joins[index][0], owner._setup_joins[: index + 1]
+    target, steps = group._setup_joins[index][0], group._setup_joins[: index + 1]
     probe = stmt._generate()
-    if owner is stmt:
+    if group is stmt:
         probe._setup_joins = steps
     else:
-        probe._memoized_select_entities = (*memoized[:group], _with_steps(owner, steps))
+        memoized = stmt._memoized_select_entities
+        earlier = memoized[: memoized.index(group)]
+        probe._memoized_select_entities = (*earlier, _with_steps(group, steps))
         probe._setup_joins = ()
     try:
         froms = probe.get_final_froms()

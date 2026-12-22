@@ -195,6 +195,12 @@ ENTITY_SOURCES = {
     "select from a grouped join": lambda: (
         select(tag).select_from(_tags_with_links().self_group()).subquery()
     ),
+    "select from a join whose columns were replaced": lambda: (
+        select(tag, link.c.id.label("link_id"))
+        .join(link, link.c.tag_id == tag.c.id)
+        .with_only_columns(*tag.c)
+        .subquery()
+    ),
     "alias of a subquery over a join": lambda: (
         select(tag).select_from(_tags_with_links()).subquery().alias("z")
     ),

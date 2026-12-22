@@ -11,7 +11,7 @@ import pytest
 from _core_scope_models import Link, Plain, Tag, _rows, link, make_strict, plain, seeded, soft, tag
 from simple_module_db.scoping.tenancy import TenantIsolationError
 from simple_module_test.db.database import database_is_postgres
-from sqlalchemy import alias, func, select, tablesample
+from sqlalchemy import alias, func, select, table, tablesample
 from sqlalchemy.orm import aliased
 
 __all__ = ["seeded"]
@@ -66,8 +66,8 @@ async def test_trashed_left_side_is_filtered(seeded):
 
 
 @_LEFTS
-@_STEPS
-async def test_left_side_fails_closed_without_a_tenant(seeded, left, flags, expected):
+@pytest.mark.parametrize("flags", [INNER, LEFT, FULL], ids=["inner", "left", "full"])
+async def test_left_side_fails_closed_without_a_tenant(seeded, left, flags):
     source = left()
     make_strict(seeded)
     stmt = select(plain.c.id).join_from(source, plain, plain.c.id == _id(source), **flags)
@@ -140,3 +140,10 @@ async def test_replaced_from_still_named_in_where_is_read_once(seeded, make):
 async def test_replaced_column_the_from_does_not_read_adds_no_table(seeded):
     stmt = select(tag.c.id, link.c.id).join(plain, plain.c.id == tag.c.id)
     assert await _rows(seeded, stmt.with_only_columns(plain.c.id)) == [(1,)]
+
+
+async def test_replaced_row_of_a_table_without_columns_is_read_once(seeded):
+    """``table("name")`` declares no column to find it by; it must not crash the step."""
+    rows = (await _rows(seeded, select(func.count()).select_from(plain)))[0][0]
+    stmt = select(table(plain.name)).join(tag, tag.c.id == 1).with_only_columns(func.count())
+    assert await _rows(seeded, stmt) == [(rows,)]

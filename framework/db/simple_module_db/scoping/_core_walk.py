@@ -80,7 +80,7 @@ def set_froms(stmt: Any) -> list[Any]:
 
 
 def plain_froms(elements: Iterable[Any]) -> list[Any]:
-    """The FROMs ``elements`` (a ``WHERE``) pull in through plain (non-ORM) columns or whole rows.
+    """The FROMs ``elements`` (``WHERE`` criteria, replaced columns) read through plain columns.
 
     ``select(Tag.name).where(link.c.tag_id == Tag.id)`` reads ``link`` only
     through its ``WHERE``. ``where_froms`` cannot be used for an ORM select:

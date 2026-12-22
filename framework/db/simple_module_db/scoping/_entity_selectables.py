@@ -137,7 +137,10 @@ def _own_rows_only(insp: Any, selectable: Any, names: set[str]) -> bool:
     inner = _unwrapped(selectable)
     if isinstance(inner, (Join, FromGrouping)):
         return _own_join_only(insp, inner, names)
-    if not isinstance(inner, Select) or inner._setup_joins:
+    if not isinstance(inner, Select):
+        return False
+    # ``with_only_columns()`` moves the join steps taken before it.
+    if any(group._setup_joins for group in (inner, *inner._memoized_select_entities)):
         return False
     froms = froms_read(inner)
     if any(isinstance(_unwrapped(f), (Join, FromGrouping)) for f in (*inner._from_obj, *froms)):
