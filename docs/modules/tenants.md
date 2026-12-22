@@ -51,13 +51,15 @@ from the URL.
 While `multi_tenant` is on, the topbar shows the active organisation, with a menu
 to switch when the user has several active ones (`topbar.actions`, filled from the
 `orgSwitcher` shared prop: `{ activeId, organisations: [{ id, name }] }`). A switch
-asks about unsaved changes, opens the home page and clears the browser's Inertia
-history, so Back cannot show the old organisation's data. On an organisation's own
+asks about unsaved changes, opens the home page (`/tenants/` when the app has none)
+and clears the browser's Inertia history, so Back cannot show the old organisation's data. On an organisation's own
 subdomain the host decides, so only the name is shown. The active organisation is
 stored in the session: all tabs of one browser share it.
 
 The "Organisation settings" menu entry appears only while some module declares a
-`tenant_overridable` setting. Organisation settings use `settings.tenant.edit`, which the `settings` module
+`tenant_overridable` setting.
+
+Organisation settings use `settings.tenant.edit`, which the `settings` module
 owns and maps onto owner and admin (#382); the page writes through
 `/api/settings/tenant/current/{key}`. The former `tenants.settings.manage`
 permission — declared, owner-only, and checked by nothing — is retired, so

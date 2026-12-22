@@ -85,10 +85,10 @@ export function OrgSwitcher({ surface = 'desktop' }: Props) {
       toast.error(describe(result, t(keys.tenants.index.toast_switch_failed)));
       return;
     }
-    // Never stay: a detail page of the old organisation is a 404 in the new one. An app
-    // without a signed-in home page has `/`, the public landing page, as its home.
     // Ready again if Back restores this page from the browser's back/forward cache.
     window.addEventListener('pagehide', () => setSwitching(false), { once: true });
+    // Never stay: a detail page of the old organisation is a 404 in the new one. An app
+    // without a signed-in home page has `/`, the public landing page, as its home.
     leaveApproved(homeUrl === '/' ? TENANTS_URL : homeUrl);
   }
 
