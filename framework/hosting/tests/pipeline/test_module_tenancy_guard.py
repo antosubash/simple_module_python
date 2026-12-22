@@ -15,18 +15,18 @@ Base = create_module_base("guarded")
 Other = create_module_base("unguarded")
 
 
-class GuardedNote(Base, MultiTenantMixin, table=True):
+class GuardedNote(Base, MultiTenantMixin, table=True):  # ty: ignore[unsupported-base]
     __tablename__ = "guarded_note"
     id: int | None = Field(default=None, primary_key=True)
     text: str = ""
 
 
-class GuardedShared(Base, table=True):
+class GuardedShared(Base, table=True):  # ty: ignore[unsupported-base]
     __tablename__ = "guarded_shared"
     id: int | None = Field(default=None, primary_key=True)
 
 
-class UnguardedNote(Other, MultiTenantMixin, table=True):
+class UnguardedNote(Other, MultiTenantMixin, table=True):  # ty: ignore[unsupported-base]
     __tablename__ = "unguarded_note"
     id: int | None = Field(default=None, primary_key=True)
 

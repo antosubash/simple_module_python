@@ -24,7 +24,7 @@ is bound, on single-tenant apps too::
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Generator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -191,7 +191,7 @@ class ModuleTenancy:
     # --- binding -------------------------------------------------------------
 
     @contextmanager
-    def scope(self, tenant_id: str) -> Iterator[str]:
+    def scope(self, tenant_id: str) -> Generator[str]:
         """Bind ``tenant_id`` for the block.
 
         Unlike ``tenant_context`` it refuses to replace a *different* tenant with
