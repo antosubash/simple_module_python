@@ -105,12 +105,16 @@ export function OrgSwitcher({ surface = 'desktop' }: Props) {
           <ChevronsUpDown className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-56">
+      <DropdownMenuContent
+        align="end"
+        collisionPadding={8}
+        className="min-w-56 max-w-[min(24rem,calc(100vw-1rem))]"
+      >
         <DropdownMenuLabel>{t(keys.tenants.switcher.heading)}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={active?.id ?? ''} onValueChange={handleSwitch}>
           {organisations.map((org) => (
             <DropdownMenuRadioItem key={org.id} value={org.id} className="pointer-coarse:min-h-11">
-              <span className="truncate">{org.name}</span>
+              <span className="min-w-0 wrap-anywhere">{org.name}</span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
