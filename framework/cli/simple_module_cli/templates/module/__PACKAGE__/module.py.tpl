@@ -55,8 +55,8 @@ class {{MODULE_NAME}}Module(ModuleBase):
 
         Returns an empty dict when ``static/dist/`` hasn't been built yet,
         so ``uv run pytest`` works during development. In production, the
-        wheel ships the built bundle via ``force-include`` in
-        ``pyproject.toml`` and the host mounts it at
+        wheel ships the built bundle via an ``artifacts``
+        entry in ``pyproject.toml`` and the host mounts it at
         ``/modules/{{MODULE_SLUG}}/static``.
         """
         pkg_root = Path(str(importlib.resources.files("{{PACKAGE_NAME}}")))

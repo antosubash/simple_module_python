@@ -49,6 +49,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- CLI: `uv build` after `smpy module verify` no longer makes a wheel without the module's code. Verify left links to the module under `.smpy/`, which Hatch followed. Run verify again with this version, or delete `.smpy/`, before building.
+- CLI: a module's prebuilt `static/dist/` assets are now in the wheel `uv build` makes. Existing modules: move `artifacts` from `[tool.hatch.build.targets.wheel]` to `[tool.hatch.build]`. `smpy module build` warns until you do.
+- CLI / Testing: a module scaffolded with `--standalone` passes its own tests and lint. It gets pytest and Ruff settings, and `simple_module_test` uses a built-in stub host when the tests run outside any host.
+- CLI: `smpy module verify` refreshes the module's `pages/api.generated.ts`, and `smpy openapi gen-types --module <name>` works for a module installed from a source directory outside the app. Installed wheels are still never written to.
+- CLI: the scaffolded `publish.yml` builds and publishes in separate jobs, so tests and dependencies never run with permission to publish. `smpy add` explains that it does not take a built `.whl` or `.tar.gz`.
 - Site lock: the password page follows the visitor's language (en, de, es) instead of always being English.
 - i18n: `request_translator()` and `TranslatorDep` read the visitor's language from the request when `LocaleMiddleware` has not run, including a custom `i18n_cookie_name`. New `Translator.locale_of(key)` tells which language a text comes from.
 - Site lock (**behaviour change**): the password page shows the app's name, logo and favicon, which it used to hide. While the site is locked, `GET` requests for those uploaded images are let through.
