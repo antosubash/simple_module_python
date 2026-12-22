@@ -409,8 +409,8 @@ class EventsModule(ModuleBase):
   errors. `require_user=False` skips the 401 for a module that checks the user
   itself.
 - **`configure`** stores the mode on the module's services and refuses to start
-  when `default_tenant` is anything but `"default"`: the module's migrations file
-  existing rows there.
+  when `default_tenant` or `TenantMiddleware(fixed=...)` names anything but
+  `"default"`: the module's migrations file existing rows there.
 - **`install_guard`** makes an ORM statement or flush on the module's tenant
   tables raise `TenantUnboundError` when no tenant is bound, on single-tenant
   apps too. Mark a deliberate cross-tenant read with `tenancy.all_tenants(stmt)`.
