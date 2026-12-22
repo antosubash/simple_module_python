@@ -2,7 +2,7 @@
 
 import pytest
 from _db_shape_matrix import anchor, matrix_session, row, visible_ids
-from simple_module_db.scoping._core_joins import scope_joins
+from simple_module_db.scoping._core_steps import scope_joins
 from simple_module_db.scoping.query_filter import strict_configured
 from simple_module_db.scoping.tenancy import TenantIsolationError, no_tenant, tenant_context
 from sqlalchemy import select

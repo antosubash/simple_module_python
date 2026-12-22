@@ -113,6 +113,13 @@ async def test_relationship_outer_join_entity_count_never_sees_other_tenants(see
     assert rows == {"used": 1, "unused": 0}
 
 
+@pytest.mark.parametrize("target", [_RjParent.kids, _RjParent.kids.of_type(_RjKid)])
+async def test_count_over_a_relationship_outer_join_keeps_the_unused_parent(seeded, target):
+    """The replaced child entity is filtered in ``ON``; a ``WHERE`` would drop the parent."""
+    stmt = select(_RjParent, _RjKid).outerjoin(target).with_only_columns(func.count())
+    assert (await seeded.execute(stmt)).scalar_one() == 2
+
+
 async def test_relationship_outer_join_puts_the_tenant_in_on(seeded):
     """Dropping the child's WHERE is only safe because its predicate sits in ON."""
     for target in (_RjParent.kids, _RjParent.kids.of_type(_RjKid)):

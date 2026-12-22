@@ -13,7 +13,7 @@ statement is cloned once (``cloned_traverse``, a single clone map, so a
 correlated subquery keeps pointing at the same outer FROM) and every SELECT
 in it, innermost first, gets:
 
-* its Core joins scoped (``_core_joins``: ``ON`` for nullable sides);
+* its Core joins scoped (``_core_steps``: ``ON`` for nullable sides);
 * ``WHERE`` predicates for every other plain table it reads — from its
   columns, its FROM list and its ``WHERE`` clause.
 
@@ -27,6 +27,7 @@ tenant bound, ``predicates_for`` raises: every Core reference fails closed.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy.sql import visitors
@@ -36,8 +37,8 @@ from simple_module_db.scoping._core_joins import (
     is_plain_leaf,
     refuse_unreadable,
     same_from,
-    scope_joins,
 )
+from simple_module_db.scoping._core_steps import scope_joins, scope_replaced_subqueries
 from simple_module_db.scoping._core_walk import froms_read, references_plain
 from simple_module_db.scoping._entity_selectables import (
     AliasedGuard,
@@ -53,8 +54,11 @@ def _add_where(stmt: Any, preds: list[Any]) -> None:
 
 
 class _Visitor:
-    def __init__(self, predicates_for: Predicates, orm_covered: Any) -> None:
+    def __init__(
+        self, predicates_for: Predicates, orm_covered: Any, rescope: Callable[[Any], Any]
+    ) -> None:
         self.predicates_for = predicates_for
+        self.rescope = rescope
         self.orm_covered = orm_covered
         self.dml: list[Any] = []
 
@@ -72,9 +76,10 @@ class _Visitor:
         return preds
 
     def select(self, stmt: Any) -> None:
+        if stmt._memoized_select_entities:
+            scope_replaced_subqueries(stmt, self.rescope)
         joined = scope_joins(stmt, self.predicates_for)
-        if joined.covered:
-            stmt._from_obj, stmt._setup_joins = joined.from_obj, joined.setup_joins
+        joined.install(stmt)
         # A bare table an ORM entity LEFT-joins in is filtered by that
         # join's ON; a WHERE on it would make the join inner (#417).
         outer = orm_outer_join_tables(stmt, self.orm_covered) if self.orm_covered else []
@@ -114,7 +119,11 @@ def scope_core(
     check_entities(parts, names, aliased)
     if parts.entities and not references_plain(stmt, names, parts.opaque):
         return stmt
-    visitor = _Visitor(predicates_for, orm_covered)
+    visitor = _Visitor(
+        predicates_for,
+        orm_covered,
+        lambda el: scope_core(el, predicates_for, names, orm_covered, nested, aliased),
+    )
     out = visitors.cloned_traverse(
         stmt,
         {"stop_on": [*parts.options, *parts.keep]},

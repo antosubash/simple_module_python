@@ -18,6 +18,7 @@ cheaply, without changing which elements are reachable (#559):
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy.sql.elements import ClauseElement, ColumnClause, ColumnElement
@@ -65,7 +66,7 @@ def froms_read(stmt: Any) -> list[Any]:
         target = stmt.table._deannotate()
         return [f for f in (*where_froms(stmt), *set_froms(stmt)) if f is not target]
     froms = [*stmt.columns_clause_froms, *(f for f in stmt._from_obj if not isinstance(f, Join))]
-    return [*froms, *(where_froms(stmt) if orm_less(stmt) else core_where_froms(stmt))]
+    return [*froms, *(where_froms(stmt) if orm_less(stmt) else plain_froms(stmt._where_criteria))]
 
 
 def set_froms(stmt: Any) -> list[Any]:
@@ -78,8 +79,8 @@ def set_froms(stmt: Any) -> list[Any]:
     return [f for value in raw_values(stmt).values() for f in getattr(value, "_from_objects", ())]
 
 
-def core_where_froms(stmt: Select) -> list[Any]:
-    """The FROMs a SELECT's ``WHERE`` pulls in through plain (non-ORM) columns or whole rows.
+def plain_froms(elements: Iterable[Any]) -> list[Any]:
+    """The FROMs ``elements`` (a ``WHERE``) pull in through plain (non-ORM) columns or whole rows.
 
     ``select(Tag.name).where(link.c.tag_id == Tag.id)`` reads ``link`` only
     through its ``WHERE``. ``where_froms`` cannot be used for an ORM select:
@@ -90,7 +91,7 @@ def core_where_froms(stmt: Select) -> list[Any]:
     references are scoped where that select is visited).
     """
     found: list[Any] = []
-    stack: list[ClauseElement] = list(stmt._where_criteria)
+    stack: list[ClauseElement] = list(elements)
     while stack:
         el = stack.pop()
         if _is_orm(el) or not el._from_objects:
@@ -127,6 +128,8 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
             continue
         if el is not stmt and _nested_dml_on(el, names):
             return True  # its target is checked even when ORM-annotated
+        if isinstance(el, Select) and _replaced_entity(el, names):
+            return True
         seen[id(el)] = el
         if _is_orm(el):
             selectable = aliased_selectable(el)
@@ -146,6 +149,18 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
         if el.__visit_name__ != "bindparam":  # a bound value: no clause children
             stack.extend(_children(el))
     return False
+
+
+def _replaced_entity(stmt: Select, names: set[str]) -> bool:
+    """A scoped entity ``with_only_columns()`` replaced after a join: it has no loader criteria."""
+    return any(
+        _base_name(leaf) in names
+        for group in stmt._memoized_select_entities
+        if group._setup_joins
+        for el in group._raw_columns
+        if isinstance(el, FromClause)
+        for leaf in table_leaves(el)
+    )
 
 
 def _wraps_scoped_join(target: Any, names: set[str]) -> bool:

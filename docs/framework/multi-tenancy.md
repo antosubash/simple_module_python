@@ -81,7 +81,11 @@ statement names, so all of these are scoped (#332):
   plain tables on its left side get `(pred OR <pk> IS NULL)` in that step's
   `ON` and in `WHERE`, so rows padded on the left survive instead of the
   join collapsing into a RIGHT join. Without an explicit `onclause` the one
-  SQLAlchemy infers from the foreign keys is used. Two shapes still
+  SQLAlchemy infers from the foreign keys is used. The left side of
+  `join_from(left, …)` / `outerjoin_from(left, …)` is scoped like any other
+  FROM, and so are the joins of a statement whose columns
+  `with_only_columns()` replaced (`stmt.with_only_columns(func.count())`),
+  entities included. Two shapes still
   over-filter (never leak): an ORM entity on a FULL step's left side, whose
   loader criteria sit in `WHERE`, and a table with no primary key, whose
   padding cannot be told apart from a real row.
