@@ -184,7 +184,7 @@ async def update_action(
     try:
         data = SettingUpdate(**body)
     except ValidationError as exc:
-        return redirect_back_with_errors(request, validation_errors_to_dict(exc))
+        return redirect_back_with_errors(request, validation_errors_to_dict(exc, request))
     if error := await tenant_update_error(request, await service.get_by_id(setting_id), data.value):
         return redirect_back_with_errors(request, {"value": error})
     try:

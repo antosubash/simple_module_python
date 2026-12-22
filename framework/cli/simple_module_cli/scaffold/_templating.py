@@ -107,3 +107,37 @@ def _host_landing_substitutions(host_root: Path, *, flat: bool) -> dict[str, str
             else ""
         ),
     }
+
+
+# What an app's workspace root provides and a module in its own repo lacks.
+_STANDALONE_DEV_DEPS = """\
+    # `authenticated_client` signs in through the users module.
+    "simple_module_users>=0.1,<1.0",
+    "ruff>=0.8",
+"""
+_STANDALONE_TOOLS = """
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+# The lint rules `smpy new` gives an app.
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "C4", "RET", "PTH", "PIE", "RUF"]
+ignore = ["B008", "B027"]
+
+# The import-order marker in the scaffolded tests is for modules inside an app.
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["RUF100"]
+"""
+
+
+def standalone_substitutions(standalone: bool) -> dict[str, str]:
+    """pyproject parts only a module in its own repo needs."""
+    return {
+        "{{STANDALONE_DEV_DEPS}}": _STANDALONE_DEV_DEPS if standalone else "",
+        "{{STANDALONE_TOOLS}}": _STANDALONE_TOOLS if standalone else "",
+    }

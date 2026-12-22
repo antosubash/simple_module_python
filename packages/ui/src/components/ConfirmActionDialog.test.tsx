@@ -226,6 +226,14 @@ describe('ConfirmActionDialog', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
+  test('wraps long words so the buttons stay on the screen', () => {
+    renderDialog({ title: 'w'.repeat(200) });
+    expect(screen.getByRole('heading')).toHaveClass('[overflow-wrap:anywhere]');
+    expect(screen.getByText('This removes every dataset it holds.')).toHaveClass(
+      '[overflow-wrap:anywhere]',
+    );
+  });
+
   test('renders nothing while closed', () => {
     renderDialog({ open: false });
     expect(screen.queryByText('Delete project')).not.toBeInTheDocument();

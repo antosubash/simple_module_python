@@ -71,6 +71,36 @@ class TestRunBuild:
         run_build(read_module_info(module_root), runner=ok_runner([]))
         assert "artifacts" in capsys.readouterr().err
 
+    @pytest.mark.parametrize(("table", "warns"), [("build.targets.wheel", True), ("build", False)])
+    async def test_warns_when_only_the_wheel_target_has_the_artifacts(
+        self, module_root, capsys, table, warns
+    ):
+        """`uv build` makes the wheel from the sdist, which then lacks the bundle."""
+        from simple_module_cli.tooling._module_build import run_build
+        from simple_module_cli.tooling._module_host import read_module_info
+
+        head = MODULE_PYPROJECT.split("[tool.hatch")[0]
+        (module_root / "pyproject.toml").write_text(
+            f'{head}[tool.hatch.{table}]\nartifacts = ["my_feature/static/dist/"]\n'
+        )
+        run_build(read_module_info(module_root), runner=ok_runner([]))
+        assert ("artifacts" in capsys.readouterr().err) is warns
+
+    async def test_a_failed_build_still_drops_links_of_an_older_verify(self, module_root):
+        from simple_module_cli.tooling._module_build import run_build
+        from simple_module_cli.tooling._module_host import ensure_verify_host, read_module_info
+
+        info = read_module_info(module_root)
+        links = ensure_verify_host(info) / "client_app/.module-tsconfig"
+        links.mkdir()
+
+        def failing(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 1)
+
+        with pytest.raises(typer.Exit):
+            run_build(info, runner=failing)
+        assert not links.exists()
+
 
 def test_standalone_static_build_uses_borrowed_toolchain(module_root):
     from simple_module_cli.tooling._module_build import run_build

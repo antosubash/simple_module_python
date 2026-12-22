@@ -25,6 +25,7 @@ from simple_module_cli.scaffold._lint_tooling import (
     MODEL_CONFIG_TY_IGNORE,
     TY_REQUIREMENT,
 )
+from simple_module_cli.scaffold._settings_substitutions import settings_substitutions
 
 # The template engine lives in _templating.py; the private names are imported
 # here because long-standing tests monkeypatch them on this module.
@@ -35,6 +36,7 @@ from simple_module_cli.scaffold._templating import (
     _require_empty_dest,
     _resolve_template_root,
     _workspace_cli_substitutions,
+    standalone_substitutions,
 )
 from simple_module_cli.scaffold._tenancy_substitutions import tenancy_substitutions
 from simple_module_cli.scaffold.case import (
@@ -234,17 +236,7 @@ def create_module(
         base_root = _resolve_template_root("module", template_root)
         # Insert the hook first so its package/name tokens are rendered below.
         substitutions = {
-            "{{SETTINGS_HOOK}}": (
-                (base_root / "_optional" / "settings-hook.py.tpl").read_text(encoding="utf-8")
-                if with_settings
-                else ""
-            ),
-            "{{SETTINGS_FASTAPI_IMPORT}}": "from fastapi import FastAPI\n" if with_settings else "",
-            "{{SETTINGS_IMPORT}}": (
-                "from simple_module_core.settings.module_settings import register_module_settings\n"
-                if with_settings
-                else ""
-            ),
+            **settings_substitutions(base_root, with_settings=with_settings),
             **tenancy_substitutions(base_root, tenancy=tenancy),
             "{{MODULE_NAME}}": display_name,
             "{{MODULE_SLUG}}": slug,
@@ -254,6 +246,7 @@ def create_module(
             "{{SINGULAR}}": singular,
             "{{SINGULAR_UPPER}}": singular.upper(),
             "{{SINGULAR_CLASS}}": to_pascal_case(singular),
+            **standalone_substitutions(standalone),
             "{{MODEL_CONFIG_TY_IGNORE}}": MODEL_CONFIG_TY_IGNORE if framework_repo else "",
             # npm-side pin for @simple-module-py/* devDependencies; "*" when the
             # caller skips pinning (mirrors _should_pin_framework_version).

@@ -8,14 +8,22 @@ from simple_module_inertia import errors_from_validation, scope_errors
 from starlette.responses import RedirectResponse
 
 from simple_module_hosting.error_handling.sanitization import sanitize_error_payload
+from simple_module_hosting.error_handling.validation_messages import request_message_formatter
 from simple_module_hosting.pipeline.redirects import safe_referer_or_root
 
 SESSION_ERRORS_KEY = "_errors"
 
 
-def validation_errors_to_dict(exc: ValidationError) -> dict[str, str]:
-    """Return the first validation message for each top-level form field."""
-    return errors_from_validation(exc.errors())
+def validation_errors_to_dict(
+    exc: ValidationError, request: Request | None = None
+) -> dict[str, str]:
+    """Return the first validation message for each top-level form field.
+
+    Pass ``request`` to get the messages in the visitor's language; without it
+    they are Pydantic's English ones. An error of no single field, such as one
+    from a ``model_validator``, is under ``general``.
+    """
+    return errors_from_validation(exc.errors(), message=request_message_formatter(request))
 
 
 def redirect_back_with_errors(request: Request, errors: dict[str, str]) -> RedirectResponse:

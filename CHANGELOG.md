@@ -28,6 +28,14 @@ All notable changes to this project are documented in this file. The format is b
   - `SM040`: a `RequiresPermission` or menu permission key no module registered, with a "did you mean". `SM042`: a mutating `/api` route gated only by a `*.view`/`*.read` permission.
   - `SM041`: two modules with the same `route_prefix`, `view_prefix`, `admin_view_prefix` or permission key.
   - `SM043`: a `NAVBAR` menu item with `requires_auth=True` that anonymous visitors never see. `SM044`: a menu icon name `NavIcon` cannot draw; the list is in `docs/framework/menus.md`.
+- UI: `FormError` shows the validation error that belongs to no single field (`errors.general`), such as one from a `model_validator`.
+
+### Changed
+
+- **Behaviour change:** form validation errors are worded for end users and translated (`ui.validation.*`, en/de/es) instead of showing Pydantic's English text and "Value error, " prefix. This applies to Inertia form posts and to `apiResult().fieldErrors`; JSON 422 bodies are unchanged. `validation_errors_to_dict(exc, request)` takes the request to pick the language. The settings module's `settings.validation.*` keys moved to `ui.validation.*`: move any text override of them.
+- UI: `useApiErrorToast` tells a signed-in user whose session has ended to sign in again, with a button, instead of toasting "Not authenticated". A 401 with another reason still shows that reason.
+- UI: a long name without spaces wraps in `ConfirmActionDialog` instead of pushing its buttons off the screen.
+- CLI: scaffolded Create and Edit pages show server validation errors and use the UI kit; Browse asks before deleting.
 - Diagnostics: `SM038` (`make doctor` and dev boot) warns when `multi_tenant` is on and one of the app's own modules (a workspace member, editable or local-path install) maps a table with no tenant scope. Child tables of a scoped table in the same module and models with `__tenant_scope__ = "global"` are not flagged.
 - CLI: `smpy create-module --tenancy/--no-tenancy` (default: follow the app's `SM_MULTI_TENANT`) and `make new-module ARGS=--tenancy`. Works in `--flat` apps too.
 
@@ -55,6 +63,11 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - Doctor: `SM036` no longer blames a module for a database error when the database is down (it is a warning that names the exception class, never its text), and the `SM011` suggestion is `smpy migrations new <module> -m "..."` instead of a `make migration` command the scaffolded Makefile rejects.
+- CLI: `uv build` after `smpy module verify` no longer makes a wheel without the module's code. Verify left links to the module under `.smpy/`, which Hatch followed. Run verify again with this version, or delete `.smpy/`, before building.
+- CLI: a module's prebuilt `static/dist/` assets are now in the wheel `uv build` makes. Existing modules: move `artifacts` from `[tool.hatch.build.targets.wheel]` to `[tool.hatch.build]`. `smpy module build` warns until you do.
+- CLI / Testing: a module scaffolded with `--standalone` passes its own tests and lint. It gets pytest and Ruff settings, and `simple_module_test` uses a built-in stub host when the tests run outside any host.
+- CLI: `smpy module verify` refreshes the module's `pages/api.generated.ts`, and `smpy openapi gen-types --module <name>` works for a module installed from a source directory outside the app. Installed wheels are still never written to.
+- CLI: the scaffolded `publish.yml` builds and publishes in separate jobs, so tests and dependencies never run with permission to publish. `smpy add` explains that it does not take a built `.whl` or `.tar.gz`.
 - Site lock: the password page follows the visitor's language (en, de, es) instead of always being English.
 - i18n: `request_translator()` and `TranslatorDep` read the visitor's language from the request when `LocaleMiddleware` has not run, including a custom `i18n_cookie_name`. New `Translator.locale_of(key)` tells which language a text comes from.
 - Site lock (**behaviour change**): the password page shows the app's name, logo and favicon, which it used to hide. While the site is locked, `GET` requests for those uploaded images are let through.
