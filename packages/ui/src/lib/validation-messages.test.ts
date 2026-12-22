@@ -32,6 +32,10 @@ describe('validationMessage', () => {
     [{ type: 'value_error', msg: 'Value error, Gewonnen ohne Betrag' }, 'Gewonnen ohne Betrag'],
     [{ type: 'assertion_error', msg: 'Assertion failed, zu groß' }, 'zu groß'],
     [{ type: 'greater_than', msg: 'no context' }, 'no context'],
+    [
+      { type: 'literal_error', ctx: { expected: "'a', 'b' or 'c'" }, msg: 'x' },
+      "Wählen Sie einen dieser Werte: 'a', 'b', 'c'.",
+    ],
   ])('words %o', (error, expected) => {
     expect(validationMessage(error)).toBe(expected);
   });

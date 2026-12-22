@@ -17,6 +17,7 @@ export interface ValidationDetail {
 }
 
 const PREFIX = /^(Value error|Assertion failed), /;
+const OR = /(?<=['\d]) or (?=['\d-])/g;
 const EMAIL = 'value is not a valid email address';
 
 /** Pydantic prefixes a validator's own message with "Value error, ". */
@@ -93,5 +94,7 @@ export function validationMessage(error: ValidationDetail): string {
   const [key, context] = known[type];
   const value = context ? error.ctx?.[context] : undefined;
   if (context && typeof value !== 'string' && typeof value !== 'number') return message;
-  return translated(key, message, { limit: value, expected: value });
+  // Pydantic joins choices with an English "or": "'a', 'b' or 'c'".
+  const expected = String(value).replace(OR, ', ');
+  return translated(key, message, { limit: value, expected });
 }

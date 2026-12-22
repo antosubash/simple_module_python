@@ -87,20 +87,20 @@ describe.each([
     [
       'url_scheme',
       { expected_schemes: "'http' or 'https'" },
-      "Use a URL with one of these schemes: 'http' or 'https'.",
-      "Verwenden Sie eine URL mit einem dieser Schemata: 'http' or 'https'.",
+      "Use a URL with one of these schemes: 'http', 'https'.",
+      "Verwenden Sie eine URL mit einem dieser Schemata: 'http', 'https'.",
     ],
     [
       'literal_error',
       { expected: "'a' or 'b'" },
-      "Choose one of: 'a' or 'b'.",
-      "Wählen Sie einen dieser Werte: 'a' or 'b'.",
+      "Choose one of: 'a', 'b'.",
+      "Wählen Sie einen dieser Werte: 'a', 'b'.",
     ],
     [
       'enum',
       { expected: '1, 2 or 3' },
-      'Choose one of: 1, 2 or 3.',
-      'Wählen Sie einen dieser Werte: 1, 2 or 3.',
+      'Choose one of: 1, 2, 3.',
+      'Wählen Sie einen dieser Werte: 1, 2, 3.',
     ],
     [
       'json_invalid',

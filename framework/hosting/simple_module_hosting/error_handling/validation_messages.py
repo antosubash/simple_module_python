@@ -9,6 +9,7 @@ for JSON 422 bodies in ``packages/ui/src/lib/validation-messages.ts``.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -47,6 +48,7 @@ _KEYS: dict[str, tuple[str, str | None]] = {
     "json_invalid": ("json", None),
 }
 _PREFIXES = ("Value error, ", "Assertion failed, ")
+_OR = re.compile(r"(?<=['\d]) or (?=['\d-])")
 _EMAIL = "value is not a valid email address"
 
 
@@ -81,7 +83,9 @@ def validation_message(error: Mapping[str, Any], translate: Callable[..., str] |
     else:
         return message
     full_key = f"ui.validation.{key}"
-    text = translate(full_key, limit=limit, expected=limit)
+    # Pydantic joins choices with an English "or": "'a', 'b' or 'c'".
+    expected = _OR.sub(", ", str(limit))
+    text = translate(full_key, limit=limit, expected=expected)
     return message if text == full_key else text  # a host catalog without the key
 
 

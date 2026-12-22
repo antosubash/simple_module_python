@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 
 import pytest
 import simple_module_hosting
@@ -26,6 +27,7 @@ class Deal(BaseModel):
     contact_id: int
     amount: int = Field(default=0, ge=0)
     tags: list[str] = Field(default=["a", "b"], min_length=1)
+    stage: Literal["new", "open", "won"] = "new"
 
     @model_validator(mode="after")
     def _won_needs_amount(self) -> "Deal":
@@ -51,6 +53,10 @@ def _errors(**data: object) -> list:
         ({"name": "toolong", "contact_id": 1}, "Verwenden Sie höchstens 5 Zeichen."),
         ({"name": "a", "contact_id": 1, "amount": -1}, "Muss mindestens 0 sein."),
         ({"name": "a", "contact_id": 1, "tags": []}, DE["required"]),
+        (
+            {"name": "a", "contact_id": 1, "stage": "x"},
+            "Wählen Sie einen dieser Werte: 'new', 'open', 'won'.",
+        ),
         ({"name": "won", "contact_id": 1}, "a won deal needs an amount"),
     ],
 )
