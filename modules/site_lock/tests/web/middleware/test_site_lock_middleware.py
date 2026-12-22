@@ -237,7 +237,6 @@ def test_fingerprint_is_keyed_by_the_application_secret():
 
 
 async def test_secret_rotation_invalidates_unlock_marker():
-
     app = _build_app(SiteLockSettings(enabled=True, password=PASSWORD))
     app.state.sm = host_services("first")
     async with _client(app) as client:

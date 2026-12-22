@@ -145,15 +145,7 @@ class SiteLockMiddleware:
         request = Request(scope, receive)
 
         if method == "GET":
-            return HTMLResponse(
-                render_unlock_page(
-                    request_translator(request),
-                    brand=branding_head(request),
-                    message=settings.message,
-                    next_url=request.query_params.get("next", "/"),
-                ),
-                headers=_NO_STORE,
-            )
+            return self._page(request, settings, "", request.query_params.get("next", "/"))
         if method != "POST":
             return Response(status_code=405, headers=_NO_STORE)
 
@@ -177,7 +169,7 @@ class SiteLockMiddleware:
 
     @staticmethod
     def _page(
-        request: Request, settings, error_key: str, next_url: str, *, status: int
+        request: Request, settings, error_key: str, next_url: str, *, status: int = 200
     ) -> HTMLResponse:
         return HTMLResponse(
             render_unlock_page(
