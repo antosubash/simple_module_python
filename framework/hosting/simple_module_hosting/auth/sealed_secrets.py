@@ -4,7 +4,7 @@ One :class:`SealedSecrets` per module, built at import time and attached to the
 app in ``register_settings``::
 
     secrets = SealedSecrets(
-        "billing",
+        "sm_billing",
         label="Billing setting",
         fix="re-save it on /admin/billing/connection",
         unreadable=BillingKeyUnreadableError,

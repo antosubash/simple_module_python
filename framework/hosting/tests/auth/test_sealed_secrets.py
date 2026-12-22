@@ -19,6 +19,7 @@ from simple_module_hosting.auth.sealed_secrets import (
     SealedSecrets,
     clear_env_cache,
     is_sealed,
+    previous_secrets,
 )
 
 SECRET = "known-answer-secret"
@@ -238,7 +239,7 @@ def test_the_environment_is_used_only_when_asked_for(monkeypatch):
     assert make().decrypt(worker.seal("pw"), "key") == "pw"
 
 
-def test_the_env_fallback_reads_the_dotenv_but_never_the_placeholder(tmp_path):
+def test_the_env_fallback_reads_the_dotenv_and_never_the_default_placeholder(tmp_path):
     box = make(env_fallback=True)
     box.set_provider(None)
     with pytest.raises(RuntimeError, match="SM_SECRET_KEY is not set"):
@@ -246,6 +247,22 @@ def test_the_env_fallback_reads_the_dotenv_but_never_the_placeholder(tmp_path):
     clear_env_cache()
     (tmp_path / ".env").write_text(f"SM_SECRET_KEY='{SECRET}'\n", encoding="utf-8")
     assert make().decrypt(box.seal("pw"), "key") == "pw"
+
+
+def test_a_broken_retired_variable_in_the_dotenv_does_not_hide_the_secret(tmp_path):
+    box = make(env_fallback=True)
+    box.set_provider(None)
+    (tmp_path / ".env").write_text(
+        f'SM_SECRET_KEY="{SECRET}"  # current\n{PREVIOUS_ENV}=["x"\n', encoding="utf-8"
+    )
+    assert make().decrypt(box.seal("pw"), "key") == "pw"
+
+
+def test_the_placeholder_as_a_retired_key_in_production_is_a_named_error(monkeypatch):
+    monkeypatch.setenv("SM_ENVIRONMENT", "production")
+    monkeypatch.setenv(PREVIOUS_ENV, "change-me-in-production")
+    with pytest.raises(RuntimeError, match=PREVIOUS_ENV):
+        previous_secrets()
 
 
 def test_a_package_name_is_required():

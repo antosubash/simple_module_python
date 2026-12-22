@@ -29,8 +29,9 @@ def explicit_secret(boot: BootstrapSettings) -> str:
 @lru_cache(maxsize=1)
 def _dotenv_secret() -> str:
     # Through BootstrapSettings, not parse_dotenv: the key must be byte for byte
-    # the one the web process reads, or nothing it sealed would open.
-    return explicit_secret(BootstrapSettings())
+    # the one the web process reads, or nothing it sealed would open. The retired
+    # keys are passed in empty, so a malformed list cannot hide the current key.
+    return explicit_secret(BootstrapSettings(previous_secret_keys=()))
 
 
 def env_secret() -> str:
@@ -49,7 +50,8 @@ def _host_previous(_raw_env: str | None) -> tuple[str, ...]:
                 f"{PREVIOUS_ENV} must be a comma-separated or JSON list of keys "
                 "(its value is not shown)"
             ) from None
-        raise
+        problems = "; ".join(error["msg"] for error in exc.errors(include_input=False))
+        raise RuntimeError(f"{PREVIOUS_ENV} could not be read: {problems}") from None
 
 
 @lru_cache(maxsize=1)

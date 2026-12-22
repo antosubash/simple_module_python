@@ -14,7 +14,7 @@ class BillingKeyUnreadableError(Exception):
 
 
 secrets = SealedSecrets(
-    "billing",
+    "sm_billing",
     label="Billing setting",
     fix="re-save it on /admin/billing/connection",
     unreadable=BillingKeyUnreadableError,
@@ -31,6 +31,10 @@ class BillingModule(ModuleBase):
 write, use `seal` as its serializer:
 
 ```python
+from typing import Annotated
+
+from pydantic import AfterValidator, PlainSerializer
+
 SealedSecret = Annotated[
     str | None,
     AfterValidator(lambda value: value or ""),
@@ -40,7 +44,8 @@ SealedSecret = Annotated[
 
 - **Keys.** The encryption key is derived from the app's `secret_key` and the
   package name, so one module cannot open another's values. Never change the
-  package name: it strands what is stored.
+  package name (the import package, `sm_billing`, as the add-ons use): it strands
+  what is stored.
 - **Errors.** A value no key opens raises your `unreadable(field)` error. A value
   with no `enc:` prefix is treated as plaintext from before sealing: it is
   returned, with one warning per field.
