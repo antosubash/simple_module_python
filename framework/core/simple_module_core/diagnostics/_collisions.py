@@ -1,4 +1,4 @@
-"""SM041: two modules claiming the same route prefix, view prefix or permission key.
+"""SM041: two modules claiming the same route, view or admin view prefix, or permission key.
 
 A warning, not an error: a module may extend another under its prefix on purpose.
 Nothing else notices when it is a mistake: one module's routes hide the other's
