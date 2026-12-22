@@ -75,16 +75,13 @@ def _check_encoded_attachment_size(value: Any) -> Any:
 
 
 def smtp_address_header(value: str) -> str:
-    """Encode IDN domains for SMTP, preserving ASCII headers and mailbox syntax.
+    """Rebuild an address header from its parsed parts, with IDN domains encoded.
 
-    Raises ValueError if a domain is not a host name, or if the encoded header
-    would not contain exactly the addresses of *value*.
+    Never returns *value* itself: comments are dropped and display names quoted
+    where needed, so a comma in one cannot read as a second recipient. Raises
+    ValueError if a domain is not a host name, or if the new header would not
+    parse back to exactly the names and addresses of *value*.
     """
-    # The stdlib writes a decoded encoded word back without quotes, so a comma in
-    # the display name would read as a second recipient. Rebuild those as well.
-    if value.isascii() and "=?" not in value:
-        return value
-    # Encoded words are valid in display names, but domains need ASCII IDNA.
     groups = [
         Group(
             display_name=group.display_name,
@@ -92,7 +89,8 @@ def smtp_address_header(value: str) -> str:
                 Address(
                     display_name=address.display_name,
                     username=address.username,
-                    domain=encode_mail_domain(address.domain),
+                    # The sender class also takes a bare local name as its From.
+                    domain=address.domain and encode_mail_domain(address.domain),
                 )
                 for address in group.addresses
             ],
@@ -100,10 +98,16 @@ def smtp_address_header(value: str) -> str:
         for group in _parse_address_header(value).groups
     ]
     header = ", ".join(str(group) for group in groups)
-    expected = [address.addr_spec for group in groups for address in group.addresses]
-    if [address.addr_spec for address in _parse_address_header(header).addresses] != expected:
+    expected = [address for group in groups for address in group.addresses]
+    if _names_and_addresses(_parse_address_header(header).addresses) != _names_and_addresses(
+        expected
+    ):
         raise ValueError("mail address header does not keep its addresses")
     return header
+
+
+def _names_and_addresses(addresses: Sequence[Address]) -> list[tuple[str, str]]:
+    return [(" ".join(a.display_name.split()), a.addr_spec) for a in addresses]
 
 
 def _parse_address_header(value: str) -> Any:
@@ -118,6 +122,7 @@ def _validate_mailbox(value: str, name: str, *, allow_smtputf8: bool = False) ->
         raise ValueError(error)
     try:
         parse_mailbox(value, allow_smtputf8=allow_smtputf8)
+        smtp_address_header(value)
     except (ValueError, HeaderParseError) as exc:
         raise ValueError(f"{error}: {exc}") from exc
 
@@ -139,10 +144,8 @@ class MailMessage:
         # Exactly one mailbox: the SMTP sender derives its envelope recipients
         # from this header, so a list would mail every address in it.
         _validate_mailbox(self.to, "to", allow_smtputf8=True)
-        smtp_address_header(self.to)
         if self.reply_to is not None:
             _validate_mailbox(self.reply_to, "reply_to")
-            smtp_address_header(self.reply_to)
         object.__setattr__(self, "attachments", tuple(self.attachments))
         validate_unique_content_ids(self.attachments)
         if sum(len(item.content) for item in self.attachments) > MAX_ATTACHMENT_BYTES:

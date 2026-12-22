@@ -75,6 +75,8 @@ NOT_PLAIN_HOSTS = [
     "u@a/b.com",
     "u@[not-an-ip]",
     "u@[IPv6:fe80::1%eth0]",
+    "u@ok\u3000x.com",
+    "u@ok\u200bx.com",
 ]
 
 
@@ -115,6 +117,29 @@ def test_a_rebuilt_header_keeps_the_same_addresses(monkeypatch) -> None:
     monkeypatch.setattr(mail, "encode_mail_domain", lambda _: "a.example,other@b.example")
     with pytest.raises(ValueError, match="does not keep its addresses"):
         mail.smtp_address_header("jäne@example.com")
+
+
+@pytest.mark.parametrize(
+    "address, reason",
+    [
+        (r'"\=?utf-8?q?=2Cx?=" <guide@example.com>', "escaped encoded word"),
+        (r'"=\?utf-8?q?=2Cx?=" <guide@example.com>', "escaped encoded word"),
+        ("guide@=?utf-8?q?ok=2Ecom?= (guide@ok.com)", "encoded words"),
+        ("=?utf-8?q?=00?= <guide@example.com>", "one complete mailbox|control characters$"),
+        ("gu\u200bide@example.com", "invisible"),
+        ("(" * 490 + "guide@example.com", "one complete mailbox"),
+        ("a" * 987 + "@example.com", "one header line"),
+    ],
+)
+def test_misleading_or_oversized_mailboxes_are_rejected(address, reason) -> None:
+    with pytest.raises(ValueError, match=f"^to must be one email address.*{reason}"):
+        mail.MailMessage(address, "Booking", "Confirmed")
+
+
+def test_the_longest_mailbox_and_a_dropped_comment_are_accepted() -> None:
+    longest = "a" * 986 + "@example.com"
+    assert mail.smtp_address_header(mail.MailMessage(longest, "Hi", "Hi").to) == longest
+    assert mail.smtp_address_header("guide@example.com (a, b)") == "guide@example.com"
 
 
 @pytest.mark.parametrize("field", ["to", "reply_to"])

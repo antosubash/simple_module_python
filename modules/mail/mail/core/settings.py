@@ -56,7 +56,7 @@ class MailSettings(DbBackedSettings):
             address = parse_mailbox(value, allow_smtputf8=True)
             smtp_address_header(value)
         except (ValueError, HeaderParseError) as exc:
-            raise ValueError(error) from exc
+            raise ValueError(f"{error}: {exc}") from exc
         if len(address.addr_spec) > 254:
             raise ValueError(error)
         return value

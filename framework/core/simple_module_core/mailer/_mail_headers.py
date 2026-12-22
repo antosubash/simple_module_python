@@ -9,6 +9,7 @@ from ipaddress import IPv4Address, IPv6Address
 _HEADER_NAME = re.compile(r"[!-9;-~]{1,997}")
 # Underscores are not legal in host names, but some real mail domains use them.
 _HOSTNAME = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
+_MAX_HEADER_LINE = 998
 _UNSAFE_VALUE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
 _RESERVED_HEADERS = frozenset(
     {
@@ -71,11 +72,13 @@ def parse_mailbox(value: str, *, allow_smtputf8: bool = False) -> Address:
     """
     try:
         return _parse_mailbox(value, allow_smtputf8)
-    except (IndexError, AttributeError, UnboundLocalError) as exc:
+    except (IndexError, AttributeError, UnboundLocalError, RecursionError) as exc:
         raise ValueError("expected one complete mailbox") from exc
 
 
 def _parse_mailbox(value: str, allow_smtputf8: bool) -> Address:
+    if len(value) > _MAX_HEADER_LINE:
+        raise ValueError("a mailbox must fit in one header line")
     header = policy.default.header_factory("To", value)
     if (
         any(
@@ -91,9 +94,18 @@ def _parse_mailbox(value: str, allow_smtputf8: bool) -> Address:
         raise ValueError("expected a mailbox with a local part and domain")
     # An encoded word is only valid in a display name. The parser also decodes
     # it inside the address, so the result would differ from what was written.
-    if "=?" in value and ("=?" in address.username or address.addr_spec not in value):
+    if "=?" in value and not value.rstrip().endswith((address.addr_spec, f"<{address.addr_spec}>")):
         raise ValueError("encoded words are not allowed in the address itself")
+    # One left after decoding (it was escaped) would be decoded again on sending.
+    if "=?" in address.username or "=?" in address.display_name:
+        raise ValueError("the mailbox contains an escaped encoded word")
+    if _UNSAFE_VALUE.search(address.display_name):
+        raise ValueError("the display name contains control characters")
     encode_mail_domain(address.domain)
+    # Invisible characters and odd spaces: the parser and IDNA drop them from a
+    # domain without notice, so the mail would go to another host than written.
+    if address.domain not in value or not (address.username + address.domain).isprintable():
+        raise ValueError("the address contains invisible characters")
     return address
 
 
