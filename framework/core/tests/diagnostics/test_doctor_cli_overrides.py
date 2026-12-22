@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from simple_module_core import ModuleBase, ModuleMeta
 from simple_module_core import __main__ as doctor
 
@@ -49,6 +50,17 @@ def test_doctor_cli_reports_success_with_module_count(tmp_path, monkeypatch, cap
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "✓ No issues found: 1 module checked\n"
+
+
+@pytest.mark.parametrize(("value", "expected"), [("true", True), ("y", True), ("off", False)])
+def test_doctor_cli_reads_multi_tenant_like_the_app(tmp_path, monkeypatch, value, expected):
+    seen = []
+    monkeypatch.setattr(
+        doctor, "run_diagnostics", lambda *_a, **kw: seen.append(kw["multi_tenant"]) or []
+    )
+    monkeypatch.setenv("SM_MULTI_TENANT", value)
+    _run_doctor(tmp_path, monkeypatch, {})
+    assert seen == [expected]
 
 
 def test_doctor_cli_reports_unknown_override_key(tmp_path, monkeypatch, capsys):

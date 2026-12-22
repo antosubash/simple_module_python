@@ -6,7 +6,7 @@ import type { MenuItem } from '../types';
 
 const { navbar, page } = vi.hoisted(() => ({
   navbar: [] as MenuItem[],
-  page: { url: '/help/topics/?q=search#intro' },
+  page: { url: '/help/topics/?q=search#intro', locales: ['en'] },
 }));
 
 vi.mock('@inertiajs/react', () => ({
@@ -16,6 +16,7 @@ vi.mock('@inertiajs/react', () => ({
       auth: { user: null, isAuthenticated: true, permissions: [] },
       menus: { navbar, sidebar: [], adminSidebar: [], userDropdown: [] },
       homeUrl: '/home/',
+      i18n: { locale: 'en', supportedLocales: page.locales, messages: {} },
     },
   }),
   Head: () => null,
@@ -52,6 +53,7 @@ vi.mock('@simple-module-py/i18n', () => ({
         open_menu: 'Open menu',
         close_menu: 'Close menu',
       },
+      switcher: { label: 'Change language', single_locale: 'Only language' },
     },
   },
 }));
@@ -63,6 +65,7 @@ import { PublicLayout } from './PublicLayout';
 describe('PublicLayout', () => {
   beforeEach(() => {
     navbar.length = 0;
+    page.locales = ['en'];
   });
 
   it('links the signed-in entry to the homeUrl shared prop', () => {
@@ -74,6 +77,19 @@ describe('PublicLayout', () => {
     const links = screen.getAllByRole('link').filter((a) => a.getAttribute('href') === '/home/');
     expect(links.length).toBeGreaterThan(0);
     expect(document.querySelector('a[href="/dashboard/"]')).toBeNull();
+  });
+
+  it('offers the language switcher in the mobile menu when there is a choice', () => {
+    page.locales = ['en', 'de'];
+    const { rerender } = render(<PublicLayout>body</PublicLayout>);
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+    // One in the desktop cluster (hidden by CSS on phones), one in the open menu.
+    expect(screen.getAllByRole('button', { name: 'Change language' })).toHaveLength(2);
+
+    page.locales = ['en'];
+    rerender(<PublicLayout>body </PublicLayout>);
+    expect(screen.queryByRole('button', { name: 'Change language' })).toBeNull();
+    expect(screen.getAllByTitle('Only language')).toHaveLength(1);
   });
 
   it('renders navbar items in both the desktop navigation and mobile menu', () => {

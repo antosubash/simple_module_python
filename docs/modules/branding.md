@@ -71,7 +71,7 @@ Registered through the [`register_public_routes`](/framework/public-routes) hook
 | Method + path | Response |
 |---|---|
 | `GET /api/branding/logo` | The configured logo bytes (`404` when unset) |
-| `GET /api/branding/logo-dark` | The dark-background variant (`404` when unset) |
+| `GET /api/branding/logo-dark` | The dark-background variant (`404` when unset; a tenant with only a logo of its own gets that one) |
 | `GET /api/branding/favicon` | The configured favicon (`404` when unset) |
 
 Branding serves these itself rather than linking `file_storage`'s download route, which is gated by `file_storage.download` — no logged-out visitor carries that permission, and the sign-in page, the public landing page and every `<link rel="icon">` are exactly where the logo has to appear. Each route resolves **only** the id currently held in branding settings and streams that one file, so it is not a way to read arbitrary files out of `file_storage`.

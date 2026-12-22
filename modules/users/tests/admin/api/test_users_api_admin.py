@@ -179,6 +179,37 @@ class TestAdminSetRoles:
         assert body["roles"] == []
 
     @pytest.mark.anyio
+    async def test_unknown_role_is_refused_and_changes_nothing(self, admin_client, users_db):
+        user = await _make_user(users_db, email="unknownrole@example.com", role_names=["user"])
+        resp = await admin_client.put(
+            f"/api/users/admin/{user.id}/roles", json={"role_names": ["user", "ghost"]}
+        )
+        assert resp.status_code == 422
+        assert resp.json() == {"detail": "Unknown role: ghost"}
+        invite = await admin_client.post(
+            "/api/users/admin/invite", json={"email": "new@example.com", "role_names": ["ghost"]}
+        )
+        assert invite.status_code == 422
+        created = await admin_client.post(
+            "/api/users/admin",
+            json={
+                "email": "new@example.com",
+                "password": "Str0ng-pass-123",
+                "role_names": ["ghost"],
+            },
+        )
+        assert created.status_code == 422
+        assert created.json() == {"detail": "Unknown role: ghost"}
+        bulk = await admin_client.post(
+            "/api/users/admin/invite/bulk",
+            json={"emails": ["new@example.com"], "role_names": ["ghost"]},
+        )
+        assert [r["detail"] for r in bulk.json()["results"]] == ["Unknown role: ghost"]
+        listed = (await admin_client.get("/api/users/admin")).json()
+        assert {u["email"]: u["roles"] for u in listed}["unknownrole@example.com"] == ["user"]
+        assert "new@example.com" not in {u["email"] for u in listed}
+
+    @pytest.mark.anyio
     async def test_set_roles_without_auth_is_rejected(self, anon_client):
         resp = await anon_client.put(
             f"/api/users/admin/{uuid.uuid4()}/roles",

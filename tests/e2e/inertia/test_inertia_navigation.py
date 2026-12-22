@@ -56,3 +56,15 @@ def test_stale_asset_version_forces_full_reload(page):
     expect(page.get_by_test_id("e2e-value-stamp")).to_be_visible()
     assert page.evaluate("window.__marker") is None, "expected a full page reload"
     assert seen[0][0] == 409, seen
+
+
+def test_server_head_title_has_one_suffix(page):
+    """``Head(title=...)`` arrives suffixed; the client must not add the app name again."""
+    page.goto("/__e2e/inertia/partial")
+    expect(page.get_by_test_id("e2e-value-stamp")).to_be_visible()
+    expect(page).to_have_title("Partial reload — SimpleModule")
+    page.goto("/__e2e/inertia/")
+    page.get_by_test_id("e2e-link-partial").click()
+    expect(page.get_by_test_id("e2e-value-stamp")).to_be_visible()
+    expect(page).to_have_title("Partial reload — SimpleModule")
+    assert page.locator("title").count() == 1

@@ -34,7 +34,7 @@ dependencies = [
     "simple_module_db==0.0.54",
     "simple_module_hosting==0.0.54",
     "simple_module_inertia==0.0.54",
-    "sqlalchemy>=2.0,<3",
+    "sqlalchemy>=2.0,<2.1",
 ]
 
 [project.entry-points.pytest11]

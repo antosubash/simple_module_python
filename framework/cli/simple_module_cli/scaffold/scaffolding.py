@@ -37,6 +37,7 @@ from simple_module_cli.scaffold._templating import (
     _workspace_cli_substitutions,
     standalone_substitutions,
 )
+from simple_module_cli.scaffold._tenancy_substitutions import tenancy_substitutions
 from simple_module_cli.scaffold.case import (
     to_kebab_case,
     to_pascal_case,
@@ -199,6 +200,7 @@ def create_module(
     standalone: bool = True,
     framework_repo: bool = False,
     with_settings: bool = False,
+    tenancy: bool = False,
 ) -> Path:
     """Scaffold a module package at ``dest``.
 
@@ -210,6 +212,9 @@ def create_module(
 
     ``standalone=False`` omits nested ``.github/`` workflows (GH #210).
     ``with_settings=True`` adds DB-backed settings and an app-state container.
+    ``tenancy=True`` scopes the sample entity to the request's organisation
+    (``MultiTenantMixin``, ``require_tenant()``, tenant-role permissions and an
+    isolation test); the default output is unchanged.
 
     ``framework_repo=True`` overlays workspace metadata, LICENSE and README
     for ``make new-module`` and implies no ``.github/``. Wiring the repo's
@@ -241,6 +246,7 @@ def create_module(
                 if with_settings
                 else ""
             ),
+            **tenancy_substitutions(base_root, tenancy=tenancy),
             "{{MODULE_NAME}}": display_name,
             "{{MODULE_SLUG}}": slug,
             "{{PACKAGE_NAME}}": package_name,
@@ -269,6 +275,7 @@ def create_module(
         # Explicit roots render optional overlays skipped by the base pass.
         for overlay, enabled in (
             ("settings", with_settings),
+            ("tenancy", tenancy),
             ("framework_repo", framework_repo),
         ):
             if enabled:

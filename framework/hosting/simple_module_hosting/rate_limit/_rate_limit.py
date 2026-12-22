@@ -29,6 +29,7 @@ import logging
 
 from simple_module_core.modules.app_state import get_public_routes, get_rate_limit_rules
 from simple_module_core.web.rate_limit import (
+    RATE_LIMITED_DETAIL,
     InProcessWindowStore,
     RateLimitRule,
     RateSpec,
@@ -52,7 +53,6 @@ __all__ = ["RateLimitMiddleware"]
 
 logger = logging.getLogger("simple_module.request_guard")
 
-_MESSAGE = "Too many requests. Please slow down and try again shortly."
 _OPERATIONAL_EXACT = ("/health",)
 _OPERATIONAL_PREFIXES = validated_prefixes("/health/", "/static/")
 
@@ -149,7 +149,7 @@ class RateLimitMiddleware:
                     receive,
                     send,
                     429,
-                    _MESSAGE,
+                    RATE_LIMITED_DETAIL,
                     headers={"Retry-After": str(retry_after)},
                     extra={"retry_after": retry_after},
                 )

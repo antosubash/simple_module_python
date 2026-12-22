@@ -87,7 +87,7 @@ async def test_clearing_module_setting_waits_for_commit(app, commit):
 
     app.state.sm.event_bus.subscribe(SettingsReloaded, record)
     async with factory() as db:
-        request = Request({"type": "http", "app": app})
+        request = Request({"type": "http", "app": app, "headers": []})
         await clear_module_field(
             "users",
             "allow_signup",
