@@ -23,6 +23,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- **Behaviour change:** Users: assigning, inviting or creating a user with a role name that does not exist returns 422 instead of silently dropping the role. A bulk invite reports it for each address.
+- Users: startup creates the role row for every role a module names in `registry.map_role(...)`, so it can be assigned without manual SQL. `tenant:<role>` names are skipped.
 - CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
   - `DX-13`: `sync-js-deps` now checks whether `client_app` is actually a member of the nearest `package.json` `workspaces` list (including globs and `!` negations) before passing `--workspace`, and both `sync-js-deps` and `smpy module verify` pass `--workspaces=false` when running `npm install` in a non-member nested `client_app` (such as `.smpy/verify-host/client_app`).
   - `DX-02`: add a `typecheck-js` target (`smpy host typecheck`) to workspace and flat scaffold `Makefile`s and run it from `make lint` whenever `node_modules/.bin/tsc` is installed.
@@ -46,6 +48,11 @@ All notable changes to this project are documented in this file. The format is b
 - Branding: a tenant with one logo gets it from the dark logo URL too, instead of a 404.
 - Hosting: an expired or broken signed link shows a translated page that says which it is, instead of "Invalid URL signature". `RequiresSignedUrl` raises `SignedUrlDenied` (still a 403), which a module can handle to offer a new link. `build_signed_url(..., require_origin=True)` raises instead of returning a bare path.
 - Hosting: the page for 429 and 413 responses is fully translated, and a 429 says how long to wait. JSON responses are unchanged.
+- UI: pages with a server-side `Head(title=...)` no longer show the app name twice in the browser tab.
+- UI: the public layout's mobile menu now has the language switcher when more than one locale is configured.
+- CLI: after deleting a module, the command printed by `smpy gen` works in scaffolded apps: their `gen-i18n` and `gen` targets now pass `ARGS`. Existing apps need `$(ARGS)` added to `gen-i18n` in their `Makefile`.
+- Background tasks: a task sent with `enqueue_after_commit` belongs to the user who started it again. With a real broker the owner was lost, so `GET /api/background_tasks/tasks/{task_id}/status` answered 404 to that user (#1481).
+- `simple_module_db` and `simple_module_test` now require `sqlalchemy<2.1` (was `<3`). On 2.1, upserts inside a tenant context raised `ValueError` and a cross-module foreign key failed at boot with `AttributeError`. Hosts without `simple_module_users`, `simple_module_permissions` or `simple_module_api_tokens` (Keycloak/OIDC-only, `smpy create-host`, standalone modules) resolved to 2.1. Support for 2.1 is tracked in #1476. Releases up to 0.0.54 still allow `<3`: add `sqlalchemy<2.1` to your own dependencies until you upgrade.
 - CLI / Scaffolding: remove `from __future__ import annotations` from the module `models.py.tpl` scaffold so SQLModel `Relationship` forward references configure cleanly (`DX-11`, #1466), and replace `session.get()` + un-flushed `session.delete()` in `service.py.tpl` with `select(...).where(...)` and `await self.db.flush()` so `SoftDeleteMixin` hides deleted rows immediately in the same session (`DX-12`, #1466).
 - Testing / CLI / Hosting / OpenAPI (#1466):
   - `DX-09`: `simple_module_test.db._schema._create_all_tables` now resolves cross-module SQL foreign keys on original mapped tables (cached via `resolve_foreign_keys_if_changed`) and creates all module tables in a single topologically sorted DDL pass while preserving each module base's metadata events, standalone sequences, `.ddl_if(...)` rules, and per-module table ownership so ORM flushes and `create_all` succeed without `NoReferencedTableError`; `_ensure_models_imported` shares `simple_module_db.schema._metadata.import_module_models` and re-raises inner `ModuleNotFoundError`s inside `<pkg>.models`.

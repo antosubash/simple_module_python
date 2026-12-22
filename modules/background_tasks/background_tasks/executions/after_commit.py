@@ -47,6 +47,7 @@ from background_tasks.executions._celery_publish import (
     use_current_app,
 )
 from background_tasks.executions.context_propagation import bind_current_context
+from background_tasks.executions.tenant_context import bind_current_owner
 
 current_app: Any = LazyCurrentApp()
 
@@ -111,8 +112,9 @@ def enqueue_after_commit(db: AsyncSession | Session, task: Any, *args: Any, **kw
     registered task name. ``*args`` / ``**kwargs`` are the task's own
     arguments. Returns the Celery task id the message will carry.
 
-    Publishes as the tenant bound *now*, so a task enqueued in a request runs
-    for that request's tenant even when the commit happens elsewhere.
+    Publishes as the tenant and user bound *now*, so a task enqueued in a request
+    runs for that request's tenant and belongs to its user even when the publish
+    happens elsewhere.
     """
     task_id = str(uuid.uuid4())
     resolved_task, celery_app = resolve_publish_target(task, current_app_ref=current_app)
@@ -134,7 +136,7 @@ def enqueue_after_commit(db: AsyncSession | Session, task: Any, *args: Any, **kw
 
     after_commit(
         db,
-        [bind_current_tenant(bind_current_context(publish))],
+        [bind_current_tenant(bind_current_owner(bind_current_context(publish)))],
         offload=non_eager,
         timeout=PUBLISH_TIMEOUT_SECONDS if non_eager else None,
     )
