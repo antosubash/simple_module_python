@@ -215,5 +215,6 @@ def test_no_shim_outlives_its_remove_in_release() -> None:
         listing = "\n".join(f"  - {d.name} (remove_in {d.remove_in})" for d in expired)
         pytest.fail(
             "These deprecations reached their removal release; delete them (or move "
-            f"remove_in on purpose):\n{listing}"
+            "remove_in on purpose). The 0.1.0 layout shims must stay until 2027-03-22: "
+            f"see docs/framework/deprecations.md#how-long-a-shim-lives.\n{listing}"
         )
