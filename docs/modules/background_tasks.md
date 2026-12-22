@@ -88,7 +88,7 @@ async def place(self, data: OrderCreate) -> OrderOut:
 - `task` is a task (`send_receipt`), a signature for routing options (`send_receipt.s().set(queue="mail", countdown=30)`), or a registered task name (`"orders.send_receipt"`, sent through `celery.current_app`).
 - In a request (`get_db`), the publish runs from the session's `on_commit` hook — after the commit, before the response leaves.
 - Any other session — a task body's sync session, a CLI script's own `async with session.begin()` — hangs it off SQLAlchemy's `after_commit` event instead, and drops it when the outermost transaction ends without committing. Publishing then blocks the committing thread for the length of one kombu publish.
-- The task runs as the tenant bound when you called `enqueue_after_commit`, not whatever is bound at commit time.
+- The task runs as the tenant bound when you called `enqueue_after_commit` and belongs to the user bound then, not whatever is bound at commit time.
 - Releasing a savepoint never publishes early. Rolling back a savepoint discards its queued publishes, including those from released child savepoints; other publishes still wait for the root commit.
 
 **Delivery is at-most-once.** The publish intent lives only in memory. A broker
