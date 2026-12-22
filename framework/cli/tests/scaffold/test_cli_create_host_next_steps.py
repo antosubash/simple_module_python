@@ -6,6 +6,7 @@ import re
 import tomllib
 from pathlib import Path
 
+import pytest
 from simple_module_cli.cli import app
 from typer.testing import CliRunner
 
@@ -38,3 +39,11 @@ def test_with_settings_is_declared_once(tmp_path: Path) -> None:
     settings = [d for d in deps if d.replace("-", "_").startswith("simple_module_settings")]
     assert len(settings) == 1
     assert any(d.startswith("simple_module_oidc") for d in deps)
+
+
+@pytest.mark.parametrize("has_cli", [True, False])
+def test_module_next_steps_mention_cli_schema_only_with_a_project_cli(has_cli, capsys) -> None:
+    from simple_module_cli.cli import _echo_app_next_steps
+
+    _echo_app_next_steps("orders", has_cli=has_cli)
+    assert ("make cli-schema" in capsys.readouterr().out) is has_cli

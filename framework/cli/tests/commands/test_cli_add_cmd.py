@@ -258,11 +258,3 @@ def test_add_unreachable_repository_is_one_line(host_pyproject, tmp_path, capsys
     err = capsys.readouterr().err
     assert err.startswith(("ERROR: git ls-remote failed:", "ERROR: git clone failed:"))
     assert "Traceback" not in err
-
-
-@pytest.mark.parametrize("has_cli", [True, False])
-def test_module_next_steps_mention_cli_schema_only_with_a_project_cli(has_cli, capsys) -> None:
-    from simple_module_cli.cli import _echo_app_next_steps
-
-    _echo_app_next_steps("orders", has_cli=has_cli)
-    assert ("make cli-schema" in capsys.readouterr().out) is has_cli
