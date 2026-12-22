@@ -111,7 +111,7 @@ class SealedSecrets:
         """
         if not package.strip():
             raise ValueError("SealedSecrets needs the module's package name")
-        self.package = package
+        self._package = package
         self._label = label
         self._fix = fix
         self._unreadable = unreadable
@@ -156,7 +156,7 @@ class SealedSecrets:
             source = (
                 f"{SECRET_ENV} is not set" if self._env_fallback else "The app has no secret_key"
             )
-            raise RuntimeError(f"{source}: {self.package} needs it to encrypt its stored secrets")
+            raise RuntimeError(f"{source}: {self._package} needs it to encrypt its stored secrets")
         return secret
 
     def _retired(self, current: str) -> tuple[str, ...]:

@@ -10,7 +10,7 @@ import os
 from functools import lru_cache
 
 from pydantic import ValidationError
-from simple_module_core.settings.dotenv import find_env_file, parse_dotenv
+from simple_module_core.settings.dotenv import parse_dotenv
 
 from simple_module_hosting.config.bootstrap_settings import BootstrapSettings
 
@@ -54,10 +54,9 @@ def _host_previous(_raw_env: str | None) -> tuple[str, ...]:
 
 @lru_cache(maxsize=1)
 def _dotenv_addon_previous() -> str:
-    return parse_dotenv(find_env_file()).get(ADDON_PREVIOUS_ENV, "")
+    return parse_dotenv().get(ADDON_PREVIOUS_ENV, "")
 
 
-@lru_cache(maxsize=8)
 def _parse_addon_previous(raw: str) -> tuple[str, ...]:
     # Keys are used exactly as given: a secret may start or end with whitespace,
     # and a trimmed one derives another key. Trimming only decides whether
@@ -90,5 +89,5 @@ def previous_secrets() -> tuple[str, ...]:
 
 def clear_env_cache() -> None:
     """Forget every cached ``.env`` read; for tests that swap the project root."""
-    for cached in (_dotenv_secret, _host_previous, _dotenv_addon_previous, _parse_addon_previous):
+    for cached in (_dotenv_secret, _host_previous, _dotenv_addon_previous):
         cached.cache_clear()
