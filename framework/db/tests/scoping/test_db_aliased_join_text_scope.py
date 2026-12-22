@@ -143,3 +143,5 @@ def test_inheriting_entity_on_either_side_of_a_join_is_scoped(make, flags):
         stmt = select(func.count()).select_from(joined)
         sql = str(scope_core(stmt, only_dogs, {"aliased_join_animal"}))
         assert "kind = " in sql, sql
+    if flags == {"isouter": True}:  # the last one: a nullable side is filtered in ON only
+        assert "WHERE" not in sql, sql

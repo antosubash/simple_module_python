@@ -74,6 +74,7 @@ def reachable(stmt: Any) -> Iterator[Any]:
 
 
 def names_entity(stmt: Any) -> bool:
+    """Whether ``stmt`` names an ORM entity at any depth, also in a subquery only columns name."""
     return any(_is_orm(el) for el in reachable(stmt))
 
 

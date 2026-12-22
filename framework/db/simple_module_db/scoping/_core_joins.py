@@ -182,6 +182,8 @@ class Scoper:
         try:
             owed = [(leaf, self.predicates_for(leaf)) for leaf in table_leaves(node)]
         except AttributeError as exc:  # a subquery that does not select the scope's column
+            if not any(_is_entity_subquery(leaf) for leaf in table_leaves(node)):
+                raise
             raise TenantIsolationError(
                 f"a joined entity over a subquery has no column to scope it by ({exc}); select "
                 "the whole model in the subquery, or run it under all_tenants() (with "

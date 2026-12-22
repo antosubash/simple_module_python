@@ -156,8 +156,7 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
 
 
 def _names_in_steps(stmt: Select, names: set[str]) -> bool:
-    """A scoped entity loader criteria miss: the target of a FULL ``.join()``, or one
-    ``with_only_columns()`` replaced after a join."""
+    """A scoped entity that loader criteria miss: a FULL ``.join()`` target, or one replaced."""
     if not stmt._setup_joins and not stmt._memoized_select_entities:
         return False
     froms: list[Any] = []

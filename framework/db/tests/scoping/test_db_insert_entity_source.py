@@ -7,7 +7,7 @@ from contextlib import suppress
 import pytest
 from _core_scope_models import Link, Plain, Tag, _rows, make_strict, plain, seeded, tag
 from simple_module_db.scoping.tenancy import TenantIsolationError
-from sqlalchemy import Integer, column, insert, literal, select, table
+from sqlalchemy import Integer, column, delete, insert, literal, select, table
 
 __all__ = ["seeded"]
 
@@ -73,3 +73,18 @@ async def test_entity_cte_added_to_a_core_source_is_scoped(seeded):
     source = select(column("id", Integer) + 100, column("name")).select_from(table("c"))
     await seeded.execute(insert(plain).from_select(["id", "name"], source).add_cte(added))
     assert await _copied(seeded) == _OWN
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        select(Tag.id, Tag.name),
+        select(Tag.id, Tag.name).join(Link, Link.tag_id == Tag.id, isouter=True),
+        select(Tag.id, Tag.name).union_all(select(Tag.id, Tag.name).where(Tag.id < 0)),
+    ],
+    ids=["entity", "join", "union"],
+)
+async def test_source_of_bare_entity_columns_copies_own_rows(seeded, source):
+    await seeded.execute(delete(plain))
+    await seeded.execute(insert(plain).from_select(["id", "name"], source))
+    assert await _rows(seeded, select(plain.c.id, plain.c.name)) == [(1, "used"), (2, "unused")]
