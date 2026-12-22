@@ -28,8 +28,8 @@ All notable changes to this project are documented in this file. The format is b
 ### Changed
 
 - **Behaviour change:** form validation errors are worded for end users and translated (`ui.validation.*`, en/de/es) instead of showing Pydantic's English text and "Value error, " prefix. This applies to Inertia form posts and to `apiResult().fieldErrors`; JSON 422 bodies are unchanged. `validation_errors_to_dict(exc, request)` takes the request to pick the language. The settings module's `settings.validation.*` keys moved to `ui.validation.*`: move any text override of them.
-- UI: `useApiErrorToast` tells a signed-in user whose session has ended to sign in again, with a button, instead of toasting "Not authenticated".
-- UI: a long name without spaces wraps in `ConfirmActionDialog` instead of pushing its buttons off the screen.
+- UI: `useApiErrorToast` tells a signed-in user whose session has ended to sign in again, with a button, instead of toasting "Not authenticated". A 401 with another reason still shows that reason.
+- UI: a long name without spaces wraps in `ConfirmActionDialog` instead of pushing its buttons off the screen, and the dialog keeps its title while it closes (it briefly read "Delete ?").
 - CLI: scaffolded Create and Edit pages show server validation errors and use the UI kit; Browse asks before deleting.
 - CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
   - `DX-13`: `sync-js-deps` now checks whether `client_app` is actually a member of the nearest `package.json` `workspaces` list (including globs and `!` negations) before passing `--workspace`, and both `sync-js-deps` and `smpy module verify` pass `--workspaces=false` when running `npm install` in a non-member nested `client_app` (such as `.smpy/verify-host/client_app`).

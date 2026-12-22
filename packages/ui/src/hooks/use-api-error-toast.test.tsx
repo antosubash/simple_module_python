@@ -46,4 +46,26 @@ describe('useApiErrorToast', () => {
       ['Wrong password'],
     ]);
   });
+
+  it.each([
+    [{ detail: 'Not authenticated' }],
+    [{ detail: 'Authentication required' }],
+    [{ detail: 'not_authenticated' }],
+    [{ detail: 'Unauthorized' }],
+    [null],
+  ])('treats a 401 with %o on a signed-in page as an ended session', (body) => {
+    page.signedIn = true;
+    renderHook(() => useApiErrorToast('ui.errors.generic' as never)).result.current(
+      failure(401, body),
+    );
+    expect(error).toHaveBeenCalledWith('t:ui.errors.session_expired', 't:ui.public_nav.sign_in');
+  });
+
+  it('keeps the reason of any other 401 on a signed-in page', () => {
+    page.signedIn = true;
+    renderHook(() => useApiErrorToast('ui.errors.generic' as never)).result.current(
+      failure(401, { detail: 'The current password is wrong' }),
+    );
+    expect(error.mock.calls).toEqual([['The current password is wrong']]);
+  });
 });

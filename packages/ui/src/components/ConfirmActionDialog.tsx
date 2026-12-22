@@ -78,6 +78,11 @@ export function ConfirmActionDialog({
     if (!open) setTyped('');
   }, [open]);
 
+  // Callers often take the name in the title from the item they clear on close.
+  // The dialog is still fading out then, so keep the last open text.
+  const shown = useRef({ title, description });
+  if (open) shown.current = { title, description };
+
   const matched =
     !confirmText || typed.trim().toLowerCase() === confirmText.expected.trim().toLowerCase();
 
@@ -126,9 +131,11 @@ export function ConfirmActionDialog({
           </span>
           {/* Both often hold a user's own text: a long word must wrap, or it
               widens the dialog and pushes the buttons off the screen. */}
-          <AlertDialogTitle className="[overflow-wrap:anywhere]">{title}</AlertDialogTitle>
+          <AlertDialogTitle className="[overflow-wrap:anywhere]">
+            {shown.current.title}
+          </AlertDialogTitle>
           <AlertDialogDescription className="[overflow-wrap:anywhere]">
-            {description}
+            {shown.current.description}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {children}

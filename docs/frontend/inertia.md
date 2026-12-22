@@ -354,8 +354,10 @@ if (!result.ok) toast.error(result.detail ?? t(keys.tenants.errors.generic));
   network failures (`status: 0`). The wrapper holds no English text.
 - `useApiErrorToast(fallbackKey)` (`@simple-module-py/ui/hooks/use-api-error-toast`)
   returns a function that toasts `detail ?? t(fallbackKey)` for a failed result.
-  On a signed-in page a 401 means the session has ended: the toast says so and
-  offers a "Sign in" button, which reloads the page into the sign-in redirect.
+  When a signed-in page gets the framework's own 401 ("Not authenticated"), the
+  session has ended: the toast says so and offers a "Sign in" button, which
+  reloads the page into the sign-in redirect. A 401 with any other `detail`
+  shows that detail.
 - `apiFetch<T>(url, { method, json })` is the untyped twin with the same
   conventions and result shape, for routes outside the module's schema (another
   module's route, a server-supplied URL, `/setup/*`) and multipart uploads.
