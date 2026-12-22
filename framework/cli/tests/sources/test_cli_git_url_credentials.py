@@ -73,6 +73,11 @@ def test_add_refuses_a_malformed_spec_without_quoting_it(host, capsys, spec) -> 
     assert "SECRET" not in _add_error(host, capsys, spec, _no_refs)
 
 
+def test_add_explains_a_colon_before_the_path(host, capsys) -> None:
+    error = _add_error(host, capsys, "git+ssh://git@github.com:acme/mod.git", _no_refs)
+    assert "write host/path, not host:path" in error
+
+
 def test_update_reports_a_git_failure_in_one_line_without_the_credential(host, capsys) -> None:
     url = f"https://u:SECRET@{_HOST}"
     host.write_text(

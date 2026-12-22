@@ -97,7 +97,7 @@ def _runs_before(script: Any, head: str) -> set[str]:
 def _leading_heads(script: Any) -> list[str]:
     """The heads no ``depends_on`` names: together they imply every revision.
 
-    ``effective_heads`` in ``simple_module_db``, which the CLI cannot import.
+    The same as ``effective_heads`` in ``simple_module_db``, which is not a CLI dependency.
     """
     return sorted(rev.revision for rev in script.get_revisions("heads"))
 
