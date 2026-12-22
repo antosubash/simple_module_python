@@ -23,6 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Hosting: `ModuleTenancy` (`simple_module_hosting.pipeline.module_tenancy`) gives a distributed module its tenant rules in one object: mode detection that also holds for apps not built by `create_app` and for mounted child apps, `bind_admin` / `bind_public` dependencies, `Vary` for public pages, and a guard that refuses ORM work on the module's tables when no tenant is bound. It replaces the copies the `simple_module_*` add-ons keep. See `docs/framework/multi-tenancy.md`.
 - Diagnostics: `SM038` (`make doctor` and dev boot) warns when `multi_tenant` is on and one of the app's own modules (a workspace member, editable or local-path install) maps a table with no tenant scope. Child tables of a scoped table in the same module and models with `__tenant_scope__ = "global"` are not flagged.
 - CLI: `smpy create-module --tenancy/--no-tenancy` (default: follow the app's `SM_MULTI_TENANT`) and `make new-module ARGS=--tenancy`. Works in `--flat` apps too.
 
