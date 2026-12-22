@@ -63,7 +63,7 @@ def run_build(info: ModuleInfo, *, fresh: bool = False, runner=subprocess.run) -
         typer.echo("[build] FAILED at: vite build", err=True)
         raise typer.Exit(code=1)
 
-    _warn_missing_force_include(info)
+    _warn_missing_artifacts(info)
     typer.echo("[build] OK")
 
 
@@ -86,7 +86,7 @@ export default defineConfig({{
 """
 
 
-def _warn_missing_force_include(info: ModuleInfo) -> None:
+def _warn_missing_artifacts(info: ModuleInfo) -> None:
     """static/dist is gitignored — without an artifacts entry the wheel silently omits it.
 
     ``artifacts`` for the wheel alone is not enough: `uv build` makes the wheel
@@ -96,7 +96,7 @@ def _warn_missing_force_include(info: ModuleInfo) -> None:
     pyproject = tomllib.loads((info.root / "pyproject.toml").read_text(encoding="utf-8"))
     build = pyproject.get("tool", {}).get("hatch", {}).get("build", {})
     build.get("targets", {}).get("wheel", {}).pop("artifacts", None)
-    if dist not in str(build):
+    if dist not in str(build):  # also accepts force-include and globs
         typer.echo(
             "warning: pyproject.toml does not ship "
             f'"{dist}" — the built bundle will NOT be in the wheel. '

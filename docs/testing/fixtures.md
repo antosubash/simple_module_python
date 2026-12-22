@@ -8,6 +8,10 @@ Leave local dotenv files in place. Exported environment variables still apply;
 temporary dotenv files created by configuration tests can still be read.
 The `settings` fixture pins `vite_dev_url` to `http://localhost:5050`.
 
+A module in its own repo has no host, so the plugin points `SM_PROJECT_ROOT` at a
+built-in stub host (a root template and an empty Alembic folder) when no host is
+at or above the working directory. An exported `SM_PROJECT_ROOT` always wins.
+
 ## Available fixtures
 
 | Fixture | Scope | Returns | Use when |
