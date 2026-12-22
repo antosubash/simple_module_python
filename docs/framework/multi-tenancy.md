@@ -380,6 +380,46 @@ the tenant is still bound. A router-level dependency, as above, always runs
 before the route's own parameters, so `db: RequestSession = Depends(get_db)` on
 the endpoint is safe.
 
+### Distributed modules: `ModuleTenancy`
+
+`require_tenant()` trusts the app to be one `create_app` built. A module
+published for others to install can also end up on a hand-built app, or on a
+child app mounted under a multi-tenant parent. There, a wrong "single-tenant"
+answer would serve the default tenant's rows to another tenant's visitors.
+`ModuleTenancy` answers "multi-tenant" whenever it can't tell:
+
+```python
+from simple_module_hosting.pipeline.module_tenancy import ModuleTenancy
+
+tenancy = ModuleTenancy("events", state_attr="sm_events")
+
+admin = APIRouter(dependencies=[Depends(tenancy.bind_admin)])
+public = APIRouter(dependencies=[Depends(tenancy.bind_public)])
+
+
+class EventsModule(ModuleBase):
+    async def on_startup(self, app: FastAPI) -> None:
+        tenancy.configure(app)
+        tenancy.install_guard(app.state.sm.db.sync_session_class, Base)
+```
+
+- **Admin routes** answer 401 to an anonymous request on a multi-tenant app and
+  403 `tenant_required` to a user with no active organisation. **Public routes**
+  answer 404. Pass `on_required` and `on_not_found` to raise the module's own
+  errors.
+- **`configure`** stores the mode on the module's services and refuses to start
+  when `default_tenant` is anything but `"default"`: the module's migrations file
+  existing rows there.
+- **`install_guard`** makes an ORM statement or flush on the module's tenant
+  tables raise `TenantUnboundError` when no tenant is bound, on single-tenant
+  apps too. Mark a deliberate cross-tenant read with `tenancy.all_tenants(stmt)`.
+  Core statements over `__table__` and `text()` are not seen: give them a
+  `tenant_id` predicate.
+- **`scope(tenant_id)`** binds a tenant in a job. Unlike `tenant_context()` it
+  refuses to replace a different tenant that is already bound.
+- **`vary_on_tenant(response, request)`** adds the headers that picked the tenant
+  to a public response's `Vary`.
+
 ## Tenant roles
 
 A membership role — `owner`, `admin` or `member` — reaches the request
