@@ -94,10 +94,9 @@ class ModuleTenancy:
     def configure(self, app: Any) -> TenancyMode:
         """Detect the mode once, in ``on_startup``, and store it for later requests.
 
-        Stored as ``tenancy`` (with ``tenant_header``) on the module's services,
-        which a double without them does without. Raises when the app pins
-        requests to a tenant other than ``DEFAULT_TENANT_ID``: requests would run
-        in one tenant while the module's rows and jobs are in another.
+        Stored as ``tenancy`` (with ``tenant_header``) on the module's services.
+        Raises when the app pins requests to a tenant other than
+        ``DEFAULT_TENANT_ID``, where the module's rows and jobs are not.
         """
         stray = _mode.stray_pins(app)
         if stray is not None:
@@ -161,7 +160,7 @@ class ModuleTenancy:
         """The signed-in surface's tenant; 401 or ``on_required`` when there is none."""
         if (
             self._require_user
-            and self.mode_of(request.app) is TenancyMode.MULTI
+            and self.request_mode(request) is TenancyMode.MULTI
             and getattr(request.state, "user", None) is None
         ):
             raise HTTPException(status_code=401, detail="Not authenticated")
@@ -182,11 +181,13 @@ class ModuleTenancy:
         return getattr(request.state, self._source_attr, True) is not False
 
     def note_source(self, request: Any) -> None:
-        """Record the answer to :meth:`from_request`. :meth:`bind_public` calls it; a
-        dependency that binds with :meth:`scope` itself calls it first, because the
-        two cases look alike once the scope is bound."""
+        """Record the answer to :meth:`from_request`; call it before binding with :meth:`scope`."""
         sources = (getattr(request.state, "tenant_id", None), current_tenant_id.get())
-        setattr(request.state, self._source_attr, any(s is not None for s in sources))
+        # ``fixed`` pins every request to one tenant: nothing request-specific chose it.
+        pinned = getattr(request.state, "tenant_source", None) == "fixed"
+        setattr(
+            request.state, self._source_attr, not pinned and any(s is not None for s in sources)
+        )
 
     # --- binding -------------------------------------------------------------
 

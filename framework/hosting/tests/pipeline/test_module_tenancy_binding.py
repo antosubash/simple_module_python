@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from _module_tenancy_helpers import MOUNTED, created_app, request_for
 from fastapi import Depends, FastAPI, HTTPException, Response
@@ -150,3 +152,49 @@ def test_a_child_app_serving_a_parents_tenant_is_never_shared_cached():
     response = shop.vary_on_tenant(cached, request)
     assert response.headers["cache-control"] == "private, max-age=60"
     assert response.headers["vary"] == "Cookie"
+
+
+def test_an_anonymous_admin_request_to_a_mounted_child_is_401():
+    request = request_for(FastAPI(), user=None, **MOUNTED)
+    with pytest.raises(HTTPException) as exc:
+        shop.resolve_admin(request)
+    assert exc.value.status_code == 401
+
+
+async def test_a_fixed_tenant_is_not_chosen_by_the_request():
+    pinned = request_for(created_app(SINGLE), tenant=DEFAULT_TENANT_ID)
+    pinned.state.tenant_source = "fixed"
+    async for _ in shop.bind_public(pinned):
+        assert not shop.from_request(pinned)
+
+
+# --- the dependency resets when the endpoint does not return ---------------------
+
+
+@pytest.mark.parametrize("bind", [shop.bind_admin, shop.bind_public])
+@pytest.mark.parametrize("failure", [RuntimeError("boom"), asyncio.CancelledError()])
+async def test_a_bind_dependency_unbinds_when_the_endpoint_raises_or_is_cancelled(bind, failure):
+    gen = bind(request_for(created_app(SINGLE)))
+    assert await gen.__anext__() == DEFAULT_TENANT_ID
+    assert current_tenant_id.get() == DEFAULT_TENANT_ID
+    with pytest.raises(type(failure)):
+        await gen.athrow(failure)
+    assert current_tenant_id.get() is None
+
+
+async def test_a_bind_dependency_unbinds_when_closed_unfinished():
+    gen = shop.bind_admin(request_for(created_app(SINGLE)))
+    await gen.__anext__()
+    await gen.aclose()
+    assert current_tenant_id.get() is None
+
+
+async def test_an_endpoint_that_raises_leaves_no_tenant_bound_behind():
+    app = _served(SINGLE)
+
+    @app.get("/boom", dependencies=[Depends(shop.bind_public)])
+    async def boom():
+        raise HTTPException(status_code=418)
+
+    assert (await _get(app, "/boom")).status_code == 418
+    assert current_tenant_id.get() is None

@@ -406,7 +406,8 @@ class EventsModule(ModuleBase):
 - **Admin routes** answer 401 to an anonymous request on a multi-tenant app and
   403 `tenant_required` to a user with no active organisation. **Public routes**
   answer 404. Pass `on_required` and `on_not_found` to raise the module's own
-  errors.
+  errors. `require_user=False` skips the 401 for a module that checks the user
+  itself.
 - **`configure`** stores the mode on the module's services and refuses to start
   when `default_tenant` is anything but `"default"`: the module's migrations file
   existing rows there.
