@@ -41,7 +41,11 @@ from simple_module_db.scoping.tenancy import TenantIsolationError
 from simple_module_hosting.pipeline import _module_tenancy_guard as _guard
 from simple_module_hosting.pipeline import _module_tenancy_mode as _mode
 from simple_module_hosting.pipeline._module_tenancy_guard import TenantUnboundError
-from simple_module_hosting.pipeline._module_tenancy_mode import upstream_tenant
+from simple_module_hosting.pipeline._module_tenancy_mode import (
+    detect_mode,
+    tenant_header,
+    upstream_tenant,
+)
 from simple_module_hosting.pipeline._tenant import merge_vary
 from simple_module_hosting.pipeline.tenancy import tenant_vary as recorded_vary
 
@@ -103,20 +107,12 @@ class ModuleTenancy:
                 f"any TenantMiddleware(fixed=...), set them to {DEFAULT_TENANT_ID!r}, or turn "
                 "multi_tenant on"
             )
-        mode = _mode.detect_mode(app)
-        entry = _mode.tenant_middleware(app)
-        if entry is not None and _mode.recognised_kwargs(entry) is None:
-            self._logger.warning(
-                "%s: TenantMiddleware was installed with arguments this version does not "
-                "recognise (args=%r, kwargs=%r); running multi-tenant so reads stay filtered",
-                self.package,
-                getattr(entry, "args", None),
-                getattr(entry, "kwargs", None),
-            )
+        mode = detect_mode(app)
+        _mode.warn_if_unrecognised(app, self.package, self._logger)
         services = getattr(app.state, self._state_attr, None)
         if services is not None:
             services.tenancy = mode
-            services.tenant_header = _mode.tenant_header(app)
+            services.tenant_header = tenant_header(app)
         else:
             setattr(app.state, self._mode_attr, mode)
         host = getattr(getattr(app.state, "host", None), "settings", None)
@@ -139,7 +135,7 @@ class ModuleTenancy:
         ):
             if isinstance(mode, TenancyMode):
                 return mode
-        return _mode.detect_mode(app)
+        return detect_mode(app)
 
     def scope_mode(self, app: Any, scope: Mapping[str, Any], own_prefix: str = "") -> TenancyMode:
         """The mode for one ASGI scope: ``MULTI`` for a child app under an unknown parent.
@@ -178,12 +174,19 @@ class ModuleTenancy:
         return tenant
 
     def from_request(self, request: Any) -> bool:
-        """Whether something request-specific chose the tenant :meth:`bind_public` bound.
+        """Whether something request-specific chose this public request's tenant.
 
         True even when it chose the default tenant: a shared cache must then not
-        serve the answer to others. True as well when ``bind_public`` never ran.
+        serve the answer to others. True as well when :meth:`note_source` never ran.
         """
         return getattr(request.state, self._source_attr, True) is not False
+
+    def note_source(self, request: Any) -> None:
+        """Record the answer to :meth:`from_request`. :meth:`bind_public` calls it; a
+        dependency that binds with :meth:`scope` itself calls it first, because the
+        two cases look alike once the scope is bound."""
+        sources = (getattr(request.state, "tenant_id", None), current_tenant_id.get())
+        setattr(request.state, self._source_attr, any(s is not None for s in sources))
 
     # --- binding -------------------------------------------------------------
 
@@ -220,9 +223,7 @@ class ModuleTenancy:
 
     async def bind_public(self, request: Request) -> AsyncIterator[str]:
         """Router dependency for the anonymous surface; ``on_not_found`` without a tenant."""
-        # Before the fallback: once the scope is bound the two cases look alike.
-        sources = (getattr(request.state, "tenant_id", None), current_tenant_id.get())
-        setattr(request.state, self._source_attr, any(s is not None for s in sources))
+        self.note_source(request)
         tenant = self.resolve_public(request)
         if tenant is None:
             raise self._on_not_found()
@@ -240,7 +241,7 @@ class ModuleTenancy:
         single = self.request_mode(request) is TenancyMode.SINGLE
         if single and upstream_tenant(request) in (None, DEFAULT_TENANT_ID):
             return ()
-        header = _mode.tenant_header(request.app)
+        header = tenant_header(request.app)
         known = ("Cookie", header) if header else ("Cookie",)
         return tuple(dict.fromkeys(known + recorded_vary(request)))
 
@@ -281,10 +282,16 @@ class ModuleTenancy:
         """
         _guard.install(session_class, base, package=self.package, option=self.all_tenants_option)
 
+    def is_guarded(self, session_class: Any) -> bool:
+        """Whether :meth:`install_guard` ran on this session class."""
+        return _guard.is_guarded(session_class, self.package)
+
 
 __all__ = [
     "TENANT_REQUIRED",
     "ModuleTenancy",
     "TenantUnboundError",
+    "detect_mode",
+    "tenant_header",
     "upstream_tenant",
 ]

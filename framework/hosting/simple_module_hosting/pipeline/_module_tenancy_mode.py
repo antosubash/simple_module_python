@@ -9,6 +9,7 @@ visitors, so everything here that cannot tell says ``MULTI``.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from typing import Any, Final
 
@@ -52,6 +53,19 @@ def recognised_kwargs(entry: Any) -> dict[str, Any] | None:
     if not isinstance(kwargs, Mapping) or getattr(entry, "args", ()):
         return None
     return dict(kwargs) if set(kwargs) <= _KNOWN_KWARGS else None
+
+
+def warn_if_unrecognised(app: Any, package: str, logger: logging.Logger) -> None:
+    """Say so when :func:`detect_mode` answered ``MULTI`` only to be safe."""
+    entry = tenant_middleware(app)
+    if entry is not None and recognised_kwargs(entry) is None:
+        logger.warning(
+            "%s: TenantMiddleware was installed with arguments this version does not "
+            "recognise (args=%r, kwargs=%r); running multi-tenant so reads stay filtered",
+            package,
+            getattr(entry, "args", None),
+            getattr(entry, "kwargs", None),
+        )
 
 
 def _fixed_tenant(entry: Any) -> str | None:

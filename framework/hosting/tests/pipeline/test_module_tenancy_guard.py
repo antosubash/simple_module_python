@@ -99,8 +99,6 @@ def test_another_modules_tag_does_not_pass(session):
 
 
 def test_a_new_session_class_starts_unguarded():
-    from simple_module_hosting.pipeline._module_tenancy_guard import is_guarded
-
     class Parent(Session):
         pass
 
@@ -108,6 +106,6 @@ def test_a_new_session_class_starts_unguarded():
         pass
 
     tenancy.install_guard(Parent, Base)
-    assert is_guarded(Parent, "guarded")
-    assert not is_guarded(Child, "guarded")
-    assert not is_guarded(Parent, "other")
+    assert tenancy.is_guarded(Parent)
+    assert not tenancy.is_guarded(Child)
+    assert not ModuleTenancy("other").is_guarded(Parent)
