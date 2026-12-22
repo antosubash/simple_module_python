@@ -183,7 +183,7 @@ sender = current_mail_sender()
 await sender.send(MailMessage(to="a@example.com", subject="Hi", text="Plain body"))
 ```
 
-- `to` must be exactly **one** mailbox, optionally with a display name (`Jane <jane@example.com>`). Lists, groups and control characters raise `ValueError` at construction and when a durable payload is restored: the SMTP envelope is derived from the `To` header, so a list would mail every address in it. To reach several people, send one message each.
+- `to` must be exactly **one** mailbox, optionally with a display name (`Jane <jane@example.com>`). Lists, groups and control characters raise `ValueError` at construction and when a durable payload is restored: the SMTP envelope is derived from the `To` header, so a list would mail every address in it. To reach several people, send one message each. An outbox row queued earlier with a list in `to` fails to restore and is marked `dead`.
 - `current_mail_sender()` is synchronous and never raises; with nothing installed it returns a console sender that logs only the recipient, subject and attachment metadata (bodies carry one-time tokens).
 - `sender.delivers_email` is `False` for console senders, so a screen can show a link instead of promising an inbox.
 - Code that may run in the outbox worker (no `app`) uses `await resolve_mail_sender(db)`. The module installs a resolver in `register_event_handlers` before its `app is None` return; it hydrates `MailSettings` from the given session. A worker restricted with `SM_MODULES_ENABLED` must therefore list `Mail` (and any module whose durable handler sends mail, such as `Tenants`); without it the tenants invitation handler raises, so the outbox retries the row (and marks it `dead` after its retries) instead of dropping the email.

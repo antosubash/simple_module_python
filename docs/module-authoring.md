@@ -148,12 +148,13 @@ class ContactInUse(ContactsError):  # core/errors.py
 
 
 async def delete(self, contact: Contact) -> None:
+    contact_id = contact.id  # read before the savepoint: a rollback can expire the instance
     try:
         async with self.db.begin_nested():  # savepoint: a failure leaves the session usable
             await self.db.delete(contact)
             await self.db.flush()
     except IntegrityError as exc:
-        raise ContactInUse(contact.id) from exc
+        raise ContactInUse(contact_id) from exc
 
 
 # module.py

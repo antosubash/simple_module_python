@@ -162,9 +162,19 @@ async def _on_comment_added(self, event: CommentAdded) -> None:
 ```
 
 ```python
-# 2. Must happen: a durable handler writes through ctx.db, retried, exactly once.
+# 2. Must happen: a durable handler is retried until it succeeds, and what it
+#    writes through ctx.db lands exactly once.
+# In register_event_handlers (the worker runs it too, with app=None):
 bus.subscribe_durable(CommentAdded, count_comment, name=COUNT_COMMENT_HANDLER)
-await bus.publish_durable(CommentAdded(ticket_id=ticket.id), db)  # publisher's session
+
+
+async def count_comment(event: CommentAdded, ctx: DurableContext) -> None:
+    ticket = await ctx.db.get(Ticket, event.ticket_id)
+    ticket.comment_count += 1
+
+
+# In the service that adds the comment, in its own session and transaction:
+await bus.publish_durable(CommentAdded(ticket_id=ticket.id), db)
 ```
 
 Pattern 1 is not retried, and a failure is only logged. Pattern 2 needs the `background_tasks` module and a running worker (see [Durable delivery](#durable-delivery)). If publisher and subscriber are in one module, skip the bus and call the service in the same session.
