@@ -20,12 +20,9 @@ uv run pytest
 
 ## Inertia pages
 
-The pages read their text from `{{PACKAGE_NAME}}/locales/en.json`. Inside an
-app they use `t(keys.{{PACKAGE_NAME}}.…)`; the host's `make gen-i18n` (also run
-by `make install`, `make build` and each dev boot) adds this module to `keys`.
-A standalone module repo has no host to generate them, so its scaffolded pages
-use literal English: once the module is installed in an app, switch a string
-to `t(keys.{{PACKAGE_NAME}}.browse.title)` and the like.
+The pages read their text from `{{PACKAGE_NAME}}/locales/en.json` through
+`t(keys.{{PACKAGE_NAME}}.…)`. `uv run smpy module verify` refreshes the generated
+keys (`pages/i18n.generated.ts`) and API types (`pages/api.generated.ts`).
 
 Place TSX pages in `{{PACKAGE_NAME}}/pages/`, one file per Inertia page.
 The host discovers and bundles these sources in its own frontend build.

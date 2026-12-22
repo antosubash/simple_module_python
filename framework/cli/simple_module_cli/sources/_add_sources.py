@@ -54,6 +54,11 @@ def _add_path(
     doc, pyproject: Path, spec_path: Path, no_sync: bool, exec_runner: ExecRunner
 ) -> list[str]:
     root, written = _resolve_local_path(pyproject.parent, spec_path)
+    if root.name.endswith((".whl", ".tar.gz")):
+        raise _fail(
+            f"{root.name} is a built package. Pass the module's source directory, a "
+            "git+ URL, or a package name from an index"
+        )
     found = [m for m in scan_modules(root) if m.subdirectory is None]
     if not found:
         raise _fail(
