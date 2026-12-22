@@ -1,9 +1,9 @@
 ---
 name: simple-module-doctor
-description: Use when interpreting a simple_module_python diagnostic code (SM001–SM037) printed at boot or by the diagnostics runner — what the code means, whether it's blocking, and the concrete fix. Triggers on any "SMnnn" code in logs, "InvalidModuleError", "module silently doesn't load", or "production failed boot".
+description: Use when interpreting a simple_module_python diagnostic code (SM001–SM038) printed at boot or by the diagnostics runner — what the code means, whether it's blocking, and the concrete fix. Triggers on any "SMnnn" code in logs, "InvalidModuleError", "module silently doesn't load", or "production failed boot".
 ---
 
-# simple_module_python: diagnostics (SM001–SM037)
+# simple_module_python: diagnostics (SM001–SM038)
 
 `make doctor` forwards to `uv run smpy doctor`: it discovers modules **strictly**, runs the diagnostics, prints findings to stderr (`✓ No issues found: N modules checked` when clean), and exits `1` if any ERROR-level finding was reported.
 
@@ -32,6 +32,7 @@ You can also call `run_diagnostics(...)` from `simple_module_core` programmatica
 | **SM018** | WARNING | An Inertia page calls `router.{post,patch,put,delete}()` targeting `/api/*` | Point the call at a view endpoint that returns `RedirectResponse(..., status_code=303)`, or use `apiResult(api.*)` / `apiFetch()` from `@simple-module-py/ui/lib/api` for JSON endpoints; Inertia's client expects an Inertia response, not JSON |
 | **SM019** | WARNING | A module has a non-empty `view_prefix` and conventional views or a `register_routes` override, but declares neither a menu hook, permission hook nor `permissions` catalogue | Add `register_menu_items()` (sidebar) or `register_permissions()` (role editor), or clear `view_prefix` if the module is API-only |
 | **SM037** | WARNING | A menu entry is inconsistent: URL served by an `AdminSurface` but registered outside `ADMIN_SIDEBAR` (or an admin-sidebar entry outside `/admin/`), a `group` that matches no registered group, a `parent` naming a missing key or a child, or a duplicate `key` (dev boot / Doctor screen) | Use a canonical group key or `add_group`, register the entry in the section its layout shows, give each entry a unique `key` |
+| **SM038** | WARNING | `multi_tenant` is on and one of the app's own modules (workspace member, editable or local-path install) maps a table with no tenant scope (no `MultiTenantMixin`, not a child of a scoped table, no `__tenant_scope__ = "global"`); every organisation shares its rows. One finding per module. Bundled plugins and index/git installs are skipped | Add `MultiTenantMixin` and `Depends(require_tenant())`, or set `__tenant_scope__ = "global"` on the model if it is shared on purpose |
 | **SM039** | WARNING (Doctor only) | Models differ from a reachable database at head (a column or table with no revision), the comparison `alembic check` makes | `smpy migrations new <module> -m "..."`, review, `make migrate` |
 | **SM040** | WARNING (dev boot) | A `RequiresPermission` or `MenuItem(permissions=...)` key that no module registered (admins pass via `*`, everyone else gets 403) | Fix the typo (a close match is offered) or register the key in `register_permissions` |
 | **SM041** | WARNING | Two modules share a `route_prefix`, a `view_prefix`, an `admin_view_prefix` or a permission key | Give one its own prefix, or keep the permission in one module |

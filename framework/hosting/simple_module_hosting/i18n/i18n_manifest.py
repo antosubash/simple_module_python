@@ -112,9 +112,8 @@ class NamespaceRemovalError(RuntimeError):
         detail = ", ".join(f"'{ns}.*' ({n} keys)" for ns, n in sorted(dropped.items()))
         super().__init__(
             f"regenerating would drop {detail} — the module(s) are not installed in "
-            "this environment. Run `uv sync --all-packages` first, or pass "
-            "--allow-removals (`make gen-i18n ARGS=--allow-removals`) if the module was "
-            "genuinely deleted."
+            "this environment. Run `uv sync --all-packages` first. If you removed the "
+            "module on purpose, run `make gen-i18n ARGS=--allow-removals` once."
         )
 
 

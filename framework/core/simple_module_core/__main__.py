@@ -44,7 +44,12 @@ from simple_module_core.modules.discovery import (
     topological_sort,
 )
 from simple_module_core.runtime.exceptions import InvalidModuleError
-from simple_module_core.settings.dotenv import find_env_file, parse_dotenv, resolve_database_url
+from simple_module_core.settings.dotenv import (
+    env_bool,
+    find_env_file,
+    parse_dotenv,
+    resolve_database_url,
+)
 
 
 def _load_i18n_settings_from_env() -> tuple[list[str] | None, str]:
@@ -189,6 +194,8 @@ def run_doctor_checks() -> tuple[int, list[Diagnostic]]:
         i18n_unknown_overrides=unknown_overrides,
         database_dialect=_database_dialect(database_url),
         existing_index_names=sqlite_file_index_names(database_url),
+        # ``.env`` is in ``os.environ`` by now (``_load_i18n_settings_from_env``).
+        multi_tenant=env_bool("SM_MULTI_TENANT"),
     )
     diagnostics.extend(override_findings)
     diagnostics.extend(check_permission_collisions(modules))

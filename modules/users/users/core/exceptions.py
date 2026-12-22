@@ -30,6 +30,14 @@ class UserNotFoundError(UsersError):
         self.user_id = user_id
 
 
+class UnknownRoleError(UsersError):
+    """Raised when an assignment names a role that has no row."""
+
+    def __init__(self, names: list[str]) -> None:
+        super().__init__(f"Unknown role: {', '.join(names)}")
+        self.names = names
+
+
 class EmailAlreadyExistsError(UsersError):
     """Raised when updating a user to an email already owned by another user."""
 

@@ -21,6 +21,7 @@ from simple_module_core.runtime.signed_urls import (
 )
 from simple_module_core.web.redirect_safety import safe_next_or_none
 
+from simple_module_hosting.auth.signed_url_denied import SignedUrlDenied
 from simple_module_hosting.auth.token_guard import (
     GATE_SIGNED_URL,
     SIGNED_URL_HEADERS_STATE_KEY,
@@ -103,6 +104,7 @@ def _prepare_target(
     secret: str | None,
     tenant_id: str | None,
     bind_tenant: bool,
+    require_origin: bool,
 ) -> tuple[str, str, str | None]:
     parts = urlsplit(path)
     if parts.scheme or parts.netloc:
@@ -112,6 +114,11 @@ def _prepare_target(
         raise ValueError("Signed URL path must be a safe same-site relative path")
     normalized_path = _apply_root_path(normalized_path, request, has_query=True)
     resolved_origin = resolve_signed_url_origin(request=request, app=app, origin=origin)
+    if require_origin and not resolved_origin:
+        raise RuntimeError(
+            "No public origin for this signed URL: set SM_PUBLIC_BASE_URL (host.public_base_url) "
+            "or pass origin="
+        )
     target_url = f"{resolved_origin}{normalized_path}" if resolved_origin else normalized_path
 
     target_app = app or (request.app if request is not None else None)
@@ -135,9 +142,14 @@ def build_signed_url(
     tenant_id: str | None = None,
     bind_tenant: bool = True,
     origin: str = "",
+    require_origin: bool = False,
     secret: str | None = None,
 ) -> str:
-    """Build a permanent signed URL using the app's trusted public origin and secret."""
+    """Build a permanent signed URL using the app's trusted public origin and secret.
+
+    ``require_origin=True`` raises instead of returning a bare path: use it for links
+    that leave the site, such as in an email.
+    """
     target_url, resolved_secret, resolved_tenant = _prepare_target(
         path,
         request=request,
@@ -146,6 +158,7 @@ def build_signed_url(
         secret=secret,
         tenant_id=tenant_id,
         bind_tenant=bind_tenant,
+        require_origin=require_origin,
     )
     return sign_url(
         target_url,
@@ -171,10 +184,11 @@ def build_temporary_signed_url(
     tenant_id: str | None = None,
     bind_tenant: bool = True,
     origin: str = "",
+    require_origin: bool = False,
     secret: str | None = None,
     now: datetime | None = None,
 ) -> str:
-    """Build a temporary signed URL using the app's trusted public origin and secret."""
+    """Build a temporary signed URL; ``require_origin`` as in :func:`build_signed_url`."""
     target_url, resolved_secret, resolved_tenant = _prepare_target(
         path,
         request=request,
@@ -183,6 +197,7 @@ def build_temporary_signed_url(
         secret=secret,
         tenant_id=tenant_id,
         bind_tenant=bind_tenant,
+        require_origin=require_origin,
     )
     return sign_temporary_url(
         target_url,
@@ -266,16 +281,13 @@ class RequiresSignedUrl:
                 query=query_str,
             )
         except SignedUrlError as exc:
-            raise HTTPException(
-                status_code=403,
-                detail=exc.message,
-                headers=SIGNED_URL_RESPONSE_HEADERS,
-            ) from None
+            raise SignedUrlDenied(exc) from None
 
 
 __all__ = [
     "SIGNED_URL_RESPONSE_HEADERS",
     "RequiresSignedUrl",
+    "SignedUrlDenied",
     "build_signed_url",
     "build_temporary_signed_url",
     "resolve_signed_url_origin",

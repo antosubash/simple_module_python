@@ -12,9 +12,10 @@ work in ``simple_module_db.all_tenants()`` instead.
 from __future__ import annotations
 
 import logging
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
+from functools import wraps
 from typing import Any
 
 from simple_module_core.runtime.context import OWNER_HEADER, TENANT_HEADER
@@ -70,6 +71,24 @@ def stamp_tenant(headers: dict[str, Any] | None) -> None:
         headers[TENANT_HEADER] = tenant_id
 
 
+def _bound_owner() -> str | None:
+    """The owner a message published right now would carry."""
+    owner = _task_owner.get()
+    return current_user_id.get() if owner is None else owner
+
+
+def bind_current_owner[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """*fn*, publishing as the owner bound now, on whatever thread it runs."""
+    owner = _bound_owner()
+
+    @wraps(fn)
+    def bound(*args: P.args, **kwargs: P.kwargs) -> R:
+        with publish_as_owner(owner):
+            return fn(*args, **kwargs)
+
+    return bound
+
+
 def stamp_owner(headers: dict[str, Any] | None) -> None:
     """Record the user whose request enqueues this message (publish side).
 
@@ -82,10 +101,7 @@ def stamp_owner(headers: dict[str, Any] | None) -> None:
     """
     if headers is None:
         return
-    user_id = _task_owner.get()
-    if user_id is None:
-        user_id = current_user_id.get()
-    if user_id:
+    if user_id := _bound_owner():
         headers[OWNER_HEADER] = str(user_id)[:OWNER_ID_MAX_LENGTH]
 
 
@@ -207,6 +223,7 @@ def release_tenant(*, task_id: str | None) -> None:
 __all__ = [
     "OWNER_HEADER",
     "TENANT_HEADER",
+    "bind_current_owner",
     "default_tenant",
     "header_of_request",
     "message_owner",

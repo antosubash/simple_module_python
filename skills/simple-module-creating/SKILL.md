@@ -40,6 +40,12 @@ wires the workspace member into its host, syncs Python/npm dependencies and runs
 and install it with `uv run smpy add ./modules/orders` and `make install`.) Its next step is `uv run smpy migrations new orders -m "init"`,
 then `make migrate` and a dev restart; do not sync from inside the module.
 
+In a multi-tenant app (`SM_MULTI_TENANT=true`, or `--tenancy`) the sample entity is
+tenant-scoped: `MultiTenantMixin`, `Depends(require_tenant())` on both routers,
+`tenant_role(...)` permission mappings and an isolation test using `tenant_client`.
+`--no-tenancy` opts out; `smpy doctor` then warns (`SM038`) unless the model sets
+`__tenant_scope__ = "global"`.
+
 Settings are omitted by default. Add `--with-settings` to `uv run smpy create-module`
 or `ARGS=--with-settings` to `make new-module` only when the module needs
 DB-backed configuration. This adds the settings class, services container and

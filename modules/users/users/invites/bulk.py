@@ -23,6 +23,7 @@ from users.admin.safety import check_request_role_assignment
 from users.admin.service import UserService
 from users.contracts.events import UserInvited
 from users.contracts.schemas import BulkInviteResponse, BulkInviteResult, UserBulkInvite
+from users.core.exceptions import UnknownRoleError
 from users.mailer import mailer_delivers, request_mail_options
 from users.models import OAuthAccount, User
 from users.web.deps import get_event_bus, get_mailer
@@ -58,6 +59,8 @@ def _failure_detail(exc: Exception) -> str:
     """Only known errors have specific messages; backend details stay in logs."""
     if isinstance(exc, UserAlreadyExists):
         return "Already a member of this workspace"
+    if isinstance(exc, UnknownRoleError):
+        return str(exc)
     return "The invitation could not be created. Please try again."
 
 

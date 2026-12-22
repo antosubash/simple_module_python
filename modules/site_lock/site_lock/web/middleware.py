@@ -16,10 +16,12 @@ import hashlib
 import hmac
 import logging
 import secrets
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from simple_module_core.modules.app_state import get_auth_provider
 from simple_module_core.web.redirect_safety import safe_next
+from simple_module_hosting.frontend.branding_head import branding_head
+from simple_module_hosting.i18n.i18n_deps import request_translator
 from simple_module_hosting.pipeline.path_matching import matches_path, validated_prefixes
 from starlette.requests import Request
 from starlette.responses import (
@@ -37,8 +39,9 @@ logger = logging.getLogger(__name__)
 
 _HEALTH_PREFIXES = validated_prefixes(c.HEALTH_PREFIX)
 _NO_STORE = {"Cache-Control": "no-store"}
-_ERR_WRONG = "Incorrect password."
-_ERR_THROTTLED = "Too many attempts. Try again later."
+_BRAND_IMAGES = ("logo_url", "logo_dark_url", "favicon_url")
+_ERR_WRONG = "wrong_password"
+_ERR_THROTTLED = "throttled"
 
 
 def password_fingerprint(password: str, secret_key: str = "") -> str:
@@ -50,6 +53,16 @@ def password_fingerprint(password: str, secret_key: str = "") -> str:
     return hmac.new(
         secret_key.encode("utf-8"), b"site_lock:" + password.encode("utf-8"), hashlib.sha256
     ).hexdigest()[:16]
+
+
+def _is_brand_image(scope: Scope) -> bool:
+    """Whether this is a GET for an image the gate page itself shows."""
+    if scope.get("method") != "GET":
+        return False
+    brand = branding_head(Request(scope))
+    # Only uploaded images have a URL here: an unset one is None or a data: URI.
+    urls = [url for key in _BRAND_IMAGES if (url := brand[key]) and url.startswith("/")]
+    return scope["path"] in {urlsplit(url).path for url in urls}
 
 
 class SiteLockMiddleware:
@@ -100,6 +113,10 @@ class SiteLockMiddleware:
             await self.app(scope, receive, send)
             return
 
+        if _is_brand_image(scope):
+            await self.app(scope, receive, send)
+            return
+
         await self._gate(scope, receive, send, path)
 
     async def _gate(self, scope: Scope, receive: Receive, send: Send, path: str) -> None:
@@ -128,20 +145,14 @@ class SiteLockMiddleware:
         request = Request(scope, receive)
 
         if method == "GET":
-            return HTMLResponse(
-                render_unlock_page(
-                    message=settings.message,
-                    next_url=request.query_params.get("next", "/"),
-                ),
-                headers=_NO_STORE,
-            )
+            return self._page(request, settings, "", request.query_params.get("next", "/"))
         if method != "POST":
             return Response(status_code=405, headers=_NO_STORE)
 
         client = scope.get("client")
         key = client[0] if client else "unknown"
         if state.limiter.is_blocked(key):
-            return self._page(settings, _ERR_THROTTLED, "/", status=429)
+            return self._page(request, settings, _ERR_THROTTLED, "/", status=429)
 
         form = await request.form()
         supplied = str(form.get("password", ""))
@@ -154,12 +165,20 @@ class SiteLockMiddleware:
             return RedirectResponse(target, status_code=303, headers=_NO_STORE)
 
         state.limiter.record_failure(key)
-        return self._page(settings, _ERR_WRONG, target, status=401)
+        return self._page(request, settings, _ERR_WRONG, target, status=401)
 
     @staticmethod
-    def _page(settings, error: str, next_url: str, *, status: int) -> HTMLResponse:
+    def _page(
+        request: Request, settings, error_key: str, next_url: str, *, status: int = 200
+    ) -> HTMLResponse:
         return HTMLResponse(
-            render_unlock_page(message=settings.message, error=error, next_url=next_url),
+            render_unlock_page(
+                request_translator(request),
+                brand=branding_head(request),
+                message=settings.message,
+                error_key=error_key,
+                next_url=next_url,
+            ),
             status_code=status,
             headers=_NO_STORE,
         )

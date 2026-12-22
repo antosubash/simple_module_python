@@ -5,13 +5,13 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Collection
-from dataclasses import dataclass, field
 
 from simple_module_core.access._permission_grants import (  # noqa: F401  (re-exported)
     ADMIN_ROLE,
     DEFAULT_ROLE_PERMISSIONS,
     WILDCARD,
     GrantSource,
+    PermissionGroup,
     PermissionSourceProvider,
     grants,
     is_admin,
@@ -21,15 +21,6 @@ from simple_module_core.access._permission_owners import PermissionKeyOwners
 from simple_module_core.access.permission_catalogue import PermissionCatalogue
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass
-class PermissionGroup:
-    """A named group of related permissions (typically one per module)."""
-
-    name: str
-    permissions: list[str] = field(default_factory=list)
-    label_key: str = ""  # catalog key for ``name``; empty or unresolved keeps the name
 
 
 class PermissionRegistry(PermissionKeyOwners):
@@ -199,6 +190,11 @@ class PermissionRegistry(PermissionKeyOwners):
             self._role_map[role] = set()
         self._role_map[role].update(permissions)
         self._invalidate()
+
+    @property
+    def code_roles(self) -> frozenset[str]:
+        """Roles that hold at least one :meth:`map_role` grant."""
+        return frozenset(role for role, keys in self._role_map.items() if keys)
 
     def revoke_role(self, role: str, permission: str | None = None) -> None:
         """Revoke one or all map_role grants; DB overlays and other sources remain.

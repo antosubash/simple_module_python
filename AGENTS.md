@@ -199,11 +199,12 @@ migrations, `SM012` settings not on `app.state`, `SM013`–`SM016` locale drift,
 call to `/api`, `SM019` views with no menu item or permission, `SM022`/`SM023`
 CSS in the wrong file, `SM024` unique key without `tenant_id`, `SM028` heavy
 import in `tasks.py`, `SM031` `/api` route with no permission/`Authenticated()`
-gate and not public, `SM034` `subscribe_durable` without `name=`, `SM039` model
-column/table change with no revision (doctor only), `SM040` permission key no module
-registered, `SM041` two modules with the same prefix or permission key, `SM042`
-mutating `/api` route behind a `*.view`/`*.read` permission, `SM043` navbar item that
-hides itself from anonymous visitors, `SM044` unknown menu icon name.
+gate and not public, `SM034` `subscribe_durable` without `name=`, `SM038` table
+without tenant scope under `multi_tenant`, `SM039` model column/table change with no
+revision (doctor only), `SM040` permission key no module registered, `SM041` two
+modules with the same prefix or permission key, `SM042` mutating `/api` route behind a
+`*.view`/`*.read` permission, `SM043` navbar item that hides itself from anonymous
+visitors, `SM044` unknown menu icon name.
 
 ## Working in parallel
 
