@@ -23,6 +23,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Doctor: six new diagnostics for mistakes that used to pass silently (`SM039`–`SM044`):
+  - `SM039` (`make doctor`): a model column or table with no revision, found by the same comparison `alembic check` makes, with the `smpy migrations new <module> -m "..."` command to run.
+  - `SM040`: a `RequiresPermission` or menu permission key no module registered, with a "did you mean". `SM042`: a mutating `/api` route gated only by a `*.view`/`*.read` permission.
+  - `SM041`: two modules with the same `route_prefix`, `view_prefix`, `admin_view_prefix` or permission key.
+  - `SM043`: a `NAVBAR` menu item with `requires_auth=True` that anonymous visitors never see. `SM044`: a menu icon name `NavIcon` cannot draw; the list is in `docs/framework/menus.md`.
 - UI: `FormError` shows the validation error that belongs to no single field (`errors.general`), such as one from a `model_validator`.
 
 ### Changed
@@ -57,6 +62,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Doctor: `SM036` no longer blames a module for a database error when the database is down (it is a warning that names the exception class, never its text), and the `SM011` suggestion is `smpy migrations new <module> -m "..."` instead of a `make migration` command the scaffolded Makefile rejects.
 - CLI: `uv build` after `smpy module verify` no longer makes a wheel without the module's code. Verify left links to the module under `.smpy/`, which Hatch followed. Run verify again with this version, or delete `.smpy/`, before building.
 - CLI: a module's prebuilt `static/dist/` assets are now in the wheel `uv build` makes. Existing modules: move `artifacts` from `[tool.hatch.build.targets.wheel]` to `[tool.hatch.build]`. `smpy module build` warns until you do.
 - CLI / Testing: a module scaffolded with `--standalone` passes its own tests and lint. It gets pytest and Ruff settings, and `simple_module_test` uses a built-in stub host when the tests run outside any host.

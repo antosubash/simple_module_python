@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection, Iterable
+from dataclasses import dataclass, field
 from typing import Any
 
 PermissionSourceProvider = Callable[[], "Iterable[str] | Iterable[tuple[str, str]]"]
 """Sync callable returning permission keys, or ``(key, label)`` pairs."""
+
+
+@dataclass
+class PermissionGroup:
+    """A named group of related permissions (typically one per module)."""
+
+    name: str
+    permissions: list[str] = field(default_factory=list)
+    label_key: str = ""  # catalog key for ``name``; empty or unresolved keeps the name
+
 
 WILDCARD = "*"
 

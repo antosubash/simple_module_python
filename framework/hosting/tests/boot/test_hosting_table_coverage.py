@@ -37,7 +37,9 @@ def _app(engine, state: DiagnosticsState) -> SimpleNamespace:
 @pytest.fixture(autouse=True)
 def _module_tables(monkeypatch):
     monkeypatch.setattr(
-        _table_coverage, "module_table_names", lambda modules: {"orders_order", "orders_line"}
+        _table_coverage,
+        "module_table_owners",
+        lambda modules: {"orders_order": "orders", "orders_line": "orders"},
     )
 
 
@@ -54,7 +56,9 @@ async def test_hosting_table_coverage_survives_rerun(engine, capsys):
 
 
 async def test_hosting_table_coverage_is_quiet_when_covered(engine, monkeypatch):
-    monkeypatch.setattr(_table_coverage, "module_table_names", lambda modules: {"orders_order"})
+    monkeypatch.setattr(
+        _table_coverage, "module_table_owners", lambda modules: {"orders_order": "orders"}
+    )
     state = DiagnosticsState(runner=lambda: [_BOOT])
     state.rerun()
 

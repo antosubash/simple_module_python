@@ -62,6 +62,15 @@ list, and:
   `simple_module_core.access.permissions.is_admin_principal`, which is `False` for any
   token.
 
+The converse matters as much: **the gate decides**. A token holding only the
+permission a route's gate names reaches every branch behind that gate. A
+`DELETE` gated on `comments.view` that lets authors delete their own comments in
+the service is open to a token scoped to `comments.view`, because the ownership
+check sees an author. Gate a mutating route on a write permission, and require
+that permission in the service branch too. `SM042` warns about a `POST`/`PUT`/
+`PATCH`/`DELETE` under `/api` whose only gates end in `.view` or `.read`, except a `POST` whose path ends in
+`search`, `query`, `preview` or `validate`.
+
 So an admin's token with scope `feature_flags.view` can `GET /api/feature_flags/`
 and nothing else. The cap sits on top of the owner's live grants, so demoting
 the owner shrinks every token they hold at once.
