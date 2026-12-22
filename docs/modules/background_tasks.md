@@ -682,7 +682,7 @@ Postgres keep synchronous history writes.
 | `background_tasks.purge_old_executions` | every `purge_interval_seconds` | deletes terminal rows, and delivered outbox rows, older than `retention_days` |
 | `background_tasks.sweep_outbox` | every `outbox_sweep_interval_seconds` | reclaims expired outbox leases and delivers every due outbox row |
 
-Each built-in entry carries `expires` of three of its own intervals: a message nobody consumed by then is dropped, so a worker outage does not replay hours of sweeps on restart. All three are safe to skip, because the next tick does the same work.
+Each built-in entry carries `expires` of three of its own intervals, and at least 15 minutes: a message nobody consumed by then is dropped, so a worker outage does not replay hours of sweeps on restart. The next tick does the same work. If tasks regularly wait in the queue longer than that, the sweeps expire too and never run: add workers, or route the sweeps to their own queue with `task_routes_override`. Expired outbox sweeps leave no execution row.
 
 Retention clears retry links to expired executions before deleting them. Recent retries survive with `retried_from_id=None`; links to retained executions are unchanged. Execution, delivered outbox and log cleanup share one transaction.
 

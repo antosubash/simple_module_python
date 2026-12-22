@@ -135,12 +135,16 @@ def describe_routes(settings: BackgroundTasksSettings) -> list[dict[str, str]]:
 
 # A housekeeping message nobody consumed for a few intervals is stale: the next
 # beat tick sends a fresh one. Without an expiry, a worker outage queues every
-# missed tick and replays them all on restart.
+# missed tick and replays them all on restart. The floor keeps short intervals
+# (the outbox sweep runs every 5 s) from expiring behind an ordinary backlog:
+# if every message waits longer than its expiry, the sweep never runs at all.
 HOUSEKEEPING_EXPIRY_INTERVALS = 3
+HOUSEKEEPING_MIN_EXPIRY_SECONDS = 15 * 60
 
 
 def _housekeeping_options(interval_seconds: float) -> dict[str, float]:
-    return {"expires": interval_seconds * HOUSEKEEPING_EXPIRY_INTERVALS}
+    expires = interval_seconds * HOUSEKEEPING_EXPIRY_INTERVALS
+    return {"expires": max(expires, HOUSEKEEPING_MIN_EXPIRY_SECONDS)}
 
 
 def build_celery(settings: BackgroundTasksSettings) -> Celery:
