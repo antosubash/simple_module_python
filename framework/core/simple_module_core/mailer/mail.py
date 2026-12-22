@@ -87,7 +87,7 @@ def smtp_address_header(value: str) -> str:
             display_name=group.display_name,
             addresses=[
                 Address(
-                    display_name=address.display_name,
+                    display_name=" ".join(address.display_name.split()),
                     username=address.username,
                     # The sender class also takes a bare local name as its From.
                     domain=address.domain and encode_mail_domain(address.domain),
@@ -117,9 +117,9 @@ def _parse_address_header(value: str) -> Any:
 
 
 def _validate_mailbox(value: str, name: str, *, allow_smtputf8: bool = False) -> None:
-    error = f"{name} must be one email address without control characters"
+    error = f"{name} must be one email address"
     if not value or any(ord(c) < 32 or ord(c) == 127 for c in value):
-        raise ValueError(error)
+        raise ValueError(f"{error} without control characters")
     try:
         parse_mailbox(value, allow_smtputf8=allow_smtputf8)
         smtp_address_header(value)

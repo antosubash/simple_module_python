@@ -8,8 +8,12 @@ from ipaddress import IPv4Address, IPv6Address
 
 _HEADER_NAME = re.compile(r"[!-9;-~]{1,997}")
 # Underscores are not legal in host names, but some real mail domains use them.
-_HOSTNAME = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
-_MAX_HEADER_LINE = 998
+_HOST_LABEL = r"[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?"
+_HOSTNAME = re.compile(rf"{_HOST_LABEL}(?:\.{_HOST_LABEL})*")
+# The limits of the smtp_from setting: they keep a header line within SMTP's 998
+# bytes and bound the parser and folding time.
+_MAX_MAILBOX = 320
+_MAX_ADDRESS = 254
 _UNSAFE_VALUE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
 _RESERVED_HEADERS = frozenset(
     {
@@ -77,8 +81,8 @@ def parse_mailbox(value: str, *, allow_smtputf8: bool = False) -> Address:
 
 
 def _parse_mailbox(value: str, allow_smtputf8: bool) -> Address:
-    if len(value) > _MAX_HEADER_LINE:
-        raise ValueError("a mailbox must fit in one header line")
+    if len(value) > _MAX_MAILBOX:
+        raise ValueError(f"at most {_MAX_MAILBOX} characters are allowed")
     header = policy.default.header_factory("To", value)
     if (
         any(
@@ -92,10 +96,12 @@ def _parse_mailbox(value: str, allow_smtputf8: bool) -> Address:
     address = header.addresses[0]
     if not address.username or not address.domain:
         raise ValueError("expected a mailbox with a local part and domain")
+    if len(address.addr_spec) > _MAX_ADDRESS:
+        raise ValueError(f"at most {_MAX_ADDRESS} address characters are allowed")
     # An encoded word is only valid in a display name. The parser also decodes
     # it inside the address, so the result would differ from what was written.
     if "=?" in value and not value.rstrip().endswith((address.addr_spec, f"<{address.addr_spec}>")):
-        raise ValueError("encoded words are not allowed in the address itself")
+        raise ValueError("encoded words are only allowed in a display name before the address")
     # One left after decoding (it was escaped) would be decoded again on sending.
     if "=?" in address.username or "=?" in address.display_name:
         raise ValueError("the mailbox contains an escaped encoded word")
@@ -104,9 +110,15 @@ def _parse_mailbox(value: str, allow_smtputf8: bool) -> Address:
     encode_mail_domain(address.domain)
     # Invisible characters and odd spaces: the parser and IDNA drop them from a
     # domain without notice, so the mail would go to another host than written.
-    if address.domain not in value or not (address.username + address.domain).isprintable():
+    if ("=?" not in value and _odd_spaces(value) != _odd_spaces(address.display_name)) or not (
+        address.username + address.domain
+    ).isprintable():
         raise ValueError("the address contains invisible characters")
     return address
+
+
+def _odd_spaces(text: str) -> int:
+    return sum(c.isspace() and c not in " \t" for c in text)
 
 
 def validate_mail_headers(headers: dict[str, str]) -> dict[str, str]:

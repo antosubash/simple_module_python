@@ -73,6 +73,8 @@ NOT_PLAIN_HOSTS = [
     "u@=?utf-8?q?ok=2Ecom?=",
     "ü=?utf-8?q?=2Cevil=40x.com=2C?=@ok.com",
     "u@a/b.com",
+    "u@-ok.com",
+    "u@ok-.com",
     "u@[not-an-ip]",
     "u@[IPv6:fe80::1%eth0]",
     "u@ok\u3000x.com",
@@ -102,6 +104,7 @@ def test_recipient_domains_must_be_plain_host_names(field, address) -> None:
         ("guide@bücher.de", "guide@xn--bcher-kva.de"),
         ("guide@my_host.example.com", "guide@my_host.example.com"),
         ("guide@localhost", "guide@localhost"),
+        ('"Jane \u00a0Doe" <jane@example.com>', "Jane Doe <jane@example.com>"),
         ("guide@[127.0.0.1]", "guide@[127.0.0.1]"),
         ("guide@[IPv6:2001:db8::1]", "guide@[IPv6:2001:db8::1]"),
         ('"Doe, Jane" <jane@example.com>', '"Doe, Jane" <jane@example.com>'),
@@ -125,10 +128,12 @@ def test_a_rebuilt_header_keeps_the_same_addresses(monkeypatch) -> None:
         (r'"\=?utf-8?q?=2Cx?=" <guide@example.com>', "escaped encoded word"),
         (r'"=\?utf-8?q?=2Cx?=" <guide@example.com>', "escaped encoded word"),
         ("guide@=?utf-8?q?ok=2Ecom?= (guide@ok.com)", "encoded words"),
-        ("=?utf-8?q?=00?= <guide@example.com>", "one complete mailbox|control characters$"),
+        ("=?utf-8?q?a=E2=80=A8b?= <guide@example.com>", "display name contains control"),
+        ("guide@ok\u3000x.com (okx.com)", "invisible"),
+        ('"okx.com" <guide@ok\u00a0x.com>', "invisible"),
         ("gu\u200bide@example.com", "invisible"),
-        ("(" * 490 + "guide@example.com", "one complete mailbox"),
-        ("a" * 987 + "@example.com", "one header line"),
+        ("a" * 243 + "@example.com", "at most 254 address characters"),
+        ("N" * 301 + " <guide@example.com>", "at most 320 characters"),
     ],
 )
 def test_misleading_or_oversized_mailboxes_are_rejected(address, reason) -> None:
@@ -136,8 +141,18 @@ def test_misleading_or_oversized_mailboxes_are_rejected(address, reason) -> None
         mail.MailMessage(address, "Booking", "Confirmed")
 
 
+def test_a_parser_recursion_error_is_a_value_error(monkeypatch) -> None:
+    def recurse(*_):
+        raise RecursionError
+
+    monkeypatch.setattr("simple_module_core.mailer._mail_headers._parse_mailbox", recurse)
+    with pytest.raises(ValueError, match="one complete mailbox"):
+        mail.parse_mailbox("guide@example.com")
+
+
 def test_the_longest_mailbox_and_a_dropped_comment_are_accepted() -> None:
-    longest = "a" * 986 + "@example.com"
+    longest = "N" * 63 + " <" + "a" * 242 + "@example.com>"
+    assert len(longest) == 320
     assert mail.smtp_address_header(mail.MailMessage(longest, "Hi", "Hi").to) == longest
     assert mail.smtp_address_header("guide@example.com (a, b)") == "guide@example.com"
 
