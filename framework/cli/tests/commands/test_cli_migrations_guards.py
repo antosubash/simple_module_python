@@ -98,7 +98,7 @@ def test_autogenerate_single_head_needs_no_head_flag(real_check, monkeypatch):
     _status(monkeypatch, _CURRENT)
     result = CliRunner().invoke(app, ["migrations", "autogenerate", "-m", "upgrade framework"])
     assert result.exit_code == 0, result.output
-    assert "--head" not in calls[0]
+    assert "--head" not in calls[0] and "--depends-on" not in calls[0]
     assert calls[0][-1] == "upgrade framework"
 
 
@@ -110,6 +110,8 @@ def test_autogenerate_with_several_heads_attaches_to_initial(real_check, monkeyp
     assert result.exit_code == 0, result.output
     cmd = calls[0]
     assert cmd[cmd.index("--head") + 1] == "initial@head"
+    # The other branch must run first on an empty database: this revision may alter its tables.
+    assert cmd[cmd.index("--depends-on") + 1] == "notes1"
     assert "--branch-label" not in cmd  # unscoped: not a module-rooted revision
 
 
@@ -126,6 +128,7 @@ def test_autogenerate_several_heads_without_initial_asks_for_head(real_check, mo
     )
     assert explicit.exit_code == 0, explicit.output
     assert calls[0][calls[0].index("--head") + 1] == "notes@head"
+    assert calls[0][calls[0].index("--depends-on") + 1] == "init1"
 
 
 def test_autogenerate_refuses_while_database_is_behind(real_check, monkeypatch):

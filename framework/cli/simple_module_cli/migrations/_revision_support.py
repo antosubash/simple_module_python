@@ -89,16 +89,56 @@ def _is_docstring(stmt: ast.stmt) -> bool:
     )
 
 
+def _ancestors(script: Any, revision: str) -> set[str]:
+    """Every revision that runs before ``revision``, by lineage or by ``depends_on``."""
+    seen: set[str] = set()
+    todo = [revision]
+    while todo:
+        rev = script.get_revision(todo.pop())
+        for link in (rev.down_revision, rev.dependencies):
+            if link:
+                todo.extend(r.revision for r in script.get_revisions(link))
+        todo = [name for name in todo if name not in seen]
+        seen.update(todo)
+    return seen
+
+
+def _leading_heads(script: Any) -> list[str]:
+    """The heads no other revision depends on: together they imply every revision."""
+    return sorted(rev.revision for rev in script.get_revisions("heads"))
+
+
 def pick_unscoped_head(script: Any) -> str | None:
     """Head to hang a framework-wide revision on; ``""`` needs no ``--head``.
 
     A single head needs none. With several (every app that owns a module has
-    at least two) the host's ``initial`` branch is used. ``None`` means the
-    caller must pass ``--head``. An unscoped revision covers every table
-    whichever head it sits on; ``upgrade heads`` applies the other branches
-    regardless.
+    at least two) the host's ``initial`` branch is used, unless another head
+    already depends on it. ``None`` means the caller must pass ``--head``.
     """
     if len(script.get_heads()) <= 1:
         return ""
+    leading = _leading_heads(script)
+    if len(leading) == 1:
+        return leading[0]
     labels = {name for rev in script.walk_revisions() for name in rev.branch_labels}
-    return "initial@head" if "initial" in labels else None
+    if "initial" not in labels:
+        return None
+    return "initial@head" if script.get_revision("initial@head").revision in leading else leading[0]
+
+
+def other_heads(script: Any, chosen: str) -> list[str]:
+    """The heads a new revision on ``chosen`` must depend on.
+
+    The revision may alter a table that another branch creates. Without the
+    dependency, ``upgrade heads`` on an empty database can run it first. Heads
+    that others imply are left out, and so are heads that depend on ``chosen``:
+    Alembic fails with a ``KeyError`` when a revision names both.
+    """
+    base = script.get_revision(chosen)
+    if base is None:  # `--head base` starts a new branch
+        return _leading_heads(script)
+    return [
+        head
+        for head in _leading_heads(script)
+        if head != base.revision and base.revision not in _ancestors(script, head)
+    ]

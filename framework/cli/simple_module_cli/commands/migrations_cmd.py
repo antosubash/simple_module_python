@@ -27,6 +27,7 @@ from simple_module_cli.migrations._revision_support import (
     database_behind_message,
     fail,
     is_empty_revision,
+    other_heads,
     pick_unscoped_head,
     version_files,
 )
@@ -128,6 +129,7 @@ def autogenerate(
     try:
         script = ScriptDirectory.from_config(Config(str(ini)))
         chosen = head if head is not None else pick_unscoped_head(script)
+        depends_on = other_heads(script, chosen) if chosen else []
         before = version_files(script)
     except CommandError as exc:
         fail(str(exc))
@@ -144,6 +146,8 @@ def autogenerate(
     cmd = _alembic_revision_cmd(ini, root, message)
     if chosen:
         cmd.extend(["--head", chosen])
+        for revision in depends_on:
+            cmd.extend(["--depends-on", revision])
     code = _default_exec_runner(cmd, root)
     if code == 0:
         for path in sorted(version_files(script) - before):

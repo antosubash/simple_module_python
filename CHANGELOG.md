@@ -23,7 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- CLI: `smpy migrations autogenerate -m ...` writes one unscoped revision for every module's schema changes and picks the head itself (the host's `initial` branch, or `--head`), so the upgrade flow no longer stops at `Multiple heads are present` in apps that own a module. It says when the revision came out empty and can be deleted.
+- CLI: `smpy migrations autogenerate -m ...` writes one unscoped revision for every module's schema changes and picks the head itself (the host's `initial` branch, or `--head`, with a dependency on the other heads so an empty database runs them first), so the upgrade flow no longer stops at `Multiple heads are present` in apps that own a module. It says when the revision came out empty and can be deleted.
 - CLI: `smpy new --no-sample` scaffolds a workspace without the sample `hello` module; `docs/guide/project-structure.md` gains a "Removing a module" recipe.
 - Testing: `sm_test_multi_tenant = false` under `[tool.pytest.ini_options]` makes the `settings` fixture follow an app without tenancy. The default stays `multi_tenant=True`; `smpy new` writes the option when scaffolding without `--tenancy`.
 - Docs: `docs/guide/upgrading.md` lists the scaffold-owned files and how to diff them against a fresh scaffold of the new version.
