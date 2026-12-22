@@ -408,6 +408,9 @@ class EventsModule(ModuleBase):
   answer 404. Pass `on_required` and `on_not_found` to raise the module's own
   errors. `require_user=False` skips the 401 for a module that checks the user
   itself.
+  The 401 is not the authentication check: it never runs on a single-tenant app,
+  and a child app mounted by hand takes the tenant its parent resolved without
+  asking for a user. Guard each route with `RequiresPermission` as usual.
 - **`configure`** stores the mode on the module's services and refuses to start
   when `default_tenant` or `TenantMiddleware(fixed=...)` names anything but
   `"default"`: the module's migrations file existing rows there.
