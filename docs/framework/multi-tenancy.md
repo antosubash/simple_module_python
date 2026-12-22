@@ -61,9 +61,9 @@ statement names, so all of these are scoped (#332):
   an `UPDATE … FROM`), a subquery or CTE joined in that way, the `select` behind
   `insert().from_select()`, and a subquery in an insert's `.values()` (single or
   multi-row), its `RETURNING` or an `on_conflict_do_update()` arm's `set_` /
-  `where`, whatever the insert's
-  target is — an untenanted table included. A DML on an aliased table
-  (`delete(Doc.__table__.alias("v"))`) is scoped through the alias;
+  `where`, whatever the insert's target is — an untenanted table included. A
+  DML on an aliased table (`delete(Doc.__table__.alias("v"))`) is scoped
+  through the alias;
 - ORM **bulk UPDATE by primary key**, `session.execute(update(Doc), [{"id": …}, …])`:
   each row's UPDATE gets `WHERE tenant_id = …`, so a primary key of another
   tenant updates nothing. SQLAlchemy cannot synchronize the session for that
@@ -95,7 +95,8 @@ statement names, so all of these are scoped (#332):
   like the tables of a Core join, padding included. An entity that is also in
   the columns gets its loader criteria in `WHERE` as well, which drops the
   padded rows of an outer `orm.join()`; `select(…).outerjoin(Link, …)` keeps
-  them;
+  them. A `full=True` `.join()` / `.outerjoin()` onto an entity or a
+  relationship gets its predicates in `WHERE` with the padded rows kept;
 - a table behind a wrapper: a sample (`Doc.__table__.tablesample(…)` or
   `tablesample(Doc, …)`) and a parenthesised join
   (`tag.outerjoin(link, …).self_group()`) get the same predicates as the plain

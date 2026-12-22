@@ -20,6 +20,9 @@ or refused:
   (``select(Model)``) it is scoped by the loader criteria and runs;
 * SQL text (``text().columns()``, bare or as a subquery / CTE) under an
   entity of a scoped table is refused: no filter can read what it selects.
+
+A ``with_loader_criteria()`` option of the caller is held to the same rule
+(``refuse_core_criteria``): SQLAlchemy adds it after the filter ran.
 """
 
 from __future__ import annotations

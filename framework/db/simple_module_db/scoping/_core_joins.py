@@ -30,7 +30,7 @@ An entity that only an ``orm.join()`` names (``select_from(orm.join(A, B))``)
 has no loader criteria either, so its sides are scoped like Core tables; an
 entity the columns also name keeps its loader criteria in ``WHERE`` as well.
 
-Every plain leaf inside a join is reported back, so the caller does not also
+Every leaf scoped inside a join is reported back, so the caller does not also
 ``WHERE``-filter it through the columns clause. ``_core_steps`` applies this to
 the ``FROM`` list and the ``.join()`` steps of each SELECT in a statement,
 nested ones included.
