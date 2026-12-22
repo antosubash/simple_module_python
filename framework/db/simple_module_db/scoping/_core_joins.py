@@ -33,15 +33,33 @@ from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import and_, exc, or_
-from sqlalchemy.sql.selectable import Alias, FromGrouping, Join, Select, TableClause
+from sqlalchemy.sql import visitors
+from sqlalchemy.sql.functions import FunctionElement
+from sqlalchemy.sql.selectable import (
+    AliasedReturnsRows,
+    FromClause,
+    FromGrouping,
+    Join,
+    Select,
+    SelectBase,
+    TableClause,
+    Values,
+)
+
+from simple_module_db.scoping.tenancy import TenantIsolationError
 
 Predicates = Callable[[Any], list[Any]]
 
 
-def _base_name(from_obj: Any) -> str | None:
-    while isinstance(from_obj, Alias):  # ``table.alias().alias()`` nests
+def _unwrapped(from_obj: Any) -> Any:
+    """What an alias, ``TABLESAMPLE`` or ``LATERAL`` (they nest) is built over."""
+    while isinstance(from_obj, AliasedReturnsRows):
         from_obj = from_obj.element
-    return getattr(from_obj, "name", None)
+    return from_obj
+
+
+def _base_name(from_obj: Any) -> str | None:
+    return getattr(_unwrapped(from_obj), "name", None)
 
 
 def _is_orm(el: Any) -> bool:
@@ -49,13 +67,8 @@ def _is_orm(el: Any) -> bool:
 
 
 def is_plain_leaf(node: Any) -> bool:
-    """A Core table or alias of one — not an ORM-annotated occurrence."""
-    if _is_orm(node):
-        return False
-    base = node
-    while isinstance(base, Alias):
-        base = base.element
-    return isinstance(base, TableClause)
+    """A Core table, or an alias / sample of one — not an ORM-annotated occurrence."""
+    return not _is_orm(node) and isinstance(_unwrapped(node), TableClause)
 
 
 def is_scoped_leaf(node: Any, names: set[str]) -> bool:
@@ -67,6 +80,30 @@ def _padded(leaf: Any) -> Any | None:
     """``leaf``'s row is the NULL padding of an outer join: its primary key is NULL."""
     pk = list(leaf.primary_key)
     return and_(*(c.is_(None) for c in pk)) if pk else None
+
+
+def refuse_unreadable(node: Any, predicates_for: Predicates) -> None:
+    """Raise if ``node`` puts a scoped table behind a FROM this filter cannot scope.
+
+    A subquery, CTE, ``VALUES`` or table function is safe to pass over: any
+    SELECT or DML inside it is scoped where the traversal visits it. What is
+    left is a wrapper over something else, such as ``alias(a.join(b))``.
+    Passing it over would return every tenant's rows, so it fails closed.
+    """
+    if _is_orm(node) or isinstance(node, (Join, FromGrouping)):
+        return
+    base = _unwrapped(node)
+    safe = (TableClause, Values, FunctionElement, SelectBase)
+    if not isinstance(base, FromClause) or isinstance(base, safe):
+        return
+    for leaf in visitors.iterate(base):
+        if is_plain_leaf(leaf) and predicates_for(leaf):
+            raise TenantIsolationError(
+                f"{type(node).__name__} over {type(base).__name__} reads {_base_name(leaf)!r} "
+                "in a form the tenant filter cannot scope; select from the tables or a "
+                "subquery instead, or run it under all_tenants() (with include_deleted=True "
+                "for trashed rows)"
+            )
 
 
 class _Scoper:
@@ -82,6 +119,7 @@ class _Scoper:
             inner, owed = self.scope(node.element)
             return (node if inner is node.element else FromGrouping(inner)), owed
         if not is_plain_leaf(node):
+            refuse_unreadable(node, self.predicates_for)
             return node, []
         preds = self.predicates_for(node)
         if preds:
@@ -147,7 +185,7 @@ def scope_joins(stmt: Select, predicates_for: Predicates) -> JoinScope:
     owed: list[tuple] = []
     froms: list[Any] = []
     for from_obj in stmt._from_obj:
-        if isinstance(from_obj, Join):
+        if isinstance(from_obj, (Join, FromGrouping)):
             from_obj, more = scoper.scope(from_obj)
             owed.extend(more)
         froms.append(from_obj)

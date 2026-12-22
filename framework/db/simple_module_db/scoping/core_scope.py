@@ -30,7 +30,13 @@ from typing import Any
 
 from sqlalchemy.sql import visitors
 
-from simple_module_db.scoping._core_joins import Predicates, is_plain_leaf, same_from, scope_joins
+from simple_module_db.scoping._core_joins import (
+    Predicates,
+    is_plain_leaf,
+    refuse_unreadable,
+    same_from,
+    scope_joins,
+)
 from simple_module_db.scoping._core_walk import froms_read, references_plain
 from simple_module_db.scoping._entity_selectables import (
     AliasedGuard,
@@ -55,7 +61,10 @@ class _Visitor:
         preds: list[Any] = []
         seen: list[Any] = list(skip)
         for from_obj in candidates:
-            if not is_plain_leaf(from_obj) or any(same_from(from_obj, s) for s in seen):
+            if not is_plain_leaf(from_obj):
+                refuse_unreadable(from_obj, self.predicates_for)
+                continue
+            if any(same_from(from_obj, s) for s in seen):
                 continue
             seen.append(from_obj)
             preds.extend(self.predicates_for(from_obj))

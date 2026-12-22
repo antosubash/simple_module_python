@@ -31,7 +31,6 @@ from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import FunctionFilter, Over, WithinGroup
 from sqlalchemy.sql.functions import FunctionElement
 from sqlalchemy.sql.selectable import (
-    Alias,
     CompoundSelect,
     FromClause,
     FromGrouping,
@@ -39,7 +38,13 @@ from sqlalchemy.sql.selectable import (
     Select,
 )
 
-from simple_module_db.scoping._core_joins import _base_name, _is_orm, is_plain_leaf, is_scoped_leaf
+from simple_module_db.scoping._core_joins import (
+    _base_name,
+    _is_orm,
+    _unwrapped,
+    is_plain_leaf,
+    is_scoped_leaf,
+)
 from simple_module_db.scoping._core_walk import (
     aliased_selectable,
     froms_read,
@@ -179,7 +184,7 @@ def _own_join_only(insp: Any, join: Join, names: set[str]) -> bool:
         elif not is_plain_leaf(node):
             return False
         elif is_scoped_leaf(node, names):
-            base = _table_of_leaf(node)
+            base = _unwrapped(node)
             if base not in own or base in met:
                 return False
             met.add(base)
@@ -189,12 +194,6 @@ def _own_join_only(insp: Any, join: Join, names: set[str]) -> bool:
 def _own_tables(insp: Any) -> set[Any]:
     """The tables of the entity's mapper and of a ``with_polymorphic`` entity's mappers."""
     return {t for m in (insp.mapper, *insp.with_polymorphic_mappers) for t in m.tables}
-
-
-def _table_of_leaf(node: Any) -> Any:
-    while isinstance(node, Alias):
-        node = node.element
-    return node
 
 
 def _combines_rows(inner: Select) -> bool:
