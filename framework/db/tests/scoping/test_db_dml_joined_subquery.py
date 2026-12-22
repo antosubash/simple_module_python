@@ -115,3 +115,11 @@ async def test_entity_source_writes_nothing_without_a_tenant(seeded, target, nam
     with suppress(TenantIsolationError):
         await seeded.execute(update(target).values(name=sq.c.name).where(sq.c.id == _id(target)))
     assert await _names(seeded) == [(1, "p1"), (3, "p3")]
+
+
+async def test_annotated_column_of_the_source_is_scoped(seeded):
+    """A column carrying annotations is not the one its subquery lists, but still its column."""
+    sq = SOURCES["subquery"]()
+    name, key = sq.c.name._annotate({"x": 1}), sq.c.id._annotate({"x": 1})
+    await seeded.execute(update(plain).values(name=name).where(key == plain.c.id))
+    assert await _names(seeded) == [(1, "used"), (3, "p3")]

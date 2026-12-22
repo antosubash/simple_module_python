@@ -13,14 +13,24 @@ from __future__ import annotations
 from contextlib import suppress
 
 import pytest
-from _core_scope_models import Link, Plain, Soft, Tag, _rows, make_strict, plain, seeded
+from _core_scope_models import (
+    FULL,
+    INNER,
+    LEFT,
+    Link,
+    Plain,
+    Soft,
+    Tag,
+    _rows,
+    make_strict,
+    plain,
+    seeded,
+)
 from simple_module_db.scoping.tenancy import TenantIsolationError
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import aliased, join, outerjoin
 
 __all__ = ["seeded"]
-
-INNER, LEFT, FULL = {}, {"isouter": True}, {"full": True}
 
 
 def _plain_tag(tag, **flags):

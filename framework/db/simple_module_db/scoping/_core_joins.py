@@ -1,10 +1,11 @@
 """Tenant / soft-delete criteria for Core joins over ``Model.__table__`` (#506).
 
 ORM joins get their criteria from ``with_loader_criteria``, which renders into
-each join's ``ON``. A Core join — ``tag.outerjoin(link, ...)`` in
-``select_from``, or ``select(...).outerjoin(link, ...)`` on a raw table — has
-no loader criteria, and a ``WHERE`` on its nullable side would turn the outer
-join into an inner one. So this module rewrites the joins themselves:
+each join's ``ON``, but only for the entities a statement selects or steps to.
+A Core join — ``tag.outerjoin(link, ...)`` in ``select_from``, or
+``select(...).outerjoin(link, ...)`` on a raw table — has no loader criteria,
+and a ``WHERE`` on its nullable side would turn the outer join into an inner
+one. So this module rewrites the joins themselves:
 
 * a LEFT join's nullable (right) side gets its predicates in ``ON``, which
   filters it exactly;
@@ -25,10 +26,14 @@ A parenthesised join (``join.self_group()``) is scoped like a bare one, and a
 ``TABLESAMPLE`` of a table like the table. An alias over a join of scoped
 tables has no place for their predicates and is refused (``refuse_unreadable``).
 
+An entity that only an ``orm.join()`` names (``select_from(orm.join(A, B))``)
+has no loader criteria either, so its sides are scoped like Core tables; an
+entity the columns also name keeps its loader criteria in ``WHERE`` as well.
+
 Every plain leaf inside a join is reported back, so the caller does not also
-``WHERE``-filter it through the columns clause. ORM-annotated leaves are left
-to their loader criteria. ``_core_steps`` applies this to the ``FROM`` list and
-the ``.join()`` steps of each SELECT in a statement, nested ones included.
+``WHERE``-filter it through the columns clause. ``_core_steps`` applies this to
+the ``FROM`` list and the ``.join()`` steps of each SELECT in a statement,
+nested ones included.
 """
 
 from __future__ import annotations

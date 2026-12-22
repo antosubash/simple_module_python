@@ -107,6 +107,9 @@ def plain_froms(elements: Iterable[Any]) -> list[Any]:
     return found
 
 
+_FROMS = (TableClause, AliasedReturnsRows, Join)
+
+
 def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozenset()) -> bool:
     """Whether ``stmt`` reads a scoped table outside the ORM's annotations.
 
@@ -140,9 +143,8 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
             continue
         if id(el) in opaque:
             continue
-        froms = (TableClause, AliasedReturnsRows, Join)
-        target = el if isinstance(el, froms) else _table_of(el)
-        if isinstance(target, froms):
+        target = el if isinstance(el, _FROMS) else _table_of(el)
+        if isinstance(target, _FROMS):
             if is_scoped_leaf(target, names) or _wraps_scoped_join(target, names):
                 return True
             if target is not el:  # a column does not list the subquery it belongs to

@@ -90,5 +90,7 @@ def _names_subquery(el: Any) -> bool:
 def _same_column(column: Any, table: Any) -> Any:
     if table is column.table:
         return column
+    plain = column._deannotate()  # a column that carries annotations is not the one listed
     pairs = zip(column.table.c, table.c, strict=True)
-    return next(new for old, new in pairs if old is column)
+    found = next(new for old, new in pairs if old is plain)
+    return found if plain is column else found._annotate(column._annotations)

@@ -8,7 +8,21 @@ but the step names the scoped table. Tenant B's tag has id 3, like the second
 from __future__ import annotations
 
 import pytest
-from _core_scope_models import Link, Plain, Tag, _rows, link, make_strict, plain, seeded, soft, tag
+from _core_scope_models import (
+    FULL,
+    INNER,
+    LEFT,
+    Link,
+    Plain,
+    Tag,
+    _rows,
+    link,
+    make_strict,
+    plain,
+    seeded,
+    soft,
+    tag,
+)
 from simple_module_db.scoping.tenancy import TenantIsolationError
 from simple_module_test.db.database import database_is_postgres
 from sqlalchemy import alias, func, select, table, tablesample
@@ -16,7 +30,6 @@ from sqlalchemy.orm import aliased
 
 __all__ = ["seeded"]
 
-INNER, LEFT, FULL = {}, {"isouter": True}, {"full": True}
 _EXPECTED = [(INNER, [(1,)]), (LEFT, [(1,), (None,)]), (FULL, [(1,), (3,), (None,)])]
 _STEPS = pytest.mark.parametrize(("flags", "expected"), _EXPECTED, ids=["inner", "left", "full"])
 
@@ -41,6 +54,10 @@ LEFTS = {
 _LEFTS = pytest.mark.parametrize("left", LEFTS.values(), ids=LEFTS)
 
 
+def _column_id(target):
+    return target.id if target is Plain else target.c.id
+
+
 def _id(left):
     return tag.c.id if left.__visit_name__ == "grouping" else left.c.id
 
@@ -50,7 +67,7 @@ def _id(left):
 @_STEPS
 async def test_left_side_of_join_from_is_scoped(seeded, right, left, flags, expected):
     source = left()
-    target_id = right.id if right is Plain else right.c.id
+    target_id = _column_id(right)
     stmt = select(target_id).join_from(source, right, target_id == _id(source), **flags)
     assert await _rows(seeded, stmt) == expected
 
@@ -102,7 +119,7 @@ async def test_grouped_join_as_a_step_target_stays_outer(seeded):
 @_STEPS
 async def test_count_that_replaced_the_columns_is_scoped(seeded, right, name, flags, expected):
     source = LEFTS[name]()
-    target_id = right.id if right is Plain else right.c.id
+    target_id = _column_id(right)
     stmt = select(source).join(right, target_id == _id(source), **flags)
     assert await _rows(seeded, stmt.with_only_columns(func.count())) == [(len(expected),)]
 
@@ -147,3 +164,22 @@ async def test_replaced_row_of_a_table_without_columns_is_read_once(seeded):
     rows = (await _rows(seeded, select(func.count()).select_from(plain)))[0][0]
     stmt = select(table(plain.name)).join(tag, tag.c.id == 1).with_only_columns(func.count())
     assert await _rows(seeded, stmt) == [(rows,)]
+
+
+async def test_replaced_alias_over_a_join_the_from_does_not_read_is_not_refused(seeded):
+    unread = alias(_grouped(), "j")
+    joined = select(plain.c.id, next(iter(unread.c))).join_from(
+        plain, soft, soft.c.tag_id == plain.c.id
+    )
+    stmt = joined.with_only_columns(soft.c.tag_id)
+    want = await _rows(
+        seeded, select(soft.c.tag_id).join_from(plain, soft, soft.c.tag_id == plain.c.id)
+    )
+    assert await _rows(seeded, stmt) == want
+
+
+async def test_replaced_alias_over_a_join_the_from_reads_is_refused(seeded):
+    read = alias(_grouped(), "j")
+    stmt = select(read).join(plain, plain.c.id == 1).with_only_columns(func.count())
+    with pytest.raises(TenantIsolationError, match="over a join"):
+        await seeded.execute(stmt)

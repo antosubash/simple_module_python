@@ -1,4 +1,4 @@
-"""Scope a SELECT's ``FROM`` joins and its ``.join()`` steps over Core tables (#506).
+"""Scope a SELECT's ``FROM`` joins and its ``.join()`` steps (#506).
 
 SQLAlchemy keeps ``.join()``, ``.join_from()`` and their outer forms as *steps*
 and builds the joins when it compiles. A step names a target, an ``ON`` and
@@ -63,7 +63,7 @@ def _with_steps(memoized: Any, steps: tuple) -> Any:
 def scope_joins(stmt: Select, predicates_for: Predicates) -> JoinScope:
     """Scope ``stmt``'s Core joins: its ``FROM`` joins and ``.join()`` steps.
 
-    ``covered`` lists every plain leaf filtered here — in ``ON`` or through
+    ``covered`` lists every leaf filtered here — in ``ON`` or through
     ``where`` — which must not get another ``WHERE`` predicate from the
     caller: on a nullable side it would make the outer join inner.
     ``predicates_for`` raises under strict mode with no tenant bound, so a
@@ -180,12 +180,24 @@ def _scope_replaced_columns(
         return
     # The final FROM holds the tables themselves, without the entity's annotations. An
     # error here is the one compiling would raise: it must not leave the table unscoped.
-    read = [x._deannotate() for f in stmt.get_final_froms() for x in table_leaves(f)]
+    read = [x._deannotate() for f in stmt.get_final_froms() for x in _from_nodes(f)]
     for from_obj in found:
-        refuse_unreadable(from_obj, scoper.predicates_for)
         leaf = next((r for r in read if same_from(from_obj, r)), None)
-        if leaf is not None:  # a Core FROM as the step names it: another copy is ambiguous
-            _left_owed(from_obj if is_plain_leaf(from_obj) else leaf, scoper, owed)
+        if leaf is None:  # the FROM does not read it: nothing to refuse or filter
+            continue
+        refuse_unreadable(from_obj, scoper.predicates_for)
+        # a Core FROM as the step names it: another copy is ambiguous
+        _left_owed(from_obj if is_plain_leaf(from_obj) else leaf, scoper, owed)
+
+
+def _from_nodes(node: Any) -> Iterator[Any]:
+    """``node`` and the FROMs inside its joins, an alias over a join as one node."""
+    yield node
+    if isinstance(node, FromGrouping):
+        yield from _from_nodes(node.element)
+    elif isinstance(node, Join):
+        yield from _from_nodes(node.left)
+        yield from _from_nodes(node.right)
 
 
 def _target_entity(target: Any) -> Any:
