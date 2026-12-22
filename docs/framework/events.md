@@ -149,7 +149,9 @@ Patterns that work:
 
 ```python
 # 1. Best effort: publish_nowait, and write in the handler's own session.
-#    The handler runs after the publisher yields and waits for its commit.
+#    The handler is scheduled when the publisher next yields. On SQLite its write
+#    waits for the publisher's commit; on Postgres it can run before it, so rely
+#    only on rows that were committed earlier.
 self.bus.publish_nowait(CommentAdded(ticket_id=ticket.id))
 
 
@@ -165,11 +167,11 @@ bus.subscribe_durable(CommentAdded, count_comment, name=COUNT_COMMENT_HANDLER)
 await bus.publish_durable(CommentAdded(ticket_id=ticket.id), db)  # publisher's session
 ```
 
-Pattern 1 is not retried, and a failure is only logged. Pattern 2 needs `background_tasks` and Redis (see below). If publisher and subscriber are in one module, skip the bus and call the service in the same session.
+Pattern 1 is not retried, and a failure is only logged. Pattern 2 needs the `background_tasks` module and a running worker (see [Durable delivery](#durable-delivery)). If publisher and subscriber are in one module, skip the bus and call the service in the same session.
 
 ## Two modules that talk both ways
 
-`Comments` has a foreign key to `Tickets`, so `Comments.depends_on=["Tickets"]`. If `Tickets` then subscribes to a `Comments` event, you declare `Tickets.depends_on=["Comments"]` and discovery stops with `CircularDependencyError: Circular dependency detected: Comments -> Tickets -> Comments`. `optional_depends_on` does not help: it takes part in cycle detection too.
+`Comments` has a foreign key to `Tickets`, so `Comments.depends_on=["Tickets"]`. If `Tickets` then subscribes to a `Comments` event, you declare `Tickets.depends_on=["Comments"]` and discovery stops with `CircularDependencyError: Circular dependency detected: Comments -> Tickets -> Comments` (the cycle may be listed from `Tickets` instead). `optional_depends_on` does not help: it takes part in cycle detection too.
 
 Break the cycle by putting the event in the module that is already depended on. `Tickets` owns `CommentAdded` in `tickets/contracts/events.py`; `Comments` imports and publishes it; `Tickets` subscribes to its own event and never imports `comments`:
 

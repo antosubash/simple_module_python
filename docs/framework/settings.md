@@ -436,7 +436,7 @@ Two attributes are intentionally outside `Services`:
 
 ## Diagnostic: `SM012`
 
-Fires at dev-boot if a module overrides `register_settings` but does **not** assign anything to `app.state.<module_lower>`. Interpretations:
+Fires at dev-boot if a module overrides `register_settings` but does **not** assign anything to `app.state.<module_lower>`, register a file access policy, or add a definition to the Settings registry (`app.state.settings.registry`). Interpretations:
 
 - The override is vestigial — delete it (revert to `pass` or remove the method).
 - You stored state under a non-standard key — rename to `app.state.<module_lower>` so other tooling can find it.
