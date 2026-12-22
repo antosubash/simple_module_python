@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 from collections.abc import Sequence
 
@@ -91,7 +92,11 @@ def topological_sort(modules: Sequence[ModuleBase], *, strict: bool = False) -> 
         # Find the cycle for a helpful error message
         remaining = set(by_name.keys()) - set(result)
         cycle = _find_cycle(remaining, edges)
-        raise CircularDependencyError(cycle)
+        edges_with_kind = [
+            (a, b, "depends_on" if b in by_name[a].meta.depends_on else "optional_depends_on")
+            for a, b in itertools.pairwise(cycle)
+        ]
+        raise CircularDependencyError(cycle, edges_with_kind)
 
     return [by_name[name] for name in result]
 

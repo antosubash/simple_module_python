@@ -11,6 +11,7 @@ tomlkit alone (see test_no_framework_deps.py); clones are read with tomllib.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import tomllib
 from collections.abc import Callable
@@ -31,6 +32,7 @@ __all__ = [
     "GitAddSpec",
     "ParsedSpec",
     "RefInfo",
+    "RefNotFoundError",
     "SpecError",
     "classify_ref",
     "derive_range",
@@ -74,12 +76,29 @@ def parse_add_spec(spec: str) -> ParsedSpec:
     if raw.startswith((".", "/", "~")):
         return ParsedSpec("path", raw, path=Path(raw).expanduser())
     if "://" in raw:
-        raise SpecError(f"unsupported URL {raw!r}: git sources must start with git+")
+        raise SpecError("unsupported URL: git sources must start with git+")
     return ParsedSpec("pypi", raw)
 
 
+def _check_authority(url: str) -> None:
+    """Refuse a URL whose host part does not parse.
+
+    A raw ``/``, ``?`` or ``#`` in a password ends the host part early, so the rest
+    of the password would be read, and printed, as a path or a ref.
+    """
+    try:
+        _ = urlsplit(url).port
+    except ValueError:
+        raise SpecError(
+            "the host part of the git URL is not valid; write host/path, not host:path, and "
+            "percent-encode special characters in the user name and password (`/` is %2F)"
+        ) from None
+
+
 def _parse_git(raw: str) -> GitAddSpec:
+    # The errors below never quote the spec: it can carry a token.
     body = raw[len("git+") :]
+    _check_authority(body)
     subdirectory: str | None = None
     if "#" in body:
         body, fragment = body.split("#", 1)
@@ -87,16 +106,16 @@ def _parse_git(raw: str) -> GitAddSpec:
             if part.startswith("subdirectory="):
                 subdirectory = part[len("subdirectory=") :] or None
             elif part:
-                raise SpecError(
-                    f"unsupported fragment {part!r}: only subdirectory=<dir> is understood"
-                )
+                raise SpecError("unsupported fragment: only subdirectory=<dir> is understood")
     ref: str | None = None
     head, sep, tail = body.rpartition("@")
     # Only an @ in the URL path separates a ref; userinfo belongs to the authority.
     if sep and tail and "://" in head and "@" in urlsplit(body).path:
         body, ref = head, tail
     if "://" not in body:
-        raise SpecError(f"cannot parse a git URL out of {raw!r}")
+        raise SpecError(
+            "not a git URL: use git+https:// or git+ssh:// (git@host:repo is not supported)"
+        )
     return GitAddSpec(url=body, ref=ref, subdirectory=subdirectory)
 
 
@@ -141,6 +160,17 @@ def list_remote_refs(
     return tags, branches
 
 
+class RefNotFoundError(Exception):
+    """A ref that is neither a remote tag/branch nor shaped like a commit id."""
+
+    def __init__(self, ref: str, tags: set[str], branches: set[str]) -> None:
+        self.ref, self.tags, self.branches = ref, tags, branches
+        super().__init__(ref)
+
+
+_SHA_RE = re.compile(r"[0-9a-fA-F]{4,64}")  # SHA-1 or SHA-256 object names
+
+
 def classify_ref(url: str, ref: str | None, *, run: GitRunner = _default_git_runner) -> RefInfo:
     if ref is None:
         return RefInfo("default", None)
@@ -149,6 +179,9 @@ def classify_ref(url: str, ref: str | None, *, run: GitRunner = _default_git_run
         return RefInfo("tag", ref)
     if ref in branches:
         return RefInfo("branch", ref)
+    full_name = ref == "HEAD" or ref.startswith("refs/")  # git fetch resolves these itself
+    if not full_name and not _SHA_RE.fullmatch(ref):
+        raise RefNotFoundError(ref, tags, branches)
     return RefInfo("rev", ref)
 
 

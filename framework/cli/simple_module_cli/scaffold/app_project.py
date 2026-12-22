@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json as _json
 import secrets as _secrets
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ from simple_module_cli.scaffold._app_project_manifests import (
     _FRAMEWORK_VERSION,
     _db_url,
     _rewrite_pyproject,
+    disable_test_tenancy,
 )
 from simple_module_cli.scaffold._env import set_env_key
 from simple_module_cli.scaffold._local_env import (
@@ -37,7 +39,7 @@ from simple_module_cli.scaffold._local_env import (
 from simple_module_cli.scaffold.case import to_kebab_case, to_pascal_case, to_snake_case
 from simple_module_cli.scaffold.cli_assets import scaffold_cli_package
 from simple_module_cli.scaffold.docker_assets import scaffold_docker_assets
-from simple_module_cli.scaffold.recipes import RECIPES, ScaffoldCtx
+from simple_module_cli.scaffold.recipes import RECIPES, ScaffoldCtx, _optional_template_root
 from simple_module_cli.scaffold.scaffolding import (
     SAFE_PRESERVED_NAMES,
     _module_to_pypi_name,
@@ -73,6 +75,7 @@ def create_app_project(
     flat: bool = False,
     include_cli: bool = True,
     cli_name: str | None = None,
+    sample: bool = True,
 ) -> tuple[Path, list[Path]]:
     """Greenfield ``simple-module new`` scaffold.
 
@@ -123,10 +126,12 @@ def create_app_project(
     ]
 
     workspace_sources: list[str] = []
-    if not flat:
+    if not flat and sample:
         _scaffold_sample_module(target, tenancy=tenancy)
         py_deps.append(_SAMPLE_MODULE_PKG)
         workspace_sources.append(_SAMPLE_MODULE_PKG)
+    elif not flat:
+        _prepare_empty_modules_dir(target)
 
     # Generated secrets go to the gitignored .env, never the committed
     # .env.example (GH #441) — see write_local_env below.
@@ -157,9 +162,22 @@ def create_app_project(
     # are both named ...". Flat mode keeps the user's exact name.
     project_name = None if flat else f"{to_kebab_case(name)}-host"
     text = _rewrite_pyproject(
-        text, py_deps, _APP_PY_DEV_DEPS, sources=workspace_sources, project_name=project_name
+        text,
+        py_deps,
+        _APP_PY_DEV_DEPS,
+        sources=workspace_sources,
+        project_name=project_name,
+        ty_exclude=["cli"] if flat and include_cli else (),
     )
     host_pyproject.write_text(text, encoding="utf-8")
+    if not tenancy:
+        # Tests follow the app. A workspace runs pytest from its root; a flat app is its own root.
+        for manifest in {host_pyproject, target / "pyproject.toml"}:
+            manifest.write_text(
+                disable_test_tenancy(manifest.read_text(encoding="utf-8")), encoding="utf-8"
+            )
+    if flat or not sample:
+        _seed_smoke_test(target)
 
     pkg_path = target / "package.json"
     pkg_data: dict[str, Any] = (
@@ -202,6 +220,30 @@ def _strip_workspace_owned_files(host_dir: Path) -> None:
     """Drop host copies of files the workspace root owns in workspace mode."""
     for relpath in _HOST_FILES_OWNED_BY_WORKSPACE:
         (host_dir / relpath).unlink(missing_ok=True)
+
+
+def _seed_smoke_test(target: Path) -> None:
+    """Give an app without a sample module one test: pytest fails when it collects none."""
+    dest = target / "tests" / "test_smoke.py"
+    if dest.exists():
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(_optional_template_root("test_smoke.py"), dest)
+
+
+def _prepare_empty_modules_dir(target: Path) -> None:
+    """``--no-sample``: keep ``modules/`` (the workspace globs it) without the sample in it."""
+    modules_dir = target / "modules"
+    modules_dir.mkdir(exist_ok=True)
+    (modules_dir / ".gitkeep").touch()
+    readme = target / "README.md"
+    if readme.is_file():
+        text = readme.read_text(encoding="utf-8")
+        text = text.replace(
+            "    └── hello/         # Sample module — add more with `uv run smpy create-module`.\n",
+            "",
+        )
+        readme.write_text(text, encoding="utf-8")
 
 
 def _scaffold_sample_module(target: Path, *, tenancy: bool = False) -> None:

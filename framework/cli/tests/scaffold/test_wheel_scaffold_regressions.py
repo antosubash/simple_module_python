@@ -109,6 +109,8 @@ def test_bootstrap_initial_branch_supports_make_migration_labels(tmp_path, monke
 
     monkeypatch.chdir(target)
     monkeypatch.delenv("SM_PROJECT_ROOT", raising=False)
+    # No database here: switch off the "database is behind" pre-flight.
+    monkeypatch.setattr(migrations_cmd, "database_behind_message", lambda ini: None)
     calls: list[list[str]] = []
     monkeypatch.setattr(
         migrations_cmd,

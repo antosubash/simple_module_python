@@ -21,6 +21,7 @@ from typing import Annotated
 import typer
 
 from simple_module_cli.commands._json_output import redirect_stdout_to_stderr
+from simple_module_cli.commands._module_errors import circular_dependency_message
 from simple_module_cli.commands.add_cmd import add_module, run_add
 from simple_module_cli.commands.dev_cmd import dev_command
 from simple_module_cli.commands.docker_cmd import docker_app
@@ -145,11 +146,11 @@ def create_host(
         typer.echo(f"Declared modules: {', '.join(selected)}")
     typer.echo("\nNext steps:")
     typer.echo(f"  cd {target}")
-    typer.echo("  uv sync")
     typer.echo("  cp .env.example .env")
-    typer.echo('  alembic revision --autogenerate -m "initial schema"')
-    typer.echo("  alembic upgrade heads")
-    typer.echo("  python main.py")
+    typer.echo("  make install")
+    typer.echo('  uv run smpy migrations new initial -m "initial schema"')
+    typer.echo("  make migrate")
+    typer.echo("  make dev")
 
 
 def _app_host(target: Path) -> Path | None:
@@ -163,7 +164,7 @@ def _app_host(target: Path) -> Path | None:
     return host
 
 
-def _echo_app_next_steps(package: str) -> None:
+def _echo_app_next_steps(package: str, *, has_cli: bool = False) -> None:
     """The module lives in an app's workspace: wire it in with the app's own commands.
 
     Never ``uv sync`` inside the module: that syncs the module alone and
@@ -172,6 +173,9 @@ def _echo_app_next_steps(package: str) -> None:
     typer.echo("\nNext step (from the app root): generate and review the migration, then apply it:")
     typer.echo(f'  uv run smpy migrations new {package} -m "init"')
     typer.echo("  make migrate")
+    if has_cli:
+        typer.echo("Refresh the project CLI's bundled schema so it knows the new routes:")
+        typer.echo("  make cli-schema")
     typer.echo("Then restart `make dev`: modules are discovered at start-up, not on reload.")
 
 
@@ -250,7 +254,7 @@ def create_module(
     if host is not None:
         run_add(str(target.resolve()), pyproject=host / "pyproject.toml", no_sync=True)
         _add_install.sync_project(host, _add_install._default_exec_runner)
-        _echo_app_next_steps(package)
+        _echo_app_next_steps(package, has_cli=(host.parent / "cli").is_dir())
     else:
         typer.echo("\nNext steps:")
         typer.echo(f"  cd {target}")
@@ -269,7 +273,22 @@ with redirect_stdout_to_stderr():
 
 def main() -> None:
     """Entry point for the `smpy` console script."""
-    app()
+    try:
+        app()
+    except Exception as exc:
+        if not _is_circular_dependency(exc):
+            raise
+        typer.echo(f"ERROR: {circular_dependency_message(exc)}", err=True)
+        raise SystemExit(1) from None
+
+
+def _is_circular_dependency(exc: Exception) -> bool:
+    """A module cycle, wherever discovery hit it (``smpy doctor``, ``gen``, ``dev``...)."""
+    try:
+        from simple_module_core.runtime.exceptions import CircularDependencyError
+    except ImportError:
+        return False
+    return isinstance(exc, CircularDependencyError)
 
 
 if __name__ == "__main__":

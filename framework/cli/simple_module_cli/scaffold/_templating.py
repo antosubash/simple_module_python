@@ -109,6 +109,14 @@ def _host_landing_substitutions(host_root: Path, *, flat: bool) -> dict[str, str
     }
 
 
+# Packages the host template already depends on; a module list must not repeat them.
+_HOST_TEMPLATE_DEPS = {
+    "simple_module_core",
+    "simple_module_db",
+    "simple_module_hosting",
+    "simple_module_settings",
+}
+
 # What an app's workspace root provides and a module in its own repo lacks.
 _STANDALONE_DEV_DEPS = """\
     # `authenticated_client` signs in through the users module.

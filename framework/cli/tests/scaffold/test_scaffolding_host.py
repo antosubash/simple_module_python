@@ -259,7 +259,9 @@ def test_landing_page_next_steps_match_the_first_module_guide(tmp_path: Path, fl
         assert "smpy add" not in text
     assert "make migrate" in text
     assert "https://docs.py.simplemodule.dev/" in text
-    assert "'/dashboard/'" in text
+    # Links follow the server: the provider's login URL and the shared homeUrl.
+    assert "/dashboard/" not in text and "/users/login" not in text
+    assert "loginUrl" in text and "useHomeUrl()" in text
     assert "'/dashboard'" not in text
 
 

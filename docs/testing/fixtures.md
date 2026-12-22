@@ -16,7 +16,7 @@ at or above the working directory. An exported `SM_PROJECT_ROOT` always wins.
 
 | Fixture | Scope | Returns | Use when |
 |---|---|---|---|
-| `settings` | function | `Settings` | You need to read the in-memory test settings (SQLite, `multi_tenant=True`). |
+| `settings` | function | `Settings` | You need to read the in-memory test settings (SQLite, `multi_tenant=True` unless `sm_test_multi_tenant = false`). |
 | `db_state` | function | `DatabaseState` | Low-level access to engines / sessions outside a request. |
 | `engine` | function | `AsyncEngine` | You need the raw async engine (rare). |
 | `db_session` | function | `AsyncSession` | Unit-testing a service. Tables created, Alembic head stamped. |
@@ -81,6 +81,45 @@ def test_settings_defaults(settings):
     assert settings.multi_tenant is True
     assert settings.database_url.startswith("sqlite")
 ```
+
+### Multi-tenancy in tests
+
+`multi_tenant=True` is the public default, so the tenant middleware and the
+`X-Tenant-ID` header paths are exercised out of the box. It is **not** read from
+your app's `.env` (the plugin ignores dotenv files), so an app without the
+`tenants` module is tested as a multi-tenant one: row policies see no active
+tenant and treat every caller as anonymous (`403 Sign in to ...`), and writes to
+tenant-scoped tables such as `StoredFile` raise `MissingTenantError`. The
+`SM025` warning in the test log is the only hint.
+
+Turn it off for the whole suite with a pytest option; `smpy new` writes it for you
+when you scaffold without `--tenancy`:
+
+```toml
+# pyproject.toml
+[tool.pytest.ini_options]
+sm_test_multi_tenant = false
+```
+
+For one test, build your own settings instead of using the fixture:
+
+```python
+from simple_module_hosting.config.settings import Settings
+
+settings = Settings(multi_tenant=False, ...)  # see simple_module_test.app._settings for the rest
+```
+
+The option only changes the `settings` fixture (and so `app`, `client` and
+`authenticated_client`). It defaults to `true`; nothing changes for a project that
+does not set it.
+
+### File uploads in tests
+
+`file_storage`'s filesystem backend defaults to `./uploads` relative to the working
+directory. The plugin resolves that **default** to a per-test temporary directory
+whenever `simple_module_file_storage` is installed, so a test never writes into
+the app's real `uploads/`. A test that sets `fs_root_path` itself keeps its own
+path.
 
 ## `db_session`
 

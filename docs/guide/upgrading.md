@@ -33,12 +33,14 @@ From the project root, with the host's Python environment active:
 uv run smpy doctor
 uv run alembic -c host/alembic.ini heads
 uv run smpy migrations prepare mail.settings_namespace_v1 --head <your-host-head>
-uv run smpy migrations prepare users.hashed_bearer_tokens_v1 --head users@head
+uv run smpy migrations prepare users.hashed_bearer_tokens_v1 --head <your-host-head>
 ```
 
-Replace `<your-host-head>` with an actual head in **your** graph. Use `users@head`
-only if your graph already declares that label; otherwise pass the relevant host
-head id. Preparing the mail revision may advance the same branch, so inspect
+Replace `<your-host-head>` with an actual head in **your** graph: a revision id from
+`heads`, or `<label>@head` for a branch label your graph already declares. A stock
+scaffold declares only `initial` (and one label per module you generate), so
+`users@head` is not a valid `--head` there; use the `initial` head's id or
+`initial@head`. Preparing the mail revision may advance the same branch, so inspect
 `heads` again before preparing the next revision. For flat hosts use
 `alembic.ini` instead of `host/alembic.ini`. The preparation command detects both
 layouts, or accepts `--config path/to/alembic.ini`.
@@ -61,6 +63,21 @@ existing database (using `SM_DATABASE_URL` so you do not mutate your configured
 database) before autogenerating a host revision for the remaining schema
 changes.
 
+```bash
+uv run smpy migrations autogenerate -m "upgrade framework"
+```
+
+`autogenerate` creates one revision for every module's schema changes (unlike
+`smpy migrations new`, which is scoped to one module). An app that owns a module
+has two or more heads, and plain `alembic revision --autogenerate` stops with
+`Multiple heads are present`; this command attaches the revision to the host's
+`initial` branch itself, or takes `--head <revision|label@head>` when your graph
+has no such branch. The revision depends on the other heads, so an empty
+database creates their tables before this revision changes them. The database must
+be at head first (it says so and what to run if not). If the packages changed no schema, the revision comes out empty (`pass` in
+both functions) and the command tells you so: delete that file, there is nothing to
+migrate.
+
 Always inspect the generated revision against
 [Schema changes Alembic autogenerate misses](../database/migrations.md#schema-changes-alembic-autogenerate-misses)
 before applying it — in particular, partial/expression index updates (such as
@@ -72,6 +89,38 @@ Alembic ops (for `<= 0.0.51`). See
 [Upgrading an app across framework versions](../database/migrations.md#upgrading-an-app-across-framework-versions)
 for the exact workspace/flat-host commands, branch-selection rules, and
 migration snippets.
+
+## Scaffold-owned files
+
+`smpy update` changes package pins and nothing else. Everything `smpy new` wrote is
+your app's code, and later releases improve some of it (Makefile targets, Docker
+and compose files, the Vite config, `host/main.py`, the landing page), so it drifts
+until you compare. The files to compare, workspace layout (flat apps have the same
+files without the `host/` prefix and the workspace root files):
+
+| Files | Holds |
+|---|---|
+| `Makefile`, `.env.example`, `.gitignore`, `docker-compose.yml`, `docker/host.Dockerfile`, `.dockerignore` | dev commands, env template, container build |
+| `host/main.py`, `host/routes.py`, `host/alembic.ini`, `host/migrations/env.py` | app boot, landing route, Alembic wiring (not your revisions) |
+| `host/client_app/vite.config.ts`, `app.tsx`, `main.tsx`, `pages/Landing.tsx`, `pages/Error.tsx` | frontend build and entry |
+| `pyproject.toml` (ruff, ty and pytest tables), `package.json` | tool configuration |
+| `cli/` | the project CLI package |
+
+To see what a newer release would write, scaffold the same app with the new version
+into a scratch directory, using the options you originally passed (`--flat`, `--db`,
+`--tenancy` and the module set, which `host/pyproject.toml` lists), and diff:
+
+```bash
+uvx --from simple_module_cli==<new-version> smpy new demo --yes --no-install \
+  --preset standard --dest /tmp/fresh-scaffold
+diff -ru --exclude=node_modules --exclude=.venv --exclude=.env \
+  --exclude=migrations --exclude=modules /tmp/fresh-scaffold .
+```
+
+Expect noise in names and generated secrets; read each hunk and copy over what you
+want. The diff is the only record: the changelog names notable scaffold changes
+(for example `Makefile` targets) but is not exhaustive. Never copy `.env` or
+`host/migrations/versions` from a fresh scaffold.
 
 ## Review and apply
 

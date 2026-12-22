@@ -43,7 +43,7 @@ class Recipe(Protocol):
 
 
 def _optional_template_root(name: str) -> Path:
-    """Resolve ``templates/host/_optional/<name>/`` from package data."""
+    """Resolve ``templates/host/_optional/<name>`` (a directory or a file) from package data."""
     base = importlib.resources.files("simple_module_cli")
     return Path(str(base / "templates" / "host" / "_optional" / name))
 

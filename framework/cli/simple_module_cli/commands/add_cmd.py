@@ -27,6 +27,7 @@ from simple_module_cli.sources._add_install import (
     post_install,
 )
 from simple_module_cli.sources._add_sources import _add_path, _add_pypi
+from simple_module_cli.sources.git_errors import one_line_git_errors
 from simple_module_cli.sources.git_source import (
     FoundModule,
     SpecError,
@@ -108,10 +109,11 @@ def run_add(
 
     assert parsed.git is not None
     git_kwargs = {"run": git_runner} if git_runner else {}
-    ref_info = classify_ref(parsed.git.url, parsed.git.ref, **git_kwargs)
-    with tempfile.TemporaryDirectory(prefix="smpy-add-") as tmp:
-        clone = shallow_clone(parsed.git.url, ref_info, Path(tmp) / "repo", **git_kwargs)
-        found = scan_modules(clone)
+    with one_line_git_errors(parsed.git.url):
+        ref_info = classify_ref(parsed.git.url, parsed.git.ref, **git_kwargs)
+        with tempfile.TemporaryDirectory(prefix="smpy-add-") as tmp:
+            clone = shallow_clone(parsed.git.url, ref_info, Path(tmp) / "repo", **git_kwargs)
+            found = scan_modules(clone)
     if parsed.git.subdirectory is not None:
         found = [m for m in found if m.subdirectory == parsed.git.subdirectory]
     if not found:

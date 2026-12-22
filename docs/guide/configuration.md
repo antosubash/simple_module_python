@@ -78,7 +78,9 @@ After upgrading from an older deployment, import existing `SM_*` values into the
 uv run smpy settings import-from-env
 ```
 
-This is idempotent — it only seeds keys that don't have a DB override yet.
+This is idempotent — it only seeds keys that don't have a DB override yet. An
+app that is already running keeps the values it loaded at start-up, so restart it
+after an import.
 
 From then on, edit at `/admin/settings/` (requires the `settings.manage` permission). Changes apply immediately; no restart needed.
 

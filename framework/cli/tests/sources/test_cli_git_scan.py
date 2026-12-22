@@ -32,6 +32,13 @@ class TestRefs:
         assert classify_ref(url, "main") == RefInfo("branch", "main")
         assert classify_ref(url, "0123abc") == RefInfo("rev", "0123abc")
 
+    def test_full_ref_names_are_left_to_git(self, make_git_module_repo, tmp_path) -> None:
+        repo = make_git_module_repo([("simple_module_blog", "0.1.0", None, False)], tags=["v0.1.0"])
+        for number, ref in enumerate(("refs/tags/v0.1.0", "refs/heads/main", "HEAD")):
+            info = classify_ref(_uri(repo), ref)
+            assert info == RefInfo("rev", ref)
+            assert scan_modules(shallow_clone(_uri(repo), info, tmp_path / str(number)))
+
 
 class TestCloneAndScan:
     def test_clone_default_and_scan_single(self, make_git_module_repo, tmp_path) -> None:

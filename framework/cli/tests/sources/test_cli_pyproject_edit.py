@@ -135,3 +135,34 @@ def test_dependency_constraint_excludes_extras_and_marker(tmp_path: Path) -> Non
         ),
     )
     assert dep_constraint(doc, "simple_module_core") == ">=0.1,<1.0"
+
+
+def test_new_sources_table_stays_above_the_comment_of_the_next_table(tmp_path: Path) -> None:
+    text = (
+        '[project]\nname = "h"\nversion = "0.1.0"\ndependencies = []\n\n'
+        "[tool.uv]\npackage = false\n\n"
+        "# Quality-gate config for the pytest table below.\n"
+        "# Second comment line.\n"
+        '[tool.pytest.ini_options]\nasyncio_mode = "auto"\n'
+    )
+    p, doc = _doc(tmp_path, text)
+    write_path_source(doc, "simple_module_local", path="../local_mod")
+    save_pyproject(p, doc)
+    out = p.read_text(encoding="utf-8")
+    assert out.index("[tool.uv.sources]") < out.index("# Quality-gate")
+    assert out.index("# Second comment line.") < out.index("[tool.pytest.ini_options]")
+    assert "\n\n# Quality-gate" in out  # the comment still introduces its own table
+    assert "[tool.pytest.ini_options]\nasyncio_mode" in out
+    assert load_pyproject(p)["tool"]["uv"]["sources"]["simple_module_local"]["path"]
+
+
+def test_existing_sources_table_is_extended_in_place(tmp_path: Path) -> None:
+    text = (
+        '[project]\nname = "h"\nversion = "0.1.0"\ndependencies = []\n\n'
+        '[tool.uv.sources]\nfirst = { path = "../a" }\n\n# note\n[tool.other]\nx = 1\n'
+    )
+    p, doc = _doc(tmp_path, text)
+    write_path_source(doc, "second", path="../b")
+    save_pyproject(p, doc)
+    out = p.read_text(encoding="utf-8")
+    assert out.index("second") < out.index("# note") < out.index("[tool.other]")
