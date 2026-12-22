@@ -109,6 +109,7 @@ def test_recipient_domains_must_be_plain_host_names(field, address) -> None:
         ("guide@[IPv6:2001:db8::1]", "guide@[IPv6:2001:db8::1]"),
         ('"Doe, Jane" <jane@example.com>', '"Doe, Jane" <jane@example.com>'),
         ('"Doe, Jäne" <jane@bücher.de>', '"Doe, Jäne" <jane@xn--bcher-kva.de>'),
+        ("=?utf-8?q?Jean=C2=A0Dupont?= <jane@example.com>", "Jean Dupont <jane@example.com>"),
         ("=?utf-8?q?Doe=2C_Jane?= <jane@example.com>", '"Doe, Jane" <jane@example.com>'),
     ],
 )

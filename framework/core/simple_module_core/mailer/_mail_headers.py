@@ -10,8 +10,8 @@ _HEADER_NAME = re.compile(r"[!-9;-~]{1,997}")
 # Underscores are not legal in host names, but some real mail domains use them.
 _HOST_LABEL = r"[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?"
 _HOSTNAME = re.compile(rf"{_HOST_LABEL}(?:\.{_HOST_LABEL})*")
-# The limits of the smtp_from setting: they keep a header line within SMTP's 998
-# bytes and bound the parser and folding time.
+# The limits of the smtp_from setting, in characters before IDN encoding. They
+# bound the parser and folding time.
 _MAX_MAILBOX = 320
 _MAX_ADDRESS = 254
 _UNSAFE_VALUE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
