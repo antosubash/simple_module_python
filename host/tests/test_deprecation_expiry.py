@@ -16,6 +16,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
 from simple_module_core.runtime.deprecation import (
     deprecate,
     expired_deprecations,
@@ -209,6 +210,13 @@ def test_every_layout_shim_registers_its_old_path() -> None:
     _register_all()
     registered = {d.name for d in registered_deprecations()}
     assert set(_layout_shims()) <= registered
+
+
+def test_layout_shims_leave_in_a_minor_release() -> None:
+    patch = {
+        o: e["remove_in"] for o, e in layout_renames().items() if Version(e["remove_in"]).micro
+    }
+    assert not patch, f"remove_in must be a minor release such as 0.2.0: {patch}"
 
 
 def test_no_shim_outlives_its_remove_in_release() -> None:
