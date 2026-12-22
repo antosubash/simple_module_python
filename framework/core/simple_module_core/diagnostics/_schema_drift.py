@@ -60,12 +60,8 @@ def schema_drift_diagnostics(
                 suggestion="Run `uv run alembic -c <alembic.ini> check` to see the error.",
             )
         ]
-    # SM011 already names a table no revision creates.
-    differences = [
-        d
-        for d in differences
-        if not (d.operation == "add_table" and d.table in reported_missing_tables)
-    ]
+    # SM011 already names a table no revision creates; its indexes come with it.
+    differences = [d for d in differences if d.table not in reported_missing_tables]
     by_module: dict[str, list[str]] = {}
     for diff in differences:
         by_module.setdefault(_owner_of(diff.table, modules) or "<module>", []).append(str(diff))

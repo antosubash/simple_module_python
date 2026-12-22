@@ -34,7 +34,8 @@ def test_drift_for_a_table_sm011_already_reported_is_not_repeated(monkeypatch):
         "simple_module_db.schema.drift.schema_drift",
         lambda url, ini: [
             SchemaDifference("add_table", "datasets_dataset"),
-            SchemaDifference("add_column", "datasets_dataset", "x"),
+            SchemaDifference("add_index", "datasets_dataset", "ix_datasets_dataset_name"),
+            SchemaDifference("add_column", "datasets_row", "x"),
         ],
     )
 
@@ -43,7 +44,7 @@ def test_drift_for_a_table_sm011_already_reported_is_not_repeated(monkeypatch):
     )
 
     assert len(found) == 1
-    assert "add_table" not in found[0].message
+    assert "datasets_dataset" not in found[0].message
     assert 'smpy migrations new datasets -m "' in found[0].suggestion
 
 
