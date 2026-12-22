@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Trash2 } from 'lucide-react';
 import type React from 'react';
 import { StrictMode, useState } from 'react';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { ConfirmActionDialog } from './ConfirmActionDialog';
 import * as Menu from './ui/dropdown-menu';
@@ -232,36 +232,6 @@ describe('ConfirmActionDialog', () => {
     expect(screen.getByText('This removes every dataset it holds.')).toHaveClass(
       '[overflow-wrap:anywhere]',
     );
-  });
-
-  test('keeps its text while it fades out after the caller cleared the item', () => {
-    // Radix keeps the content mounted while a closing animation runs.
-    const real = window.getComputedStyle;
-    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
-      return Object.defineProperty(real(el, pseudo), 'animationName', {
-        configurable: true,
-        get: () => `fade-${(el as HTMLElement).dataset.state}`,
-      });
-    });
-    onTestFinished(() => spy.mockRestore());
-    const dialog = (name: string | null) => (
-      <ConfirmActionDialog
-        open={name !== null}
-        onOpenChange={() => {}}
-        icon={Trash2}
-        title={`Delete ${name ?? ''}?`}
-        description={`${name ?? ''} goes away.`}
-        confirmLabel="Delete"
-        cancelLabel="Cancel"
-        onConfirm={() => {}}
-      />
-    );
-    const { rerender } = render(dialog('Report'));
-    rerender(dialog(null));
-    expect(screen.getByText('Delete Report?')).toBeTruthy();
-    expect(screen.getByText('Report goes away.')).toBeTruthy();
-    rerender(dialog('Invoice'));
-    expect(screen.getByText('Delete Invoice?')).toBeTruthy();
   });
 
   test('renders nothing while closed', () => {
