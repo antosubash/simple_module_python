@@ -37,6 +37,7 @@ async def run_startup(module: UsersModule, app: FastAPI) -> None:
     from users.accounts.session_version_cache import configure_session_version_cache
     from users.admin.summary_cache import register_writes
     from users.core.bootstrap import bootstrap_admin_from_env, ensure_user_role
+    from users.core.mapped_roles import ensure_mapped_roles
     from users.core.roles_cache import refresh_roles_cache
     from users.demo import ensure_demo_users
     from users.web.deps import auth_backend
@@ -69,6 +70,11 @@ async def run_startup(module: UsersModule, app: FastAPI) -> None:
     except IntegrityError:
         # Another worker may have inserted the role during startup.
         logger.debug("users.startup.role_seed_raced", extra={"role_seed": "ensure_user_role"})
+    try:
+        async with app.state.sm.db.session_factory.begin() as db:
+            await ensure_mapped_roles(db, app.state.sm.permissions)
+    except IntegrityError:
+        logger.debug("users.startup.role_seed_raced", extra={"role_seed": "ensure_mapped_roles"})
 
     await bootstrap_admin_from_env(app)
     # After the env bootstrap, not beside it: that one only runs while the

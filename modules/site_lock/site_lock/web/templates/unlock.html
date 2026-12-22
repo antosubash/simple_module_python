@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="$lang">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Protected</title>
+<title>$title - $app_name</title>
+<link rel="icon" href="$favicon">
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -19,6 +20,11 @@
     border: 1px solid #e4e4e7; border-radius: 0.75rem;
     padding: 2rem; box-shadow: 0 1px 3px rgba(0,0,0,.06);
   }
+  .brand {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; margin-bottom: 1.5rem;
+    font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere;
+  }
+  .brand img { display: block; height: 2rem; max-width: 8rem; object-fit: contain; }
   h1 { margin: 0 0 .25rem; font-size: 1.125rem; font-weight: 600; }
   p { margin: 0 0 1.25rem; font-size: .875rem; color: #52525b; line-height: 1.5; }
   label { display: block; font-size: .8125rem; font-weight: 500; margin-bottom: .375rem; }
@@ -50,14 +56,18 @@
 </head>
 <body>
   <main class="card">
-    <h1>Protected</h1>
+    <div class="brand">
+      <picture>$dark_logo<img src="$logo" alt=""></picture>
+      <span>$app_name</span>
+    </div>
+    <h1>$title</h1>
     <p>$message</p>
     $error
     <form method="post" action="/__unlock">
       <input type="hidden" name="next" value="$next_url">
-      <label for="password">Password</label>
+      <label for="password">$password_label</label>
       <input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
-      <button type="submit">Continue</button>
+      <button type="submit">$submit</button>
     </form>
   </main>
 </body>

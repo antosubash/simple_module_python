@@ -106,7 +106,7 @@ export function LocaleSwitcher({ className = '' }: { className?: string }) {
             {code}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" collisionPadding={16}>
           {i18n.supportedLocales.map((locale) => (
             <DropdownMenuItem
               key={locale}

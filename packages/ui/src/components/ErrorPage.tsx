@@ -22,6 +22,10 @@ interface Props {
   login_url?: string | null;
   /** A planned outage, not an incident — set by MaintenanceMiddleware. */
   maintenance?: boolean;
+  /** Why a 403 link was refused; the page has its own words for each code. */
+  reason?: 'link_expired' | 'link_invalid' | null;
+  /** Seconds until a 429 is worth retrying, from `Retry-After`. */
+  retry_after?: number | null;
 }
 
 type Accent = 'primary' | 'warning' | 'destructive';
@@ -41,7 +45,12 @@ const SERVER_ERROR_MIN = 500;
 
 /** One row per status, rather than three parallel Record<number, …> maps —
  * those drift the moment a status is added to one and missed in another. */
-function useStatusCopy(status: number, maintenance: boolean): StatusCopy {
+function useStatusCopy(
+  status: number,
+  maintenance: boolean,
+  reason: Props['reason'],
+  retryAfter: Props['retry_after'],
+): StatusCopy {
   const { t } = useT();
   const e = keys.ui.error_page;
 
@@ -53,6 +62,28 @@ function useStatusCopy(status: number, maintenance: boolean): StatusCopy {
       description: t(e.maintenance_description),
       accent: 'warning',
     };
+  }
+
+  if (reason === 'link_expired') {
+    return {
+      title: t(e.link_expired_title),
+      description: t(e.link_expired_description),
+      accent: 'warning',
+    };
+  }
+  if (reason === 'link_invalid') {
+    return {
+      title: t(e.link_invalid_title),
+      description: t(e.link_invalid_description),
+      accent: 'warning',
+    };
+  }
+
+  let rateLimited = t(e.rate_limited_description);
+  if (retryAfter && retryAfter > 90) {
+    rateLimited = t(e.rate_limited_minutes, { minutes: Math.ceil(retryAfter / 60) });
+  } else if (retryAfter && retryAfter > 1) {
+    rateLimited = t(e.rate_limited_seconds, { seconds: retryAfter });
   }
 
   const table: Record<number, StatusCopy> = {
@@ -88,7 +119,7 @@ function useStatusCopy(status: number, maintenance: boolean): StatusCopy {
     },
     429: {
       title: t(e.rate_limited_title),
-      description: t(e.rate_limited_description),
+      description: rateLimited,
       accent: 'warning',
     },
     500: {
@@ -119,11 +150,13 @@ function ErrorPage({
   required_permission,
   login_url,
   maintenance,
+  reason,
+  retry_after,
 }: Props) {
   const { t } = useT();
   const { auth } = usePageProps();
   const appHome = useHomeUrl();
-  const copy = useStatusCopy(status, Boolean(maintenance));
+  const copy = useStatusCopy(status, Boolean(maintenance), reason, retry_after);
   const inline = useInAdminShell();
 
   // Three sources, most specific first. A named permission beats everything:

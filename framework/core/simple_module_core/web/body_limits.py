@@ -20,7 +20,10 @@ from typing import Any
 
 from simple_module_core.web.public_routes import PublicRoute
 
-__all__ = ["BodyLimitRegistry"]
+__all__ = ["BODY_TOO_LARGE_DETAIL", "BodyLimitRegistry"]
+
+#: The ``detail`` of every 413 the framework sends. Browsers get translated page copy.
+BODY_TOO_LARGE_DETAIL = "Request body is too large."
 
 MaxBytes = int | Callable[[Any], int]
 

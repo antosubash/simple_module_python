@@ -19,6 +19,7 @@ The `settings` fixture pins `vite_dev_url` to `http://localhost:5050`.
 | `app` | function | `FastAPI` | Endpoint tests that don't need an HTTP client. |
 | `client` | function | `httpx.AsyncClient` | Anonymous HTTP calls to the app. |
 | `authenticated_client` | function | `httpx.AsyncClient` | Admin-scoped HTTP calls — carries a signed session cookie. |
+| `tenant_client` | function | factory `tenant_client(role="owner", *, tenant_id=None, email=None)` | HTTP calls as a fresh user holding `role` in a new (or the given) tenant, with it active. Yields `(client, tenant_id, user_id)`. Needs the `users` and `tenants` modules. See [Multi-tenancy](/framework/multi-tenancy#testing). |
 | `captured_mail` | function | `CapturedMail` | Asserting on outgoing mail: installs a recording sender (`.messages`, `.to(address)`) as the process mail sender. |
 | `clock` | function | `TestClock` | Freezing or advancing `simple_module_core.runtime.datetimes.utcnow()` (`freeze()`, `advance()`, `reset()`, `.now`, `.timestamp()`). |
 | `override_flags` | function | `FlagOverrides` | Overriding feature flags on `app.state.sm.feature_flags` (system or per-tenant) with automatic teardown restore. |
