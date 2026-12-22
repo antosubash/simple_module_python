@@ -132,6 +132,7 @@ export default defineConfig({
             { text: "User directory", link: "/framework/user-directory" },
             { text: "Public routes", link: "/framework/public-routes" },
             { text: "Signed URLs", link: "/framework/signed-urls" },
+            { text: "Sealed secrets", link: "/framework/sealed-secrets" },
             { text: "Legacy SPA mounts", link: "/framework/spa-mounts" },
             { text: "CORS", link: "/framework/cors" },
             { text: "Deprecations", link: "/framework/deprecations" },

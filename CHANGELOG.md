@@ -21,6 +21,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Hosting: `SealedSecrets` (`simple_module_hosting.auth.sealed_secrets`) encrypts the secrets a module stores in the database, with a key per module, rotation through `SM_PREVIOUS_SECRET_KEYS`, and sealing on settings writes. It reads and writes the format the `simple_module_*` add-ons already store, so they can drop their own copies. See `docs/framework/sealed-secrets.md`.
+
 ### Changed
 
 - CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
