@@ -1,7 +1,8 @@
 /**
  * The one result shape every `api.*` / `apiFetch` call resolves to (#504).
- * No English strings here: 422 errors are worded by `validationMessage`, and callers map `detail` codes and fall back to their
- * own translated copy (see `useApiErrorToast`).
+ * No English strings here: 422 errors are worded by `validationMessage`, and
+ * callers map `detail` codes and fall back to their own translated copy (see
+ * `useApiErrorToast`).
  */
 
 import { type ValidationDetail, validationMessage } from './validation-messages';

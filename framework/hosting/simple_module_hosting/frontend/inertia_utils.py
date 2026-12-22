@@ -8,10 +8,7 @@ from simple_module_inertia import errors_from_validation, scope_errors
 from starlette.responses import RedirectResponse
 
 from simple_module_hosting.error_handling.sanitization import sanitize_error_payload
-from simple_module_hosting.error_handling.validation_messages import (
-    request_message_formatter,
-    validation_message,
-)
+from simple_module_hosting.error_handling.validation_messages import request_message_formatter
 from simple_module_hosting.pipeline.redirects import safe_referer_or_root
 
 SESSION_ERRORS_KEY = "_errors"
@@ -26,12 +23,7 @@ def validation_errors_to_dict(
     they are Pydantic's English ones. An error of no single field, such as one
     from a ``model_validator``, is under ``general``.
     """
-    message = (
-        request_message_formatter(request)
-        if request is not None
-        else lambda error: validation_message(error, None)
-    )
-    return errors_from_validation(exc.errors(), message=message)
+    return errors_from_validation(exc.errors(), message=request_message_formatter(request))
 
 
 def redirect_back_with_errors(request: Request, errors: dict[str, str]) -> RedirectResponse:

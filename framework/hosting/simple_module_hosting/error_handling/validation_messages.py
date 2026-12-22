@@ -84,11 +84,11 @@ def validation_message(error: Mapping[str, Any], translate: Callable[..., str] |
     return message if text == full_key else text  # a host catalog without the key
 
 
-def request_message_formatter(request: Request) -> Callable[[Mapping[str, Any]], str]:
-    """:func:`validation_message` in the request's language."""
-    sm = getattr(request.app.state, "sm", None)
+def request_message_formatter(request: Request | None) -> Callable[[Mapping[str, Any]], str]:
+    """:func:`validation_message` in the request's language; Pydantic's text without a request."""
+    sm = getattr(request.app.state, "sm", None) if request is not None else None
     registry = getattr(sm, "i18n_registry", None)
-    if sm is None or registry is None:
+    if request is None or sm is None or registry is None:
         return lambda error: validation_message(error, None)
     default = sm.settings.i18n_default_locale
     locale = getattr(request.state, "locale", default)
