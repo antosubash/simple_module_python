@@ -65,7 +65,7 @@ def test_to_accepts_one_mailbox(address) -> None:
     assert mail.MailMessage(address, "Booking", "Confirmed").to == address
 
 
-@pytest.mark.parametrize("value", ["guide@", ',\\,([)"', " : ;[a;", ":;@,aa "])
+@pytest.mark.parametrize("value", ["guide@", ',\\,([)"', " : ;[a;", ":;@,aa ", '"@,"< @[ '])
 def test_parse_mailbox_turns_stdlib_crashes_into_value_errors(value) -> None:
     with pytest.raises(ValueError):
         mail.parse_mailbox(value)

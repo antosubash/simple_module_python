@@ -75,7 +75,9 @@ def smtp_address_header(value: str) -> str:
 
     Raises ValueError if a domain cannot be IDNA-encoded.
     """
-    if value.isascii():
+    # The stdlib writes a decoded encoded word back without quotes, so a comma in
+    # the display name would read as a second recipient. Rebuild those as well.
+    if value.isascii() and "=?" not in value:
         return value
     parsed = EmailMessage()
     parsed["To"] = value
