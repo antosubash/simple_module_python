@@ -21,6 +21,10 @@ side that is present passed its own predicates, which is what pre-filtering
 both inputs would give, without wrapping the tables in subqueries (which
 would break every column reference to them).
 
+A parenthesised join (``join.self_group()``) is scoped like a bare one, and a
+``TABLESAMPLE`` of a table like the table. An alias over a join of scoped
+tables has no place for their predicates and is refused (``refuse_unreadable``).
+
 Every plain leaf inside a join is reported back, so the caller does not also
 ``WHERE``-filter it through the columns clause. ORM-annotated leaves are left
 to their loader criteria. ``core_scope`` calls this for each SELECT in a
@@ -50,7 +54,7 @@ Predicates = Callable[[Any], list[Any]]
 
 
 def _unwrapped(from_obj: Any) -> Any:
-    """What an alias, ``TABLESAMPLE`` or ``LATERAL`` (they nest) is built over."""
+    """What an alias, subquery, CTE, ``TABLESAMPLE`` or ``LATERAL`` (they nest) is built over."""
     while isinstance(from_obj, AliasedReturnsRows):
         from_obj = from_obj.element
     return from_obj

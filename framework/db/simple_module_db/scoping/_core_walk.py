@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy.sql.elements import ClauseElement, ColumnClause, ColumnElement
+from sqlalchemy.sql.functions import FunctionElement
 from sqlalchemy.sql.selectable import (
     AliasedReturnsRows,
     CompoundSelect,
@@ -78,7 +79,7 @@ def set_froms(stmt: Any) -> list[Any]:
 
 
 def core_where_froms(stmt: Select) -> list[Any]:
-    """The FROMs a SELECT's ``WHERE`` pulls in through plain (non-ORM) columns.
+    """The FROMs a SELECT's ``WHERE`` pulls in through plain (non-ORM) columns or whole rows.
 
     ``select(Tag.name).where(link.c.tag_id == Tag.id)`` reads ``link`` only
     through its ``WHERE``. ``where_froms`` cannot be used for an ORM select:
@@ -94,7 +95,11 @@ def core_where_froms(stmt: Select) -> list[Any]:
         el = stack.pop()
         if _is_orm(el) or not el._from_objects:
             continue
-        if isinstance(el, (ColumnClause, FromClause)):  # a FROM: the whole row, ``row_to_json(t)``
+        # A column, or a FROM (the whole row, ``row_to_json(t)``). Not a function: its
+        # arguments are walked, so an ORM column in ``lower(Doc.name)`` stays pruned.
+        if isinstance(el, ColumnClause) or (
+            isinstance(el, FromClause) and not isinstance(el, FunctionElement)
+        ):
             found.extend(el._from_objects)
         else:
             stack.extend(el.get_children())
@@ -155,11 +160,10 @@ def _wraps_scoped_join(target: Any, names: set[str]) -> bool:
 def aliased_selectable(el: Any) -> Any | None:
     """The selectable an ``aliased(Model, selectable)`` entity of ``el`` reads, if any.
 
-    A subquery / CTE of a SELECT (or of SQL text), a bare ``text().columns()``
-    or a ``Join`` of tables, itself aliased or in parentheses or not: whatever
-    the caller built. ``aliased(Model)`` (an
-    alias of the mapped table) and other entities give ``None``: their tables
-    are covered by the loader criteria.
+    A SELECT or SQL text, bare or as a subquery / CTE (aliased again or not), or
+    a ``Join`` of tables, in parentheses or not: whatever the caller built.
+    ``aliased(Model)`` (an alias of the mapped table) and other entities give
+    ``None``: their tables are covered by the loader criteria.
     """
     insp = el._annotations.get("parententity")
     if insp is None or not insp.is_aliased_class:

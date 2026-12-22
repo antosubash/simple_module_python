@@ -1,10 +1,11 @@
 """Tenant / soft-delete predicates for Core references, at every depth (#332, #506).
 
 ORM entities are scoped by ``with_loader_criteria``. A plain ``Model.__table__``
-(or ``table.alias()``) is not, wherever it sits: the top-level SELECT, a
-join, a subquery, a CTE, a scalar or ``exists()`` subquery (also one inside
-a join's ``ON``), a member of a UNION / INTERSECT / EXCEPT, the extra FROM
-of an UPDATE / DELETE, or the SELECT feeding an ``INSERT ... FROM SELECT``.
+(or ``table.alias()``, or a ``tablesample()`` of it) is not, wherever it sits:
+the top-level SELECT, a join, a subquery, a CTE, a scalar or ``exists()``
+subquery (also one inside a join's ``ON``), a member of a UNION / INTERSECT /
+EXCEPT, the extra FROM of an UPDATE / DELETE, or the SELECT feeding an
+``INSERT ... FROM SELECT``.
 
 One cheap walk (``_core_walk``) decides whether the statement holds any such reference; ORM
 statements usually do not and are returned untouched. Otherwise the

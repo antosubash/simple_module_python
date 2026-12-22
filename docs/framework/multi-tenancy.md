@@ -88,7 +88,9 @@ statement names, so all of these are scoped (#332):
 - a table behind a wrapper: a sample (`Doc.__table__.tablesample(…)` or
   `tablesample(Doc, …)`) and a parenthesised join
   (`tag.outerjoin(link, …).self_group()`) get the same predicates as the plain
-  table or join. An alias over a join of scoped tables is refused.
+  table or join. An alias over a join of scoped tables is refused. A subquery,
+  CTE or whole row (`link.table_valued()`) that a select of entities names only
+  in its `WHERE` is scoped too.
 
 `aliased(Model, <subquery or CTE>)` is rendered from the selectable it was
 built over, which the filter does not rewrite. Built from ORM entities

@@ -154,11 +154,12 @@ async def test_sample_beside_an_entity_is_filtered_separately(seeded):
     assert sql.count("tenant_id = ") == 2, sql
 
 
-@pytest.mark.parametrize("make", [lambda: _sample(link), lambda: link.join(tag, tag.c.id == 1)])
+@pytest.mark.parametrize(
+    "make", [lambda: _sample(link), lambda: link.join(tag, tag.c.id == 1).self_group()]
+)
 async def test_wrappers_fail_closed_without_a_tenant(seeded, make):
     make_strict(seeded)
-    source = make()
-    from_obj = source if source.__visit_name__ == "tablesample" else source.self_group()
+    from_obj = make()
     with pytest.raises(TenantIsolationError):
         await seeded.execute(select(func.count()).select_from(from_obj))
 
@@ -177,7 +178,7 @@ async def test_alias_over_a_join_of_models_is_refused(seeded):
         await seeded.execute(select(func.count()).select_from(joined))
 
 
-async def test_alias_over_a_join_with_a_scoped_subquery_runs(seeded):
+async def test_alias_over_a_join_is_scoped_inside_its_subquery(seeded):
     links = select(link.c.tag_id).subquery()
     on = exists().where(link.c.tag_id == plain.c.id)
     for joined in [plain.join(links, links.c.tag_id == plain.c.id), plain.join(plain.alias(), on)]:
@@ -252,3 +253,10 @@ def test_every_sqlalchemy_from_type_is_known():
         "TableValuedAlias",
         "Values",
     }
+
+
+async def test_entity_column_inside_a_function_adds_no_second_predicate(seeded):
+    stmt = select(Tag.id).where(func.lower(Tag.name) == func.lower(cast(link.c.id, Text)))
+    sql = await _compiled(seeded, stmt)
+    assert sql.count("cscope_tag.tenant_id = ") == 1, sql
+    assert sql.count("cscope_link.tenant_id = ") == 1, sql
