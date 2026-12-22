@@ -90,8 +90,8 @@ def _check_authority(url: str) -> None:
         _ = urlsplit(url).port
     except ValueError:
         raise SpecError(
-            "the host part of the git URL is not valid; percent-encode special "
-            "characters in the user name and password (`/` is %2F)"
+            "the host part of the git URL is not valid; write host/path, not host:path, and "
+            "percent-encode special characters in the user name and password (`/` is %2F)"
         ) from None
 
 
@@ -179,7 +179,8 @@ def classify_ref(url: str, ref: str | None, *, run: GitRunner = _default_git_run
         return RefInfo("tag", ref)
     if ref in branches:
         return RefInfo("branch", ref)
-    if not _SHA_RE.fullmatch(ref):
+    full_name = ref == "HEAD" or ref.startswith("refs/")  # git fetch resolves these itself
+    if not full_name and not _SHA_RE.fullmatch(ref):
         raise RefNotFoundError(ref, tags, branches)
     return RefInfo("rev", ref)
 

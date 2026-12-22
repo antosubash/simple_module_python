@@ -107,14 +107,17 @@ module's schema changes since your previous version:
    every app that owns a module (one head for `initial`, one per module). The
    revision gets a `depends_on` for the other heads, so an empty database creates
    their tables before this revision changes them. If your graph has no `initial`
-   label, it asks for `--head <rev_id>` or `--head <label>@head`. An **empty** revision (`pass` in `upgrade()` and
-   `downgrade()`) is a valid result when the new packages changed no schema; the
+   label, it asks for `--head <rev_id>` or `--head <label>@head`. An **empty**
+   revision (`pass` in `upgrade()` and `downgrade()`) is a valid result when the
+   new packages changed no schema; the
    command says so, and you delete the file. Do not use `make migration LABEL=<module> ...`
    / `smpy migrations new` for framework-wide upgrades when `<module>` owns tables:
    that command scopes autogenerate to `<module>`'s tables (and creates a new
    independent root with `--head base` if the label does not exist). The raw
    equivalent is `uv run --project host alembic -c host/alembic.ini revision --autogenerate -m "..." --head initial@head`
-   (workspace host), plus one `--depends-on <rev_id>` per other head, or the same without `--project host` and with `-c alembic.ini` (flat host).
+   (workspace host), plus one `--depends-on <rev_id>` for each other head that no
+   revision's `depends_on` names. For a flat host, leave out `--project host` and
+   use `-c alembic.ini`.
 4. **Inspect the generated revision** against the checklist below. Add any
    partial/expression index updates, pre-migration conflict checks, data
    backfills, or SQLite `batch_alter_table` wrappers that autogenerate cannot

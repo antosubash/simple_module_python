@@ -85,6 +85,8 @@ def test_revision_applies_on_an_empty_and_on_a_current_database(graph) -> None:
 def test_revision_moves_off_initial_when_another_branch_depends_on_it(graph) -> None:
     _write(graph / "versions", "orders1", "create table orders(a)", needs="init1")
     _write(graph / "versions", "notes1", "create table notes(a)", label=("notes",))
+    _write(graph / "versions", "audit1", "create table audit(a)", label=("audit",))
+    assert pick_unscoped_head(_script(graph)) == "inv1"  # through orders1, not the first by name
     _attach(graph, "fw1", "b")
     command.upgrade(_config(graph, "empty.db"), "heads")
     assert _columns(graph, "empty.db") == ["a", "b"]
