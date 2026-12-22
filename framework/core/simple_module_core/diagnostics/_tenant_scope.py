@@ -1,4 +1,4 @@
-"""SM038: a multi-tenant app owns a table that every organisation can read.
+"""SM038: a multi-tenant app maps a table that every organisation can read.
 
 Duck-typed on SQLAlchemy ``Table`` objects (core does not depend on SQLAlchemy),
 like the SM024 checks next door in ``_tenancy.py``.
@@ -128,12 +128,12 @@ def check_unscoped_tables(
     multi_tenant: bool,
     is_framework: Callable[[str], bool] = is_framework_package,
 ) -> list[Diagnostic]:
-    """SM038: a multi-tenant app owns a table that every organisation can read.
+    """SM038: a multi-tenant app maps a table that every organisation can read.
 
     A model without ``MultiTenantMixin`` is shared by all tenants: with
     ``multi_tenant`` on, one organisation reads and writes another's rows and
-    nothing complains. Flagged per module, for the modules the app owns (not the
-    framework's bundled plugins, whose tables are global or scoped on purpose).
+    nothing complains. Flagged per module, for every module but the framework's bundled
+    plugins, whose tables are global or scoped on purpose.
     Not flagged: tables of a ``MultiTenantMixin`` model, their child tables in the
     same module (a required foreign key to the parent), and models that opt out
     with ``__tenant_scope__ = "global"``.

@@ -364,7 +364,7 @@ binds what the middleware resolved and refuses the request when nothing was:
 from fastapi import APIRouter, Depends, HTTPException
 from simple_module_hosting.pipeline.tenancy import require_tenant
 
-# Admin surface: no tenant is a 403 {"detail": "tenant_required"}.
+# Admin surface: no tenant leads to the organisation picker (a 403 on /api).
 admin = APIRouter(dependencies=[Depends(require_tenant())])
 
 # Public surface: a page that does not exist for this visitor is a 404.
@@ -399,7 +399,8 @@ finding per module of the app, listing the tables). A table is fine when:
   class attribute.
 
 The framework's own bundled plugins are skipped (told apart by their
-distribution metadata, not by name).
+distribution metadata, not by name). Installed third-party modules are checked
+too: ask their author to scope the table or mark it global.
 
 `smpy new --tenancy` scaffolds the sample `hello` module tenant-scoped, and
 `smpy create-module` follows the app: it reads `SM_MULTI_TENANT` from the

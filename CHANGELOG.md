@@ -23,8 +23,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- Diagnostics: `SM038` (`make doctor` and dev boot) warns when `multi_tenant` is on and a module the app owns maps a table with no tenant scope. Child tables of a scoped table in the same module and models with `__tenant_scope__ = "global"` are not flagged; the framework's bundled plugins are skipped.
-- CLI: `smpy create-module --tenancy/--no-tenancy` (default: follow the app's `SM_MULTI_TENANT`) and `make new-module ARGS=--tenancy`.
+- Diagnostics: `SM038` (`make doctor` and dev boot) warns when `multi_tenant` is on and a module other than the framework's bundled plugins maps a table with no tenant scope. Child tables of a scoped table in the same module and models with `__tenant_scope__ = "global"` are not flagged.
+- CLI: `smpy create-module --tenancy/--no-tenancy` (default: follow the app's `SM_MULTI_TENANT`) and `make new-module ARGS=--tenancy`. Works in `--flat` apps too.
 
 ### Changed
 

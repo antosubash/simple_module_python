@@ -145,4 +145,9 @@ def check_tenant_resolver(*, multi_tenant: bool, resolver: object | None) -> lis
     ]
 
 
-__all__ = ["check_tenant_resolver", "check_tenant_unique_keys", "module_tables"]
+__all__ = [
+    "check_tenant_resolver",
+    "check_tenant_unique_keys",
+    "import_models",
+    "module_tables",
+]

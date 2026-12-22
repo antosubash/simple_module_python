@@ -59,8 +59,8 @@ def run_diagnostics(
     modules declaring ``db_extensions`` on SQLite. ``existing_index_names``
     (``sqlite_file_index_names``) limits SM026 to indexes the database lacks.
     ``i18n_unknown_overrides`` (``I18nRegistry.unknown_override_keys``) enables SM027.
-    ``multi_tenant`` (the host's setting) enables SM038, which flags tables of the
-    app's own modules that are not tenant-scoped.
+    ``multi_tenant`` (the host's setting) enables SM038, which flags tables
+    that are not tenant-scoped (bundled plugins excepted).
     """
     diagnostics = ModuleDiagnostics().run(modules)
     diagnostics.extend(check_unscoped_tables(modules, multi_tenant=multi_tenant))
