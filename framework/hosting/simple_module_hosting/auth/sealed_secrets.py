@@ -150,9 +150,9 @@ class SealedSecrets:
     def current_secret(self) -> str:
         """The secret values are sealed with; ``RuntimeError`` when there is none."""
         secret = self._provider() if self._provider is not None else ""
-        if not secret and self._env_fallback:
+        if not secret.strip() and self._env_fallback:
             secret = env_secret()
-        if not secret:
+        if not secret.strip():
             source = (
                 f"{SECRET_ENV} is not set" if self._env_fallback else "The app has no secret_key"
             )
@@ -163,7 +163,7 @@ class SealedSecrets:
         settings = _app_settings(self._app) if self._app is not None else None
         injected = getattr(settings, "previous_secret_keys", None) or ()
         merged = dict.fromkeys((*injected, *previous_secrets()))
-        return tuple(s for s in merged if s != current)
+        return tuple(s for s in merged if s != current and s.strip())
 
     # --- sealing and opening -----------------------------------------------
 

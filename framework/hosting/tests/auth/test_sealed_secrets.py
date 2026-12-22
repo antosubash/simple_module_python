@@ -268,3 +268,12 @@ def test_the_placeholder_as_a_retired_key_in_production_is_a_named_error(monkeyp
 def test_a_package_name_is_required():
     with pytest.raises(ValueError, match="package"):
         make(" ")
+
+
+def test_a_whitespace_only_secret_counts_as_none(monkeypatch):
+    monkeypatch.setenv("SM_SECRET_KEY", "   ")
+    box = make(secret="  ", env_fallback=True)
+    with pytest.raises(RuntimeError, match="SM_SECRET_KEY is not set"):
+        box.encrypt("pw")
+    with pytest.raises(RuntimeError, match="no secret_key"):
+        make(secret="  ").encrypt("pw")

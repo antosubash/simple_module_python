@@ -36,7 +36,12 @@ def _dotenv_secret() -> str:
 
 def env_secret() -> str:
     """``SM_SECRET_KEY`` from the environment, else the project ``.env``, else ``""``."""
-    return os.environ.get(SECRET_ENV, "") or _dotenv_secret()
+    # Whitespace-only counts as unset, as ``ensure_secret_key`` treats it.
+    process = os.environ.get(SECRET_ENV, "")
+    if process.strip():
+        return process
+    dotenv = _dotenv_secret()
+    return dotenv if dotenv.strip() else ""
 
 
 @lru_cache(maxsize=8)
@@ -51,7 +56,9 @@ def _host_previous(_raw_env: str | None) -> tuple[str, ...]:
                 "(its value is not shown)"
             ) from None
         problems = "; ".join(error["msg"] for error in exc.errors(include_input=False))
-        raise RuntimeError(f"{PREVIOUS_ENV} could not be read: {problems}") from None
+        raise RuntimeError(
+            f"Reading {PREVIOUS_ENV} failed because the bootstrap settings are invalid: {problems}"
+        ) from None
 
 
 @lru_cache(maxsize=1)

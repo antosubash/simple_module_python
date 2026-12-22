@@ -65,6 +65,9 @@ SealedSecret = Annotated[
 `SM_SECRET_KEY_PREVIOUS`, the variable the `simple_module_*` add-ons documented
 first, is read as well: one key used exactly as given, or a JSON list.
 
-If you never set `SM_SECRET_KEY`, the framework generated one and stored it in
-the database. Copy that stored key into `SM_PREVIOUS_SECRET_KEYS` when you set
-your own, or the values sealed under it no longer open.
+If you never set `SM_SECRET_KEY`, the framework generated one and stored it,
+unencrypted, as the system-scope row `host.secret_key` of the `settings_setting`
+table. Read it with SQL (`SELECT value FROM settings_setting WHERE scope =
+'system' AND key = 'host.secret_key'`). Copy it into
+`SM_PREVIOUS_SECRET_KEYS` when you set your own, or the values sealed under it no
+longer open.
