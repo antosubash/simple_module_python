@@ -27,7 +27,7 @@ async def create_from_form(
     try:
         data = SettingCreate(**body)
     except ValidationError as exc:
-        return redirect_back_with_errors(request, validation_errors_to_dict(exc))
+        return redirect_back_with_errors(request, validation_errors_to_dict(exc, request))
     if data.scope is SettingScope.TENANT and (
         error := await tenant_write_error(request, data.scope_id, data.key, data.value)
     ):

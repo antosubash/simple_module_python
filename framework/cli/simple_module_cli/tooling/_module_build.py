@@ -12,12 +12,18 @@ generated lib-mode config.
 from __future__ import annotations
 
 import subprocess
+import tomllib
 from pathlib import Path
 
 import typer
 
 from simple_module_cli.scaffold.case import to_pascal_case
-from simple_module_cli.tooling._module_host import ModuleInfo, ensure_verify_host, require_binary
+from simple_module_cli.tooling._module_host import (
+    ModuleInfo,
+    drop_source_links,
+    ensure_verify_host,
+    require_binary,
+)
 
 _ENTRY_CANDIDATES = ("index.ts", "index.tsx", "index.js")
 
@@ -35,6 +41,7 @@ def run_build(info: ModuleInfo, *, fresh: bool = False, runner=subprocess.run) -
         raise typer.Exit(code=1)
 
     host = ensure_verify_host(info, fresh=fresh)
+    drop_source_links(host)  # left by a verify of an older CLI
     client_app = host / "client_app"
     npm = require_binary("npm")
     if not (client_app / "node_modules").is_dir():
@@ -56,7 +63,7 @@ def run_build(info: ModuleInfo, *, fresh: bool = False, runner=subprocess.run) -
         typer.echo("[build] FAILED at: vite build", err=True)
         raise typer.Exit(code=1)
 
-    _warn_missing_force_include(info)
+    _warn_missing_artifacts(info)
     typer.echo("[build] OK")
 
 
@@ -79,14 +86,21 @@ export default defineConfig({{
 """
 
 
-def _warn_missing_force_include(info: ModuleInfo) -> None:
-    """static/dist is gitignored — without an artifacts entry the wheel silently omits it."""
-    pyproject = (info.root / "pyproject.toml").read_text(encoding="utf-8")
-    if f"{info.package_name}/static/dist" not in pyproject:
+def _warn_missing_artifacts(info: ModuleInfo) -> None:
+    """static/dist is gitignored — without an artifacts entry the wheel silently omits it.
+
+    ``artifacts`` for the wheel alone is not enough: `uv build` makes the wheel
+    from the sdist, which must hold the bundle too.
+    """
+    dist = f"{info.package_name}/static/dist"
+    pyproject = tomllib.loads((info.root / "pyproject.toml").read_text(encoding="utf-8"))
+    build = pyproject.get("tool", {}).get("hatch", {}).get("build", {})
+    build.get("targets", {}).get("wheel", {}).pop("artifacts", None)
+    if dist not in str(build):  # also accepts force-include and globs
         typer.echo(
             "warning: pyproject.toml does not ship "
-            f'"{info.package_name}/static/dist" — the built bundle will NOT be in the wheel. '
-            "Add under [tool.hatch.build.targets.wheel]:\n"
-            f'  artifacts = ["{info.package_name}/static/dist/"]',
+            f'"{dist}" — the built bundle will NOT be in the wheel. '
+            "Add under [tool.hatch.build]:\n"
+            f'  artifacts = ["{dist}/"]',
             err=True,
         )

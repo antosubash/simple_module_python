@@ -143,6 +143,16 @@ async def create_download_link(export_id: str, request: Request) -> dict[str, st
   `framework/hosting/simple_module_hosting/pipeline/public_urls.py` — never raw
   `Host` or `X-Forwarded-Host` headers — and validate the relative path with
   `safe_next_or_none()` so relative links cannot navigate off-site.
+- **Links that leave the site:** without `host.public_base_url`
+  (`SM_PUBLIC_BASE_URL`) or a trusted request host the builders return a bare
+  path, which is useless in an email. Pass `require_origin=True` to get an error
+  instead.
+- **Refused links:** `RequiresSignedUrl` raises `SignedUrlDenied`
+  (`simple_module_hosting.auth.signed_url_denied`), a `403` whose `code` is a
+  `SignedUrlErrorCode`. Browsers get a translated page that tells an expired link
+  from a broken one; API clients get the English `detail`. To offer a new link,
+  register an exception handler for `SignedUrlDenied` in
+  `register_exception_handlers`.
 - **Token guard & `SM031`:** `RequiresSignedUrl` carries `GATE_SIGNED_URL`, so
   `SM031` recognizes the route as explicitly guarded, OpenAPI records
   `x-sm-token: false` and the `signedUrl` security scheme (paired with

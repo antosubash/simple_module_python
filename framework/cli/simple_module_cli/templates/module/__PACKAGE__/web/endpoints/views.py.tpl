@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 from simple_module_hosting.auth.api_equivalent import api_equivalent
 from simple_module_hosting.auth.permissions import RequiresPermission
 from simple_module_hosting.frontend.inertia_deps import InertiaDep
-from simple_module_inertia import InertiaResponse
+{{TENANCY_IMPORT}}from simple_module_inertia import InertiaResponse
 from starlette.responses import RedirectResponse
 
 from {{PACKAGE_NAME}}.contracts.schemas import (
@@ -21,7 +21,7 @@ from {{PACKAGE_NAME}}.core.constants import (
 from {{PACKAGE_NAME}}.web.deps import get_{{SINGULAR}}_service
 from {{PACKAGE_NAME}}.web.service import {{SINGULAR_CLASS}}Service
 
-router = APIRouter()
+router = APIRouter({{ROUTER_DEPENDENCIES}})
 
 # A page refuses API tokens, so every form action names the /api route that
 # does the same (the project CLI drives the API only).

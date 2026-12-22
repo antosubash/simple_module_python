@@ -6,8 +6,11 @@ import '@simple-module-py/i18n';
 export const keys = {
   {{PACKAGE_NAME}}: {
     browse: {
+      cancel_button: '{{PACKAGE_NAME}}.browse.cancel_button',
       delete_button: '{{PACKAGE_NAME}}.browse.delete_button',
+      delete_description: '{{PACKAGE_NAME}}.browse.delete_description',
       delete_failed: '{{PACKAGE_NAME}}.browse.delete_failed',
+      delete_title: '{{PACKAGE_NAME}}.browse.delete_title',
       description: '{{PACKAGE_NAME}}.browse.description',
       edit_link: '{{PACKAGE_NAME}}.browse.edit_link',
       empty_description: '{{PACKAGE_NAME}}.browse.empty_description',
@@ -34,8 +37,11 @@ export const keys = {
 } as const;
 
 type ModuleTranslationResources = {
+  readonly '{{PACKAGE_NAME}}.browse.cancel_button': '';
   readonly '{{PACKAGE_NAME}}.browse.delete_button': '';
+  readonly '{{PACKAGE_NAME}}.browse.delete_description': '';
   readonly '{{PACKAGE_NAME}}.browse.delete_failed': '';
+  readonly '{{PACKAGE_NAME}}.browse.delete_title': '';
   readonly '{{PACKAGE_NAME}}.browse.description': '';
   readonly '{{PACKAGE_NAME}}.browse.edit_link': '';
   readonly '{{PACKAGE_NAME}}.browse.empty_description': '';

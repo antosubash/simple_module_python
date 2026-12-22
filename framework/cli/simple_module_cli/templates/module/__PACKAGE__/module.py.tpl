@@ -6,7 +6,7 @@ import importlib.resources
 from pathlib import Path
 
 {{SETTINGS_FASTAPI_IMPORT}}from simple_module_core import ModuleBase, ModuleMeta
-{{SETTINGS_IMPORT}}from simple_module_core.web.menu import MenuItem, MenuRegistry, MenuSection
+{{TENANCY_MODULE_IMPORT}}{{SETTINGS_IMPORT}}from simple_module_core.web.menu import MenuItem, MenuRegistry, MenuSection
 
 from {{PACKAGE_NAME}}.core.constants import (
     API_PREFIX,
@@ -31,7 +31,7 @@ class {{MODULE_NAME}}Module(ModuleBase):
         requires_framework=">=1.0,<2.0",
     )
 
-{{SETTINGS_HOOK}}    def register_menu_items(self, registry: MenuRegistry) -> None:
+{{SETTINGS_HOOK}}{{TENANCY_HOOK}}    def register_menu_items(self, registry: MenuRegistry) -> None:
         registry.add(
             MenuItem(
                 key="{{PACKAGE_NAME}}.list",
@@ -55,8 +55,8 @@ class {{MODULE_NAME}}Module(ModuleBase):
 
         Returns an empty dict when ``static/dist/`` hasn't been built yet,
         so ``uv run pytest`` works during development. In production, the
-        wheel ships the built bundle via ``force-include`` in
-        ``pyproject.toml`` and the host mounts it at
+        wheel ships the built bundle via an ``artifacts``
+        entry in ``pyproject.toml`` and the host mounts it at
         ``/modules/{{MODULE_SLUG}}/static``.
         """
         pkg_root = Path(str(importlib.resources.files("{{PACKAGE_NAME}}")))

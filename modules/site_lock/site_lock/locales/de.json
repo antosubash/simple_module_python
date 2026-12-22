@@ -1,4 +1,12 @@
 {
+  "gate": {
+    "title": "Geschützt",
+    "default_message": "Diese Website ist noch nicht öffentlich. Geben Sie das Passwort ein, um fortzufahren.",
+    "password": "Passwort",
+    "submit": "Weiter",
+    "wrong_password": "Falsches Passwort.",
+    "throttled": "Zu viele Versuche. Versuchen Sie es später erneut."
+  },
   "settings_form": {
     "title": "Seitensperre",
     "description": "Verlangt von Besuchern ein gemeinsames Passwort. Angemeldete Administratoren und Health-Checks kommen weiterhin durch.",

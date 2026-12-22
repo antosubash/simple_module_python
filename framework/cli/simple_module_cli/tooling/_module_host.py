@@ -78,6 +78,17 @@ def ensure_verify_host(info: ModuleInfo, *, fresh: bool = False) -> Path:
     return host_dir
 
 
+def drop_source_links(host_dir: Path) -> None:
+    """Remove the links into the module that the typecheck leaves in the verify host.
+
+    Hatch walks ignored directories too and visits each real directory once.
+    Reaching the package through a link under ``.smpy/`` first, it skipped the
+    package itself, and `uv build` then made a wheel with no code in it. The
+    links are recreated on the next run.
+    """
+    shutil.rmtree(host_dir / "client_app" / ".module-tsconfig", ignore_errors=True)
+
+
 def _ensure_host_cli(path: Path) -> None:
     """Cached hosts predating smpy gen also need the CLI in their own venv."""
     doc = tomlkit.parse(path.read_text(encoding="utf-8"))

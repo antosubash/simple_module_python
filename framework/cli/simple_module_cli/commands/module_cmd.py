@@ -17,6 +17,7 @@ from simple_module_cli.commands._json_output import (
 from simple_module_cli.sources._project_cli_check import missing_core_message
 from simple_module_cli.tooling._module_host import (
     ModuleInfo,
+    drop_source_links,
     ensure_verify_host,
     read_module_info,
     require_binary,
@@ -56,6 +57,17 @@ def run_verify(info: ModuleInfo, *, fresh: bool = False, runner=subprocess.run) 
         # installs standalone even inside a parent npm workspace.
         ("npm install", [npm, "install", "--workspaces=false"], client_app),
         ("gen", [uv, "run", "smpy", "gen"], host),
+        *(
+            (
+                (
+                    "api types",
+                    [uv, "run", "smpy", "openapi", "gen-types", "--module", info.package_name],
+                    host,
+                ),
+            )
+            if (info.root / info.package_name / "pages" / "api.generated.ts").is_file()
+            else ()
+        ),
         (
             "typecheck",
             [
@@ -74,11 +86,14 @@ def run_verify(info: ModuleInfo, *, fresh: bool = False, runner=subprocess.run) 
         # Invoke Vite directly so `npm run build` does not re-run `typecheck`.
         ("frontend build (vite)", [npm, "exec", "--no", "--", "vite", "build"], client_app),
     )
-    for label, cmd, cwd in steps:
-        typer.echo(f"[verify] {label}")
-        if runner(cmd, cwd=cwd, env=env).returncode != 0:
-            typer.echo(f"[verify] FAILED at: {label}", err=True)
-            raise typer.Exit(code=1)
+    try:
+        for label, cmd, cwd in steps:
+            typer.echo(f"[verify] {label}")
+            if runner(cmd, cwd=cwd, env=env).returncode != 0:
+                typer.echo(f"[verify] FAILED at: {label}", err=True)
+                raise typer.Exit(code=1)
+    finally:
+        drop_source_links(host)
     typer.echo("[verify] OK — module frontend builds against a scaffolded host")
 
 

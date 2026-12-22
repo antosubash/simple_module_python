@@ -1,5 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { keys, useT } from '@simple-module-py/i18n';
+import { FormError } from '@simple-module-py/ui/components/FormError';
 import { PageShell } from '@simple-module-py/ui/components/PageShell';
 import { Button } from '@simple-module-py/ui/components/ui/button';
 import { Card, CardContent } from '@simple-module-py/ui/components/ui/card';
@@ -9,7 +10,6 @@ import { Textarea } from '@simple-module-py/ui/components/ui/textarea';
 import { AdminLayout } from '@simple-module-py/ui/layouts/AdminLayout';
 import { TOUCH_TARGET_CLASS } from '@simple-module-py/ui/lib/utils';
 import type React from 'react';
-import { FormLevelError } from '../ui/components/FormLevelError';
 import ValueInput from '../ui/components/ValueInput';
 import { ROUTES } from './routes';
 import type { Setting } from './types';
@@ -39,7 +39,7 @@ function Edit({ setting }: Props) {
         <Card className="max-w-2xl border-border">
           <CardContent className="pt-6">
             <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
-              <FormLevelError errors={errors} className="sm:col-span-2" />
+              <FormError errors={errors} className="sm:col-span-2" />
               <div className="space-y-2">
                 <Label className="text-sm font-medium text-muted-foreground">
                   {t(keys.settings.form.scope_label)}

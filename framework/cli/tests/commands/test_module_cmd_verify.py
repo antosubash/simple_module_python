@@ -67,6 +67,55 @@ class TestRunVerify:
         assert calls[idx["vite build"]][1] == f"{host}/client_app"
         assert "--no" in calls[idx["vite build"]][0]
 
+    async def test_refreshes_api_types_only_for_a_module_that_has_them(self, module_root):
+        from simple_module_cli.commands.module_cmd import run_verify
+        from simple_module_cli.tooling._module_host import read_module_info
+
+        pages = module_root / "my_feature" / "pages"
+        pages.mkdir(parents=True)
+        calls: list[str] = []
+
+        def fake_runner(cmd, cwd=None, **kwargs):
+            calls.append(" ".join(str(c) for c in cmd))
+            return subprocess.CompletedProcess(cmd, 0)
+
+        run_verify(read_module_info(module_root), runner=fake_runner)
+        assert not any("gen-types" in c for c in calls)
+
+        (pages / "api.generated.ts").write_text("")
+        calls.clear()
+        run_verify(read_module_info(module_root), runner=fake_runner)
+        gen = next(i for i, c in enumerate(calls) if "smpy gen" in c)
+        types = next(i for i, c in enumerate(calls) if "gen-types --module my_feature" in c)
+        assert gen < types < next(i for i, c in enumerate(calls) if "typecheck" in c)
+
+    @pytest.mark.parametrize("exit_code", [0, 1])
+    async def test_leaves_no_links_into_the_module(self, module_root, exit_code):
+        """Hatch followed them and then built a wheel without the package."""
+        from simple_module_cli.commands.module_cmd import run_verify
+        from simple_module_cli.tooling._module_host import read_module_info
+
+        package = module_root / "my_feature"
+        package.mkdir()
+        (package / "module.py").write_text("x = 1\n")
+        links = module_root / ".smpy/verify-host/client_app/.module-tsconfig/node_modules"
+
+        def fake_runner(cmd, cwd=None, **kwargs):
+            if "typecheck" not in cmd:
+                return subprocess.CompletedProcess(cmd, 0)
+            links.mkdir(parents=True, exist_ok=True)
+            (links / "my_feature").symlink_to(package, target_is_directory=True)
+            return subprocess.CompletedProcess(cmd, exit_code)
+
+        info = read_module_info(module_root)
+        if exit_code:
+            with pytest.raises(typer.Exit):
+                run_verify(info, runner=fake_runner)
+        else:
+            run_verify(info, runner=fake_runner)
+        assert not links.parent.exists()
+        assert (package / "module.py").read_text() == "x = 1\n"
+
     async def test_strips_virtual_env_from_subprocess_env(self, module_root, monkeypatch):
         from simple_module_cli.commands.module_cmd import run_verify
         from simple_module_cli.tooling._module_host import read_module_info

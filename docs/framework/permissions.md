@@ -90,6 +90,15 @@ Host apps customize this by:
 
 The framework ships only `admin: ["*"]`. The wildcard grants every declared permission.
 
+## Defining your own roles
+
+Map the role in `register_permissions` (`registry.map_role("agent", [...])`).
+With the `users` module active, startup creates a row for every role mapped this
+way, so it can be assigned at `/admin/users/` and edited at
+`/admin/permissions/`. Existing rows are left alone, `tenant:<role>` names are
+skipped (they come from memberships), and names may have up to 64 characters.
+Assigning a role that does not exist returns 422.
+
 ## Revoking code role grants
 
 In the host's [customize callback](lifecycle.md#host-overrides), call

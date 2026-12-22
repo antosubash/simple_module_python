@@ -17,7 +17,7 @@ uv run smpy --version   # or -V
 | Command | What |
 |---|---|
 | `smpy new <name>` | Scaffold a new app at `./<name>`. Interactive by default; pass `--yes` for defaults, `--preset minimal\|standard\|full`, `--with mod1,mod2` for extras, `--db sqlite\|postgres`, `--tenancy`, `--flat` (no `modules/` dir), `--no-cli` (omit `cli/` and stop auto-adding `api_tokens`; explicit `--with api_tokens` or `--preset full` still includes it), `--cli-name <name>`. |
-| `uv run smpy create-module <name>` | Scaffold a module at `./simple_module_<name>` (or `--dest <path>`). Inside an app workspace when placed under a workspace member path (such as `--dest modules/<name>`), also wire it into the host, sync dependencies and generate frontend files; in a `--flat` app, pass `--dest modules/<name>` and install it with `uv run smpy add ./modules/<name>`. |
+| `uv run smpy create-module <name>` | Scaffold a module at `./simple_module_<name>` (or `--dest <path>`). Inside an app workspace when placed under a workspace member path (such as `--dest modules/<name>`), also wire it into the host, sync dependencies and generate frontend files; in a `--flat` app, pass `--dest modules/<name>` and install it with `uv run smpy add ./modules/<name>`. `--tenancy` / `--no-tenancy` scopes the sample entity to the organisation (`MultiTenantMixin`, `require_tenant()`, an isolation test); the default follows the app's `SM_MULTI_TENANT` (process env, then `.env`, then `.env.example`). `make new-module` takes `ARGS=--tenancy`. |
 | `smpy create-host <name>` | Scaffold just a bare host project (no sample module). Useful when you want a minimal shell that consumes published modules. |
 
 ### Installing modules
@@ -136,11 +136,11 @@ The remaining targets have the same purpose in both layouts:
 | `make migrate` | Apply all branch heads using the layout-specific command above. Idempotent. |
 | `make migration` | Generate a module revision: `make migration LABEL=orders msg="describe the change"` (forwards to `uv run smpy migrations new "$(LABEL)" -m "$(msg)"`). |
 | `make build` | `uv run smpy gen`, then `cd client_app && npm run build` (root `npm run build` in a workspace). Produces the production frontend bundle. |
-| `make gen` | Same incremental pipeline as `uv run smpy gen`. Install, dev, build and module verify call it automatically. Generation errors stop startup/build. |
+| `make gen` | Same incremental pipeline as `uv run smpy gen`. Install, dev, build and module verify call it automatically. Generation errors stop startup/build. Pass `ARGS=--allow-removals` after deleting a module on purpose. |
 | `make gen-api-types` | Regenerate `<pkg>/pages/api.generated.ts` via `uv run smpy openapi gen-types $(ARGS)` for modules that already have one (pass `ARGS="--module <pkg>"` to opt a new module in). |
 | `make gen-pages` | Regenerate `modules.manifest.json`, `modules.generated.ts`, `modules.generated.css` and `modules.assets.json` in the host's frontend directory. Install, dev and build include this stage via `uv run smpy gen`. Same effect as `uv run smpy host gen-pages`. |
 | `make sync-js-deps` (flat) / `make sync-module-deps` (workspace) | Install module-declared JS deps as described above. Same effect as `uv run smpy host sync-js-deps`. |
-| `make gen-i18n` | Regenerate app-owned i18n aggregates and editable module-local keys for typed `t(keys.<ns>...)` calls; the framework repo also retains central compatibility exports. Installed npm packages are never rewritten. Install, dev and build include this stage via `uv run smpy gen`. Same effect as `uv run smpy host gen-i18n`. |
+| `make gen-i18n` | Regenerate app-owned i18n aggregates and editable module-local keys for typed `t(keys.<ns>...)` calls; the framework repo also retains central compatibility exports. Installed npm packages are never rewritten. Install, dev and build include this stage via `uv run smpy gen`. Same effect as `uv run smpy host gen-i18n`. After deleting a module on purpose, run `make gen-i18n ARGS=--allow-removals` once. |
 | `make doctor` | Alias for `uv run smpy doctor`. Run module diagnostics, including migration state and table coverage. Structural checks also run at development boot; production does not run that suite. |
 | `make cli-schema` | Export the real host app's OpenAPI schema offline (`smpy openapi export --app ...`) into `cli/<pkg>_cli/openapi.json`. Included when the project CLI is scaffolded. |
 | `make ci-cli-schema-fresh` | Re-export the bundled CLI schema and fail if its checksum changed (used in CI). |

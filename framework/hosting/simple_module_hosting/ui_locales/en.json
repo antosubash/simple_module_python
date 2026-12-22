@@ -6,7 +6,8 @@
     "generic_title": "Something went wrong",
     "generic_description": "The page encountered an unexpected error. Try reloading, or return home.",
     "reload_button": "Reload Page",
-    "go_home_button": "Go Home"
+    "go_home_button": "Go Home",
+    "session_expired": "Your session has expired. Sign in again to continue."
   },
   "nav": {
     "admin": "Administration",
@@ -94,6 +95,10 @@
     "go_home": "Go home",
     "invalid_request_description": "The address you followed contains parameters we couldn't read.",
     "invalid_request_title": "Invalid request",
+    "link_expired_description": "Ask whoever sent it for a new one, or start again from the page that sends the link.",
+    "link_expired_title": "This link has expired",
+    "link_invalid_description": "It may be incomplete. Copy the whole address from the message, or ask for a new link.",
+    "link_invalid_title": "This link doesn't work",
     "maintenance_description": "We're making some changes and will be back shortly. Thanks for your patience.",
     "maintenance_title": "Down for maintenance",
     "not_found_description": "That page or record doesn't exist. It may have been deleted.",
@@ -101,6 +106,8 @@
     "payload_too_large_description": "What you sent is larger than this server accepts. Send something smaller and try again.",
     "payload_too_large_title": "Request too large",
     "rate_limited_description": "You've made a lot of requests in a short time. Wait a moment and try again.",
+    "rate_limited_minutes": "You've made a lot of requests in a short time. Try again in about {minutes} minutes.",
+    "rate_limited_seconds": "You've made a lot of requests in a short time. Try again in {seconds} seconds.",
     "rate_limited_title": "Too many requests",
     "retry": "Retry",
     "server_error_description": "The server hit an error. Quote this id if you report it.",
@@ -122,5 +129,26 @@
     "title": "You're offline",
     "description": "Changes may not be saved until your connection returns.",
     "restored": "Back online"
+  },
+  "validation": {
+    "greater_than": "Must be greater than {limit}.",
+    "greater_than_equal": "Must be at least {limit}.",
+    "less_than": "Must be less than {limit}.",
+    "less_than_equal": "Must be at most {limit}.",
+    "integer": "Enter a whole number.",
+    "number": "Enter a number.",
+    "boolean": "Enter true or false.",
+    "required": "This field is required.",
+    "string_too_short": "Use at least {limit} characters.",
+    "string_too_long": "Use at most {limit} characters.",
+    "too_long": "Use at most {limit} items.",
+    "url": "Enter a valid URL.",
+    "url_scheme": "Use a URL with one of these schemes: {expected}.",
+    "choice": "Choose one of: {expected}.",
+    "json": "Enter valid JSON.",
+    "too_short": "Add at least {limit} items.",
+    "date": "Enter a valid date.",
+    "datetime": "Enter a valid date and time.",
+    "email": "Enter a valid email address."
   }
 }

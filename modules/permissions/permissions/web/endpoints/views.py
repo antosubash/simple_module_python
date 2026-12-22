@@ -99,7 +99,7 @@ async def update_role(
     try:
         data = RolePermissionsUpdate(**body)
     except ValidationError as exc:
-        return redirect_back_with_errors(request, validation_errors_to_dict(exc))
+        return redirect_back_with_errors(request, validation_errors_to_dict(exc, request))
     try:
         await service.set_role_permissions(role_id, data.permissions, assigned_by(request))
     except PermissionWriteRefused as exc:
@@ -156,7 +156,7 @@ async def update_user(
     try:
         data = UserPermissionsUpdate(**body)
     except ValidationError as exc:
-        return redirect_back_with_errors(request, validation_errors_to_dict(exc))
+        return redirect_back_with_errors(request, validation_errors_to_dict(exc, request))
     try:
         await service.set_user_permissions(user_id, data.permissions, assigned_by(request))
     except PermissionWriteRefused as exc:
