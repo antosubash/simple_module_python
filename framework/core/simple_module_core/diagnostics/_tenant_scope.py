@@ -27,6 +27,9 @@ if TYPE_CHECKING:
 # bundled plugins) points its ``Repository`` URL here; an app's own modules do not.
 FRAMEWORK_REPOSITORY = "github.com/antosubash/simple_module_python"
 
+# Debian's system Python installs into ``dist-packages``.
+_INSTALL_DIRS = frozenset({"site-packages", "dist-packages"})
+
 TENANT_SCOPE_ATTR = "__tenant_scope__"
 TENANT_SCOPE_GLOBAL = "global"
 
@@ -83,11 +86,11 @@ def is_local_package(package: str, dist_names: Callable[[str], list[str]] | None
 
     True for workspace members, editable installs and anything else outside
     ``site-packages``, and for a copied install of a local directory (PEP 610
-    ``direct_url.json`` with ``dir_info``). False for an index or git install.
+    ``direct_url.json`` with ``dir_info``). False for an index, wheel or git install.
     """
     module = importlib.import_module(package)
     paths = [Path(p) for p in getattr(module, "__path__", ())]
-    if not any("site-packages" in path.parts for path in paths):
+    if not any(_INSTALL_DIRS.intersection(path.parts) for path in paths):
         return True
     for name in (dist_names or _dist_names)(package):
         try:

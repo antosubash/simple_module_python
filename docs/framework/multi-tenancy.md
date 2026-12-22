@@ -406,7 +406,7 @@ finding per module of the app, listing the tables). A table is fine when:
 
 The framework's own bundled plugins are skipped (told apart by their
 distribution metadata, not by name). So are modules installed from a
-package index or git: only source you hold (workspace members, editable and
+package index, a wheel or git, your own included: only source you hold (workspace members, editable and
 local-path installs) is checked.
 
 `smpy new --tenancy` scaffolds the sample `hello` module tenant-scoped, and

@@ -190,10 +190,16 @@ def test_is_framework_package_reads_the_distribution_metadata(monkeypatch):
     [
         ("app/modules/orders", None, True),
         ("venv/lib/python3.12/site-packages", None, False),
+        ("usr/lib/python3/dist-packages", None, False),
+        (
+            "venv/lib/python3.12/site-packages",
+            '{"url": "file:///o.whl", "archive_info": {}}',
+            False,
+        ),
         ("venv/lib/python3.12/site-packages", '{"url": "file:///o", "dir_info": {}}', True),
         ("venv/lib/python3.12/site-packages", '{"url": "https://x/o", "vcs_info": {}}', False),
     ],
-    ids=["source", "index", "local-directory", "git"],
+    ids=["source", "index", "debian", "wheel", "local-directory", "git"],
 )
 def test_only_source_the_author_holds_is_local(
     tmp_path, monkeypatch, location, direct_url, expected
