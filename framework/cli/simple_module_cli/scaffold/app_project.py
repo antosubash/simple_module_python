@@ -124,7 +124,7 @@ def create_app_project(
 
     workspace_sources: list[str] = []
     if not flat:
-        _scaffold_sample_module(target)
+        _scaffold_sample_module(target, tenancy=tenancy)
         py_deps.append(_SAMPLE_MODULE_PKG)
         workspace_sources.append(_SAMPLE_MODULE_PKG)
 
@@ -204,7 +204,7 @@ def _strip_workspace_owned_files(host_dir: Path) -> None:
         (host_dir / relpath).unlink(missing_ok=True)
 
 
-def _scaffold_sample_module(target: Path) -> None:
+def _scaffold_sample_module(target: Path, *, tenancy: bool = False) -> None:
     sample_dest = target / "modules" / _SAMPLE_MODULE_NAME
     if sample_dest.exists():
         return
@@ -219,6 +219,7 @@ def _scaffold_sample_module(target: Path) -> None:
         name=_SAMPLE_MODULE_NAME,
         framework_version=_FRAMEWORK_VERSION,
         standalone=False,
+        tenancy=tenancy,
     )
     _seed_static_dist_placeholder(sample_dest / _SAMPLE_MODULE_NAME / "static" / "dist")
 

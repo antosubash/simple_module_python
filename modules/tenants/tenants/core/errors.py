@@ -6,7 +6,9 @@ import logging
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+from simple_module_core.access.tenant_required import TenantRequired
 from simple_module_db import MissingTenantError, TenantIsolationError
+from starlette.exceptions import HTTPException
 
 from tenants.contracts.entitlements import EntitlementExceededError
 
@@ -64,7 +66,28 @@ async def _isolation_error(request: Request, exc: Exception) -> Response:
     return RedirectResponse(f"{_INDEX_URL}?reason=tenant_required", status_code=303)
 
 
+async def _tenant_required(request: Request, exc: Exception) -> Response:
+    """``require_tenant()`` found no tenant: send a signed-in user to the picker.
+
+    A page request (GET/HEAD outside ``/api``) of a signed-in user redirects to
+    the organisation list, like ``MissingTenantError`` does. Everything else
+    gets the framework's own ``HTTPException`` answer, unchanged.
+    """
+    assert isinstance(exc, TenantRequired)
+    if (
+        getattr(request.state, "user", None) is not None
+        and not _is_api(request)
+        and request.method in ("GET", "HEAD")
+    ):
+        return RedirectResponse(f"{_INDEX_URL}?reason=tenant_required", status_code=303)
+    handler = request.app.exception_handlers.get(HTTPException)
+    if handler is not None:
+        return await handler(request, exc)
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+
+
 def install_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(TenantError, _tenant_error)
     app.add_exception_handler(EntitlementExceededError, _entitlement_exceeded)
     app.add_exception_handler(TenantIsolationError, _isolation_error)
+    app.add_exception_handler(TenantRequired, _tenant_required)

@@ -17,7 +17,7 @@ uv run smpy --version   # or -V
 | Command | What |
 |---|---|
 | `smpy new <name>` | Scaffold a new app at `./<name>`. Interactive by default; pass `--yes` for defaults, `--preset minimal\|standard\|full`, `--with mod1,mod2` for extras, `--db sqlite\|postgres`, `--tenancy`, `--flat` (no `modules/` dir), `--no-cli` (omit `cli/` and stop auto-adding `api_tokens`; explicit `--with api_tokens` or `--preset full` still includes it), `--cli-name <name>`. |
-| `uv run smpy create-module <name>` | Scaffold a module at `./simple_module_<name>` (or `--dest <path>`). Inside an app workspace when placed under a workspace member path (such as `--dest modules/<name>`), also wire it into the host, sync dependencies and generate frontend files; in a `--flat` app, pass `--dest modules/<name>` and install it with `uv run smpy add ./modules/<name>`. |
+| `uv run smpy create-module <name>` | Scaffold a module at `./simple_module_<name>` (or `--dest <path>`). Inside an app workspace when placed under a workspace member path (such as `--dest modules/<name>`), also wire it into the host, sync dependencies and generate frontend files; in a `--flat` app, pass `--dest modules/<name>` and install it with `uv run smpy add ./modules/<name>`. `--tenancy` / `--no-tenancy` scopes the sample entity to the organisation (`MultiTenantMixin`, `require_tenant()`, an isolation test); the default follows the app's `SM_MULTI_TENANT` (process env, then `.env`, then `.env.example`). `make new-module` takes `ARGS=--tenancy`. |
 | `smpy create-host <name>` | Scaffold just a bare host project (no sample module). Useful when you want a minimal shell that consumes published modules. |
 
 ### Installing modules

@@ -80,6 +80,7 @@ def run_dev_boot(
         i18n_unknown_overrides=i18n_unknown_overrides,
         database_dialect=settings.database_url.split(":", 1)[0].split("+", 1)[0],
         existing_index_names=sqlite_file_index_names(settings.database_url),
+        multi_tenant=settings.multi_tenant,
     )
     diagnostics = diagnostics_state.rerun()
     errors = [d for d in diagnostics if d.level == DiagnosticLevel.ERROR]

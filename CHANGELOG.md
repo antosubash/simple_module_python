@@ -21,8 +21,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Diagnostics: `SM038` (`make doctor` and dev boot) warns when `multi_tenant` is on and one of the app's own modules (a workspace member, editable or local-path install) maps a table with no tenant scope. Child tables of a scoped table in the same module and models with `__tenant_scope__ = "global"` are not flagged.
+- CLI: `smpy create-module --tenancy/--no-tenancy` (default: follow the app's `SM_MULTI_TENANT`) and `make new-module ARGS=--tenancy`. Works in `--flat` apps too.
+
 ### Changed
 
+- CLI / Scaffolding: in a multi-tenant app the sample `hello` module and `smpy create-module` modules are tenant-scoped: `MultiTenantMixin`, `require_tenant()` on the routers, `tenant_role` permission mappings and an isolation test. Output for non-tenant apps is unchanged.
+- Hosting / Tenants: the default `require_tenant()` raises `TenantRequired` (an `HTTPException`); with the `tenants` module a signed-in user's page `GET`/`HEAD` is redirected to `/tenants/?reason=tenant_required` instead of a bare 403. `/api`, mutations, anonymous requests, an explicit `on_missing` or `detail`, and hosts without `tenants` keep the 403.
 - **Behaviour change:** Users: assigning, inviting or creating a user with a role name that does not exist returns 422 instead of silently dropping the role. A bulk invite reports it for each address.
 - Users: startup creates the role row for every role a module names in `registry.map_role(...)`, so it can be assigned without manual SQL. `tenant:<role>` names are skipped.
 - CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):

@@ -1,7 +1,7 @@
 """SQLModel tables for the {{MODULE_NAME}} module."""
 
 from simple_module_db.models.base import create_module_base
-from simple_module_db.models.mixins import AuditMixin
+from simple_module_db.models.mixins import {{MIXIN_IMPORTS}}
 from sqlmodel import Field
 
 from {{PACKAGE_NAME}}.core.constants import (
@@ -13,7 +13,7 @@ from {{PACKAGE_NAME}}.core.constants import (
 Base = create_module_base("{{PACKAGE_NAME}}")
 
 
-class {{SINGULAR_CLASS}}(Base, AuditMixin, table=True):  # ty: ignore[unsupported-base]
+class {{SINGULAR_CLASS}}(Base, {{MODEL_MIXINS}}, table=True):  # ty: ignore[unsupported-base]
     """A {{SINGULAR}} entity."""
 
     __tablename__ = TABLE_{{SINGULAR_UPPER}}
