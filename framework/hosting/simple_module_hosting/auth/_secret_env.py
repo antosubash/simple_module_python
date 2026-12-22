@@ -88,7 +88,7 @@ def previous_secrets() -> tuple[str, ...]:
     return tuple(dict.fromkeys((*_host_previous(os.environ.get(PREVIOUS_ENV)), *addon)))
 
 
-def _clear_caches() -> None:
+def clear_env_cache() -> None:
     """Forget every cached ``.env`` read; for tests that swap the project root."""
     for cached in (_dotenv_secret, _host_previous, _dotenv_addon_previous, _parse_addon_previous):
         cached.cache_clear()

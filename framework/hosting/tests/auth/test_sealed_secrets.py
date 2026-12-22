@@ -11,13 +11,13 @@ from types import SimpleNamespace
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
-from simple_module_hosting.auth import _secret_env
 from simple_module_hosting.auth.sealed_secrets import (
     ADDON_PREVIOUS_ENV,
     ENC_V1,
     ENC_V2,
     PREVIOUS_ENV,
     SealedSecrets,
+    clear_env_cache,
     is_sealed,
 )
 
@@ -60,9 +60,9 @@ def _clean_env(monkeypatch, tmp_path):
     for name in ("SM_SECRET_KEY", PREVIOUS_ENV, ADDON_PREVIOUS_ENV):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SM_PROJECT_ROOT", str(tmp_path))
-    _secret_env._clear_caches()
+    clear_env_cache()
     yield
-    _secret_env._clear_caches()
+    clear_env_cache()
 
 
 @pytest.mark.parametrize(("package", "key"), [("sm_billing", BILLING_KEY), ("sm_ai", AI_KEY)])
@@ -235,7 +235,7 @@ def test_the_env_fallback_reads_the_dotenv_but_never_the_placeholder(tmp_path):
     box.set_provider(None)
     with pytest.raises(RuntimeError, match="SM_SECRET_KEY is not set"):
         box.seal("pw")
-    _secret_env._clear_caches()
+    clear_env_cache()
     (tmp_path / ".env").write_text(f"SM_SECRET_KEY='{SECRET}'\n", encoding="utf-8")
     assert make().decrypt(box.seal("pw"), "key") == "pw"
 
