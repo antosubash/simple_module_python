@@ -38,7 +38,7 @@ from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
-from simple_module_core.modules.app_state import get_services
+from simple_module_core.modules.app_state import get_host_services, get_services
 from simple_module_core.runtime.crypto import derive_key
 
 from simple_module_hosting.auth._secret_env import (
@@ -82,7 +82,12 @@ def _fernet(secrets: tuple[str, ...], version: str, info: bytes) -> MultiFernet:
 
 def _app_settings(ref: weakref.ref[FastAPI]) -> Any:
     app = ref()
-    return getattr(get_services(app), "settings", None) if app is not None else None
+    if app is None:
+        return None
+    # The host container is there first: ``app.state.sm`` is assigned after
+    # ``register_settings``.
+    settings = getattr(get_services(app), "settings", None)
+    return settings or getattr(get_host_services(app), "settings", None)
 
 
 class SealedSecrets:

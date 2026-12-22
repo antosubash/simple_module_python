@@ -194,6 +194,14 @@ def test_an_attached_app_is_read_live():
         box.decrypt(stored, "key")
 
 
+def test_the_host_settings_answer_before_the_services_are_there():
+    box = make()
+    app = FastAPI()
+    app.state.host = SimpleNamespace(settings=SimpleNamespace(secret_key=SECRET))
+    box.attach(app)
+    assert box.current_secret() == SECRET
+
+
 def test_a_discarded_app_is_not_kept_alive():
     box = make()
     app = app_with(SECRET)
