@@ -114,7 +114,7 @@ def _parse_git(raw: str) -> GitAddSpec:
         body, ref = head, tail
     if "://" not in body:
         raise SpecError(
-            "not a git URL: use git+https:// or git+ssh:// (the git@host:repo form is not supported)"
+            "not a git URL: use git+https:// or git+ssh:// (git@host:repo is not supported)"
         )
     return GitAddSpec(url=body, ref=ref, subdirectory=subdirectory)
 
