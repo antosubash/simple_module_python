@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from simple_module_core.access.permission_denied import PermissionDenied
 from simple_module_core.runtime.exceptions import NotFoundError
+from simple_module_core.web.body_limits import BODY_TOO_LARGE_DETAIL
 from simple_module_core.web.rate_limit import RATE_LIMITED_DETAIL
 from simple_module_inertia import errors_from_validation, is_inertia_request
 from starlette.exceptions import HTTPException
@@ -55,7 +56,7 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> Respon
         if isinstance(exc, SignedUrlDenied):
             # The page words it for a person; the detail stays for API clients.
             message, reason = "", exc.reason
-        elif detail == RATE_LIMITED_DETAIL:
+        elif detail in (RATE_LIMITED_DETAIL, BODY_TOO_LARGE_DETAIL):
             message = ""
         return await render_error_page(request, exc.status_code, message, headers, required, reason)
     return JSONResponse(

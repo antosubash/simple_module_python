@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from fastapi import Depends, HTTPException
+from fastapi import Depends, Form, HTTPException
 from simple_module_core.runtime.signed_urls import SignedUrlErrorCode
 from simple_module_core.web.rate_limit import RATE_LIMITED_DETAIL
 from simple_module_hosting.auth.signed_url_denied import SignedUrlDenied
@@ -101,3 +101,16 @@ async def test_rate_limit_page_gets_the_wait_not_the_english_text(
     assert (page.props["message"], page.props["retry_after"]) == ("", expected)
     api = await client.get("/__test/limited", headers={"Accept": "application/json"})
     assert api.json() == {"detail": RATE_LIMITED_DETAIL}
+
+
+async def test_a_too_large_form_gets_the_page_copy_not_the_english_text(app, client) -> None:
+    async def form_view(name: str = Form(...)) -> dict[str, str]:
+        return {"name": name}
+
+    app.router.add_api_route("/__test/form", form_view, methods=["POST"])
+    app.state.public_routes.add_exact("/__test/form")
+    body = {"name": "x" * (10 * 1024 * 1024 + 1)}
+    headers = {**_INERTIA, "Accept": "text/html"}
+    response = await client.post("/__test/form", data=body, headers=headers)
+    assert response.status_code == 413
+    assert inertia_page(response).props["message"] == ""
