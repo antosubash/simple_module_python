@@ -13,7 +13,8 @@ import pytest
 from _core_scope_models import Link, Plain, Tag, _rows, link, make_strict, plain, seeded, tag
 from simple_module_db.scoping.tenancy import TenantIsolationError
 from simple_module_test.db.database import database_is_postgres
-from sqlalchemy import String, cast, delete, func, select, update
+from sqlalchemy import String, cast, delete, func, insert, select, update
+from sqlalchemy.orm import aliased
 
 __all__ = ["seeded"]
 
@@ -123,3 +124,29 @@ async def test_annotated_column_of_the_source_is_scoped(seeded):
     name, key = sq.c.name._annotate({"x": 1}), sq.c.id._annotate({"x": 1})
     await seeded.execute(update(plain).values(name=name).where(key == plain.c.id))
     assert await _names(seeded) == [(1, "used"), (3, "p3")]
+
+
+@pytest.mark.skipif(not database_is_postgres(), reason="SQLite has no DML in a CTE")
+@_TARGETS
+async def test_dml_cte_named_only_by_its_columns_is_scoped(seeded, target):
+    changed = update(tag).values(name="y").returning(tag.c.id, tag.c.name).cte("c")
+    stmt = update(target).values(name=changed.c.name).where(changed.c.id == _id(target))
+    await seeded.execute(stmt)
+    assert await _names(seeded) == [(1, "y"), (3, "p3")]
+    every = select(tag.c.id, tag.c.name)
+    assert await _rows(seeded, every, all_tenants=True) == [(1, "y"), (2, "y"), (3, "b-tag")]
+
+
+async def test_insert_cte_into_a_scoped_table_is_refused(seeded):
+    added = insert(tag).values(id=9, name="n", tenant_id="B").returning(tag.c.id).cte("c")
+    with pytest.raises(TenantIsolationError, match="INSERT"):
+        await seeded.execute(update(plain).values(name="x").where(added.c.id == plain.c.id))
+
+
+@_TARGETS
+async def test_entity_over_an_unscopable_subquery_inside_the_source_is_refused(seeded, target):
+    latest = select(tag.c.id, func.max(tag.c.name).over().label("name"), tag.c.tenant_id)
+    entity = aliased(Tag, latest.subquery())
+    sq = select(entity.id, entity.name).subquery()
+    with pytest.raises(TenantIsolationError, match="aliased"):
+        await seeded.execute(update(target).values(name=sq.c.name).where(sq.c.id == _id(target)))

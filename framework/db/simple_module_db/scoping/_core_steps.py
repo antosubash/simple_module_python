@@ -21,6 +21,7 @@ from sqlalchemy.sql.selectable import FromClause, FromGrouping, Join, Select
 from simple_module_db.scoping._core_joins import (
     Predicates,
     Scoper,
+    _is_entity_subquery,
     _is_orm,
     flatten,
     is_plain_leaf,
@@ -190,6 +191,9 @@ def _scope_replaced_columns(
         if leaf is None:  # the FROM does not read it: nothing to refuse or filter
             continue
         refuse_unreadable(from_obj, scoper.predicates_for)
+        if _is_entity_subquery(from_obj):
+            owed.extend(scoper.tables(from_obj))
+            continue
         # a Core FROM as the step names it: another copy is ambiguous
         _left_owed(from_obj if is_plain_leaf(from_obj) else leaf, scoper, owed)
 

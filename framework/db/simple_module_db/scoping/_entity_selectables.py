@@ -31,7 +31,6 @@ from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy.orm.util import LoaderCriteriaOption
-from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import FunctionFilter, Over, WithinGroup
 from sqlalchemy.sql.functions import FunctionElement
 from sqlalchemy.sql.selectable import (
@@ -42,6 +41,7 @@ from sqlalchemy.sql.selectable import (
     Select,
 )
 
+from simple_module_db.scoping._core_clone import reachable
 from simple_module_db.scoping._core_joins import (
     _base_name,
     _is_orm,
@@ -81,7 +81,7 @@ class StatementParts:
         self.options: list[Any] = []
         self.entities: dict[int, tuple[Any, Any]] = {}  # id(selectable) -> (insp, selectable)
         annotated: list[Any] = []
-        for el in visitors.iterate(stmt):
+        for el in reachable(stmt):
             self.options.extend(getattr(el, "_with_options", ()))
             if _is_orm(el):
                 selectable = aliased_selectable(el)
@@ -118,7 +118,7 @@ def refuse_aliased_core(insp: Any, selectable: Any, names: set[str]) -> None:
         )
     if _own_rows_only(insp, selectable, names):
         return
-    leaves = (el for el in visitors.iterate(selectable) if is_scoped_leaf(el, names))
+    leaves = (el for el in reachable(selectable) if is_scoped_leaf(el, names))
     tables = sorted({str(_base_name(el)) for el in leaves})
     raise TenantIsolationError(
         f"aliased({entity}) over a selectable that reads "
@@ -183,7 +183,7 @@ def _own_rows_only(insp: Any, selectable: Any, names: set[str]) -> bool:
         return False
     return not any(
         el is not inner and isinstance(el, (Select, CompoundSelect)) and references_plain(el, names)
-        for el in visitors.iterate(inner)
+        for el in reachable(inner)
     )
 
 
@@ -208,9 +208,7 @@ def _own_join_only(insp: Any, join: Join | FromGrouping, names: set[str]) -> boo
         elif isinstance(node, Join):
             stack.extend((node.left, node.right))
             nested = (
-                el
-                for el in visitors.iterate(node.onclause)
-                if isinstance(el, (Select, CompoundSelect))
+                el for el in reachable(node.onclause) if isinstance(el, (Select, CompoundSelect))
             )
             if any(references_plain(el, names) for el in nested):
                 return False

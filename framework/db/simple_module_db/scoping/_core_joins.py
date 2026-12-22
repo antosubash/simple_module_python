@@ -49,6 +49,7 @@ from sqlalchemy.sql.selectable import (
     FromClause,
     FromGrouping,
     Join,
+    SelectBase,
     TableClause,
     Values,
 )
@@ -66,12 +67,19 @@ def _unwrapped(from_obj: Any) -> Any:
 
 
 def _base_name(from_obj: Any) -> str | None:
+    if _is_entity_subquery(from_obj):  # its rows are rows of the entity's table
+        return from_obj._annotations["parententity"].mapper.local_table.name
     return getattr(_unwrapped(from_obj), "name", None)
 
 
 def _is_orm(el: Any) -> bool:
     """An ORM entity or column. ``orm.join(A, B)`` is a join of entities, not one itself."""
     return "parententity" in getattr(el, "_annotations", {}) and not isinstance(el, _ORMJoin)
+
+
+def _is_entity_subquery(node: Any) -> bool:
+    """``aliased(Model, <subquery or CTE>)`` as a FROM."""
+    return _is_orm(node) and isinstance(_unwrapped(node), SelectBase)
 
 
 def is_plain_leaf(node: Any) -> bool:
@@ -93,6 +101,8 @@ def _padded(leaf: Any) -> Any | None:
 def table_leaves(from_obj: Any) -> Iterator[Any]:
     """The tables ``from_obj`` itself reads, through wrappers and joins, ORM ones included.
 
+    An entity over a subquery counts as a table: its rows are the entity's.
+
     A subquery, CTE, ``VALUES`` or table function ends the walk: any SELECT or
     DML inside it (or inside an ``ON``) is scoped where the traversal visits it.
     """
@@ -100,7 +110,7 @@ def table_leaves(from_obj: Any) -> Iterator[Any]:
     while stack:
         node = stack.pop()
         base = _unwrapped(node)
-        if isinstance(base, TableClause):
+        if isinstance(base, TableClause) or _is_entity_subquery(node):
             yield node
         elif isinstance(base, FromClause) and not isinstance(base, (Values, FunctionElement)):
             stack.extend(c for c in base.get_children() if isinstance(c, FromClause))
@@ -143,7 +153,7 @@ class Scoper:
         if isinstance(node, Join) and not _is_orm(node):
             return self._join(node)
         if isinstance(node, FromGrouping):  # a join nested as another join's side
-            inner, owed = self.scope(node.element)
+            inner, owed = self._side(node.element)
             return (node if inner is node.element else FromGrouping(inner)), owed
         if not is_plain_leaf(node):
             refuse_unreadable(node, self.predicates_for)
@@ -169,7 +179,14 @@ class Scoper:
 
     def tables(self, node: Any) -> list[tuple]:
         """What the tables ``node`` reads owe, those of an ORM entity included."""
-        owed = [(leaf, self.predicates_for(leaf)) for leaf in table_leaves(node)]
+        try:
+            owed = [(leaf, self.predicates_for(leaf)) for leaf in table_leaves(node)]
+        except AttributeError as exc:  # a subquery that does not select the scope's column
+            raise TenantIsolationError(
+                f"a joined entity over a subquery has no column to scope it by ({exc}); select "
+                "the whole model in the subquery, or run it under all_tenants() (with "
+                "include_deleted=True for trashed rows)"
+            ) from exc
         owed = [(leaf, preds) for leaf, preds in owed if preds]
         self.covered.extend(leaf for leaf, _preds in owed)
         return owed

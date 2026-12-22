@@ -139,3 +139,38 @@ async def test_named_entities_never_leak_with_or_without_a_tenant(seeded):
     with suppress(TenantIsolationError):
         rows = await _rows(seeded, stmt)
     assert rows == []
+
+
+ENTITY_SUBQUERIES = {
+    "core subquery": lambda: aliased(Tag, select(Tag.__table__).subquery()),
+    "core cte": lambda: aliased(Tag, select(Tag.__table__).cte("c")),
+    "entity subquery": lambda: aliased(Tag, select(Tag).subquery()),
+}
+_ENTITY_SUBQUERIES = pytest.mark.parametrize(
+    "tag", ENTITY_SUBQUERIES.values(), ids=ENTITY_SUBQUERIES
+)
+
+
+@_CASES
+@_ENTITY_SUBQUERIES
+async def test_entity_over_a_subquery_is_scoped(seeded, make, flags, expected, tag):
+    stmt = select(Plain.id).select_from(make(tag(), **flags))
+    assert await _rows(seeded, stmt) == expected
+    make_strict(seeded)
+    with pytest.raises(TenantIsolationError):
+        await seeded.execute(stmt)
+
+
+@_ENTITY_SUBQUERIES
+async def test_replaced_entity_over_a_subquery_is_scoped(seeded, tag):
+    entity = tag()
+    stmt = select(entity).join(Plain, Plain.id == entity.id).with_only_columns(func.count())
+    assert await _rows(seeded, stmt) == [(1,)]
+
+
+async def test_entity_over_a_subquery_without_the_scope_column_is_refused(seeded):
+    ids = aliased(Tag, select(Tag.__table__.c.id).subquery())
+    stmt = select(func.count()).select_from(_plain_tag(ids))
+    with pytest.raises(TenantIsolationError, match="no column to scope it by"):
+        await seeded.execute(stmt)
+    assert await _rows(seeded, stmt, all_tenants=True) == [(2,)]

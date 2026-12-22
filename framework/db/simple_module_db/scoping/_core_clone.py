@@ -9,10 +9,11 @@ leads to it, and becomes the same column of its clone.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
 from sqlalchemy.sql import visitors
+from sqlalchemy.sql.dml import UpdateBase
 from sqlalchemy.sql.elements import ColumnClause
 from sqlalchemy.sql.selectable import SelectBase
 
@@ -57,20 +58,23 @@ def clone_statement(
     return clone(stmt, deferred_copy_internals=deferred_copy_internals)
 
 
-def names_entity(stmt: Any) -> bool:
-    """Whether ``stmt`` names an ORM entity at any depth, also in a subquery only columns name."""
+def reachable(stmt: Any) -> Iterator[Any]:
+    """Every element ``clone_statement`` reaches: ``visitors.iterate`` plus subquery columns."""
     stack = [stmt]
     seen: dict[int, Any] = {}  # keeps each object, so that no id is reused
     while stack:
         el = stack.pop()
-        if _is_orm(el):
-            return True
-        if id(el) not in seen:
-            seen[id(el)] = el
-            stack.extend(el.get_children())
-            if _names_subquery(el):
-                stack.append(el.table)
-    return False
+        if id(el) in seen:
+            continue
+        seen[id(el)] = el
+        yield el
+        stack.extend(el.get_children())
+        if _names_subquery(el):
+            stack.append(el.table)
+
+
+def names_entity(stmt: Any) -> bool:
+    return any(_is_orm(el) for el in reachable(stmt))
 
 
 def _is_whole_table(el: Any) -> bool:
@@ -83,7 +87,7 @@ def _names_subquery(el: Any) -> bool:
     return (
         isinstance(el, ColumnClause)
         and not _is_orm(el)
-        and isinstance(_unwrapped(el.table), SelectBase)
+        and isinstance(_unwrapped(el.table), (SelectBase, UpdateBase))  # or a DML CTE
     )
 
 

@@ -209,9 +209,10 @@ def _scope_insert_source(execute_state: ORMExecuteState, scopes: list[ResolvedSc
             el, predicates_for, names, nested=nested, aliased=refuse_aliased_core
         ),
     )
-    source = getattr(execute_state.statement, "select", None)
-    if source is not None and names_entity(source):
-        execute_state.statement = _with_loaders(execute_state.statement, scopes)
+    statement: Any = execute_state.statement
+    sources = [getattr(statement, "select", None), *statement._independent_ctes]
+    if any(source is not None and names_entity(source) for source in sources):
+        execute_state.statement = _with_loaders(statement, scopes)
 
 
 def _dml_target(execute_state: ORMExecuteState, names: set[str]) -> list[Any]:

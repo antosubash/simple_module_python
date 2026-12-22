@@ -156,6 +156,8 @@ they read or write cannot be checked:
   entity's own table, an alias of it included, counts as another table);
 - `aliased(Model, text(…).columns(…))`, bare or as a subquery or CTE, when
   `Model` is tenant-scoped or soft-deletable: the filter cannot read SQL text;
+- `orm.join(Tag, aliased(Doc, <subquery>))` whose subquery leaves out the
+  column to scope by (`tenant_id`, or `is_deleted`): select the whole model;
 - a `with_loader_criteria()` option of your own whose subquery reads such a
   table through Core (`Tag.id.in_(select(Doc.__table__.c.tag_id))`): SQLAlchemy
   adds it after the filter ran. Build the subquery from ORM entities;

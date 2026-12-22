@@ -7,22 +7,22 @@ from contextlib import suppress
 import pytest
 from _core_scope_models import Link, Plain, Tag, _rows, make_strict, plain, seeded, tag
 from simple_module_db.scoping.tenancy import TenantIsolationError
-from sqlalchemy import insert, literal, select
+from sqlalchemy import Integer, column, insert, literal, select, table
 
 __all__ = ["seeded"]
 
 
 def _through(source):
-    return select(source.c.id, source.c.name)
+    return select(source.c.id + 100, source.c.name)
 
 
 _TAGS = select(Tag.id + 100, Tag.name)
-_LABELLED = select((Tag.id + 100).label("id"), Tag.name)
+_ENTITY = select(Tag.id, Tag.name)
 _OWN = [(101, "used"), (102, "unused")]
 SOURCES = {
     "entity columns": (lambda: _TAGS, _OWN),
-    "subquery": (lambda: _through(_LABELLED.subquery()), _OWN),
-    "cte": (lambda: _through(_LABELLED.cte("c")), _OWN),
+    "subquery": (lambda: _through(_ENTITY.subquery()), _OWN),
+    "cte": (lambda: _through(_ENTITY.cte("c")), _OWN),
     "union": (lambda: _TAGS.where(Tag.id == 1).union_all(_TAGS.where(Tag.id != 1)), _OWN),
     "join": (
         lambda: select(Link.id + 100, Tag.name).join(Tag, Tag.id == Link.tag_id),
@@ -65,3 +65,11 @@ async def test_all_tenants_copies_every_row(seeded):
     stmt = insert(plain).from_select(["id", "name"], _TAGS).execution_options(all_tenants=True)
     await seeded.execute(stmt)
     assert await _copied(seeded) == [*_OWN, (103, "b-tag")]
+
+
+async def test_entity_cte_added_to_a_core_source_is_scoped(seeded):
+    """The source names the CTE by its name only, so ``add_cte()`` is what brings it in."""
+    added = _ENTITY.cte("c")
+    source = select(column("id", Integer) + 100, column("name")).select_from(table("c"))
+    await seeded.execute(insert(plain).from_select(["id", "name"], source).add_cte(added))
+    assert await _copied(seeded) == _OWN
