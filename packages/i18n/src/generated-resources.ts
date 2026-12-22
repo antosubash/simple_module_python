@@ -1465,6 +1465,7 @@ export default {
     'tenants.switcher.heading': '',
     'tenants.switcher.manage': '',
     'tenants.switcher.menu_label': '',
+    'tenants.switcher.unsaved': '',
     'ui.actions.close': '',
     'ui.admin.back_to_app': '',
     'ui.admin.panel_badge': '',

@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@simple-module-py/ui/components/ui/dropdown-menu';
+import { confirmLeave, leaveApproved } from '@simple-module-py/ui/hooks/useLeaveGuard';
 import { usePageProps } from '@simple-module-py/ui/hooks/usePageProps';
 import { apiResult } from '@simple-module-py/ui/lib/api';
 import { useHomeUrl } from '@simple-module-py/ui/lib/home-url';
@@ -72,6 +73,9 @@ export function OrgSwitcher({ surface = 'desktop' }: Props) {
 
   async function handleSwitch(id: string) {
     if (id === active?.id || switching) return;
+    // Before the request: a "Stay" after it would leave the old organisation's page
+    // open while the server already works in the new one.
+    if (!confirmLeave(t(keys.tenants.switcher.unsaved))) return;
     setSwitching(true);
     const result = await apiResult(
       api.POST('/api/tenants/{tenant_id}/switch', { params: { path: { tenant_id: id } } }),
@@ -83,7 +87,7 @@ export function OrgSwitcher({ surface = 'desktop' }: Props) {
     }
     // Never stay: a detail page of the old organisation is a 404 in the new one. An app
     // without a signed-in home page has `/`, the public landing page, as its home.
-    window.location.assign(homeUrl === '/' ? TENANTS_URL : homeUrl);
+    leaveApproved(homeUrl === '/' ? TENANTS_URL : homeUrl);
   }
 
   return (

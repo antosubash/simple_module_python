@@ -202,6 +202,7 @@ export const keys = {
       heading: 'tenants.switcher.heading',
       manage: 'tenants.switcher.manage',
       menu_label: 'tenants.switcher.menu_label',
+      unsaved: 'tenants.switcher.unsaved',
     },
   },
 } as const;
@@ -373,6 +374,7 @@ type ModuleTranslationResources = {
   readonly 'tenants.switcher.heading': '';
   readonly 'tenants.switcher.manage': '';
   readonly 'tenants.switcher.menu_label': '';
+  readonly 'tenants.switcher.unsaved': '';
 };
 
 declare module '@simple-module-py/i18n' {

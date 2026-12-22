@@ -8,16 +8,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from simple_module_hosting.pipeline.tenancy import TenancyMode, tenancy_mode
 from starlette.requests import Request
 
 from tenants.resolution.resolver import cached_memberships
-
-
-def _multi_tenant(request: Request) -> bool:
-    try:
-        return bool(request.app.state.sm.settings.multi_tenant)
-    except AttributeError:
-        return False
 
 
 def tenant_shared_props(request: Request) -> dict[str, Any]:
@@ -34,7 +28,7 @@ def tenant_shared_props(request: Request) -> dict[str, Any]:
             "suspended": bool(getattr(request.state, "tenant_suspended", False)),
         }
     }
-    if _multi_tenant(request):
+    if tenancy_mode(request.app) is TenancyMode.MULTI:
         # A key of its own: pages commonly have a `tenant` prop, and a page prop
         # replaces the shared one, which would make the switcher disappear there.
         props["orgSwitcher"] = {

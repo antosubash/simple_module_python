@@ -5,6 +5,24 @@ import { trackLeaveGuardHistory } from './leaveGuardHistory';
 
 let dirtyGuards = 0;
 let originalScrollRestoration: History['scrollRestoration'];
+let unloadApproved = false;
+
+/**
+ * Ask about unsaved changes before a request that makes this page stale, such
+ * as switching organisation. True when nothing guards the page or the user agrees.
+ * Leave with `leaveApproved` afterwards, so the browser does not ask again.
+ */
+export function confirmLeave(message: string): boolean {
+  return dirtyGuards === 0 || window.confirm(message);
+}
+
+/** Load `url` without the unload warning: the user has already agreed to leave. */
+export function leaveApproved(url: string): void {
+  unloadApproved = true;
+  // A page restored from the back/forward cache must warn again.
+  window.addEventListener('pagehide', () => (unloadApproved = false), { once: true });
+  window.location.assign(url);
+}
 
 /**
  * Warn before leaving a page with unsaved changes.
@@ -61,7 +79,7 @@ export function useLeaveGuard(
       window.history.scrollRestoration = 'manual';
     }
     const warn = (event: BeforeUnloadEvent) => {
-      if (approvedUnload.current) return;
+      if (approvedUnload.current || unloadApproved) return;
       event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);

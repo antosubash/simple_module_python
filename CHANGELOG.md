@@ -23,8 +23,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- Tenants: the active organisation is shown in the topbar (and the mobile bar) with a switcher, filled by the `tenants` module through `topbar.actions` while `multi_tenant` is on. One organisation shows its name, several give a menu (a switch opens the app's home page), none gives a create-or-join link. Its data is the new `orgSwitcher` shared prop.
+- Tenants: the active organisation is shown in the topbar (and the mobile bar) with a switcher, filled by the `tenants` module through `topbar.actions` while `multi_tenant` is on. One organisation shows its name, several give a menu (a switch opens the app's home page), none gives a create-or-join link. It asks before discarding unsaved changes. Its data is the new `orgSwitcher` shared prop.
 - UI: `Table` takes `stacked` and `TableCell` takes `label`, so rows become cards below `sm` instead of scrolling sideways; the Members table uses it. See `docs/frontend/pages.md`.
+- UI: `confirmLeave` and `leaveApproved` in `hooks/useLeaveGuard` ask about unsaved changes before a request that makes the page stale, then leave without a second prompt.
 - Sharing: `ShareDialog` takes `resourceLabel` for the title, description and the trigger's accessible name.
 - Settings: `SettingDefinition` takes a plain `label` for the tenant settings row title.
 - API tokens: the scope picker groups scopes by permission group and shows catalogue labels.
@@ -50,6 +51,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Tenants: switching organisation now clears the browser's Inertia history, as signing out does. Before, Back showed the old organisation's data, and a form sent from there wrote to the new organisation.
 - CLI / Scaffolding: remove `from __future__ import annotations` from the module `models.py.tpl` scaffold so SQLModel `Relationship` forward references configure cleanly (`DX-11`, #1466), and replace `session.get()` + un-flushed `session.delete()` in `service.py.tpl` with `select(...).where(...)` and `await self.db.flush()` so `SoftDeleteMixin` hides deleted rows immediately in the same session (`DX-12`, #1466).
 - Testing / CLI / Hosting / OpenAPI (#1466):
   - `DX-09`: `simple_module_test.db._schema._create_all_tables` now resolves cross-module SQL foreign keys on original mapped tables (cached via `resolve_foreign_keys_if_changed`) and creates all module tables in a single topologically sorted DDL pass while preserving each module base's metadata events, standalone sequences, `.ddl_if(...)` rules, and per-module table ownership so ORM flushes and `create_all` succeed without `NoReferencedTableError`; `_ensure_models_imported` shares `simple_module_db.schema._metadata.import_module_models` and re-raises inner `ModuleNotFoundError`s inside `<pkg>.models`.

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
 
+from simple_module_core.access.tenancy import TenancyMode
 from starlette.requests import Request
 from tenants.contracts.schemas import MyTenantView
 from tenants.core.constants import TenantStatus
@@ -27,8 +28,10 @@ def _view(tenant_id: str, role: str = "member") -> MyTenantView:
 
 
 def _request(**state: Any) -> Request:
-    # The provider only reads ``request.state``; a real ASGI scope isn't needed.
-    return cast("Request", SimpleNamespace(state=SimpleNamespace(**state)))
+    # The provider only reads ``request.state`` and the app's tenancy mode; a real
+    # ASGI scope isn't needed.
+    app = SimpleNamespace(state=SimpleNamespace())
+    return cast("Request", SimpleNamespace(state=SimpleNamespace(**state), app=app))
 
 
 def test_anonymous_request_contributes_nothing():
@@ -103,10 +106,8 @@ def test_user_id_is_stringified_for_the_cache_lookup():
 
 def _multi_tenant_request(*, multi_tenant: bool = True, **state: Any) -> Request:
     request = _request(user=SimpleNamespace(id="u1"), **state)
-    settings = SimpleNamespace(multi_tenant=multi_tenant)
-    cast("Any", request).app = SimpleNamespace(
-        state=SimpleNamespace(sm=SimpleNamespace(settings=settings))
-    )
+    mode = TenancyMode.MULTI if multi_tenant else TenancyMode.SINGLE
+    request.app.state.sm = SimpleNamespace(tenancy=mode)
     return request
 
 

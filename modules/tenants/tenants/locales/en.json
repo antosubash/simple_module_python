@@ -45,7 +45,8 @@
     "choose": "Choose organisation",
     "create_or_join": "Create or join an organisation",
     "manage": "Manage organisations",
-    "create_or_join_short": "Create or join"
+    "create_or_join_short": "Create or join",
+    "unsaved": "You have unsaved changes. Discard them and switch organisation?"
   },
   "members": {
     "head_title": "Members",

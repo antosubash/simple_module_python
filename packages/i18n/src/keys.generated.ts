@@ -2100,6 +2100,7 @@ export const keys = {
       heading: 'tenants.switcher.heading',
       manage: 'tenants.switcher.manage',
       menu_label: 'tenants.switcher.menu_label',
+      unsaved: 'tenants.switcher.unsaved',
     },
   },
   ui: {

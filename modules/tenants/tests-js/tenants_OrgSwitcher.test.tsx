@@ -2,14 +2,17 @@ import '@testing-library/jest-dom/vitest';
 import { configureI18n } from '@simple-module-py/i18n';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useRef } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 let pageProps: Record<string, unknown> = {};
 vi.mock('@inertiajs/react', () => ({
   usePage: () => ({ props: pageProps, url: '/x' }),
+  router: { on: () => () => {} },
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
+import { useLeaveGuard } from '@simple-module-py/ui/hooks/useLeaveGuard';
 import { OrgSwitcher } from '../tenants/ui/components/OrgSwitcher';
 
 configureI18n({
@@ -20,6 +23,7 @@ configureI18n({
     'tenants.switcher.menu_label': 'Organisation: {name}. Switch organisation',
     'tenants.switcher.create_or_join': 'Create or join an organisation',
     'tenants.switcher.create_or_join_short': 'Create or join',
+    'tenants.switcher.unsaved': 'Discard and switch?',
     'tenants.switcher.manage': 'Manage organisations',
     'tenants.index.toast_switch_failed': 'Could not switch organisation',
   },
@@ -122,5 +126,39 @@ test('a failed switch stays on the page', async () => {
   await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Acme' }));
   await waitFor(() => expect(screen.getByRole('button', { name: /Globex/ })).toBeEnabled());
   expect(assign).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+function Dirty() {
+  useLeaveGuard(true, 'page message', useRef(false));
+  return null;
+}
+
+test('unsaved work: asks before the switch, and "Stay" sends nothing', async () => {
+  const assign = vi.fn();
+  vi.stubGlobal('location', { ...window.location, assign });
+  const fetchMock = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(new Response(null, { status: 204 }));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  render(
+    <>
+      <Dirty />
+      <OrgSwitcher />
+    </>,
+  );
+  async function pickAcme() {
+    await userEvent.click(screen.getByRole('button', { name: /Organisation: Globex/ }));
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Acme' }));
+  }
+
+  await pickAcme();
+  expect(confirm).toHaveBeenCalledWith('Discard and switch?');
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /Organisation: Globex/ })).toBeEnabled();
+
+  await pickAcme();
+  await waitFor(() => expect(assign).toHaveBeenCalled());
+  window.dispatchEvent(new Event('pagehide'));
   vi.unstubAllGlobals();
 });

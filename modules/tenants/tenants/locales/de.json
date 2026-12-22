@@ -45,7 +45,8 @@
     "choose": "Organisation wählen",
     "create_or_join": "Organisation erstellen oder beitreten",
     "manage": "Organisationen verwalten",
-    "create_or_join_short": "Erstellen oder beitreten"
+    "create_or_join_short": "Erstellen oder beitreten",
+    "unsaved": "Sie haben nicht gespeicherte Änderungen. Verwerfen und die Organisation wechseln?"
   },
   "members": {
     "head_title": "Mitglieder",
