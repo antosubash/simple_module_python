@@ -140,8 +140,9 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
             continue
         if id(el) in opaque:
             continue
-        target = el if isinstance(el, (TableClause, AliasedReturnsRows)) else _table_of(el)
-        if isinstance(target, (TableClause, AliasedReturnsRows)):
+        froms = (TableClause, AliasedReturnsRows, Join)
+        target = el if isinstance(el, froms) else _table_of(el)
+        if isinstance(target, froms):
             if is_scoped_leaf(target, names) or _wraps_scoped_join(target, names):
                 return True
             if target is not el:  # a column does not list the subquery it belongs to
@@ -164,9 +165,9 @@ def _replaced_entity(stmt: Select, names: set[str]) -> bool:
 
 
 def _wraps_scoped_join(target: Any, names: set[str]) -> bool:
-    """``alias(<join>)``: ORM tables in it count too, since no loader criteria reach them."""
+    """A join or ``alias(<join>)``: its ORM tables count too, no loader criteria reach them."""
     return (
-        isinstance(target, AliasedReturnsRows)
+        isinstance(target, (AliasedReturnsRows, Join))
         and not _is_orm(target)
         and any(_base_name(leaf) in names for leaf in table_leaves(target))
     )

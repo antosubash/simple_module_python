@@ -48,6 +48,10 @@ class JoinScope:
         if self.covered:
             stmt._from_obj, stmt._setup_joins = self.from_obj, self.setup_joins
             stmt._memoized_select_entities = self.memoized
+            # ``select(<join>)``: its columns only, or the unscoped join is read as well.
+            joins = (Join, FromGrouping)
+            raw = [el.c if isinstance(el, joins) else (el,) for el in stmt._raw_columns]
+            stmt._raw_columns = [c for columns in raw for c in columns]
 
 
 def _with_steps(memoized: Any, steps: tuple) -> Any:
@@ -229,14 +233,12 @@ def _left_owed(left: Any, scoper: Scoper, owed: list[tuple]) -> list[tuple]:
             stack.append(node.element)
         elif isinstance(node, Join):
             stack.extend((node.left, node.right))
-        elif is_plain_leaf(node):
-            mine = [o for o in owed if same_from(o[0], node)]
-            if mine:
-                found.extend(mine)
-            elif not any(same_from(node, c) for c in scoper.covered):
-                preds = scoper.predicates_for(node)
-                if preds:
-                    scoper.covered.append(node)
-                    owed.append((node, preds))
-                    found.append((node, preds))
+        elif mine := [o for o in owed if same_from(o[0], node)]:
+            found.extend(mine)
+        elif is_plain_leaf(node) and not any(same_from(node, c) for c in scoper.covered):
+            preds = scoper.predicates_for(node)
+            if preds:
+                scoper.covered.append(node)
+                owed.append((node, preds))
+                found.append((node, preds))
     return found

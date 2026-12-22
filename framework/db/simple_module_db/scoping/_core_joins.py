@@ -37,6 +37,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from sqlalchemy import and_, or_
+from sqlalchemy.orm.util import _ORMJoin
 from sqlalchemy.sql.functions import FunctionElement
 from sqlalchemy.sql.selectable import (
     AliasedReturnsRows,
@@ -64,7 +65,8 @@ def _base_name(from_obj: Any) -> str | None:
 
 
 def _is_orm(el: Any) -> bool:
-    return "parententity" in getattr(el, "_annotations", {})
+    """An ORM entity or column. ``orm.join(A, B)`` is a join of entities, not one itself."""
+    return "parententity" in getattr(el, "_annotations", {}) and not isinstance(el, _ORMJoin)
 
 
 def is_plain_leaf(node: Any) -> bool:
@@ -125,7 +127,7 @@ class Scoper:
 
     def scope(self, node: Any) -> tuple[Any, list[Any]]:
         """``node`` with its joins scoped, and the predicates its rows still owe."""
-        if isinstance(node, Join):
+        if isinstance(node, Join) and not _is_orm(node):
             return self._join(node)
         if isinstance(node, FromGrouping):  # a join nested as another join's side
             inner, owed = self.scope(node.element)
@@ -146,13 +148,22 @@ class Scoper:
         self._joins[id(node)] = (node, scoped)
         return scoped, owed
 
+    def _side(self, node: Any) -> tuple[Any, list[Any]]:
+        """A side of a join. Loader criteria skip an entity that only the join names."""
+        if not _is_orm(node):
+            return self.scope(node)
+        owed = [(leaf, self.predicates_for(leaf)) for leaf in table_leaves(node)]
+        owed = [(leaf, preds) for leaf, preds in owed if preds]
+        self.covered.extend(leaf for leaf, _preds in owed)
+        return node, owed
+
     def _scoped_join(self, node: Join) -> tuple[Any, list[Any]]:
-        left, owed_left = self.scope(node.left)
-        right, owed_right = self.scope(node.right)
-        if not node.isouter:
-            on, owed = [], owed_left + owed_right
-        elif node.full:
+        left, owed_left = self._side(node.left)
+        right, owed_right = self._side(node.right)
+        if node.full:  # ``join(full=True)`` leaves ``isouter`` False
             on, owed = owed_left + owed_right, [or_padded(o) for o in owed_left + owed_right]
+        elif not node.isouter:
+            on, owed = [], owed_left + owed_right
         else:
             on, owed = owed_right, owed_left
         if not on and left is node.left and right is node.right:

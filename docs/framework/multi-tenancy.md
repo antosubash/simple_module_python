@@ -89,6 +89,12 @@ statement names, so all of these are scoped (#332):
   over-filter (never leak): an ORM entity on a FULL step's left side, whose
   loader criteria sit in `WHERE`, and a table with no primary key, whose
   padding cannot be told apart from a real row.
+- an entity that only an explicit ORM join names
+  (`select(func.count()).select_from(orm.join(Doc, Link, …))`): it is scoped
+  like the tables of a Core join, padding included. An entity that is also in
+  the columns gets its loader criteria in `WHERE` as well, which drops the
+  padded rows of an outer `orm.join()`; `select(…).outerjoin(Link, …)` keeps
+  them;
 - a table behind a wrapper: a sample (`Doc.__table__.tablesample(…)` or
   `tablesample(Doc, …)`) and a parenthesised join
   (`tag.outerjoin(link, …).self_group()`) get the same predicates as the plain

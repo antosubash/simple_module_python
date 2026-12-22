@@ -83,6 +83,19 @@ async def test_full_step_from_columns_clause_keeps_left_padding(as_a):
     assert await _rows(as_a, stmt) == sorted(_FULL, key=repr)
 
 
+@pytest.mark.parametrize("full", ["join", "outerjoin"])
+async def test_full_core_join_keeps_both_sides(as_a, full):
+    joined = getattr(parent, full)(child, _ON, full=True)
+    assert await _rows(as_a, select(*_COLS).select_from(joined)) == sorted(_FULL, key=repr)
+
+
+async def test_join_in_the_columns_is_read_once(as_a):
+    joined = parent.outerjoin(child, _ON)
+    rows = (await as_a.execute(select(joined))).all()
+    at = [i for i, c in enumerate(joined.c) if c is parent.c.name or c is child.c.id]
+    assert sorted(tuple(row[i] for i in at) for row in rows) == [("a1", 1), ("a2", None)]
+
+
 async def test_full_step_after_select_from(as_a):
     stmt = select(*_COLS).select_from(parent).outerjoin(child, _ON, full=True)
     assert await _rows(as_a, stmt) == sorted(_FULL, key=repr)
