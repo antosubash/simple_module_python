@@ -86,9 +86,16 @@ def test_page_shows_the_apps_name_and_logo() -> None:
     html = render_unlock_page(translator(), brand=brand)
     assert "<title>Protected - Acme &lt;Labs&gt;</title>" in html
     assert "<span>Acme &lt;Labs&gt;</span>" in html
-    assert '<img src="/api/branding/logo?v=1" alt="">' in html
-    assert 'srcset="/api/branding/logo-dark?v=2" media="(prefers-color-scheme: dark)"' in html
+    # No ``?v=``: the URL would stay the same when a tenant uploads its own logo.
+    assert '<img src="/api/branding/logo" alt="">' in html
+    assert 'srcset="/api/branding/logo-dark" media="(prefers-color-scheme: dark)"' in html
 
 
 def test_no_dark_variant_when_only_one_logo_is_set() -> None:
     assert "<source" not in render_unlock_page(translator(), brand=BRAND)
+
+
+def test_a_language_without_a_translation_is_declared_as_the_default() -> None:
+    html = render_unlock_page(translator("fr"), brand=BRAND)
+    assert '<html lang="en">' in html
+    assert "This site is not public yet." in html

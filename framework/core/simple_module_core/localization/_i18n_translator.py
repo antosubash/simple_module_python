@@ -87,6 +87,15 @@ class Translator:
             return key
         return template.format_map(_SafeFormatDict(params))
 
+    def has(self, key: str) -> bool:
+        """Whether the active locale has ``key`` itself, not through the default locale."""
+        return key in self._registry.messages(self.locale)
+
+    def locale_of(self, key: str) -> str:
+        """The locale ``t(key)`` takes its text from: this one, or the default."""
+        translated = key in self._registry.messages(self.locale)
+        return self.locale if translated else self.default_locale
+
     def _resolve_plural_key(self, key: str, params: dict[str, Any]) -> str:
         count = params.get("count")
         if count is None:

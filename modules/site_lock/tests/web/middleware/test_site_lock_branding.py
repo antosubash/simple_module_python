@@ -42,12 +42,12 @@ async def test_every_gate_response_names_the_app() -> None:
         wrong = await client.post(c.UNLOCK_PATH, data={"password": "x"})
     for response in (page, wrong):
         assert "<span>Acme</span>" in response.text
-        assert f'src="{LOGO}?v=1"' in response.text
+        assert f'src="{LOGO}"' in response.text
 
 
 async def test_the_images_the_page_shows_load_while_locked() -> None:
     async with _client(logo_url=f"{LOGO}?v=1") as client:
-        assert (await client.get(f"{LOGO}?v=1")).status_code == 200
+        assert (await client.get(LOGO)).status_code == 200
 
 
 @pytest.mark.parametrize(

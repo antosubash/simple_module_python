@@ -46,13 +46,21 @@ def render_unlock_page(
     def attr(value: str | None) -> str:
         return html.escape(value or "", quote=True)
 
+    def image(url: str | None) -> str:
+        # Without ``?v=`` the browser revalidates. The version is the platform's,
+        # and a tenant's own upload would not change it.
+        return attr((url or "").partition("?")[0])
+
+    # Untranslated text falls back to the default locale: declare that language.
+    translated = translator.has("site_lock.gate.title")
+    lang = translator.locale if translated else translator.default_locale
     dark_logo = brand["logo_dark_url"]
     return _TEMPLATE.safe_substitute(
-        lang=html.escape(translator.locale, quote=True),
+        lang=attr(lang),
         app_name=attr(brand["app_name"]),
-        favicon=attr(brand["favicon_url"]),
-        logo=attr(brand["logo_url"]),
-        dark_logo=_DARK_LOGO.format(url=attr(dark_logo)) if dark_logo else "",
+        favicon=image(brand["favicon_url"]),
+        logo=image(brand["logo_url"]),
+        dark_logo=_DARK_LOGO.format(url=image(dark_logo)) if dark_logo else "",
         title=text("title"),
         password_label=text("password"),
         submit=text("submit"),
