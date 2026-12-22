@@ -173,7 +173,8 @@ def test_create_admin_help_does_not_mark_the_prompted_password_required() -> Non
 
     result = runner.invoke(app, ["create-admin", "--help"], terminal_width=200)
     assert result.exit_code == 0
-    text = re.sub(r"\s+", " ", result.output)
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)  # CI runners force colours
+    text = re.sub(r"\s+", " ", plain)
     password_help = text[text.index("--password") : text.index("--full-name")]
     assert "required" not in password_help
     assert "Prompted for" in password_help
