@@ -5,6 +5,7 @@ from pathlib import Path
 import tomlkit
 import typer
 
+from simple_module_cli.sources.git_errors import one_line_git_errors
 from simple_module_cli.sources.git_source import derive_range, list_remote_refs, pick_latest_tag
 from simple_module_cli.sources.requirements import (
     is_valid_version,
@@ -69,7 +70,8 @@ def plan_git(
         ]
         constraint = ",".join(filter(None, [constraint, *floors]))
         kwargs = {"run": git_runner} if git_runner else {}
-        tags, _ = list_remote_refs(url, **kwargs)
+        with one_line_git_errors(url):
+            tags, _ = list_remote_refs(url, **kwargs)
         candidate = pick_latest_tag(tags, constraint)
         if candidate is None:
             continue

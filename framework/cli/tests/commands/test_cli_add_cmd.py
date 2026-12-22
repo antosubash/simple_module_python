@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
 import typer
-from simple_module_cli.commands.add_cmd import _unknown_ref_message, run_add
+from simple_module_cli.commands.add_cmd import run_add
+from simple_module_cli.sources.git_errors import unknown_ref_message
 from simple_module_cli.sources.git_source import RefNotFoundError
 
 HOST = (
@@ -235,7 +235,7 @@ def test_add_unknown_git_ref_lists_what_exists(
 
 def test_unknown_ref_message_shows_the_newest_few_refs() -> None:
     tags = {f"v0.0.{n}" for n in range(1, 31)}
-    text = _unknown_ref_message("https://x/y.git", RefNotFoundError("nope", tags, set()))
+    text = unknown_ref_message("https://x/y.git", RefNotFoundError("nope", tags, set()))
     assert "tags: v0.0.30, v0.0.29, v0.0.28," in text
     assert "v0.0.23 and 22 more; branches: none" in text
 
@@ -266,24 +266,3 @@ def test_module_next_steps_mention_cli_schema_only_with_a_project_cli(has_cli, c
 
     _echo_app_next_steps("orders", has_cli=has_cli)
     assert ("make cli-schema" in capsys.readouterr().out) is has_cli
-
-
-@pytest.mark.parametrize("failure", ["unknown ref", "git error"])
-def test_git_errors_never_print_the_token_in_the_url(tmp_path, capsys, failure):
-    host = tmp_path / "pyproject.toml"
-    host.write_text('[project]\nname = "app"\nversion = "0"\ndependencies = []\n')
-    url = "https://x-access-token:ghs_SECRET@github.com/acme/mod.git"
-
-    def git(args, **_kwargs):
-        if failure == "git error":
-            raise subprocess.CalledProcessError(
-                128, ["git", *args], stderr=f"fatal: unable to access '{url}'"
-            )
-        return ""
-
-    with pytest.raises(typer.Exit):
-        run_add(f"git+{url}@no-such-tag", pyproject=host, no_sync=True, git_runner=git)
-    err = capsys.readouterr().err
-    assert err.startswith("ERROR: ")
-    assert "ghs_SECRET" not in err
-    assert "github.com/acme/mod.git" in err

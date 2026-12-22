@@ -9,6 +9,7 @@ from pathlib import Path
 
 import typer
 
+from simple_module_cli.commands._scrub import scrub_text
 from simple_module_cli.scaffold.case import to_snake_case
 from simple_module_cli.sources.pyproject_edit import load_pyproject
 from simple_module_cli.sources.uv_workspace import find_workspace_root, is_workspace_member
@@ -80,7 +81,8 @@ def sync_project(
 
 
 def _fail(message: str) -> typer.Exit:
-    typer.echo(f"ERROR: {message}", err=True)
+    # Messages quote git URLs, which can carry a token.
+    typer.echo(f"ERROR: {scrub_text(message)}", err=True)
     return typer.Exit(code=1)
 
 
