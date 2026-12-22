@@ -31,6 +31,21 @@ dependency on core; after adding or updating a layout shim run
 entries are stale; historical entries are preserved when shims are deleted so
 `smpy fix-imports` keeps working after removal).
 
+## How long a shim lives
+
+A shim stays until **both** limits have passed:
+
+- the next minor version (`remove_in="0.1.0"`, never a patch such as `0.0.56`), and
+- 90 days after it first shipped.
+
+Releases can be days apart while apps upgrade every few months, so a window counted
+only in releases can close before anyone sees the warning (#1496).
+
+The layout shims added for the framework's domain areas stay until **0.1.0** and at
+least **2027-03-22**. `test_layout_shims_stay_until_the_promised_date` fails if one is
+deleted earlier. If 0.1.0 is ready before that date, move `remove_in` to the next
+minor version.
+
 ## Removed early (#989)
 
 The shims previously scheduled for 0.1.0 have been removed. Old imports fail;

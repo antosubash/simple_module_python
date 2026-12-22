@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib
 import json
 import warnings
+from datetime import UTC, date, datetime
 from importlib.metadata import version
 from pathlib import Path
 
@@ -110,7 +111,7 @@ def _register_all() -> None:
             importlib.import_module(name)
     deprecate(
         "simple_module_inertia.response",
-        remove_in="0.0.55",
+        remove_in="0.1.0",
         use="simple_module_inertia.protocol.response",
     )
 
@@ -149,24 +150,51 @@ def test_gen_import_renames_preserves_removed_shims() -> None:
     merge_renames = importlib.import_module("gen_import_renames").merge_renames
 
     existing = {
-        "simple_module_core.cors": {"new": "simple_module_core.web.cors", "remove_in": "0.0.55"},
+        "simple_module_core.cors": {"new": "simple_module_core.web.cors", "remove_in": "0.1.0"},
         "simple_module_core.events": {
             "new": "simple_module_core.eventing.events",
-            "remove_in": "0.0.55",
+            "remove_in": "0.1.0",
         },
     }
     live_after_removal = {
         "simple_module_core.events": {
             "new": "simple_module_core.eventing.events",
-            "remove_in": "0.0.56",
+            "remove_in": "0.2.0",
         },
     }
     merged = merge_renames(existing, live_after_removal)
     assert merged["simple_module_core.cors"] == {
         "new": "simple_module_core.web.cors",
-        "remove_in": "0.0.55",
+        "remove_in": "0.1.0",
     }
-    assert merged["simple_module_core.events"]["remove_in"] == "0.0.56"
+    assert merged["simple_module_core.events"]["remove_in"] == "0.2.0"
+
+
+# Apps upgrade every few months, releases ship every few days: a removal version alone
+# once gave them a week (#1496). The 0.1.0 layout shims also stay until this date.
+_KEEP_LAYOUT_SHIMS_UNTIL = ("0.1.0", date(2027, 3, 22))
+
+
+def _removed_early(renames: dict[str, dict[str, str]], live: set[str], today: date) -> list[str]:
+    """Shims of the promised removal release that are gone before the promised date."""
+    remove_in, until = _KEEP_LAYOUT_SHIMS_UNTIL
+    if today >= until:
+        return []
+    return sorted(o for o, e in renames.items() if e["remove_in"] == remove_in and o not in live)
+
+
+def test_layout_shims_stay_until_the_promised_date() -> None:
+    shipped = json.loads(_RENAMES_JSON.read_text(encoding="utf-8"))["renames"]
+    gone = _removed_early(shipped, set(_layout_shims()), datetime.now(UTC).date())
+    assert not gone, f"keep these shims until {_KEEP_LAYOUT_SHIMS_UNTIL[1]}: {gone}"
+
+
+def test_removed_early_reports_only_before_the_date() -> None:
+    until = _KEEP_LAYOUT_SHIMS_UNTIL[1]
+    renames = {"pkg.a": {"remove_in": "0.1.0"}, "pkg.old": {"remove_in": "0.0.46"}}
+    assert _removed_early(renames, set(), date(2027, 3, 21)) == ["pkg.a"]
+    assert _removed_early(renames, {"pkg.a"}, date(2027, 3, 21)) == []
+    assert _removed_early(renames, set(), until) == []
 
 
 def test_every_known_shim_is_registered() -> None:

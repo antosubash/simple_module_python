@@ -225,7 +225,8 @@ One module per PR; no logic changes in a move PR.
 3. Move tests to matching areas/features, keep root `conftest.py`, remove test
    package initializers; importlib mode permits repeated basenames.
    JS tests remain in `tests-js/`.
-4. Add external-import shims with a removal release two releases ahead; alias shims are
+4. Add external-import shims with a removal release at least one minor version and 90 days
+   ahead ([Deprecations](framework/deprecations.md#how-long-a-shim-lives)); alias shims are
    auto-discovered by the expiry test (re-export shims are registered by hand),
    drop the shim's `DEPRECATED_ROOT` entry once it expires, and update the
    status table below. Domain areas must be named in `DOMAIN_AREAS`.
