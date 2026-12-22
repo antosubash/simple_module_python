@@ -145,6 +145,7 @@ def test_scaffolded_tests_pass_and_doctor_agrees(tmp_path, tenancy):
         (None, {"SM_MULTI_TENANT": ""}, None, "SM_MULTI_TENANT=true\n", (True, True)),
         (None, {}, 'SM_MULTI_TENANT="True"\n', None, (True, True)),
         (None, {}, "SM_MULTI_TENANT=true  # one row set per organisation\n", None, (True, True)),
+        (None, {}, "export SM_MULTI_TENANT=true\n", None, (True, True)),
         (None, {"SM_MULTI_TENANT": "y"}, None, None, (True, True)),
         (None, {}, None, None, (False, False)),
     ],

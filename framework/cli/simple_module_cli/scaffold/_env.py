@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -34,6 +35,12 @@ def env_values(text: str) -> dict[str, str]:
     return {key.strip(): value for key, value in pairs}
 
 
+def _dotenv_value(text: str, key: str) -> str:
+    """``key`` from dotenv text, accepting the ``export KEY=value`` form too."""
+    values = env_values(text)
+    return values.get(key) or values.get(f"export {key}", "")
+
+
 def find_env_root(start: Path) -> Path | None:
     """Nearest ancestor of ``start`` (inclusive) with an env file; stops at a ``.git``.
 
@@ -60,11 +67,9 @@ def app_multi_tenant(app_root: Path | None, environ: Mapping[str, str] | None = 
         for name in _ENV_FILES:
             path = app_root / name
             if path.is_file():
-                candidates.append(
-                    env_values(path.read_text(encoding="utf-8")).get(_TENANCY_KEY, "")
-                )
+                candidates.append(_dotenv_value(path.read_text(encoding="utf-8"), _TENANCY_KEY))
     raw = next((value.strip() for value in candidates if value.strip()), "")
-    return raw.split(" #", 1)[0].strip().strip("\"'").lower() in _TRUTHY
+    return re.split(r"\s#", raw, maxsplit=1)[0].strip().strip("\"'").lower() in _TRUTHY
 
 
 def resolve_module_tenancy(
