@@ -160,7 +160,7 @@ class ModuleTenancy:
         """The signed-in surface's tenant; 401 or ``on_required`` when there is none."""
         if (
             self._require_user
-            and self.request_mode(request) is TenancyMode.MULTI
+            and self.mode_of(request.app) is TenancyMode.MULTI
             and getattr(request.state, "user", None) is None
         ):
             raise HTTPException(status_code=401, detail="Not authenticated")

@@ -154,11 +154,13 @@ def test_a_child_app_serving_a_parents_tenant_is_never_shared_cached():
     assert response.headers["vary"] == "Cookie"
 
 
-def test_an_anonymous_admin_request_to_a_mounted_child_is_401():
-    request = request_for(FastAPI(), user=None, **MOUNTED)
+def test_a_mounted_child_binds_the_parents_tenant_without_a_user_of_its_own():
+    # The parent may keep the user where the child cannot see it.
+    request = request_for(FastAPI(), user=None, tenant="acme", **MOUNTED)
+    assert shop.resolve_admin(request) == "acme"
     with pytest.raises(HTTPException) as exc:
-        shop.resolve_admin(request)
-    assert exc.value.status_code == 401
+        shop.resolve_admin(request_for(FastAPI(), user=None, **MOUNTED))
+    assert exc.value.status_code == 403
 
 
 async def test_a_fixed_tenant_is_not_chosen_by_the_request():
