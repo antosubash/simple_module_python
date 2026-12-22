@@ -26,9 +26,9 @@ def _model(pkg: str, table: str, *columns: Column, bases=(), **attrs):
 
 @pytest.fixture
 def make_module(monkeypatch):
-    """``make_module(**models)`` -> a module instance whose ``<pkg>.models`` holds them."""
+    """``make_module(classes=[...])`` -> a module instance whose ``<pkg>.models`` holds them."""
 
-    def build(*classes_for: types.SimpleNamespace | None, name: str = "demo", classes=()):
+    def build(*, name: str = "demo", classes=()):
         pkg = f"sm038pkg{next(_ids)}"
         models = types.ModuleType(f"{pkg}.models")
         for cls in classes:

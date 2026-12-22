@@ -127,14 +127,6 @@ def test_scaffolded_tests_pass_and_doctor_agrees(tmp_path, tenancy):
 # ── which way a module goes when no flag is given ─────────────────────────
 
 
-def _app(tmp_path: Path, **files: str) -> Path:
-    for name, body in files.items():
-        (
-            tmp_path / name.replace("_", ".", 1) if name.startswith("_") else tmp_path / name
-        ).write_text(body)
-    return tmp_path
-
-
 @pytest.mark.parametrize(
     ("flag", "env", "dotenv", "example", "expected"),
     [

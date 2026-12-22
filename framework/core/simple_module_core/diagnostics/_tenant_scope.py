@@ -6,23 +6,19 @@ like the SM024 checks next door in ``_tenancy.py``.
 
 from __future__ import annotations
 
-import importlib
-import logging
 from collections.abc import Callable, Iterable
 from functools import cache
 from importlib.metadata import distribution as _distribution
 from importlib.metadata import entry_points, packages_distributions
 from typing import TYPE_CHECKING, Any
 
-from simple_module_core.diagnostics._tenancy import _is_tenant_scoped
+from simple_module_core.diagnostics._tenancy import _is_tenant_scoped, import_models
 from simple_module_core.diagnostics._types import Diagnostic, DiagnosticLevel
 from simple_module_core.modules._module_conventions import get_module_package_name
 from simple_module_core.modules.discovery import ENTRY_POINT_GROUP
 
 if TYPE_CHECKING:
     from simple_module_core.modules.module import ModuleBase
-
-logger = logging.getLogger(__name__)
 
 # Every distribution the framework repo publishes (framework packages and its
 # bundled plugins) points its ``Repository`` URL here; an app's own modules do not.
@@ -76,15 +72,8 @@ def _dist_names(package: str) -> list[str]:
 def _model_classes(mod: ModuleBase) -> list[type]:
     """Mapped classes the module's own ``models`` defines (not ones it imports)."""
     pkg = get_module_package_name(mod)
-    try:
-        models = importlib.import_module(f"{pkg}.models")
-    except ModuleNotFoundError:
-        return []
-    except Exception:  # pragma: no cover - a broken models module fails elsewhere, loudly
-        logger.debug("Could not import %s.models for SM038", pkg, exc_info=True)
-        return []
     found: dict[str, type] = {}
-    for value in vars(models).values():
+    for value in import_models(mod, "SM038").values():
         table = getattr(value, "__table__", None)
         if (
             isinstance(value, type)

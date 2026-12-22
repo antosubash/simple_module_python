@@ -90,18 +90,22 @@ def _is_tenant_scoped(cls: type) -> bool:
     return any(base.__name__ == "MultiTenantMixin" for base in cls.__mro__[1:])
 
 
-def module_tables(mod: ModuleBase) -> list[Any]:
-    """Tables of the ``MultiTenantMixin`` models in the module's ``models``."""
+def import_models(mod: ModuleBase, code: str) -> dict[str, Any]:
+    """Names in the module's ``models``; empty when it has none or it does not import."""
     pkg = get_module_package_name(mod)
     try:
-        models = importlib.import_module(f"{pkg}.models")
+        return vars(importlib.import_module(f"{pkg}.models"))
     except ModuleNotFoundError:
-        return []
+        return {}
     except Exception:  # pragma: no cover - a broken models module fails elsewhere, loudly
-        logger.debug("Could not import %s.models for SM024", pkg, exc_info=True)
-        return []
+        logger.debug("Could not import %s.models for %s", pkg, code, exc_info=True)
+        return {}
+
+
+def module_tables(mod: ModuleBase) -> list[Any]:
+    """Tables of the ``MultiTenantMixin`` models in the module's ``models``."""
     seen: dict[str, Any] = {}
-    for value in vars(models).values():
+    for value in import_models(mod, "SM024").values():
         table = getattr(value, "__table__", None)
         if (
             isinstance(value, type)
