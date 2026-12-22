@@ -420,8 +420,13 @@ uv run smpy openapi gen-types --module orders
 ```tsx
 import { Head, Link, router } from '@inertiajs/react';
 import { useT } from '@simple-module-py/i18n';
+import { Inbox, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { keys } from './i18n.generated';
+import { ConfirmActionDialog } from '@simple-module-py/ui/components/ConfirmActionDialog';
+import { EmptyState } from '@simple-module-py/ui/components/EmptyState';
 import { PageShell } from '@simple-module-py/ui/components/PageShell';
+import { Button } from '@simple-module-py/ui/components/ui/button';
 import { useApiErrorToast } from '@simple-module-py/ui/hooks/use-api-error-toast';
 import { AuthenticatedLayout } from '@simple-module-py/ui/layouts/AuthenticatedLayout';
 import { apiResult } from '@simple-module-py/ui/lib/api';
@@ -433,6 +438,7 @@ type Item = components['schemas']['OrderOut'];
 export default function Browse({ items }: { items: Item[] }) {
   const { t } = useT();
   const showError = useApiErrorToast(keys.orders.browse.delete_failed);
+  const [deleting, setDeleting] = useState<Item | null>(null);
   const editLabel = t(keys.orders.browse.edit_link);
 
   async function remove(item: Item) {
@@ -450,35 +456,43 @@ export default function Browse({ items }: { items: Item[] }) {
     >
       <Head title={t(keys.orders.browse.title)} />
       <div className="mb-4 flex justify-end">
-        <Link
-          href="/orders/create"
-          className="rounded bg-primary px-3 py-1.5 text-primary-foreground"
-        >
-          {t(keys.orders.browse.new_button)}
-        </Link>
+        <Button asChild>
+          <Link href="/orders/create">{t(keys.orders.browse.new_button)}</Link>
+        </Button>
       </div>
       {items.length === 0 ? (
-        <div className="py-12 text-center">
-          <h2 className="text-lg font-medium">{t(keys.orders.browse.empty_title)}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t(keys.orders.browse.empty_description)}
-          </p>
-        </div>
+        <EmptyState
+          icon={Inbox}
+          title={t(keys.orders.browse.empty_title)}
+          description={t(keys.orders.browse.empty_description)}
+        />
       ) : (
         <ul className="divide-y">
           {items.map((item) => (
-            <li key={item.id} className="flex justify-between gap-4 py-2">
-              <span>{item.name}</span>
-              <span className="flex gap-3">
-                <Link href={`/orders/${item.id}/edit`}>{editLabel}</Link>
-                <button type="button" onClick={() => remove(item)}>
+            <li key={item.id} className="flex items-center justify-between gap-4 py-2">
+              <span className="min-w-0 break-words">{item.name}</span>
+              <span className="flex shrink-0 gap-2">
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/orders/${item.id}/edit`}>{editLabel}</Link>
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setDeleting(item)}>
                   {t(keys.orders.browse.delete_button)}
-                </button>
+                </Button>
               </span>
             </li>
           ))}
         </ul>
       )}
+      <ConfirmActionDialog
+        open={deleting !== null}
+        onOpenChange={(open) => !open && setDeleting(null)}
+        icon={Trash2}
+        title={t(keys.orders.browse.delete_title, { name: deleting?.name ?? '' })}
+        description={t(keys.orders.browse.delete_description)}
+        confirmLabel={t(keys.orders.browse.delete_button)}
+        cancelLabel={t(keys.orders.browse.cancel_button)}
+        onConfirm={() => deleting && remove(deleting)}
+      />
     </PageShell>
   );
 }
@@ -501,6 +515,9 @@ Translations (`orders/locales/en.json`). `keys.orders.*` in `orders/pages/i18n.g
     "empty_description": "Get started by creating your first order.",
     "edit_link": "Edit",
     "delete_button": "Delete",
+    "delete_title": "Delete {name}?",
+    "delete_description": "This cannot be undone.",
+    "cancel_button": "Cancel",
     "delete_failed": "Could not delete the order."
   },
   "form": {

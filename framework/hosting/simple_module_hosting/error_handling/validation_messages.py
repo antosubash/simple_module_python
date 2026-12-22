@@ -52,7 +52,8 @@ _EMAIL = "value is not a valid email address"
 
 def _is_blank(error: Mapping[str, Any], kind: str) -> bool:
     """Nothing was entered, whatever type the field expected."""
-    if kind == "string_too_short" and (error.get("ctx") or {}).get("min_length") == 1:
+    min_length = (error.get("ctx") or {}).get("min_length")
+    if kind in ("string_too_short", "too_short") and min_length == 1:
         return True
     if "input" not in error or not kind.endswith(("_parsing", "_type")):
         return False
@@ -71,7 +72,7 @@ def validation_message(error: Mapping[str, Any], translate: Callable[..., str] |
     if _is_blank(error, kind):
         key = "required"
     elif kind == "value_error" and message.startswith(_EMAIL):
-        key = "email"
+        key = "required" if error.get("input") == "" else "email"
     elif kind in _KEYS:
         key, context = _KEYS[kind]
         limit = (error.get("ctx") or {}).get(context) if context else None

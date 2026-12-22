@@ -60,7 +60,7 @@ function messageKeys(): Record<string, [TranslationKey, string?]> {
 }
 
 function isBlank(error: ValidationDetail, type: string): boolean {
-  if (type === 'string_too_short' && error.ctx?.min_length === 1) return true;
+  if (/^(string_)?too_short$/.test(type) && error.ctx?.min_length === 1) return true;
   return /_(parsing|type)$/.test(type) && (error.input === null || error.input === '');
 }
 
@@ -81,7 +81,12 @@ export function validationMessage(error: ValidationDetail): string {
   if (!type) return message;
   if (isBlank(error, type)) return translated(keys.ui.validation.required, message);
   if (type === 'value_error') {
-    return message.startsWith(EMAIL) ? translated(keys.ui.validation.email, message) : message;
+    if (!message.startsWith(EMAIL)) return message;
+    // An empty email box is a missing value, not a malformed address.
+    return translated(
+      error.input === '' ? keys.ui.validation.required : keys.ui.validation.email,
+      message,
+    );
   }
   const known = messageKeys();
   if (!Object.hasOwn(known, type)) return message;

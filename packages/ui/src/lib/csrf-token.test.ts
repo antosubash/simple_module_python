@@ -28,4 +28,13 @@ describe('currentCsrfToken', () => {
     handlers.navigate({ detail: { page: { props: {} } } });
     expect(currentCsrfToken()).toBeNull();
   });
+
+  it('tells whether the page is signed in, from the embedded page and then page events', async () => {
+    document.body.innerHTML =
+      '<script data-page="app" type="application/json">{"props":{"auth":{"isAuthenticated":true}}}</script>';
+    const { pageIsSignedIn } = await import('./csrf-token');
+    expect(pageIsSignedIn()).toBe(true);
+    handlers.navigate({ detail: { page: { props: { auth: { isAuthenticated: false } } } } });
+    expect(pageIsSignedIn()).toBe(false);
+  });
 });

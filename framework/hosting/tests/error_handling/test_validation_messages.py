@@ -1,6 +1,7 @@
 """Form errors use end-user wording in the visitor's language."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ class Deal(BaseModel):
     name: str = Field(min_length=1, max_length=5)
     contact_id: int
     amount: int = Field(default=0, ge=0)
+    tags: list[str] = Field(default=["a", "b"], min_length=1)
 
     @model_validator(mode="after")
     def _won_needs_amount(self) -> "Deal":
@@ -45,6 +47,7 @@ def _errors(**data: object) -> list:
         ({"name": "a", "contact_id": "x"}, DE["integer"]),
         ({"name": "toolong", "contact_id": 1}, "Verwenden Sie höchstens 5 Zeichen."),
         ({"name": "a", "contact_id": 1, "amount": -1}, "Muss mindestens 0 sein."),
+        ({"name": "a", "contact_id": 1, "tags": []}, DE["required"]),
         ({"name": "won", "contact_id": 1}, "a won deal needs an amount"),
     ],
 )
@@ -58,6 +61,15 @@ def test_email_message_is_translated():
         "msg": "value is not a valid email address: An email address must have an @-sign.",
     }
     assert validation_message(error, _german) == DE["email"]
+
+
+def test_empty_email_is_required_not_malformed():
+    error = {
+        "type": "value_error",
+        "msg": "value is not a valid email address: An email address cannot be empty.",
+        "input": "",
+    }
+    assert validation_message(error, _german) == DE["required"]
 
 
 def test_missing_catalog_key_keeps_pydantics_text():
@@ -75,3 +87,14 @@ def test_without_a_request_only_the_prefix_goes():
 def test_every_mapped_key_exists_in_every_language(locale):
     catalog = json.loads((LOCALES / f"{locale}.json").read_text(encoding="utf-8"))["validation"]
     assert {key for key, _ in _KEYS.values()} | {"email"} <= set(catalog)
+
+
+def test_python_and_browser_type_tables_agree():
+    """`validation-messages.ts` maps the same types to the same keys and context."""
+    source = next(
+        parent / "packages/ui/src/lib/validation-messages.ts"
+        for parent in Path(__file__).parents
+        if (parent / "packages/ui/src/lib/validation-messages.ts").is_file()
+    ).read_text(encoding="utf-8")
+    pairs = re.findall(r"^\s+(\w+): \[k\.(\w+)(?:, '(\w+)')?\],$", source, re.MULTILINE)
+    assert {kind: (key, context or None) for kind, key, context in pairs} == _KEYS

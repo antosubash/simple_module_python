@@ -13,12 +13,21 @@ describe('validationMessage', () => {
 
   it.each([
     [{ type: 'string_too_short', ctx: { min_length: 1 }, msg: 'x' }, de.validation.required],
+    [{ type: 'too_short', ctx: { min_length: 1 }, msg: 'x' }, de.validation.required],
+    [
+      { type: 'too_short', ctx: { min_length: 2 }, msg: 'x' },
+      'Geben Sie mindestens 2 Einträge an.',
+    ],
     [{ type: 'int_parsing', input: '', msg: 'x' }, de.validation.required],
     [{ type: 'string_type', input: null, msg: 'x' }, de.validation.required],
     [{ type: 'int_parsing', input: 'abc', msg: 'x' }, de.validation.integer],
     [
       { type: 'value_error', msg: 'value is not a valid email address: no @-sign.' },
       de.validation.email,
+    ],
+    [
+      { type: 'value_error', input: '', msg: 'value is not a valid email address: empty.' },
+      de.validation.required,
     ],
     [{ type: 'value_error', msg: 'Value error, Gewonnen ohne Betrag' }, 'Gewonnen ohne Betrag'],
     [{ type: 'assertion_error', msg: 'Assertion failed, zu groß' }, 'zu groß'],
