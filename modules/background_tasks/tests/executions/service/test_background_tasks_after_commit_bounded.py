@@ -13,7 +13,11 @@ from unittest.mock import MagicMock
 import pytest
 from background_tasks import enqueue_after_commit
 from background_tasks.executions import after_commit as after_commit_mod
-from background_tasks.executions.tenant_context import published_owner, stamp_owner
+from background_tasks.executions.tenant_context import (
+    publish_as_owner,
+    published_owner,
+    stamp_owner,
+)
 from background_tasks.models import TaskExecution
 from simple_module_db import RequestSession, finalize_session
 from simple_module_db.engine.transaction import SESSION_START_KEY
@@ -145,12 +149,15 @@ async def test_offloaded_publish_keeps_the_enqueuing_user_as_owner(
     token = current_user_id.set("analyst")
     try:
         enqueue_after_commit(db_session, "orders.ship", 1)
+        # Inside a task body the message's owner wins over the bound user.
+        with publish_as_owner("original"):
+            enqueue_after_commit(db_session, "orders.ship", 2)
     finally:
         current_user_id.reset(token)
-    enqueue_after_commit(db_session, "orders.ship", 2)
+    enqueue_after_commit(db_session, "orders.ship", 3)
     db_session.add(TaskExecution(task_name="orders.ship"))
     await db_session.flush()
     await finalize_session(db_session)
     if after_commit_mod._bg_publish_tasks:
         await asyncio.gather(*list(after_commit_mod._bg_publish_tasks))
-    assert owners == ["analyst", None]
+    assert owners == ["analyst", "original", None]
