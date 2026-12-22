@@ -85,10 +85,10 @@ statement names, so all of these are scoped (#332):
   over-filter (never leak): an ORM entity on a FULL step's left side, whose
   loader criteria sit in `WHERE`, and a table with no primary key, whose
   padding cannot be told apart from a real row.
-- a table behind a wrapper: `Doc.__table__.tablesample(…)`, `lateral(Doc.__table__)`
-  and a parenthesised join (`tag.outerjoin(link, …).self_group()`) get the same
-  predicates as the plain table or join. A wrapper the filter cannot see
-  through, such as `alias(doc.join(tag))`, is refused.
+- a table behind a wrapper: a sample (`Doc.__table__.tablesample(…)` or
+  `tablesample(Doc, …)`) and a parenthesised join
+  (`tag.outerjoin(link, …).self_group()`) get the same predicates as the plain
+  table or join. An alias over a join of scoped tables is refused.
 
 `aliased(Model, <subquery or CTE>)` is rendered from the selectable it was
 built over, which the filter does not rewrite. Built from ORM entities

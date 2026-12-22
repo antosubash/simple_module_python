@@ -22,8 +22,10 @@ from typing import Any
 
 from sqlalchemy.sql.elements import ClauseElement, ColumnClause, ColumnElement
 from sqlalchemy.sql.selectable import (
-    Alias,
+    AliasedReturnsRows,
     CompoundSelect,
+    FromClause,
+    FromGrouping,
     Join,
     Select,
     TableClause,
@@ -31,7 +33,13 @@ from sqlalchemy.sql.selectable import (
 )
 from sqlalchemy.sql.traversals import _get_children
 
-from simple_module_db.scoping._core_joins import _base_name, _is_orm, is_scoped_leaf
+from simple_module_db.scoping._core_joins import (
+    _base_name,
+    _is_orm,
+    _unwrapped,
+    is_scoped_leaf,
+    table_leaves,
+)
 from simple_module_db.scoping.insert_guard import raw_values
 
 
@@ -86,7 +94,7 @@ def core_where_froms(stmt: Select) -> list[Any]:
         el = stack.pop()
         if _is_orm(el) or not el._from_objects:
             continue
-        if isinstance(el, ColumnClause):
+        if isinstance(el, (ColumnClause, FromClause)):  # a FROM: the whole row, ``row_to_json(t)``
             found.extend(el._from_objects)
         else:
             stack.extend(el.get_children())
@@ -124,19 +132,32 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
             continue
         if id(el) in opaque:
             continue
-        target = el if isinstance(el, (TableClause, Alias)) else _table_of(el)
-        if isinstance(target, (TableClause, Alias)) and is_scoped_leaf(target, names):
-            return True
+        target = el if isinstance(el, (TableClause, AliasedReturnsRows)) else _table_of(el)
+        if isinstance(target, (TableClause, AliasedReturnsRows)):
+            if is_scoped_leaf(target, names) or _wraps_scoped_join(target, names):
+                return True
+            if target is not el:  # a column does not list the subquery it belongs to
+                stack.append(target)
         if el.__visit_name__ != "bindparam":  # a bound value: no clause children
             stack.extend(_children(el))
     return False
+
+
+def _wraps_scoped_join(target: Any, names: set[str]) -> bool:
+    """``alias(<join>)``: ORM tables in it count too, since no loader criteria reach them."""
+    return (
+        isinstance(target, AliasedReturnsRows)
+        and not _is_orm(target)
+        and any(_base_name(leaf) in names for leaf in table_leaves(target))
+    )
 
 
 def aliased_selectable(el: Any) -> Any | None:
     """The selectable an ``aliased(Model, selectable)`` entity of ``el`` reads, if any.
 
     A subquery / CTE of a SELECT (or of SQL text), a bare ``text().columns()``
-    or a ``Join`` of tables: whatever the caller built. ``aliased(Model)`` (an
+    or a ``Join`` of tables, itself aliased or in parentheses or not: whatever
+    the caller built. ``aliased(Model)`` (an
     alias of the mapped table) and other entities give ``None``: their tables
     are covered by the loader criteria.
     """
@@ -144,17 +165,13 @@ def aliased_selectable(el: Any) -> Any | None:
     if insp is None or not insp.is_aliased_class:
         return None
     selectable = insp.selectable
-    if isinstance(selectable, (Join, TextualSelect)):
-        return selectable
-    inner = getattr(selectable, "element", None)
-    return selectable if isinstance(inner, (Select, CompoundSelect, TextualSelect)) else None
+    built = (Select, CompoundSelect, TextualSelect, Join, FromGrouping)
+    return selectable if isinstance(_unwrapped(selectable), built) else None
 
 
 def is_textual(selectable: Any) -> bool:
     """``text(...).columns(...)``, bare or as a subquery / CTE."""
-    return isinstance(selectable, TextualSelect) or isinstance(
-        getattr(selectable, "element", None), TextualSelect
-    )
+    return isinstance(_unwrapped(selectable), TextualSelect)
 
 
 def reads_text_as_scoped(insp: Any, selectable: Any, names: set[str]) -> bool:

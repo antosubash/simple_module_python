@@ -134,19 +134,20 @@ def _own_rows_only(insp: Any, selectable: Any, names: set[str]) -> bool:
     tables, and the entity's loader criteria, applied to the alias, filter
     exactly those rows.
     """
-    if isinstance(selectable, Join):
-        return _own_join_only(insp, selectable, names)
-    inner = selectable.element
+    inner = _unwrapped(selectable)
+    if isinstance(inner, (Join, FromGrouping)):
+        return _own_join_only(insp, inner, names)
     if not isinstance(inner, Select) or inner._setup_joins:
         return False
-    if any(isinstance(f, Join) for f in inner._from_obj):
+    froms = froms_read(inner)
+    if any(isinstance(_unwrapped(f), (Join, FromGrouping)) for f in (*inner._from_obj, *froms)):
         return False
     # Grouping, aggregates and window functions combine rows *before* the entity's
     # criteria filter the result, so a row of this tenant could carry other tenants' data.
     if inner._group_by_clauses or inner._having_criteria or _combines_rows(inner):
         return False
     own = _own_tables(insp)
-    if any(is_scoped_leaf(f, names) and f not in own for f in froms_read(inner)):
+    if any(is_scoped_leaf(f, names) and f not in own for f in froms):
         return False
     return not any(
         el is not inner and isinstance(el, (Select, CompoundSelect)) and references_plain(el, names)
@@ -154,7 +155,7 @@ def _own_rows_only(insp: Any, selectable: Any, names: set[str]) -> bool:
     )
 
 
-def _own_join_only(insp: Any, join: Join, names: set[str]) -> bool:
+def _own_join_only(insp: Any, join: Any, names: set[str]) -> bool:
     """``aliased(Doc, doc.join(tag))``: the entity's own table(s) joined to unscoped tables.
 
     Every row carries one row of the entity's tables, which its loader

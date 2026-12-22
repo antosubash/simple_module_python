@@ -3,12 +3,25 @@
 from __future__ import annotations
 
 import pytest
-from _core_scope_models import Tag, _rows, link, make_strict, plain, seeded, soft, tag
+from _core_scope_models import Link, Tag, _rows, link, make_strict, plain, seeded, soft, tag
 from simple_module_db.scoping.tenancy import TenantIsolationError, all_tenants
 from simple_module_test.db.database import database_is_postgres
-from sqlalchemy import alias, event, func, lateral, select, update
+from sqlalchemy import (
+    Text,
+    alias,
+    cast,
+    event,
+    exists,
+    func,
+    lateral,
+    select,
+    tablesample,
+    text,
+    update,
+)
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import join as orm_join
 from sqlalchemy.sql import selectable
 from sqlalchemy.sql.functions import FunctionElement
 
@@ -16,7 +29,7 @@ __all__ = ["seeded"]
 
 
 def _sample(table):
-    return table.tablesample(func.bernoulli(100))
+    return tablesample(table, func.bernoulli(100))
 
 
 def _joined_sample():
@@ -29,6 +42,11 @@ def _joined_sample():
 def _orm_with_sample():
     s = _sample(link)
     return select(Tag.name, s.c.id).join(s, s.c.tag_id == Tag.id)
+
+
+def _orm_where(source):
+    """``source`` is read only through the ``WHERE`` of a select of entities."""
+    return select(Tag.id).where(source.c.tag_id == Tag.id)
 
 
 GROUPED = {
@@ -64,6 +82,9 @@ SAMPLED = {
         [("unused", 0), ("used", 1)],
     ),
     "beside an entity": (_orm_with_sample, [("used", 1)]),
+    "of a model": (lambda: select(_sample(Link).c.id), [(1,)]),
+    "of an aliased model": (lambda: select(_sample(aliased(Link)).c.id), [(1,)]),
+    "in an entity's where": (lambda: _orm_where(_sample(link)), [(1,)]),
     "soft delete": (lambda: select(_sample(soft).c.id), [(1,)]),
 }
 
@@ -81,6 +102,14 @@ async def test_grouped_join_is_scoped(seeded, make, expected):
 @_params(SAMPLED)
 async def test_sample_is_scoped(seeded, make, expected):
     assert await _rows(seeded, make()) == expected
+
+
+@pytest.mark.parametrize("wrap", ["subquery", "cte", "alias of a subquery"])
+async def test_subquery_read_only_through_an_entity_where_is_scoped(seeded, wrap):
+    inner = select(link.c.tag_id, link.c.article_id)
+    source = inner.cte() if wrap == "cte" else inner.subquery()
+    source = source.alias("z") if wrap.startswith("alias") else source
+    assert await _rows(seeded, _orm_where(source)) == [(1,)]
 
 
 class _CompiledError(Exception):
@@ -109,9 +138,15 @@ async def _compiled(session, stmt) -> str:
 async def test_wrapped_table_gets_the_tenant_predicate(seeded):
     s = _sample(link)
     from_update = update(plain).values(name="x").where(s.c.id == plain.c.id)
-    for stmt in [select(lateral(link).c.id), from_update, select(s.c.id)]:
+    whole_row = select(Tag.id).where(cast(func.row_to_json(link.table_valued()), Text) != "")
+    of_model = select(_sample(Link).c.id)
+    for stmt in [select(lateral(link).c.id), from_update, select(s.c.id), of_model]:
         sql = await _compiled(seeded, stmt)
         assert "tenant_id = " in sql, sql
+    # The entity's own predicate comes from loader criteria, added when it compiles.
+    for stmt in [whole_row, _orm_where(s)]:
+        sql = await _compiled(seeded, stmt)
+        assert sql.count("tenant_id = ") == 2, sql
 
 
 async def test_sample_beside_an_entity_is_filtered_separately(seeded):
@@ -134,6 +169,52 @@ async def test_alias_over_a_scoped_join_is_refused(seeded):
         await seeded.execute(select(func.count()).select_from(joined))
     with pytest.raises(TenantIsolationError, match="cscope_link"):
         await seeded.execute(select(plain.c.id).join(joined, plain.c.id == 1))
+
+
+async def test_alias_over_a_join_of_models_is_refused(seeded):
+    joined = alias(orm_join(Tag, Link, Link.tag_id == Tag.id).self_group(), "j")
+    with pytest.raises(TenantIsolationError, match="cscope_"):
+        await seeded.execute(select(func.count()).select_from(joined))
+
+
+async def test_alias_over_a_join_with_a_scoped_subquery_runs(seeded):
+    links = select(link.c.tag_id).subquery()
+    on = exists().where(link.c.tag_id == plain.c.id)
+    for joined in [plain.join(links, links.c.tag_id == plain.c.id), plain.join(plain.alias(), on)]:
+        stmt = select(func.count()).select_from(alias(joined.self_group(), "j"))
+        assert (await _compiled(seeded, stmt)).count("tenant_id = ") == 1
+
+
+def _tags_with_links():
+    return tag.join(link, link.c.tag_id == tag.c.id)
+
+
+ENTITY_SOURCES = {
+    "grouped join": lambda: _tags_with_links().self_group(),
+    "select from a grouped join": lambda: (
+        select(tag).select_from(_tags_with_links().self_group()).subquery()
+    ),
+    "alias of a subquery over a join": lambda: (
+        select(tag).select_from(_tags_with_links()).subquery().alias("z")
+    ),
+    "alias of a window subquery": lambda: (
+        select(tag.c.id, func.max(tag.c.name).over().label("name")).subquery().alias("z")
+    ),
+    "alias of text": lambda: (
+        text("select id, name from cscope_tag").columns(tag.c.id, tag.c.name).subquery().alias("z")
+    ),
+}
+
+
+@pytest.mark.parametrize("make", ENTITY_SOURCES.values(), ids=ENTITY_SOURCES)
+async def test_entity_over_a_wrapped_selectable_is_refused(seeded, make):
+    with pytest.raises(TenantIsolationError):
+        await seeded.execute(select(func.count()).select_from(aliased(Tag, make())))
+
+
+async def test_entity_over_its_own_table_joined_in_a_group_is_scoped(seeded):
+    own = aliased(Tag, tag.join(plain, plain.c.id == tag.c.id).self_group())
+    assert await _rows(seeded, select(own.name)) == [("used",)]
 
 
 async def test_alias_over_a_join_is_left_alone_when_nothing_is_scoped(seeded):

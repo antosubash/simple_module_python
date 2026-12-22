@@ -29,11 +29,10 @@ statement, nested ones included.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from sqlalchemy import and_, exc, or_
-from sqlalchemy.sql import visitors
 from sqlalchemy.sql.functions import FunctionElement
 from sqlalchemy.sql.selectable import (
     AliasedReturnsRows,
@@ -41,7 +40,6 @@ from sqlalchemy.sql.selectable import (
     FromGrouping,
     Join,
     Select,
-    SelectBase,
     TableClause,
     Values,
 )
@@ -82,27 +80,36 @@ def _padded(leaf: Any) -> Any | None:
     return and_(*(c.is_(None) for c in pk)) if pk else None
 
 
-def refuse_unreadable(node: Any, predicates_for: Predicates) -> None:
-    """Raise if ``node`` puts a scoped table behind a FROM this filter cannot scope.
+def table_leaves(from_obj: Any) -> Iterator[Any]:
+    """The tables ``from_obj`` itself reads, through wrappers and joins, ORM ones included.
 
-    A subquery, CTE, ``VALUES`` or table function is safe to pass over: any
-    SELECT or DML inside it is scoped where the traversal visits it. What is
-    left is a wrapper over something else, such as ``alias(a.join(b))``.
+    A subquery, CTE, ``VALUES`` or table function ends the walk: any SELECT or
+    DML inside it (or inside an ``ON``) is scoped where the traversal visits it.
+    """
+    stack = [from_obj]
+    while stack:
+        node = stack.pop()
+        base = _unwrapped(node)
+        if isinstance(base, TableClause):
+            yield node
+        elif isinstance(base, FromClause) and not isinstance(base, (Values, FunctionElement)):
+            stack.extend(c for c in base.get_children() if isinstance(c, FromClause))
+
+
+def refuse_unreadable(node: Any, predicates_for: Predicates) -> None:
+    """Raise if ``node`` is a wrapper over a join that reads a scoped table.
+
+    ``alias(a.join(b).self_group())`` has no place for ``a``'s predicates.
     Passing it over would return every tenant's rows, so it fails closed.
     """
-    if _is_orm(node) or isinstance(node, (Join, FromGrouping)):
+    if _is_orm(node) or not isinstance(node, AliasedReturnsRows):
         return
-    base = _unwrapped(node)
-    safe = (TableClause, Values, FunctionElement, SelectBase)
-    if not isinstance(base, FromClause) or isinstance(base, safe):
-        return
-    for leaf in visitors.iterate(base):
-        if is_plain_leaf(leaf) and predicates_for(leaf):
+    for leaf in table_leaves(node):
+        if predicates_for(leaf):
             raise TenantIsolationError(
-                f"{type(node).__name__} over {type(base).__name__} reads {_base_name(leaf)!r} "
-                "in a form the tenant filter cannot scope; select from the tables or a "
-                "subquery instead, or run it under all_tenants() (with include_deleted=True "
-                "for trashed rows)"
+                f"{type(node).__name__} over a join reads {_base_name(leaf)!r} in a form the "
+                "tenant filter cannot scope; select from the tables or a subquery instead, or "
+                "run it under all_tenants() (with include_deleted=True for trashed rows)"
             )
 
 
