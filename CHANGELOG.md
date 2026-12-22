@@ -23,6 +23,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- UI: `FormError` shows the validation error that belongs to no single field (`errors.general`), such as one from a `model_validator`.
+
+### Changed
+
+- **Behaviour change:** form validation errors are worded for end users and translated (`ui.validation.*`, en/de/es) instead of showing Pydantic's English text and "Value error, " prefix. This applies to Inertia form posts and to `apiResult().fieldErrors`; JSON 422 bodies are unchanged. `validation_errors_to_dict(exc, request)` takes the request to pick the language. The settings module's `settings.validation.*` keys moved to `ui.validation.*`: move any text override of them.
+- UI: `useApiErrorToast` tells a signed-in user whose session has ended to sign in again, with a button, instead of toasting "Not authenticated". A 401 with another reason still shows that reason.
+- UI: a long name without spaces wraps in `ConfirmActionDialog` instead of pushing its buttons off the screen.
+- CLI: scaffolded Create and Edit pages show server validation errors and use the UI kit; Browse asks before deleting.
 - Diagnostics: `SM038` (`make doctor` and dev boot) warns when `multi_tenant` is on and one of the app's own modules (a workspace member, editable or local-path install) maps a table with no tenant scope. Child tables of a scoped table in the same module and models with `__tenant_scope__ = "global"` are not flagged.
 - CLI: `smpy create-module --tenancy/--no-tenancy` (default: follow the app's `SM_MULTI_TENANT`) and `make new-module ARGS=--tenancy`. Works in `--flat` apps too.
 

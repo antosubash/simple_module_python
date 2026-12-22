@@ -312,13 +312,14 @@ over those defaults.
 
 ## Locales
 
-Top-level keys in `settings/locales/en.json` include `browse`, `table`, `scopes`, `value_types`, `form`, `create`, `edit`, `modules`, and `validation`.
+Top-level keys in `settings/locales/en.json` include `browse`, `table`, `scopes`, `value_types`, `form`, `create`, `edit`, and `modules`.
 
-The module settings editor translates common validation errors into the active
-language (English or German), including constraint values. Custom validator and
-unknown error messages retain the server text, with Pydantic's `Value error, `
-prefix removed. Errors needing unavailable constraint values also retain the
-server text.
+The module settings editor words common validation errors for end users in the
+active language through the shared `ui.validation.*` keys (see
+[Showing validation errors](/frontend/inertia#showing-validation-errors)),
+including constraint values. Custom validator and unknown error messages retain
+the server text, with Pydantic's `Value error, ` prefix removed. Errors needing
+unavailable constraint values also retain the server text.
 
 ## Notes
 

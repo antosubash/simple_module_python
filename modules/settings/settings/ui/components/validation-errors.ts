@@ -4,56 +4,16 @@
 // anything else -- a model-level validator (empty `loc`), a `loc` naming no
 // field -- is surfaced at form level so a 422 is never swallowed.
 
-import { keys, type TranslationKey, t } from '@simple-module-py/i18n';
+import { keys, t } from '@simple-module-py/i18n';
 import type { SettingsFieldMeta } from '@simple-module-py/ui/extensions';
-
-export interface ValidationDetail {
-  loc?: (string | number)[];
-  msg: string;
-  type?: string;
-  ctx?: Record<string, unknown>;
-}
+import {
+  type ValidationDetail,
+  validationMessage,
+} from '@simple-module-py/ui/lib/validation-messages';
 
 export interface SplitErrors {
   fields: Record<string, string>;
   form: string[];
-}
-
-const VALUE_ERROR_PREFIX = /^Value error, /;
-
-/** Pydantic prefixes a validator's ValueError message with "Value error, ". */
-export function stripValueErrorPrefix(message: string): string {
-  return message.replace(VALUE_ERROR_PREFIX, '');
-}
-
-function validationMessage(error: ValidationDetail): string {
-  const fallback = stripValueErrorPrefix(String(error?.msg ?? ''));
-  const k = keys.settings.validation;
-  const messages: Record<string, [TranslationKey, string?]> = {
-    greater_than: [k.greater_than, 'gt'],
-    greater_than_equal: [k.greater_than_equal, 'ge'],
-    less_than: [k.less_than, 'lt'],
-    less_than_equal: [k.less_than_equal, 'le'],
-    int_parsing: [k.integer],
-    int_from_float: [k.integer],
-    float_parsing: [k.number],
-    bool_parsing: [k.boolean],
-    missing: [k.required],
-    string_too_short: [k.string_too_short, 'min_length'],
-    string_too_long: [k.string_too_long, 'max_length'],
-    too_long: [k.too_long, 'max_length'],
-    url_parsing: [k.url],
-    url_scheme: [k.url_scheme, 'expected_schemes'],
-    literal_error: [k.choice, 'expected'],
-    enum: [k.choice, 'expected'],
-    json_invalid: [k.json],
-  };
-  const type = error?.type ?? '';
-  if (!Object.hasOwn(messages, type)) return fallback;
-  const [key, context] = messages[type];
-  const value = context ? error.ctx?.[context] : undefined;
-  if (context && typeof value !== 'string' && typeof value !== 'number') return fallback;
-  return t(key, { limit: value, expected: value });
 }
 
 export function splitValidationErrors(
@@ -98,7 +58,7 @@ export function clientFieldError(
   }
   const kind = field.input_type ?? field.type;
   if (kind !== 'int' && kind !== 'float') return undefined;
-  const k = keys.settings.validation;
+  const k = keys.ui.validation;
   if (value === null || value === undefined || value === '') {
     return field.nullable ? undefined : t(k.required);
   }
