@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import importlib.resources
+from collections.abc import Mapping
 from string import Template
 
 from simple_module_core.localization.i18n import Translator
@@ -23,22 +24,35 @@ _TEMPLATE = Template(
 )
 
 _ERROR_BLOCK = '<p class="error" role="alert">{message}</p>'
+_DARK_LOGO = '<source srcset="{url}" media="(prefers-color-scheme: dark)">'
 
 
 def render_unlock_page(
     translator: Translator,
     *,
+    brand: Mapping[str, str | None],
     message: str = "",
     error_key: str = "",
     next_url: str = "/",
 ) -> str:
-    """Render the gate page in the visitor's language. Every value is HTML-escaped."""
+    """Render the gate page in the visitor's language. Every value is HTML-escaped.
+
+    ``brand`` is hosting's ``branding_head()``.
+    """
 
     def text(key: str) -> str:
         return html.escape(translator.t(f"site_lock.gate.{key}"))
 
+    def attr(value: str | None) -> str:
+        return html.escape(value or "", quote=True)
+
+    dark_logo = brand["logo_dark_url"]
     return _TEMPLATE.safe_substitute(
         lang=html.escape(translator.locale, quote=True),
+        app_name=attr(brand["app_name"]),
+        favicon=attr(brand["favicon_url"]),
+        logo=attr(brand["logo_url"]),
+        dark_logo=_DARK_LOGO.format(url=attr(dark_logo)) if dark_logo else "",
         title=text("title"),
         password_label=text("password"),
         submit=text("submit"),

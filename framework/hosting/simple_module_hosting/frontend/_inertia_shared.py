@@ -174,7 +174,7 @@ async def merge_shared_prop_providers(app: Any, request: Request, shared: dict) 
     # After the providers, so a module's own value (users) wins.
     shared.setdefault("homeUrl", default_home_url(app))
     # Keep client-side titles and layouts named even without the branding module.
-    from simple_module_hosting.frontend._inertia_setup import branding_head
+    from simple_module_hosting.frontend.branding_head import branding_head
 
     if "branding" not in shared and get_host_services(app) is not None:
         shared["branding"] = {

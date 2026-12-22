@@ -41,6 +41,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - Site lock: the password page follows the visitor's language (en, de) instead of always being English.
+- Site lock (**behaviour change**): the password page shows the app's name, logo and favicon, which it used to hide. While the site is locked, `GET` requests for those uploaded images are let through.
 - Hosting: an expired or broken signed link shows a translated page that says which it is, instead of "Invalid URL signature". `RequiresSignedUrl` raises `SignedUrlDenied` (still a 403), which a module can handle to offer a new link. `build_signed_url(..., require_origin=True)` raises instead of returning a bare path.
 - Hosting: the page for 429 and 413 responses is fully translated, and a 429 says how long to wait. JSON responses are unchanged.
 - CLI / Scaffolding: remove `from __future__ import annotations` from the module `models.py.tpl` scaffold so SQLModel `Relationship` forward references configure cleanly (`DX-11`, #1466), and replace `session.get()` + un-flushed `session.delete()` in `service.py.tpl` with `select(...).where(...)` and `await self.db.flush()` so `SoftDeleteMixin` hides deleted rows immediately in the same session (`DX-12`, #1466).

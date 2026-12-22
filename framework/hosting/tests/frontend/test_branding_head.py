@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from simple_module_hosting.frontend._favicon import default_favicon_data_uri
-from simple_module_hosting.frontend._inertia_setup import branding_head
+from simple_module_hosting.frontend.branding_head import branding_head
 
 
 def _request(branding: object | None) -> SimpleNamespace:
@@ -21,6 +21,8 @@ def test_defaults_when_branding_not_installed() -> None:
         "app_name": "SimpleModule",
         "theme_color": None,
         "favicon_url": default_favicon_data_uri("SimpleModule"),
+        "logo_url": default_favicon_data_uri("SimpleModule"),
+        "logo_dark_url": None,
     }
 
 
@@ -38,6 +40,8 @@ def test_blank_values_fall_back() -> None:
         "app_name": "SimpleModule",
         "theme_color": None,
         "favicon_url": default_favicon_data_uri("SimpleModule"),
+        "logo_url": default_favicon_data_uri("SimpleModule"),
+        "logo_dark_url": None,
     }
 
 
@@ -89,3 +93,14 @@ def test_a_per_request_branding_wins_over_the_process_wide_one() -> None:
     assert meta["app_name"] == "Acme"
     assert meta["theme_color"] == "#112233"
     assert meta["favicon_url"] == "/api/branding/favicon?v=t"
+
+
+def test_logo_urls_come_from_the_module_or_fall_back_to_the_mark():
+    settings = SimpleNamespace(app_name="Acme", primary_color="")
+    unset = branding_head(_request(SimpleNamespace(settings=settings)))
+    assert unset["logo_url"] == default_favicon_data_uri("Acme")
+    assert unset["logo_dark_url"] is None
+
+    services = SimpleNamespace(settings=settings, logo_url="/l?v=1", logo_dark_url="/d?v=2")
+    meta = branding_head(_request(services))
+    assert (meta["logo_url"], meta["logo_dark_url"]) == ("/l?v=1", "/d?v=2")

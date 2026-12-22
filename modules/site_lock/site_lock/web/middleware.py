@@ -16,10 +16,11 @@ import hashlib
 import hmac
 import logging
 import secrets
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from simple_module_core.modules.app_state import get_auth_provider
 from simple_module_core.web.redirect_safety import safe_next
+from simple_module_hosting.frontend.branding_head import branding_head
 from simple_module_hosting.i18n.i18n_deps import request_translator
 from simple_module_hosting.pipeline.path_matching import matches_path, validated_prefixes
 from starlette.requests import Request
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 _HEALTH_PREFIXES = validated_prefixes(c.HEALTH_PREFIX)
 _NO_STORE = {"Cache-Control": "no-store"}
+_BRAND_IMAGES = ("logo_url", "logo_dark_url", "favicon_url")
 _ERR_WRONG = "wrong_password"
 _ERR_THROTTLED = "throttled"
 
@@ -51,6 +53,14 @@ def password_fingerprint(password: str, secret_key: str = "") -> str:
     return hmac.new(
         secret_key.encode("utf-8"), b"site_lock:" + password.encode("utf-8"), hashlib.sha256
     ).hexdigest()[:16]
+
+
+def _is_brand_image(scope: Scope) -> bool:
+    """Whether this is a GET for an image the gate page itself shows."""
+    if scope.get("method") != "GET":
+        return False
+    brand = branding_head(Request(scope))
+    return scope["path"] in {urlsplit(brand[key] or "").path for key in _BRAND_IMAGES}
 
 
 class SiteLockMiddleware:
@@ -101,6 +111,10 @@ class SiteLockMiddleware:
             await self.app(scope, receive, send)
             return
 
+        if _is_brand_image(scope):
+            await self.app(scope, receive, send)
+            return
+
         await self._gate(scope, receive, send, path)
 
     async def _gate(self, scope: Scope, receive: Receive, send: Send, path: str) -> None:
@@ -132,6 +146,7 @@ class SiteLockMiddleware:
             return HTMLResponse(
                 render_unlock_page(
                     request_translator(request),
+                    brand=branding_head(request),
                     message=settings.message,
                     next_url=request.query_params.get("next", "/"),
                 ),
@@ -165,6 +180,7 @@ class SiteLockMiddleware:
         return HTMLResponse(
             render_unlock_page(
                 request_translator(request),
+                brand=branding_head(request),
                 message=settings.message,
                 error_key=error_key,
                 next_url=next_url,
