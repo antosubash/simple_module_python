@@ -51,7 +51,8 @@ class UserService(_UserAdminSafety):
         verification email (and with no request, no event is published here —
         the endpoint publishes ``UserCreated``)."""
         await self._check_roles(role_names)
-        await self._resolve_roles(role_names)  # refuse unknown names before writing
+        # Before the write: an unknown name must not leave a user without roles.
+        roles = await self._resolve_roles(role_names)
         user_create = UserCreate(
             email=email,
             password=password,
@@ -62,7 +63,6 @@ class UserService(_UserAdminSafety):
         )
         user = await self._manager.create(user_create, safe=False)
 
-        roles = await self._resolve_roles(role_names)
         if roles:
             # Queued after the adapter's own commit, so it waits for the roles.
             publish_after_commit(self._app, self._db)
@@ -149,7 +149,8 @@ class UserService(_UserAdminSafety):
         this one has an outstanding email worth resending.
         """
         await self._check_roles(role_names)
-        await self._resolve_roles(role_names)  # refuse unknown names before writing
+        # Before the write: an unknown name must not leave a user without roles.
+        roles = await self._resolve_roles(role_names)
         password = secrets.token_urlsafe(32)
         user_create = UserCreate(
             email=email,
@@ -164,7 +165,6 @@ class UserService(_UserAdminSafety):
         user.invited_at = datetime.now(UTC)
         publish_after_commit(self._app, self._db)
 
-        roles = await self._resolve_roles(role_names)
         invited_by_str = str(invited_by.id) if invited_by else None
         for role in roles:
             self._db.add(UserRole(user_id=user.id, role_id=role.id, assigned_by=invited_by_str))

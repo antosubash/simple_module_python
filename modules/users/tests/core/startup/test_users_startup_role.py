@@ -186,15 +186,19 @@ async def test_startup_creates_rows_for_module_mapped_roles(tmp_path):
     registry = app.state.sm.permissions
     registry.map_role("agent", ["users.self.profile"])
     registry.map_role("tenant:owner", ["users.self.profile"])
+    # The Role model refuses this name; seeding it would stop the boot.
+    registry.map_role("Tenant:owner", ["users.self.profile"])
     registry.map_role("revoked", ["users.self.profile"])
     registry.revoke_role("revoked")
-    registry.map_role("x" * 65, ["users.self.profile"])
+    registry.map_role("x" * 64, ["users.self.profile"])
+    registry.map_role("y" * 65, ["users.self.profile"])
     async with app.state.sm.db.session_factory.begin() as db:
         db.add(Role(name="editor", description="Operator's own"))
     registry.map_role("editor", ["users.self.profile"])
 
     async with app.router.lifespan_context(app):
-        assert {role.name for role in app.state.users.roles_cache} == {"agent", "editor", "user"}
+        cached = {role.name for role in app.state.users.roles_cache}
+        assert cached == {"agent", "editor", "user", "x" * 64}
         async with app.state.sm.db.session_factory.begin() as db:
             assert await ensure_mapped_roles(db, registry) == []
             editor = (await db.execute(select(Role).where(Role.name == "editor"))).scalar_one()

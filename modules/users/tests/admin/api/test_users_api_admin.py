@@ -190,6 +190,21 @@ class TestAdminSetRoles:
             "/api/users/admin/invite", json={"email": "new@example.com", "role_names": ["ghost"]}
         )
         assert invite.status_code == 422
+        created = await admin_client.post(
+            "/api/users/admin",
+            json={
+                "email": "new@example.com",
+                "password": "Str0ng-pass-123",
+                "role_names": ["ghost"],
+            },
+        )
+        assert created.status_code == 422
+        assert created.json() == {"detail": "Unknown role: ghost"}
+        bulk = await admin_client.post(
+            "/api/users/admin/invite/bulk",
+            json={"emails": ["new@example.com"], "role_names": ["ghost"]},
+        )
+        assert [r["detail"] for r in bulk.json()["results"]] == ["Unknown role: ghost"]
         listed = (await admin_client.get("/api/users/admin")).json()
         assert {u["email"]: u["roles"] for u in listed}["unknownrole@example.com"] == ["user"]
         assert "new@example.com" not in {u["email"] for u in listed}

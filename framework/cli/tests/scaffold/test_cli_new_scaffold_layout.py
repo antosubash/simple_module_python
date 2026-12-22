@@ -194,13 +194,14 @@ def test_sm_new_makefile_uses_unified_commands(tmp_path: Path, flat: bool) -> No
         "sync-js-deps" if flat else "sync-module-deps": "uv run smpy host sync-js-deps",
     }
     # The command NamespaceRemovalError prints has to reach the CLI.
-    removal = subprocess.run(
-        ["make", "-n", "gen-i18n", "ARGS=--allow-removals"],
-        cwd=target,
-        capture_output=True,
-        text=True,
-    )
-    assert "smpy host gen-i18n --allow-removals" in removal.stdout
+    for action, command in {"gen-i18n": "smpy host gen-i18n", "gen": "smpy gen"}.items():
+        removal = subprocess.run(
+            ["make", "-n", action, "ARGS=--allow-removals"],
+            cwd=target,
+            capture_output=True,
+            text=True,
+        )
+        assert f"{command} --allow-removals" in removal.stdout
     for action, command in actions.items():
         result = subprocess.run(["make", "-n", action], cwd=target, capture_output=True, text=True)
         assert result.returncode == 0, result.stderr

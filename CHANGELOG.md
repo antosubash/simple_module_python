@@ -23,7 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
-- **Behaviour change:** Users: assigning, inviting or creating a user with a role name that does not exist returns 422 instead of silently dropping the role.
+- **Behaviour change:** Users: assigning, inviting or creating a user with a role name that does not exist returns 422 instead of silently dropping the role. A bulk invite reports it for each address.
 - Users: startup creates the role row for every role a module names in `registry.map_role(...)`, so it can be assigned without manual SQL. `tenant:<role>` names are skipped.
 - CLI / Scaffolding / Hosting: improve scaffolded app and module DX (#1466):
   - `DX-13`: `sync-js-deps` now checks whether `client_app` is actually a member of the nearest `package.json` `workspaces` list (including globs and `!` negations) before passing `--workspace`, and both `sync-js-deps` and `smpy module verify` pass `--workspaces=false` when running `npm install` in a non-member nested `client_app` (such as `.smpy/verify-host/client_app`).

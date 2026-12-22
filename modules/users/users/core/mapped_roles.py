@@ -27,7 +27,9 @@ async def ensure_mapped_roles(db: AsyncSession, registry: PermissionRegistry) ->
     from memberships, never from this table, and ``admin`` / ``user`` have their
     own seeding rules. Existing rows are left alone.
     """
-    names = {r for r in registry.code_roles if not is_tenant_role(r)} - _SEEDED_ELSEWHERE
+    # Any casing of "tenant:": the Role model refuses them all, which would stop the boot.
+    names = {r for r in registry.code_roles if not is_tenant_role(r.casefold())}
+    names -= _SEEDED_ELSEWHERE
     if too_long := sorted(n for n in names if len(n) > _NAME_MAX_LENGTH):
         logger.warning("Role names over %d characters skipped: %s", _NAME_MAX_LENGTH, too_long)
         names.difference_update(too_long)
