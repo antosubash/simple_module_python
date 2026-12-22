@@ -134,9 +134,10 @@ in the host's development environment, then review and apply the revision.
 |---|---|
 | **SM010** (error or warning) | DB is behind a head or migration state cannot be verified |
 | **SM011** (warning) | Database is at every migration head but lacks a table declared by a module — usually means you added a model and forgot to autogenerate |
+| **SM039** (warning, `make doctor` only) | Database is at every head but differs from the models: a new or changed column or index with no revision |
 
 `make doctor` runs migration diagnostics: SM010 checks the database against all
-migration heads; SM011 checks table coverage only once the database is at every
+migration heads; SM011 checks table coverage and SM039 column drift only once the database is at every
 head. If the database or revision history cannot be read, Doctor reports an
 SM010 warning rather than checking table coverage. Development boot also checks
 table coverage at head. A behind-head database refuses boot unless the install

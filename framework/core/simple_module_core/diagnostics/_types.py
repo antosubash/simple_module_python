@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -31,3 +32,9 @@ class Diagnostic:
         if self.suggestion:
             parts.append(f"  \u21b3 Suggestion: {self.suggestion}")
         return "\n".join(parts)
+
+
+def first_few(items: Sequence[str], shown: int = 3) -> str:
+    """``"a, b, c and 2 more"``: a message names a few places, not every one."""
+    extra = len(items) - shown
+    return ", ".join(items[:shown]) + (f" and {extra} more" if extra > 0 else "")
