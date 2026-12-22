@@ -20,13 +20,13 @@ from typing import Any
 
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
-from sqlalchemy.sql import visitors
 
 from simple_module_db.auditing._bulk_pk_update import is_bulk_pk_update, scoped_bulk_pk_update
 from simple_module_db.models import model_registry as registry
 from simple_module_db.scoping import _secondary_scope  # noqa: F401  (registers the execution-scope listener)
 from simple_module_db.scoping._builtin_scopes import tenant_scope
-from simple_module_db.scoping._core_joins import _base_name, _is_orm, is_scoped_leaf
+from simple_module_db.scoping._core_clone import names_entity
+from simple_module_db.scoping._core_joins import _base_name, is_scoped_leaf
 from simple_module_db.scoping._engine_policies import (
     _engine_policy as _engine_policy,  # re-exported
 )
@@ -135,9 +135,7 @@ def filter_statements(execute_state: ORMExecuteState) -> Any:
     # Loader options do nothing for wholly Core statements. Keep them for nested
     # ORM references too, even when the outer statement uses the Core compiler.
     statement: Any = execute_state.statement
-    needs_loaders = execute_state.is_orm_statement or any(
-        _is_orm(el) for el in visitors.iterate(statement)
-    )
+    needs_loaders = execute_state.is_orm_statement or names_entity(statement)
     execute_state.statement = scope_core(
         execute_state.statement,
         subquery_predicates(scopes),
@@ -146,7 +144,6 @@ def filter_statements(execute_state: ORMExecuteState) -> Any:
         nested_dml_guard(scopes),
         None if execute_state.is_relationship_load else refuse_aliased_core,
     )
-    options = []
     bulk_predicates = []
     named_classes = {m.class_ for m in execute_state.all_mappers}
     op = (
@@ -178,18 +175,23 @@ def filter_statements(execute_state: ORMExecuteState) -> Any:
                 refuse_scope_move(execute_state, scope)
         for table in core:
             execute_state.statement = execute_state.statement.where(resolved.predicate(table.c))
-        if needs_loaders:
-            options.extend(
-                with_loader_criteria(cls, resolved.predicate(cls), include_aliases=True)
-                for cls in scope._classes
-            )
         if execute_state.is_update:
             bulk_predicates.extend(resolved.predicate(cls) for cls in named)
-    if options:
-        execute_state.statement = execute_state.statement.options(*options)
+    if needs_loaders:
+        execute_state.statement = _with_loaders(execute_state.statement, scopes)
     if bulk_predicates and is_bulk_pk_update(execute_state):
         return scoped_bulk_pk_update(execute_state, bulk_predicates)
     return None
+
+
+def _with_loaders(statement: Any, scopes: list[ResolvedScope]) -> Any:
+    options = [
+        with_loader_criteria(cls, resolved.predicate(cls), include_aliases=True)
+        for resolved in scopes
+        if resolved.active
+        for cls in resolved.scope._classes
+    ]
+    return statement.options(*options) if options else statement
 
 
 def _scope_insert_source(execute_state: ORMExecuteState, scopes: list[ResolvedScope]) -> None:
@@ -205,6 +207,9 @@ def _scope_insert_source(execute_state: ORMExecuteState, scopes: list[ResolvedSc
             el, predicates_for, names, nested=nested, aliased=refuse_aliased_core
         ),
     )
+    source = getattr(execute_state.statement, "select", None)
+    if source is not None and names_entity(source):
+        execute_state.statement = _with_loaders(execute_state.statement, scopes)
 
 
 def _dml_target(execute_state: ORMExecuteState, names: set[str]) -> list[Any]:

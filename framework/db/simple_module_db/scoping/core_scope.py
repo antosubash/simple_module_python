@@ -9,7 +9,7 @@ EXCEPT, the extra FROM of an UPDATE / DELETE, or the SELECT feeding an
 
 One cheap walk (``_core_walk``) decides whether the statement holds any such reference; ORM
 statements usually do not and are returned untouched. Otherwise the
-statement is cloned once (``cloned_traverse``, a single clone map, so a
+statement is cloned once (``_core_clone``, a single clone map, so a
 correlated subquery keeps pointing at the same outer FROM) and every SELECT
 in it, innermost first, gets:
 
@@ -27,18 +27,16 @@ tenant bound, ``predicates_for`` raises: every Core reference fails closed.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy.sql import visitors
-
+from simple_module_db.scoping._core_clone import clone_statement
 from simple_module_db.scoping._core_joins import (
     Predicates,
     is_plain_leaf,
     refuse_unreadable,
     same_from,
 )
-from simple_module_db.scoping._core_steps import scope_joins, scope_replaced_subqueries
+from simple_module_db.scoping._core_steps import scope_joins
 from simple_module_db.scoping._core_walk import froms_read, references_plain
 from simple_module_db.scoping._entity_selectables import (
     AliasedGuard,
@@ -54,11 +52,8 @@ def _add_where(stmt: Any, preds: list[Any]) -> None:
 
 
 class _Visitor:
-    def __init__(
-        self, predicates_for: Predicates, orm_covered: Any, rescope: Callable[[Any], Any]
-    ) -> None:
+    def __init__(self, predicates_for: Predicates, orm_covered: Any) -> None:
         self.predicates_for = predicates_for
-        self.rescope = rescope
         self.orm_covered = orm_covered
         self.dml: list[Any] = []
 
@@ -76,8 +71,6 @@ class _Visitor:
         return preds
 
     def select(self, stmt: Any) -> None:
-        if stmt._memoized_select_entities:
-            scope_replaced_subqueries(stmt, self.rescope)
         joined = scope_joins(stmt, self.predicates_for)
         joined.install(stmt)
         # A bare table an ORM entity LEFT-joins in is filtered by that
@@ -119,14 +112,10 @@ def scope_core(
     check_entities(parts, names, aliased)
     if parts.entities and not references_plain(stmt, names, parts.opaque):
         return stmt
-    visitor = _Visitor(
-        predicates_for,
-        orm_covered,
-        lambda el: scope_core(el, predicates_for, names, orm_covered, nested, aliased),
-    )
-    out = visitors.cloned_traverse(
+    visitor = _Visitor(predicates_for, orm_covered)
+    out = clone_statement(
         stmt,
-        {"stop_on": [*parts.options, *parts.keep]},
+        [*parts.options, *parts.keep],
         {
             "select": visitor.select,
             "update": visitor.update_delete,

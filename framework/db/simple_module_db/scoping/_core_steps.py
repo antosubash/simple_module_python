@@ -12,7 +12,7 @@ rules of ``_core_joins``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from typing import Any
 
 from sqlalchemy import and_, exc
@@ -54,42 +54,6 @@ def _with_steps(memoized: Any, steps: tuple) -> Any:
     out = memoized._clone()
     out._setup_joins = steps
     return out
-
-
-def scope_replaced_subqueries(stmt: Any, rescope: Callable[[Any], Any]) -> None:
-    """Scope the subqueries and CTEs that only columns ``with_only_columns()`` replaced name.
-
-    The traversal reaches a subquery through the columns a SELECT has now. A
-    replaced column serves only to find the left side of a join, so the scoped
-    FROM itself can stand in for it.
-    """
-    groups = []
-    for group in stmt._memoized_select_entities:
-        raw: list[Any] = []
-        for el in group._raw_columns:
-            old = [] if _is_orm(el) else plain_froms([el])
-            new = [_scoped_from(stmt, f, rescope) for f in old]
-            changed = any(n is not o for n, o in zip(new, old, strict=True))
-            raw.extend(new if changed else [el])
-        out = group._clone()
-        out._raw_columns = raw
-        groups.append(out)
-    stmt._memoized_select_entities = tuple(groups)
-
-
-def _scoped_from(stmt: Select, from_obj: Any, rescope: Callable[[Any], Any]) -> Any:
-    """``from_obj`` scoped, as the one object the rest of ``stmt`` names it by.
-
-    SQLAlchemy cannot find the left side of a join among two copies of a FROM.
-    A cloned alias shares its columns with the original, so the original is what
-    an ``ON`` and a predicate name; a subquery named in ``stmt`` was scoped there.
-    """
-    if is_plain_leaf(from_obj):
-        column = next(iter(from_obj.c), None)  # ``table("t")`` has no columns to name it by
-        return from_obj if column is None else column.table
-    named = (f for f in stmt._iterate_from_elements() if same_from(f, from_obj))
-    copy = next(named, None)
-    return rescope(from_obj) if copy is None else copy
 
 
 def scope_joins(stmt: Select, predicates_for: Predicates) -> JoinScope:
