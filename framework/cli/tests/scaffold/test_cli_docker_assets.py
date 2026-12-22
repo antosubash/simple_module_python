@@ -39,9 +39,8 @@ def test_default_app_ships_docker_assets(tmp_path: Path) -> None:
 
 
 def test_sqlite_scaffold_compose_stays_on_sqlite(tmp_path: Path) -> None:
-    # Migrations are dialect-frozen at autogenerate time (sa.false() renders
-    # as DEFAULT 0 on SQLite, which Postgres rejects), so a sqlite scaffold
-    # must not point its containers at a Postgres service.
+    # A sqlite scaffold defaults its containers to SQLite and ships no
+    # Postgres service; SM_COMPOSE_DATABASE_URL in .env overrides the URL.
     target = tmp_path / "demo"
     _create(target)
     compose = (target / "docker-compose.yml").read_text()

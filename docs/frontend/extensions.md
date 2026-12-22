@@ -66,6 +66,11 @@ The component receives the slot's typed props:
 | `slots.tenantsSettingsSections` | `tenants.settings.sections` | `{ tenant: { id, name, slug } }` (all strings) | After the active tenant's settings |
 | `slots.topbarActions` | `topbar.actions` | `{ surface?: 'desktop' \| 'mobile' }` | `AppTopbar` before `LocaleSwitcher`, and `MobileBar` right-hand actions when the page declares no `mobileAction` (mounts only the active surface once the client resolves the breakpoint; keep mobile contributions compact or return `null`; `MobileBar` scopes dark-surface contrast tokens on the wrapper so standard controls stay legible in light mode without leaking into portaled popovers) |
 
+The `tenants` module fills `topbar.actions` with the active-organisation
+switcher (`tenants.org_switcher`, order `-10`) while `multi_tenant` is on: the
+name for one organisation, a menu for several, a create-or-join link for none.
+It reads the `orgSwitcher` shared prop, so it costs no extra query.
+
 Lower `order` values render first; omitted order is zero. Ties preserve
 registration order. An empty slot adds no markup. Contributions own their card or
 section container. An optional `fallback` reserves the panel's space while its

@@ -26,7 +26,9 @@
     "title": "API tokens",
     "description": "Every personal access token and service key in this organisation.",
     "tenant_required": "Choose an organisation to see and create its API tokens.",
-    "new_service_key": "New service key"
+    "new_service_key": "New service key",
+    "tenant_required_description": "This page lists one organisation's tokens, and you are not working in an organisation. Platform administrators manage organisations from the Tenants page.",
+    "open_tenants": "Open Tenants"
   },
   "list": {
     "name": "Name",

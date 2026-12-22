@@ -33,6 +33,13 @@
         condition: service_healthy
       postgres:
         condition: service_healthy
+    # The image's HEALTHCHECK curls the web port; a worker serves no HTTP.
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A scripts.run_worker:celery inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
     command:
       - "celery"
       - "-A"
@@ -61,6 +68,9 @@
         condition: service_healthy
       worker:
         condition: service_started
+    # Beat answers no ping and serves no HTTP: skip the image's web HEALTHCHECK.
+    healthcheck:
+      disable: true
     command:
       - "celery"
       - "-A"

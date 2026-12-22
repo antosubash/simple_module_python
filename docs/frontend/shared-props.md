@@ -39,6 +39,9 @@ interface I18nSharedProps {   // SharedProps['i18n']
 }
 ```
 
+Modules add their own props. The `tenants` module sends `tenant`, and `orgSwitcher`
+while `multi_tenant` is on (see [tenants](/modules/tenants)).
+
 ## How they're populated
 
 `InertiaLayoutDataMiddleware` resolves permissions eagerly and installs a memoised

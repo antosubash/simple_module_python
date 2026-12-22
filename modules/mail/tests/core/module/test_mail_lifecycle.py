@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+
+from mail.delivery.runtime import warn_if_console_in_production
 from mail.delivery.sender import SmtpMailSender
 from settings.contracts.events import SettingsReloaded
 from settings.core.service import SettingService
@@ -63,3 +66,17 @@ async def test_the_resolver_falls_back_to_console_without_rows(app, db_session) 
     core_mail.install_mail_sender(None)
     sender = await resolve_mail_sender(db_session)
     assert isinstance(sender, ConsoleMailSender)
+
+
+def test_console_backend_in_production_warns_once_at_boot(caplog) -> None:
+    with caplog.at_level(logging.WARNING, logger="mail.delivery.runtime"):
+        warn_if_console_in_production("console", "production")
+    assert [r.getMessage() for r in caplog.records if "'console'" in r.getMessage()]
+    assert "'smtp'" in caplog.text
+
+
+def test_console_backend_in_development_or_smtp_in_production_is_silent(caplog) -> None:
+    with caplog.at_level(logging.WARNING, logger="mail.delivery.runtime"):
+        warn_if_console_in_production("console", "development")
+        warn_if_console_in_production("smtp", "production")
+    assert caplog.text == ""

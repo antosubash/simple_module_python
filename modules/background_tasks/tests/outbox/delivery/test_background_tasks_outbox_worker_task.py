@@ -5,19 +5,23 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from background_tasks.core import sync_db
 from background_tasks.core.constants import (
+    BEAT_PURGE_OLD,
     BEAT_SWEEP_OUTBOX,
+    BEAT_SWEEP_STUCK,
     INTERNAL_TASK_SWEEP_OUTBOX,
     OutboxStatus,
 )
 from background_tasks.core.settings import BackgroundTasksSettings
-from background_tasks.models import OutboxMessage
+from background_tasks.models import OutboxMessage, TaskExecution
 from background_tasks.outbox import worker as outbox_worker
 from background_tasks.tasks import dispatch_outbox, purge_old_executions, sweep_outbox
 from background_tasks.worker.celery_app import build_celery
+from background_tasks.worker.signals import on_task_revoked
 from simple_module_core import DurableContext
 from simple_module_core.eventing.durable_events import event_key, serialize_event
 from simple_module_core.eventing.events import Event, EventBus
@@ -146,3 +150,25 @@ def test_beat_sweeps_the_outbox_on_its_interval() -> None:
     entry = celery.conf.beat_schedule[BEAT_SWEEP_OUTBOX]
     assert entry["task"] == INTERNAL_TASK_SWEEP_OUTBOX
     assert entry["schedule"].run_every.total_seconds() == 45
+
+
+def test_builtin_beat_entries_expire_after_three_intervals_but_not_under_15_minutes() -> None:
+    settings = BackgroundTasksSettings(
+        outbox_sweep_interval_seconds=5,
+        stuck_sweep_interval_seconds=301,
+        purge_interval_seconds=86400,
+    )
+    entries = build_celery(settings).conf.beat_schedule
+    # A 15 s expiry would drop every outbox sweep once the queue is that far behind.
+    assert entries[BEAT_SWEEP_OUTBOX]["options"]["expires"] == 900
+    assert entries[BEAT_SWEEP_STUCK]["options"]["expires"] == 903
+    assert entries[BEAT_PURGE_OLD]["options"]["expires"] == 3 * 86400
+
+
+@pytest.mark.parametrize("expired,rows", [(True, 0), (False, 1)])
+def test_an_expired_sweep_leaves_no_execution_row(sync_sqlite, expired: bool, rows: int) -> None:
+    """A long worker outage would otherwise fill the history with revoked sweeps."""
+    request = SimpleNamespace(id=str(uuid.uuid4()))
+    on_task_revoked(sender=sweep_outbox, request=request, expired=expired)
+    with sync_db.sync_session() as session:
+        assert len(session.execute(select(TaskExecution)).all()) == rows

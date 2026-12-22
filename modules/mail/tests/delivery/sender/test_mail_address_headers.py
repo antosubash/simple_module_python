@@ -104,7 +104,11 @@ async def test_idn_domains_are_ascii_in_smtp_headers_and_envelopes(
     monkeypatch.setattr(smtp, "sendmail", sendmail)
 
     sender = SmtpMailSender("smtp.test", 25, "", "", from_address, False)
-    await sender.send(MailMessage(to, "Booking", "Confirmed", reply_to=reply_to))
+    message = MailMessage("visitor@example.com", "Booking", "Confirmed", reply_to=reply_to)
+    # MailMessage accepts one mailbox; the sender still must encode a list or
+    # group safely if a custom transport or old payload hands it one.
+    object.__setattr__(message, "to", to)
+    await sender.send(message)
 
     envelope_from, envelope_to, wire = sendmail.call_args.args
     assert envelope_from == expected_from
@@ -121,3 +125,32 @@ async def test_idn_domains_are_ascii_in_smtp_headers_and_envelopes(
     assert email["Reply-To"].addresses[0].display_name == display_name
     if to.startswith("Visitors:"):
         assert email["To"].groups[0].display_name == "Visitors"
+
+
+@pytest.mark.parametrize(
+    "to, header",
+    [
+        ("visitor@example.com", b"visitor@example.com"),
+        ("visitor@ok\uff0ecom", b"visitor@ok.com"),
+        ("Visitor <visitor@bücher.de>", b"Visitor <visitor@xn--bcher-kva.de>"),
+        (
+            "=?utf-8?q?x=2C_other=40example=2Ecom=2C?= <visitor@example.com>",
+            b'"x, other@example.com," <visitor@example.com>',
+        ),
+    ],
+)
+async def test_one_message_has_one_recipient_in_the_envelope_and_header(
+    monkeypatch, to, header
+) -> None:
+    smtp = _SocketSMTP()
+    monkeypatch.setattr("mail.delivery._destination._SocketSMTP", lambda **kwargs: smtp)
+    monkeypatch.setattr(smtp, "connect", AsyncMock())
+    monkeypatch.setattr(smtp, "quit", AsyncMock())
+    sendmail = AsyncMock(return_value=({}, "OK"))
+    monkeypatch.setattr(smtp, "sendmail", sendmail)
+    sender = SmtpMailSender("smtp.test", 25, "", "", "sender@example.com", False)
+    await sender.send(MailMessage(to, "Booking", "Confirmed"))
+    _, envelope_to, wire = sendmail.call_args.args
+    assert len(envelope_to) == 1
+    assert envelope_to[0].encode() in header
+    assert b"\r\nTo: " + header + b"\r\n" in wire

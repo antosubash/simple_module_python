@@ -4,11 +4,15 @@ import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 configureI18n({ locale: 'en', messages: {} });
-const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
+const { post, get, page } = vi.hoisted(() => ({
+  post: vi.fn(),
+  get: vi.fn(),
+  page: { props: {} as Record<string, unknown> },
+}));
 vi.mock('@inertiajs/react', () => ({
   Head: () => null,
   router: { post, get },
-  usePage: () => ({ props: {} }),
+  usePage: () => page,
 }));
 
 import Admin from '../sharing/pages/Admin';
@@ -37,7 +41,10 @@ const props: ComponentProps<typeof Admin> = {
   tenant_required: false,
 };
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+  page.props = {};
+});
 
 describe('sharing Admin', () => {
   it('shows custom role ids unchanged', () => {
@@ -57,6 +64,21 @@ describe('sharing Admin', () => {
     expect(screen.getByText(keys.sharing.admin.tenant_required)).toBeInTheDocument();
     expect(screen.queryByText('Friend')).toBeNull();
     expect(screen.queryByRole('button', { name: keys.ui.pagination.next })).toBeNull();
+  });
+
+  it('points a platform admin from the workspace warning to Tenants', () => {
+    page.props = { auth: { permissions: ['tenants.platform.view'] } };
+    render(<Admin {...props} tenant_required />);
+    expect(screen.getByText(keys.sharing.admin.tenant_required_description)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: keys.sharing.admin.open_tenants })).toHaveAttribute(
+      'href',
+      '/admin/tenants/',
+    );
+  });
+
+  it('shows no Tenants link without the platform permission', () => {
+    render(<Admin {...props} tenant_required />);
+    expect(screen.queryByRole('link', { name: keys.sharing.admin.open_tenants })).toBeNull();
   });
 
   it('shows an empty state without pagination for an empty list', () => {

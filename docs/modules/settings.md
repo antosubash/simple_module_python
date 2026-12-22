@@ -45,7 +45,7 @@ cfg = hydrate_settings_sync(FileStorageSettings, session, "file_storage")
 ### Read settings at request time (generic K/V)
 
 ```python
-from settings.contracts import SettingsDep
+from settings.web.deps import SettingsDep
 
 
 @router.get("/check")
@@ -111,7 +111,10 @@ itself (#382). Tenant owners and admins hold `settings.tenant.edit` (mapped onto
 `/api/settings/tenant/current/{key}`, which acts on `request.state.tenant_id`
 only — the tenant never comes from the URL. Keys without the flag answer 422
 there; a request acting for no tenant gets 403. The `tenants` module renders
-these keys at `/tenants/settings`.
+these keys at `/tenants/settings`, and shows the "Organisation settings" menu
+entry only when at least one key is `tenant_overridable`. Give a key a row title
+with `label_key` (an i18n catalogue key) or a plain `label="Currency"`; without
+either the row shows the raw key.
 
 ```python
 from settings.contracts import SettingDefinition
@@ -195,11 +198,11 @@ from settings.contracts import (
     SettingScope,
     SettingValueType,
     SettingsAccessor,
-    SettingsDep,
     SettingsRegistry,
     SettingDefinition,
-    SettingsReloaded,
 )
+from settings.contracts.events import SettingsReloaded
+from settings.web.deps import SettingsDep  # the FastAPI dependency
 ```
 
 | Class | Purpose |

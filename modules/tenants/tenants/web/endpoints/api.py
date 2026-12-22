@@ -111,7 +111,9 @@ async def create_tenant(
     # Self-service is a browser-session shortcut; a token must hold the
     # (scope-capped) platform permission whatever the setting says.
     token = is_token_principal(getattr(request.state, "user", None))
-    if not is_platform and (token or not settings.allow_self_service):
+    if not is_platform and token:
+        raise TenantError("token_cannot_create_tenant", status_code=403)
+    if not is_platform and not settings.allow_self_service:
         raise TenantError("self_service_disabled", status_code=403)
     tenant = await service.create_tenant(
         data, owner_user_id=user_id, owner_email=_email_of(request)

@@ -27,6 +27,7 @@ from simple_module_db import current_tenant_id
 from background_tasks.contracts.events import TaskFailed
 from background_tasks.core.constants import (
     DEFAULT_QUEUE,
+    INTERNAL_TASK_SWEEP_OUTBOX,
     TaskStatus,
 )
 from background_tasks.executions.context_propagation import stamp_context
@@ -246,7 +247,13 @@ def on_task_retry(
 
 
 @signals.task_revoked.connect
-def on_task_revoked(sender: Any = None, request: Any = None, **_k: Any) -> None:
+def on_task_revoked(
+    sender: Any = None, request: Any = None, expired: bool = False, **_k: Any
+) -> None:
+    # An outbox sweep that expired while no worker ran is not a failure, and a
+    # long outage would add a history row for every missed tick.
+    if expired and task_name_of(sender) == INTERNAL_TASK_SWEEP_OUTBOX:
+        return
     apply_signal(
         "on_task_revoked",
         celery_task_id=task_id_from(request=request),

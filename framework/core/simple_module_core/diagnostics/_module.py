@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from simple_module_core.diagnostics._auth import check_auth_providers
+from simple_module_core.diagnostics._collisions import check_prefix_collisions
 from simple_module_core.diagnostics._coupling import check_framework_module_coupling
 from simple_module_core.diagnostics._css import check_module_css
 from simple_module_core.diagnostics._dependencies import check_missing_dependencies
@@ -41,6 +42,7 @@ class ModuleDiagnostics:
         diagnostics.extend(check_missing_dependencies(modules))
         diagnostics.extend(check_framework_module_coupling(modules))
         diagnostics.extend(check_spa_mount_overlaps(modules))
+        diagnostics.extend(check_prefix_collisions(modules))
         for mod in modules:
             diagnostics.extend(check_tenant_unique_keys(module_tables(mod), mod.meta.name))
 

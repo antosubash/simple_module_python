@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Set
+from collections.abc import Iterable, Mapping, Set
 from typing import TYPE_CHECKING
 
 from simple_module_core.diagnostics._expression_index import module_all_tables
 from simple_module_core.diagnostics._types import Diagnostic, DiagnosticLevel
+from simple_module_core.modules._module_conventions import to_snake_case
 
 if TYPE_CHECKING:
     from simple_module_core.modules.module import ModuleBase
@@ -16,9 +17,13 @@ MIGRATION_OWNER = "migrations"
 _SUGGEST_MIGRATE = "Run: make migrate"
 
 
-def module_table_names(modules: Iterable[ModuleBase]) -> set[str]:
-    """Names of the tables declared in each module's ``models`` (the set SM026 checks)."""
-    return {table.name for mod in modules for table in module_all_tables(mod)}
+def module_table_owners(modules: Iterable[ModuleBase]) -> dict[str, str]:
+    """Table name -> the module label ``smpy migrations new`` takes for it (first owner wins)."""
+    owners: dict[str, str] = {}
+    for mod in modules:
+        for table in module_all_tables(mod):
+            owners.setdefault(table.name, to_snake_case(mod.meta.name))
+    return owners
 
 
 class MigrationDiagnostics:
@@ -78,9 +83,11 @@ class MigrationDiagnostics:
         self,
         module_tables: set[str],
         migrated_tables: set[str],
+        table_owners: Mapping[str, str] | None = None,
     ) -> list[Diagnostic]:
         """SM011: Warning for module tables a database at every head does not have."""
         missing = module_tables - migrated_tables
+        owners = table_owners or {}
         return [
             Diagnostic(
                 level=DiagnosticLevel.WARNING,
@@ -90,7 +97,10 @@ class MigrationDiagnostics:
                     "database, so no migration creates it"
                 ),
                 module_name=MIGRATION_OWNER,
-                suggestion=f'Run: make migration msg="add {table}"',
+                suggestion=(
+                    f"Run: smpy migrations new {owners.get(table, '<module>')} "
+                    f'-m "add {table}", then `make migrate`'
+                ),
             )
             for table in sorted(missing)
         ]

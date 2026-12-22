@@ -6,8 +6,10 @@ import logging
 from collections.abc import Sequence
 
 from fastapi import FastAPI
-from simple_module_core.diagnostics import Diagnostic
-from simple_module_core.diagnostics._migration import MigrationDiagnostics, module_table_names
+from simple_module_core.diagnostics._migration import (
+    MigrationDiagnostics,
+    module_table_owners,
+)
 from simple_module_core.modules.module import ModuleBase
 from sqlalchemy import inspect
 
@@ -36,9 +38,8 @@ async def add_table_coverage(app: FastAPI, modules: Sequence[ModuleBase]) -> Non
         # A diagnostics-only read must never fail the boot or the wizard's migrations action.
         logger.warning("SM011 table coverage could not be read; skipped", exc_info=True)
         return
-    found: list[Diagnostic] = MigrationDiagnostics().check_table_coverage(
-        module_table_names(modules), tables
-    )
+    owners = module_table_owners(modules)
+    found = MigrationDiagnostics().check_table_coverage(set(owners), tables, owners)
     if not found:
         return
     await print_boot_diagnostics(found)

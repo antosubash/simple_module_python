@@ -460,6 +460,10 @@ Fires as a warning when a database at every head lacks a table a module's `model
 
 `make doctor` and the dev-mode boot log print the offending table names; while the database is behind head the check is skipped, since the table may be in a pending revision. Resolution: run `uv run smpy migrations new <module> -m "..."` (or `make migration LABEL=<module> msg="..."`), review, `make migrate`.
 
+## Diagnostic: `SM039`
+
+`SM011` compares table names only. `SM039` finds the rest: a column, type or index changed in a model with no revision, which otherwise shows up as a `500` on the first query. It runs the same comparison as `alembic check`, only in `make doctor`, only against a database at every head, and it never writes to that database. The message names the first differences per module and the command to run: `uv run smpy migrations new <module> -m "..."`, review, `make migrate`.
+
 ## Cross-module foreign keys
 
 If `invoices` has an FK to `orders_order.id`:

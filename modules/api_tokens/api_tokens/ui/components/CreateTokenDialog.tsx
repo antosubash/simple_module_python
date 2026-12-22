@@ -13,7 +13,8 @@ import { Input } from '@simple-module-py/ui/components/ui/input';
 import { Label } from '@simple-module-py/ui/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@simple-module-py/ui/components/ui/native-select';
 import { type FormEvent, useId, useState } from 'react';
-import type { CreatePayload } from '../types';
+import type { CreatePayload, ScopeGroup } from '../types';
+import { ScopePicker } from './ScopePicker';
 
 interface Props {
   open: boolean;
@@ -21,6 +22,8 @@ interface Props {
   /** `service` adds the role picker and changes the copy. */
   variant: 'personal' | 'service';
   scopes: string[];
+  /** Scopes grouped and labelled; falls back to the flat key list when absent. */
+  scopeGroups?: ScopeGroup[];
   roles?: string[];
   expiryPresets: number[];
   busy: boolean;
@@ -69,6 +72,7 @@ export function CreateTokenDialog({
   onOpenChange,
   variant,
   scopes,
+  scopeGroups,
   roles = [],
   expiryPresets,
   busy,
@@ -131,12 +135,21 @@ export function CreateTokenDialog({
           <div className="space-y-2">
             <Label>{t(keys.api_tokens.form.scopes)}</Label>
             <p className="text-xs text-muted-foreground">{t(keys.api_tokens.form.scopes_hint)}</p>
-            <CheckList
-              idPrefix={`${id}-scope`}
-              options={scopes}
-              selected={chosenScopes}
-              onChange={setChosenScopes}
-            />
+            {scopeGroups && scopeGroups.length > 0 ? (
+              <ScopePicker
+                idPrefix={`${id}-scope`}
+                groups={scopeGroups}
+                selected={chosenScopes}
+                onChange={setChosenScopes}
+              />
+            ) : (
+              <CheckList
+                idPrefix={`${id}-scope`}
+                options={scopes}
+                selected={chosenScopes}
+                onChange={setChosenScopes}
+              />
+            )}
           </div>
 
           {isService && (

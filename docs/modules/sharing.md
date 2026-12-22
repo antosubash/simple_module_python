@@ -39,6 +39,10 @@ class NotesModule(ModuleBase):
 
 A module that uses `sharing.core.policy` must list `Sharing` in `depends_on`.
 
+**When you delete the row, call `forget_resource`.** Registering the type does not clean up after it: a deleted note leaves its `sharing_resource_share` rows behind, and nothing at boot, in tests or in `make doctor` says so. In the module's delete path, call `forget_resource(db, NOTE_TYPE, note.id.hex)` in the same transaction (see [Cleanup](#cleanup)).
+
+Shares go to **users and tenant roles**. There is no share-by-link: "anyone with the link" needs a signed capability URL, which [signed URLs](/framework/signed-urls) provides as a building block.
+
 By default, `ROLE_IMPLIES` supplies two roles: `view` grants view; `edit` grants
 view and edit. Set the keyword-only `ResourceType.share_roles` to a mapping of
 role ids to tuples of implied actions. Pass **the same mapping** to
@@ -114,6 +118,9 @@ Render the trigger only when the caller may share the resource. Every list,
 search, grant and revoke request is checked again on the server. The dialog
 loads only when opened, searches after a 250 ms debounce, and uses the generated
 typed API client (including shared CSRF handling). All built-in text is translated.
+
+Pass `resourceLabel={note.title}` to name the resource in the dialog title and in
+the trigger's accessible name, so several Share buttons on a page can be told apart.
 
 The default roles are `view` and `edit`. For a resource with custom
 `share_roles`, pass `roles={[{ value: 'reviewer', label: t(keys.notes.reviewer) }]}`

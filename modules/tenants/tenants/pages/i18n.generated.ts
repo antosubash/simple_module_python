@@ -63,6 +63,7 @@ export const keys = {
       tenant_isolation: 'tenants.errors.tenant_isolation',
       tenant_manager_required: 'tenants.errors.tenant_manager_required',
       tenant_suspended: 'tenants.errors.tenant_suspended',
+      token_cannot_create_tenant: 'tenants.errors.token_cannot_create_tenant',
       validation_failed: 'tenants.errors.validation_failed',
     },
     index: {
@@ -118,6 +119,7 @@ export const keys = {
       remove_confirm_description: 'tenants.members.remove_confirm_description',
       remove_confirm_title: 'tenants.members.remove_confirm_title',
       revoke_button: 'tenants.members.revoke_button',
+      role_for: 'tenants.members.role_for',
       seats_unlimited: 'tenants.members.seats_unlimited',
       seats_unlimited_one: 'tenants.members.seats_unlimited_one',
       seats_unlimited_other: 'tenants.members.seats_unlimited_other',
@@ -129,6 +131,7 @@ export const keys = {
       title: 'tenants.members.title',
       toast_copy_failed: 'tenants.members.toast_copy_failed',
       toast_invited: 'tenants.members.toast_invited',
+      toast_invited_not_emailed: 'tenants.members.toast_invited_not_emailed',
       toast_left: 'tenants.members.toast_left',
       toast_link_copied: 'tenants.members.toast_link_copied',
       toast_removed: 'tenants.members.toast_removed',
@@ -191,6 +194,16 @@ export const keys = {
       active: 'tenants.status.active',
       suspended: 'tenants.status.suspended',
     },
+    switcher: {
+      choose: 'tenants.switcher.choose',
+      create_or_join: 'tenants.switcher.create_or_join',
+      create_or_join_short: 'tenants.switcher.create_or_join_short',
+      current: 'tenants.switcher.current',
+      heading: 'tenants.switcher.heading',
+      manage: 'tenants.switcher.manage',
+      menu_label: 'tenants.switcher.menu_label',
+      unsaved: 'tenants.switcher.unsaved',
+    },
   },
 } as const;
 
@@ -248,6 +261,7 @@ type ModuleTranslationResources = {
   readonly 'tenants.errors.tenant_isolation': '';
   readonly 'tenants.errors.tenant_manager_required': '';
   readonly 'tenants.errors.tenant_suspended': '';
+  readonly 'tenants.errors.token_cannot_create_tenant': '';
   readonly 'tenants.errors.validation_failed': '';
   readonly 'tenants.index.active_badge': '';
   readonly 'tenants.index.create_name_label': '';
@@ -299,6 +313,7 @@ type ModuleTranslationResources = {
   readonly 'tenants.members.remove_confirm_description': '';
   readonly 'tenants.members.remove_confirm_title': '';
   readonly 'tenants.members.revoke_button': '';
+  readonly 'tenants.members.role_for': '';
   readonly 'tenants.members.seats_unlimited': '';
   readonly 'tenants.members.seats_unlimited_one': '';
   readonly 'tenants.members.seats_unlimited_other': '';
@@ -310,6 +325,7 @@ type ModuleTranslationResources = {
   readonly 'tenants.members.title': '';
   readonly 'tenants.members.toast_copy_failed': '';
   readonly 'tenants.members.toast_invited': '';
+  readonly 'tenants.members.toast_invited_not_emailed': '';
   readonly 'tenants.members.toast_left': '';
   readonly 'tenants.members.toast_link_copied': '';
   readonly 'tenants.members.toast_removed': '';
@@ -351,6 +367,14 @@ type ModuleTranslationResources = {
   readonly 'tenants.settings_form.title': '';
   readonly 'tenants.status.active': '';
   readonly 'tenants.status.suspended': '';
+  readonly 'tenants.switcher.choose': '';
+  readonly 'tenants.switcher.create_or_join': '';
+  readonly 'tenants.switcher.create_or_join_short': '';
+  readonly 'tenants.switcher.current': '';
+  readonly 'tenants.switcher.heading': '';
+  readonly 'tenants.switcher.manage': '';
+  readonly 'tenants.switcher.menu_label': '';
+  readonly 'tenants.switcher.unsaved': '';
 };
 
 declare module '@simple-module-py/i18n' {

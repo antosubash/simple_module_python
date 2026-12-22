@@ -59,7 +59,8 @@ class SettingDefinition:
     key the tenant settings page translates ``description`` with (the English
     ``description`` stays the fallback when the key is missing or unset).
     ``label_key`` does the same for the row's title (the raw ``key`` is the
-    fallback).
+    fallback). ``label`` is the plain English row title for a module without a
+    catalogue entry; it shows when ``label_key`` is unset or missing.
     ``clear_via`` names the route that owns clearing the key (e.g. an upload
     route that also reaps the stored file): the generic DELETE routes answer
     422 pointing there while the tenant exists. A platform operator may still
@@ -79,6 +80,7 @@ class SettingDefinition:
     upload_url: str = ""
     description_key: str = ""
     label_key: str = ""
+    label: str = ""
 
 
 def clear_route(definition: SettingDefinition, scope: SettingScope | str) -> str:

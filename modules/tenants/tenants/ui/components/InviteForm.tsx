@@ -67,7 +67,13 @@ export function InviteForm({ onInvited }: Props) {
     setAcceptUrl(new URL(data.accept_url, window.location.origin).toString());
     setDelivery({ emailed: data.emailed, email: data.email });
     setEmail('');
-    toast.success(t(keys.tenants.members.toast_invited));
+    toast.success(
+      t(
+        data.emailed
+          ? keys.tenants.members.toast_invited
+          : keys.tenants.members.toast_invited_not_emailed,
+      ),
+    );
     onInvited();
   }
 

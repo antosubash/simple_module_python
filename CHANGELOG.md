@@ -38,6 +38,22 @@ All notable changes to this project are documented in this file. The format is b
 - CLI: `smpy create-host` next steps are `make install`, `uv run smpy migrations new initial`, `make migrate`, `make dev`, and `--with Settings` no longer declares `simple_module_settings` twice.
 - CLI: `smpy settings import-from-env` no longer warns that it ignores a variable it just stored, and reminds you to restart a running app. `smpy users create-admin --help` no longer marks the prompted `--password` as required.
 - Scaffold: `.gitignore` covers `*.db-wal`, `*.db-shm` and `uploads/`; a flat app skips `cli/` in `ty`, and apps without the sample module get `tests/test_smoke.py`, so `make lint` and `make test` pass in a fresh app; `smpy add <path>` keeps the comment above `[tool.pytest.ini_options]` where it was.
+- Tenants: the active organisation is shown in the topbar (and the mobile bar) with a switcher, filled by the `tenants` module through `topbar.actions` while `multi_tenant` is on. One organisation shows its name, several give a menu (a switch opens the app's home page, or `/tenants/` when it has none), none gives a create-or-join link. It asks before discarding unsaved changes. Its data is the new `orgSwitcher` shared prop.
+- UI: `Table` takes `stacked` and `TableCell` takes `label`, so rows become cards below `sm` instead of scrolling sideways; the Members table uses it. See `docs/frontend/pages.md`.
+- UI: `confirmLeave` and `leaveApproved` in `hooks/useLeaveGuard` ask about unsaved changes before a request that makes the page stale, then leave without a second prompt.
+- Sharing: `ShareDialog` takes `resourceLabel` for the title, description and the trigger's accessible name.
+- Settings: `SettingDefinition` takes a plain `label` for the tenant settings row title.
+- API tokens: the scope picker groups scopes by permission group and shows catalogue labels.
+
+### Changed
+
+- Tenants: the "Organisation settings" menu entry shows only while a key is `tenant_overridable`. The invitation toast says "Invitation created" when nothing was emailed. `POST /api/tenants/` with an API token answers `token_cannot_create_tenant`, no longer `self_service_disabled`. Platform admins on `/admin/sharing/` and `/admin/api-tokens/` get an explanation and a link to Tenants.
+
+- Doctor: six new diagnostics for mistakes that used to pass silently (`SM039`–`SM044`):
+  - `SM039` (`make doctor`): a model column or table with no revision, found by the same comparison `alembic check` makes, with the `smpy migrations new <module> -m "..."` command to run.
+  - `SM040`: a `RequiresPermission` or menu permission key no module registered, with a "did you mean". `SM042`: a mutating `/api` route gated only by a `*.view`/`*.read` permission.
+  - `SM041`: two modules with the same `route_prefix`, `view_prefix`, `admin_view_prefix` or permission key.
+  - `SM043`: a `NAVBAR` menu item with `requires_auth=True` that anonymous visitors never see. `SM044`: a menu icon name `NavIcon` cannot draw; the list is in `docs/framework/menus.md`.
 - UI: `FormError` shows the validation error that belongs to no single field (`errors.general`), such as one from a `model_validator`.
 
 ### Changed
@@ -73,6 +89,16 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - CLI: `smpy add` and `smpy update` no longer print a credential from a git URL. Every error line is scrubbed, a malformed git spec is refused without being quoted, and a git failure during `smpy update` is one `ERROR:` line instead of a traceback that holds the URL.
+- Tenants: switching organisation now clears the browser's Inertia history, as signing out does. Before, Back showed the old organisation's data, and a form sent from there wrote to the new organisation.
+- Mail: **behaviour change** `MailMessage.to` must now be exactly one mailbox, like `reply_to`: address lists, groups, malformed addresses and control characters raise `ValueError` at construction and when a durable payload is restored. Send one message per recipient; an outbox row already queued with an address list is marked `dead` at delivery. `parse_mailbox` also turns the stdlib parser's crashes (for example on `guide@`-style input) into `ValueError` (#1467), and recipient, reply-to and sender domains must be plain host names (IDN and IP address literals still work), at most 254 address characters and 320 in total. Address headers are rebuilt from their parsed parts, so comments are dropped and display names are quoted where needed.
+- Mail: the `console` backend outside development logs "the mail backend is 'console' ... set Settings -> Modules -> Mail -> backend to 'smtp'" instead of blaming a missing transport, and the mail module warns once at boot in production when `console` is selected. Bodies are still never logged there.
+- Scaffold: compose `worker` and `beat` no longer inherit the web `HEALTHCHECK` (worker pings Celery, beat disables it), so they stop reporting `unhealthy`.
+- Scaffold: `make worker` runs `--concurrency=$(WORKER_CONCURRENCY)` (default 2) instead of one process per CPU.
+- Background tasks: the built-in beat entries (`sweep_stuck_tasks`, `purge_old_executions`, `sweep_outbox`) expire after three of their own intervals, and at least 15 minutes, so a worker outage no longer replays every missed sweep on restart. Expired outbox sweeps are not added to the task history.
+- Scaffold: the SQLite `docker-compose.yml` reads `SM_COMPOSE_DATABASE_URL` from `.env` for `app`, `worker` and `beat` (default: the SQLite volume), and its comment no longer claims migrations are dialect-frozen.
+- Hosting / Testing: SM012 no longer warns for a module whose `register_settings` only adds definitions to the Settings registry, and `build_test_app` names a missing `depends_on` module instead of raising `KeyError`.
+- Docs: fix the `feature_flags`, `settings` (`SettingsDep` import) and `api_tokens` pages; add guidance on handlers that write, two modules that talk both ways, mirroring task state in a domain row, shared React helpers in `ui/`, public forms that send mail, `forget_resource` when deleting shared rows, reading another module's table, depending on another in-repo module, `IntegrityError` to 409, and moving from SQLite to Postgres.
+- Doctor: `SM036` no longer blames a module for a database error when the database is down (it is a warning that names the exception class, never its text), and the `SM011` suggestion is `smpy migrations new <module> -m "..."` instead of a `make migration` command the scaffolded Makefile rejects.
 - CLI: `uv build` after `smpy module verify` no longer makes a wheel without the module's code. Verify left links to the module under `.smpy/`, which Hatch followed. Run verify again with this version, or delete `.smpy/`, before building.
 - CLI: a module's prebuilt `static/dist/` assets are now in the wheel `uv build` makes. Existing modules: move `artifacts` from `[tool.hatch.build.targets.wheel]` to `[tool.hatch.build]`. `smpy module build` warns until you do.
 - CLI / Testing: a module scaffolded with `--standalone` passes its own tests and lint. It gets pytest and Ruff settings, and `simple_module_test` uses a built-in stub host when the tests run outside any host.

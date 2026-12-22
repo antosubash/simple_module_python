@@ -30,7 +30,11 @@ from simple_module_core.mailer._mail_attachments import (
     MailAttachment,
     validate_unique_content_ids,
 )
-from simple_module_core.mailer._mail_headers import parse_mailbox, validate_mail_headers
+from simple_module_core.mailer._mail_headers import (
+    encode_mail_domain,
+    parse_mailbox,
+    validate_mail_headers,
+)
 
 logger = logging.getLogger("simple_module.mail")
 
@@ -71,44 +75,56 @@ def _check_encoded_attachment_size(value: Any) -> Any:
 
 
 def smtp_address_header(value: str) -> str:
-    """Encode IDN domains for SMTP, preserving ASCII headers and mailbox syntax.
+    """Rebuild an address header from its parsed parts, with IDN domains encoded.
 
-    Raises ValueError if a domain cannot be IDNA-encoded.
+    Never returns *value* itself: comments are dropped and display names quoted
+    where needed, so a comma in one cannot read as a second recipient. Raises
+    ValueError if a domain is not a host name, or if the new header would not
+    parse back to exactly the names and addresses of *value*.
     """
-    if value.isascii():
-        return value
+    groups = [
+        Group(
+            display_name=group.display_name,
+            addresses=[
+                Address(
+                    display_name=" ".join(address.display_name.split()),
+                    username=address.username,
+                    # The sender class also takes a bare local name as its From.
+                    domain=address.domain and encode_mail_domain(address.domain),
+                )
+                for address in group.addresses
+            ],
+        )
+        for group in _parse_address_header(value).groups
+    ]
+    header = ", ".join(str(group) for group in groups)
+    expected = [address for group in groups for address in group.addresses]
+    if _names_and_addresses(_parse_address_header(header).addresses) != _names_and_addresses(
+        expected
+    ):
+        raise ValueError("mail address header does not keep its addresses")
+    return header
+
+
+def _names_and_addresses(addresses: Sequence[Address]) -> list[tuple[str, str]]:
+    return [(" ".join(a.display_name.split()), a.addr_spec) for a in addresses]
+
+
+def _parse_address_header(value: str) -> Any:
     parsed = EmailMessage()
     parsed["To"] = value
-    # Encoded words are valid in display names, but domains need ASCII IDNA.
-    try:
-        return ", ".join(
-            str(
-                Group(
-                    display_name=group.display_name,
-                    addresses=[
-                        Address(
-                            display_name=address.display_name,
-                            username=address.username,
-                            domain=address.domain.encode("idna").decode("ascii"),
-                        )
-                        for address in group.addresses
-                    ],
-                )
-            )
-            for group in parsed["To"].groups
-        )
-    except UnicodeError as exc:
-        raise ValueError("mail address domains must be IDNA-encodable") from exc
+    return parsed["To"]
 
 
-def _validate_reply_to(value: str) -> None:
-    error = "reply_to must be one email address without control characters"
+def _validate_mailbox(value: str, name: str, *, allow_smtputf8: bool = False) -> None:
+    error = f"{name} must be one email address"
     if not value or any(ord(c) < 32 or ord(c) == 127 for c in value):
-        raise ValueError(error)
+        raise ValueError(f"{error} without control characters")
     try:
-        parse_mailbox(value)
+        parse_mailbox(value, allow_smtputf8=allow_smtputf8)
+        smtp_address_header(value)
     except (ValueError, HeaderParseError) as exc:
-        raise ValueError(error) from exc
+        raise ValueError(f"{error}: {exc}") from exc
 
 
 @dataclass(frozen=True)
@@ -125,10 +141,11 @@ class MailMessage:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "headers", validate_mail_headers(self.headers))
-        smtp_address_header(self.to)
+        # Exactly one mailbox: the SMTP sender derives its envelope recipients
+        # from this header, so a list would mail every address in it.
+        _validate_mailbox(self.to, "to", allow_smtputf8=True)
         if self.reply_to is not None:
-            _validate_reply_to(self.reply_to)
-            smtp_address_header(self.reply_to)
+            _validate_mailbox(self.reply_to, "reply_to")
         object.__setattr__(self, "attachments", tuple(self.attachments))
         validate_unique_content_ids(self.attachments)
         if sum(len(item.content) for item in self.attachments) > MAX_ATTACHMENT_BYTES:
@@ -160,8 +177,11 @@ class ConsoleMailSender:
 
     delivers_email = False
 
-    def __init__(self, *, include_body: bool = True) -> None:
+    def __init__(self, *, include_body: bool = True, configured: bool = False) -> None:
         self.include_body = include_body
+        #: ``True`` when an admin or default settings selected the ``console``
+        #: backend, so the log names that setting instead of a missing install.
+        self.configured = configured
 
     async def send(self, message: MailMessage) -> None:
         extra = {
@@ -187,6 +207,15 @@ class ConsoleMailSender:
                 reply_to,
                 message.subject,
                 message.text,
+                extra=extra,
+            )
+        elif self.configured:
+            logger.warning(
+                "Mail to %s%s not sent: the mail backend is 'console', which only logs. "
+                "Set Settings -> Modules -> Mail -> backend to 'smtp' (%s)",
+                message.to,
+                reply_to,
+                message.subject,
                 extra=extra,
             )
         else:

@@ -9,8 +9,9 @@ from simple_module_core.diagnostics._migration import (
     MIGRATION_DRIFT_CODE,
     MIGRATION_OWNER,
     MigrationDiagnostics,
-    module_table_names,
+    module_table_owners,
 )
+from simple_module_core.diagnostics._schema_drift import schema_drift_diagnostics
 from simple_module_core.migrations.support import NO_ALEMBIC_CONFIG, resolve_alembic_ini
 from simple_module_core.modules.module import ModuleBase
 
@@ -55,4 +56,10 @@ def migration_diagnostics(modules: Sequence[ModuleBase], database_url: str) -> l
     if behind:
         # Behind head, a missing table may simply be in a pending revision.
         return behind
-    return checks.check_table_coverage(module_table_names(modules), set(state.tables))
+    owners = module_table_owners(modules)
+    coverage = checks.check_table_coverage(set(owners), set(state.tables), owners)
+    missing_tables = set(owners) - set(state.tables)
+    drift = schema_drift_diagnostics(
+        modules, database_url, ini, reported_missing_tables=missing_tables
+    )
+    return [*coverage, *drift]

@@ -14,11 +14,19 @@ export interface ApiToken {
   revoked_at: string | null;
 }
 
+export interface ScopeGroup {
+  name: string;
+  label: string;
+  scopes: { key: string; label: string }[];
+}
+
 /** Props both pages receive for their create form. */
 export interface TokenFormProps {
   tokens: ApiToken[];
   pagination: { limit: number; offset: number; has_more: boolean };
   scopes: string[];
+  /** `scopes` grouped and labelled from the permission catalogue. */
+  scope_groups?: ScopeGroup[];
   max_lifetime_days: number;
   expiry_presets: number[];
 }

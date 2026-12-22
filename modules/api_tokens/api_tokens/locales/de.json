@@ -26,7 +26,9 @@
     "title": "API-Tokens",
     "description": "Alle persönlichen Zugriffstokens und Dienstschlüssel dieser Organisation.",
     "tenant_required": "Wählen Sie eine Organisation, um deren API-Tokens anzuzeigen und zu erstellen.",
-    "new_service_key": "Neuer Dienstschlüssel"
+    "new_service_key": "Neuer Dienstschlüssel",
+    "tenant_required_description": "Diese Seite zeigt die Token einer Organisation, und Sie arbeiten gerade in keiner Organisation. Plattformadministratoren verwalten Organisationen auf der Seite Mandanten.",
+    "open_tenants": "Mandanten öffnen"
   },
   "list": {
     "name": "Name",

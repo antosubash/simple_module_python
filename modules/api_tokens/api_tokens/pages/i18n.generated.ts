@@ -8,7 +8,9 @@ export const keys = {
     admin: {
       description: 'api_tokens.admin.description',
       new_service_key: 'api_tokens.admin.new_service_key',
+      open_tenants: 'api_tokens.admin.open_tenants',
       tenant_required: 'api_tokens.admin.tenant_required',
+      tenant_required_description: 'api_tokens.admin.tenant_required_description',
       title: 'api_tokens.admin.title',
     },
     audit: {
@@ -156,7 +158,9 @@ export const keys = {
 type ModuleTranslationResources = {
   readonly 'api_tokens.admin.description': '';
   readonly 'api_tokens.admin.new_service_key': '';
+  readonly 'api_tokens.admin.open_tenants': '';
   readonly 'api_tokens.admin.tenant_required': '';
+  readonly 'api_tokens.admin.tenant_required_description': '';
   readonly 'api_tokens.admin.title': '';
   readonly 'api_tokens.audit.token': '';
   readonly 'api_tokens.created.copied': '';

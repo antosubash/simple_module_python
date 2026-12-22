@@ -192,7 +192,7 @@ Two attributes are intentionally kept outside `Services`:
 Module settings should:
 - Be a `DbBackedSettings` subclass: values come from the constructor and the DB settings store, never from the environment (`SM_<MODULE>_*` is read only by `smpy settings import-from-env`, once).
 - Be registered in `register_settings(app)` through `register_module_settings`, which mounts the module's services object at `app.state.<module_lower>`.
-- `SM012` diagnostic fires if `register_settings` is overridden but no `app.state.<module_lower>` entry is added.
+- `SM012` diagnostic fires if `register_settings` is overridden but no `app.state.<module_lower>` entry, file access policy or Settings registry definition is added.
 
 ```python
 class SiteLockModule(ModuleBase):
@@ -647,7 +647,7 @@ Dispatch keys on the **exact** event class (`module.qualname`), not its MRO — 
 | SM009 | ERROR | Framework package directly imports from a plugin module |
 | SM010 | ERROR or WARNING | DB lacks a migration head (WARNING: never migrated) |
 | SM011 | WARNING | Module table missing from a database at head |
-| SM012 | WARNING | `register_settings` overridden but nothing added to `app.state` |
+| SM012 | WARNING | `register_settings` overridden but nothing added to `app.state`, the file access policies or the Settings registry |
 | SM013 | WARNING | Locale file missing for a supported locale |
 | SM014 | WARNING | Non-default locale missing keys present in the default |
 | SM015 | WARNING | Non-default locale has keys not in the default |

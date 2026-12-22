@@ -5,33 +5,25 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Collection
-from dataclasses import dataclass, field
 
 from simple_module_core.access._permission_grants import (  # noqa: F401  (re-exported)
     ADMIN_ROLE,
     DEFAULT_ROLE_PERMISSIONS,
     WILDCARD,
     GrantSource,
+    PermissionGroup,
     PermissionSourceProvider,
     grants,
     is_admin,
     is_admin_principal,
 )
+from simple_module_core.access._permission_owners import PermissionKeyOwners
 from simple_module_core.access.permission_catalogue import PermissionCatalogue
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass
-class PermissionGroup:
-    """A named group of related permissions (typically one per module)."""
-
-    name: str
-    permissions: list[str] = field(default_factory=list)
-    label_key: str = ""  # catalog key for ``name``; empty or unresolved keeps the name
-
-
-class PermissionRegistry:
+class PermissionRegistry(PermissionKeyOwners):
     """Central registry of all permissions across all modules.
 
     Effectively immutable after module-registration (boot phase). The computed
@@ -134,6 +126,7 @@ class PermissionRegistry:
 
     def add_group(self, name: str, permissions: list[str], *, label_key: str = "") -> None:
         """Register a group; ``label_key`` translates ``name`` per request (like menus)."""
+        self._own(permissions)
         if name in self._groups:
             self._groups[name].permissions.extend(permissions)
             if label_key:
@@ -146,6 +139,7 @@ class PermissionRegistry:
 
     def add(self, permission: str) -> None:
         """Register a single permission (auto-grouped by prefix before '.')."""
+        self._own([permission])
         group_name = permission.split(".")[0] if "." in permission else "general"
         if group_name not in self._groups:
             self._groups[group_name] = PermissionGroup(name=group_name)

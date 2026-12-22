@@ -68,6 +68,24 @@ describe('api_tokens Admin', () => {
     expect(screen.getByText('uploader')).toBeInTheDocument();
   });
 
+  it('offers platform admins a way forward from the workspace banner', () => {
+    setProps({ tenant_required: true });
+    const withAuth = { ...state.props, auth: { permissions: ['tenants.platform.view'] } };
+    state.props = withAuth as typeof state.props;
+    render(<Admin {...state.props} />);
+    expect(screen.getByText(keys.api_tokens.admin.tenant_required_description)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: keys.api_tokens.admin.open_tenants })).toHaveAttribute(
+      'href',
+      '/admin/tenants/',
+    );
+  });
+
+  it('shows no Tenants link to a user without the platform permission', () => {
+    setProps({ tenant_required: true });
+    render(<Admin {...state.props} />);
+    expect(screen.queryByRole('link', { name: keys.api_tokens.admin.open_tenants })).toBeNull();
+  });
+
   it('shows the empty state when there are no tokens', () => {
     setProps({ tokens: [] });
     render(<Admin {...state.props} />);

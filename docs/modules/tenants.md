@@ -50,6 +50,18 @@ scoped to them.
 Tenant-level routes act on the *active* tenant (`/current`), never on an id
 from the URL.
 
+While `multi_tenant` is on, the topbar shows the active organisation, with a menu
+to switch when the user has several active ones (`topbar.actions`, filled from the
+`orgSwitcher` shared prop: `{ activeId, organisations: [{ id, name }] }`). A switch
+asks about unsaved changes, opens the home page (`/tenants/` when the app has none)
+and clears the browser's Inertia history, so Back cannot show the old
+organisation's data. On an organisation's own subdomain the host decides, so
+members only see its name and others see nothing. The active organisation is stored
+in the session: all tabs of one browser share it.
+
+The "Organisation settings" menu entry appears only while some module declares a
+`tenant_overridable` setting.
+
 Organisation settings use `settings.tenant.edit`, which the `settings` module
 owns and maps onto owner and admin (#382); the page writes through
 `/api/settings/tenant/current/{key}`. The former `tenants.settings.manage`
@@ -74,7 +86,8 @@ outbox rows and database backups as holding live invitation links until then.
 DB-backed (Settings screen):
 
 - `allow_self_service` (default on) — any signed-in user may create an
-  organisation.
+  organisation. An API token never can without `tenants.platform.manage`
+  (`403 token_cannot_create_tenant`).
 - `invitation_ttl_hours` (default 72) — a whole number from 1 to 720 hours.
 - `subdomain_base` (default empty) — with `example.com`, `acme.example.com`
   resolves to the tenant whose slug is `acme`. Members get their role there;

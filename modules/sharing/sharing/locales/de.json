@@ -9,7 +9,9 @@
   "admin": {
     "title": "Freigaben",
     "description": "Wer in diesem Arbeitsbereich Zugriff auf welche Ressource erhalten hat.",
-    "tenant_required": "Wählen Sie einen Arbeitsbereich, um seine Freigaben zu sehen."
+    "tenant_required": "Wählen Sie einen Arbeitsbereich, um seine Freigaben zu sehen.",
+    "tenant_required_description": "Diese Seite zeigt die Freigaben einer Organisation, und Sie arbeiten gerade in keiner Organisation. Plattformadministratoren verwalten Organisationen auf der Seite Mandanten.",
+    "open_tenants": "Mandanten öffnen"
   },
   "list": {
     "resource": "Ressource",
@@ -50,7 +52,10 @@
     "no_candidates": "Keine passenden Empfänger verfügbar.",
     "failed": "Freigaben konnten nicht aktualisiert werden. Bitte versuchen Sie es erneut.",
     "close": "Schließen",
-    "subject_type": "Empfängertyp"
+    "subject_type": "Empfängertyp",
+    "button_for": "{name} teilen",
+    "title_for": "„{name}“ teilen",
+    "description_for": "Anderen Personen Zugriff auf „{name}“ geben."
   },
   "subjects": {
     "user": "Personen",

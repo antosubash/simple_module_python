@@ -146,7 +146,7 @@ The remaining targets have the same purpose in both layouts:
 | `make ci-cli-schema-fresh` | Re-export the bundled CLI schema and fail if its checksum changed (used in CI). |
 | `make kill` | Print stop guidance: Ctrl-C in the `uv run smpy dev` terminal, or send SIGTERM to its supervisor PID. No processes are searched for or killed by port/name. |
 
-If you included `background_tasks` in `smpy new`, the scaffold appends `worker`, `beat`, and `worker-docker` targets that wrap the Celery commands — read your `Makefile` to see the exact invocations.
+If you included `background_tasks` in `smpy new`, the scaffold appends `worker`, `beat`, and `worker-docker` targets that wrap the Celery commands — read your `Makefile` to see the exact invocations. `make worker` starts two worker processes; `make worker WORKER_CONCURRENCY=4` changes that.
 
 ## Routine ops without a target
 
