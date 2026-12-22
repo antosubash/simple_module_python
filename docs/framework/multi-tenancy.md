@@ -155,6 +155,9 @@ they read or write cannot be checked:
   entity's own table, an alias of it included, counts as another table);
 - `aliased(Model, text(…).columns(…))`, bare or as a subquery or CTE, when
   `Model` is tenant-scoped or soft-deletable: the filter cannot read SQL text;
+- a `with_loader_criteria()` option of your own whose subquery reads such a
+  table through Core (`Tag.id.in_(select(Doc.__table__.c.tag_id))`): SQLAlchemy
+  adds it after the filter ran. Build the subquery from ORM entities;
 - an `INSERT` into a tenant table embedded in another statement as a CTE —
   run it as a statement of its own;
 - SQLite `insert(…).prefix_with("OR REPLACE")` on a tenant table while a

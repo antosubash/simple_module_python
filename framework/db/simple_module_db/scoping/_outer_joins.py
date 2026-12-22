@@ -18,8 +18,7 @@ of_type(Kid))``) lands on the same ``ON`` and counts as that entity. So:
 * a FULL outer join (``full=True``) is deliberately NOT exempted: it preserves
   its right side too, and an ``ON`` predicate never removes a preserved row —
   another tenant's (or a trashed) child that fails ``ON`` still comes back as
-  an unmatched row. Only the ``WHERE`` predicate keeps it out (over-filters,
-  never leaks);
+  an unmatched row. ``_core_steps`` gives it a ``WHERE`` that keeps the padding;
 
 * a relationship with ``secondary`` keeps the child's ``WHERE``: the child
   sits behind an association table, outside the outer join's own ``ON``;

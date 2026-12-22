@@ -31,7 +31,7 @@ from simple_module_db.scoping._engine_policies import (
     _engine_policy as _engine_policy,  # re-exported
 )
 from simple_module_db.scoping._engine_policies import session_policy, set_policy
-from simple_module_db.scoping._entity_selectables import refuse_aliased_core
+from simple_module_db.scoping._entity_selectables import refuse_aliased_core, refuse_core_criteria
 from simple_module_db.scoping.core_scope import scope_core
 from simple_module_db.scoping.insert_guard import TENANT_COLUMN as TENANT_COLUMN  # re-exported
 from simple_module_db.scoping.insert_guard import assigned_tenant_ids, guard_insert
@@ -119,6 +119,8 @@ def filter_statements(execute_state: ORMExecuteState) -> Any:
     scopes = resolve_scopes(session, execute_state.execution_options, is_write=is_write)
     if execute_state.is_update and not tenant_scope.bypassed(execute_state.execution_options):
         _refuse_tenant_move(execute_state)
+    if not execute_state.is_relationship_load:  # its options are those of the parent statement
+        refuse_core_criteria(execute_state.statement, scoped_names([r for r in scopes if r.active]))
     if is_insert:
         _scope_insert_source(execute_state, scopes)
         from simple_module_db.scoping._scope_writes import guard_scope_insert

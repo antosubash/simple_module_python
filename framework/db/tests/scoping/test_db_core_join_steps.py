@@ -14,6 +14,7 @@ from _core_scope_models import (
     LEFT,
     Link,
     Plain,
+    Soft,
     Tag,
     _rows,
     link,
@@ -183,3 +184,23 @@ async def test_replaced_alias_over_a_join_the_from_reads_is_refused(seeded):
     stmt = select(read).join(plain, plain.c.id == 1).with_only_columns(func.count())
     with pytest.raises(TenantIsolationError, match="over a join"):
         await seeded.execute(stmt)
+
+
+@pytest.mark.parametrize(
+    "flags", [FULL, {"isouter": True, "full": True}], ids=["join", "outerjoin"]
+)
+async def test_entity_target_of_a_full_step_is_scoped(seeded, flags):
+    """``ON`` keeps tenant B's tag from matching; ``WHERE`` keeps it from coming back unmatched."""
+    joined = select(Plain.id).join(Tag, Tag.id == Plain.id, **flags)
+    assert await _rows(seeded, joined) == [(1,), (3,), (None,)]
+    assert await _rows(seeded, joined.with_only_columns(func.count())) == [(3,)]
+    named = select(Plain.id, Tag.name).join(Tag, Tag.id == Plain.id, **flags)
+    assert await _rows(seeded, named) == [(1, "used"), (3, None), (None, "unused")]
+    trashed = select(Soft.id).select_from(Plain).join(Soft, Soft.id == Plain.id + 1, **flags)
+    assert await _rows(seeded, trashed) == [(1,), (None,), (None,)]
+
+
+async def test_entity_target_of_a_full_step_fails_closed_without_a_tenant(seeded):
+    make_strict(seeded)
+    with pytest.raises(TenantIsolationError):
+        await seeded.execute(select(Plain.id).join(Tag, Tag.id == Plain.id, full=True))

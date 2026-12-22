@@ -27,6 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from sqlalchemy.orm.util import LoaderCriteriaOption
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import FunctionFilter, Over, WithinGroup
 from sqlalchemy.sql.functions import FunctionElement
@@ -124,6 +125,31 @@ def refuse_aliased_core(insp: Any, selectable: Any, names: set[str]) -> None:
     )
 
 
+def refuse_core_criteria(statement: Any, names: set[str]) -> None:
+    """Refuse a ``with_loader_criteria()`` option that reads a scoped table through Core.
+
+    SQLAlchemy adds the criteria when it compiles the statement, so a SELECT in
+    them is never rewritten. One built from ORM entities is scoped by theirs.
+    """
+    for option in getattr(statement, "_with_options", ()):
+        if not isinstance(option, LoaderCriteriaOption):
+            continue
+        mappers = option._all_mappers() if option.deferred_where_criteria else [None]
+        for mapper in mappers:
+            criteria = (
+                option.where_criteria
+                if mapper is None
+                else option.where_criteria._resolve_with_args(mapper.entity)
+            )
+            if references_plain(criteria, names):
+                raise TenantIsolationError(
+                    "with_loader_criteria() reads a scoped table through Core, which is not "
+                    "tenant-scoped; build its subquery from ORM entities (select(Model.id)) or "
+                    "run the statement under all_tenants() (with include_deleted=True for "
+                    "trashed rows)"
+                )
+
+
 def _own_rows_only(insp: Any, selectable: Any, names: set[str]) -> bool:
     """``aliased(Doc, select(doc).where(doc.c.x == ...).subquery())``: one SELECT, own table.
 
@@ -218,4 +244,10 @@ def _combines_rows(inner: Select) -> bool:
     return False
 
 
-__all__ = ["AliasedGuard", "StatementParts", "check_entities", "refuse_aliased_core"]
+__all__ = [
+    "AliasedGuard",
+    "StatementParts",
+    "check_entities",
+    "refuse_aliased_core",
+    "refuse_core_criteria",
+]

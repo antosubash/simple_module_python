@@ -28,6 +28,7 @@ from simple_module_db.scoping._core_joins import (
     refuse_unreadable,
     same_from,
     table_leaves,
+    target_entity,
 )
 from simple_module_db.scoping._core_walk import plain_froms
 
@@ -127,6 +128,9 @@ def _scope_step(stmt: Select, group: Any, index: int, scoper: Scoper, owed: list
     outer = full or bool(flags.get("isouter"))
     from_ = _scope_left(from_, scoper, owed)
     target, target_owed = scoper.scope(target)
+    if full and (entity := target_entity(target)) is not None:
+        # Its loader criteria sit in ``ON``, which never removes a row a FULL join preserves.
+        owed.extend(scoper.tables(entity.selectable))
     resolved = None
     if full or (outer and onclause is None and target_owed):
         resolved = _resolved_join(stmt, group, index)
@@ -166,7 +170,7 @@ def _scope_replaced_columns(
     step joins in keeps them in its ``ON``. A replaced column whose table is
     not in the final FROM is skipped: a predicate would add the table.
     """
-    joined = [_target_entity(entry[0]) for entry in entries]
+    joined = [target_entity(entry[0]) for entry in entries]
     found: list[Any] = []
     for group in stmt._memoized_select_entities:
         if not group._setup_joins:
@@ -198,14 +202,6 @@ def _from_nodes(node: Any) -> Iterator[Any]:
     elif isinstance(node, Join):
         yield from _from_nodes(node.left)
         yield from _from_nodes(node.right)
-
-
-def _target_entity(target: Any) -> Any:
-    """The mapper or aliased entity a step joins in, named or through a relationship."""
-    prop = getattr(target, "property", None)
-    if prop is not None:
-        return getattr(target, "_of_type", None) or prop.entity
-    return getattr(target, "_annotations", {}).get("parententity")
 
 
 def _resolved_join(stmt: Select, group: Any, index: int) -> Join | None:

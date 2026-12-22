@@ -194,6 +194,6 @@ async def test_aliased_of_type_outer_join_stays_filtered(seeded):
 
 
 async def test_full_relationship_join_never_returns_other_tenants_kids(seeded):
-    """FULL preserves the right side: ON cannot filter it, so WHERE stays."""
+    """FULL preserves the right side: ON cannot filter it, WHERE does, padding kept."""
     rows = (await seeded.execute(_counted(_RjParent.kids, full=True))).all()
-    assert rows == [("used", 1)]
+    assert sorted(rows) == [("unused", 0), ("used", 1)]

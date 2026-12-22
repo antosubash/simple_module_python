@@ -41,6 +41,7 @@ from simple_module_db.scoping._core_joins import (
     _unwrapped,
     is_scoped_leaf,
     table_leaves,
+    target_entity,
 )
 from simple_module_db.scoping.insert_guard import raw_values
 
@@ -131,7 +132,7 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
             continue
         if el is not stmt and _nested_dml_on(el, names):
             return True  # its target is checked even when ORM-annotated
-        if isinstance(el, Select) and _replaced_entity(el, names):
+        if isinstance(el, Select) and _names_in_steps(el, names):
             return True
         seen[id(el)] = el
         if _is_orm(el):
@@ -154,16 +155,18 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
     return False
 
 
-def _replaced_entity(stmt: Select, names: set[str]) -> bool:
-    """A scoped table or entity that ``with_only_columns()`` replaced after a join."""
-    return any(
-        _base_name(leaf) in names
-        for group in stmt._memoized_select_entities
-        if group._setup_joins
-        for el in group._raw_columns
-        if isinstance(el, FromClause)
-        for leaf in table_leaves(el)
-    )
+def _names_in_steps(stmt: Select, names: set[str]) -> bool:
+    """A scoped entity loader criteria miss: the target of a FULL ``.join()``, or one
+    ``with_only_columns()`` replaced after a join."""
+    if not stmt._setup_joins and not stmt._memoized_select_entities:
+        return False
+    froms: list[Any] = []
+    for group in (stmt, *stmt._memoized_select_entities):
+        full = [target_entity(step[0]) for step in group._setup_joins if step[3].get("full")]
+        froms.extend(entity.selectable for entity in full if entity is not None)
+        if group is not stmt and group._setup_joins:
+            froms.extend(el for el in group._raw_columns if isinstance(el, FromClause))
+    return any(_base_name(leaf) in names for f in froms for leaf in table_leaves(f))
 
 
 def _wraps_scoped_join(target: Any, names: set[str]) -> bool:

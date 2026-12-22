@@ -123,6 +123,14 @@ def refuse_unreadable(node: Any, predicates_for: Predicates) -> None:
             )
 
 
+def target_entity(target: Any) -> Any:
+    """The mapper or aliased entity a step joins in, named or through a relationship."""
+    prop = getattr(target, "property", None)
+    if prop is not None:
+        return getattr(target, "_of_type", None) or prop.entity
+    return getattr(target, "_annotations", {}).get("parententity")
+
+
 class Scoper:
     def __init__(self, predicates_for: Predicates) -> None:
         self.predicates_for = predicates_for
@@ -157,10 +165,14 @@ class Scoper:
         """A side of a join. Loader criteria skip an entity that only the join names."""
         if not _is_orm(node):
             return self.scope(node)
+        return node, self.tables(node)
+
+    def tables(self, node: Any) -> list[tuple]:
+        """What the tables ``node`` reads owe, those of an ORM entity included."""
         owed = [(leaf, self.predicates_for(leaf)) for leaf in table_leaves(node)]
         owed = [(leaf, preds) for leaf, preds in owed if preds]
         self.covered.extend(leaf for leaf, _preds in owed)
-        return node, owed
+        return owed
 
     def _scoped_join(self, node: Join) -> tuple[Any, list[Any]]:
         left, owed_left = self._side(node.left)
