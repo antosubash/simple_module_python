@@ -21,6 +21,7 @@ configureI18n({
     'tenants.switcher.heading': 'Switch organisation',
     'tenants.switcher.current': 'Current organisation: {name}',
     'tenants.switcher.menu_label': 'Organisation: {name}. Switch organisation',
+    'tenants.switcher.choose': 'Choose organisation',
     'tenants.switcher.create_or_join': 'Create or join an organisation',
     'tenants.switcher.create_or_join_short': 'Create or join',
     'tenants.switcher.unsaved': 'Discard and switch?',
@@ -59,6 +60,12 @@ test("a page's own `tenant` prop does not affect it", () => {
   props([acme, globex], globex, { tenant: { id: 'x', name: 'A page prop' } });
   render(<OrgSwitcher />);
   expect(screen.getByRole('button', { name: /Organisation: Globex/ })).toBeInTheDocument();
+});
+
+test('several organisations and none active: the button says what to do', () => {
+  props([acme, globex], null);
+  render(<OrgSwitcher />);
+  expect(screen.getByRole('button', { name: 'Choose organisation' })).toBeInTheDocument();
 });
 
 test('one organisation shows its name and no menu', () => {

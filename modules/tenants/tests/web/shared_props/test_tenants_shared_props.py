@@ -104,10 +104,15 @@ def test_user_id_is_stringified_for_the_cache_lookup():
     assert tenant_shared_props(request)["tenant"]["active"]["id"] == "acme"
 
 
-def _multi_tenant_request(*, multi_tenant: bool = True, **state: Any) -> Request:
+def _multi_tenant_request(
+    *, multi_tenant: bool = True, host: str = "example.com", **state: Any
+) -> Request:
     request = _request(user=SimpleNamespace(id="u1"), **state)
     mode = TenancyMode.MULTI if multi_tenant else TenancyMode.SINGLE
     request.app.state.sm = SimpleNamespace(tenancy=mode)
+    settings = SimpleNamespace(subdomain_base="example.com")
+    request.app.state.tenants = SimpleNamespace(settings=settings)
+    cast("Any", request).url = SimpleNamespace(hostname=host)
     return request
 
 
@@ -141,12 +146,13 @@ def test_a_subdomain_offers_only_its_own_organisation():
     """The host beats the session there, so a switch would have no effect."""
     resolver._MEMBERSHIPS["u1"] = [_view("acme"), _view("globex")]
 
-    member = _multi_tenant_request(tenant_id="acme", tenant_source="subdomain")
+    member = _multi_tenant_request(tenant_id="acme", host="acme.example.com")
     assert tenant_shared_props(member)["orgSwitcher"] == {
         "activeId": "acme",
         "organisations": [{"id": "acme", "name": "Org acme"}],
     }
-    visitor = _multi_tenant_request(tenant_id="other", tenant_source="subdomain")
+    # Refused there, so no tenant resolves; a menu would not get them in either.
+    visitor = _multi_tenant_request(tenant_id=None, host="other.example.com")
     assert "orgSwitcher" not in tenant_shared_props(visitor)
 
 

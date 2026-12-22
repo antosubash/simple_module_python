@@ -99,7 +99,11 @@ export function OrgSwitcher({ surface = 'desktop' }: Props) {
           variant="outline"
           size="sm"
           disabled={switching}
-          aria-label={t(keys.tenants.switcher.menu_label, { name: active?.name ?? '' })}
+          aria-label={
+            active
+              ? t(keys.tenants.switcher.menu_label, { name: active.name })
+              : t(keys.tenants.switcher.choose)
+          }
           className="max-lg:min-h-11"
         >
           <Building2 className="size-4 shrink-0" aria-hidden="true" />

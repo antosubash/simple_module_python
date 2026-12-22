@@ -11,6 +11,7 @@ from typing import Any
 from simple_module_hosting.pipeline.tenancy import TenancyMode, tenancy_mode
 from starlette.requests import Request
 
+from tenants.resolution.host_resolver import subdomain_slug
 from tenants.resolution.resolver import cached_memberships
 
 
@@ -35,7 +36,7 @@ def tenant_shared_props(request: Request) -> dict[str, Any]:
         # A key of its own: pages commonly have a `tenant` prop, and a page prop
         # replaces the shared one, which would make the switcher disappear there.
         choices = [m for m in memberships if m.status == "active"]
-        if getattr(request.state, "tenant_source", None) == "subdomain":
+        if subdomain_slug(request) is not None:
             # The host name decides here, so the session choice a switch stores has
             # no effect: name the organisation, offer no others.
             choices = [active] if active else []
