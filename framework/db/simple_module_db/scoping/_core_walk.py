@@ -152,7 +152,7 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
 
 
 def _replaced_entity(stmt: Select, names: set[str]) -> bool:
-    """A scoped entity ``with_only_columns()`` replaced after a join: it has no loader criteria."""
+    """A scoped table or entity that ``with_only_columns()`` replaced after a join."""
     return any(
         _base_name(leaf) in names
         for group in stmt._memoized_select_entities

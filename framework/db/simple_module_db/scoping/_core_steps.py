@@ -173,7 +173,7 @@ def _scope_step(stmt: Select, group: Any, index: int, scoper: Scoper, owed: list
     on = [*target_owed, *(or_padded(o) for o in left_owed)]
     if full:
         owed.extend(target_owed)
-    return (target, and_(onclause, *flatten(on)), from_, flags)  # ty: ignore[invalid-argument-type]
+    return (target, and_(onclause, *flatten(on)), from_, flags)
 
 
 def _scope_left(from_: Any, scoper: Scoper, owed: list[tuple]) -> Any:

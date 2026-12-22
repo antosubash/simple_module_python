@@ -120,6 +120,7 @@ class Scoper:
     def __init__(self, predicates_for: Predicates) -> None:
         self.predicates_for = predicates_for
         self.covered: list[Any] = []
+        # keyed by id; the Join is kept so its id is not reused while scoping
         self._joins: dict[int, tuple[Join, Any]] = {}
 
     def scope(self, node: Any) -> tuple[Any, list[Any]]:
