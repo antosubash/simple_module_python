@@ -11,15 +11,17 @@ from sqlalchemy.sql.elements import ColumnElement
 class ScopeCriteria(LoaderCriteriaOption):
     """``with_loader_criteria(cls, <expression>, include_aliases=True)``, adapted to aliases.
 
-    SQLAlchemy puts the criteria of a joined-in entity in its ``ON`` as they were
-    written. For ``select(Doc).join(other := aliased(Doc), ...)`` that is a second
-    predicate on ``Doc`` and none on ``other``. Its answer is a lambda, but the
-    cache key of a lambda does not see the values a scope's criteria read. So the
-    expression is kept, for its bound values, and its columns are adapted here.
+    SQLAlchemy adapts a callable criteria to an alias, and puts a plain expression
+    in the alias's ``ON`` as written. For ``select(Doc).join(other := aliased(Doc), ...)``
+    that is a second predicate on ``Doc`` and none on ``other``. A callable would
+    fix that, but the cache key of a lambda does not see the values a scope's
+    criteria read. So the expression is kept, for its bound values, and its
+    columns are adapted here.
     """
 
     __slots__ = ()
-    _traverse_internals = LoaderCriteriaOption._traverse_internals  # part of the cache key
+    # Set here, not inherited: SQLAlchemy marks the base class uncacheable.
+    _traverse_internals = LoaderCriteriaOption._traverse_internals
 
     def __init__(self, cls: type, criteria: Any) -> None:
         super().__init__(cls, criteria, include_aliases=True)

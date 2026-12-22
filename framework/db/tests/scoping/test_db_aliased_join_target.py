@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 
 import pytest
+from _core_scope_models import _rows
 from _models import _tenant_session
 from simple_module_db.models.base import create_module_base
 from simple_module_db.models.mixins import MultiTenantMixin, SoftDeleteMixin
@@ -58,10 +59,6 @@ async def nodes() -> AsyncGenerator[AsyncSession, None]:
             yield session
         finally:
             current_tenant_id.reset(token)
-
-
-async def _rows(session: AsyncSession, stmt) -> list[tuple]:
-    return sorted((tuple(r) for r in (await session.execute(stmt)).all()), key=repr)
 
 
 TARGETS = {
