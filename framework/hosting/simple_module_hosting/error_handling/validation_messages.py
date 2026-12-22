@@ -14,7 +14,8 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from fastapi import Request
-from simple_module_core.localization.i18n import Translator
+
+from simple_module_hosting.i18n.i18n_deps import request_translator
 
 # type -> (key, name of the ctx entry the text needs)
 _KEYS: dict[str, tuple[str, str | None]] = {
@@ -92,10 +93,7 @@ def validation_message(error: Mapping[str, Any], translate: Callable[..., str] |
 def request_message_formatter(request: Request | None) -> Callable[[Mapping[str, Any]], str]:
     """:func:`validation_message` in the request's language; Pydantic's text without a request."""
     sm = getattr(request.app.state, "sm", None) if request is not None else None
-    registry = getattr(sm, "i18n_registry", None)
-    if request is None or sm is None or registry is None:
+    if request is None or getattr(sm, "i18n_registry", None) is None:
         return lambda error: validation_message(error, None)
-    default = sm.settings.i18n_default_locale
-    locale = getattr(request.state, "locale", default)
-    translator = Translator(registry, locale=locale, default_locale=default)
+    translator = request_translator(request)
     return lambda error: validation_message(error, translator.t)
