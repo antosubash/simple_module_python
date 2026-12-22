@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from simple_module_db import current_tenant_id
-from simple_module_db.models.mixins import MultiTenantMixin
+from simple_module_db import MultiTenantMixin, current_tenant_id
 from sqlalchemy import event
 from sqlalchemy.orm import ORMExecuteState, Session
 
@@ -33,14 +32,9 @@ def install(session_class: Any, base: type, *, package: str, option: str) -> Non
     """Register both listeners for ``base``'s tenant-owned models, once per session class."""
     if is_guarded(session_class, package):
         return
-    owned_cache: dict[type, bool] = {}
 
     def owned(cls: type) -> bool:
-        # Cached: asked for every mapper of every statement.
-        found = owned_cache.get(cls)
-        if found is None:
-            found = owned_cache[cls] = issubclass(cls, MultiTenantMixin) and issubclass(cls, base)
-        return found
+        return issubclass(cls, MultiTenantMixin) and issubclass(cls, base)
 
     def on_execute(state: ORMExecuteState) -> None:
         if current_tenant_id.get() is not None or state.execution_options.get(option, False):
@@ -56,7 +50,7 @@ def install(session_class: Any, base: type, *, package: str, option: str) -> Non
     def on_flush(session: Session, _context: Any, _instances: Any) -> None:
         if current_tenant_id.get() is not None:
             return
-        touched = [obj for obj in session.dirty if session.is_modified(obj)]
+        touched = [obj for obj in session.dirty if owned(type(obj)) and session.is_modified(obj)]
         for obj in (*session.new, *touched, *session.deleted):
             if owned(type(obj)):
                 raise TenantUnboundError(

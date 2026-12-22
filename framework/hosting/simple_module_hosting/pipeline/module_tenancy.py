@@ -32,11 +32,11 @@ from fastapi import HTTPException, Request
 from simple_module_core.access.tenancy import TenancyMode
 from simple_module_db import (
     DEFAULT_TENANT_ID,
+    TenantIsolationError,
     current_tenant_id,
     is_valid_tenant_id,
     tenant_context,
 )
-from simple_module_db.scoping.tenancy import TenantIsolationError
 
 from simple_module_hosting.pipeline import _module_tenancy_guard as _guard
 from simple_module_hosting.pipeline import _module_tenancy_mode as _mode

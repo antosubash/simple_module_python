@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from simple_module_db import create_module_base, no_tenant, tenant_context
-from simple_module_db.models.mixins import MultiTenantMixin
+from simple_module_db import MultiTenantMixin, create_module_base, no_tenant, tenant_context
 from simple_module_hosting.pipeline.module_tenancy import ModuleTenancy, TenantUnboundError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session

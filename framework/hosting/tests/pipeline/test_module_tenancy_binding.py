@@ -10,11 +10,11 @@ from simple_module_core.access.tenancy import TenancyMode
 from simple_module_db import (
     DEFAULT_TENANT_ID,
     PLATFORM_TENANT_ID,
+    TenantIsolationError,
     current_tenant_id,
     no_tenant,
     tenant_context,
 )
-from simple_module_db.scoping.tenancy import TenantIsolationError
 from simple_module_hosting.pipeline.module_tenancy import ModuleTenancy, TenantUnboundError
 
 SINGLE, MULTI = TenancyMode.SINGLE, TenancyMode.MULTI
