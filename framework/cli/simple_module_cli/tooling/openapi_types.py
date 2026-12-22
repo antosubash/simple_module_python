@@ -152,7 +152,11 @@ def module_targets(modules: Iterable[Any], project_root: Path, wanted: list[str]
                     "source directory instead (`smpy add <path>`)"
                 )
             targets.append(target)
-        elif target.output.is_file() and pages_dir.resolve().is_relative_to(root):
+        elif (
+            target.output.is_file()
+            and pages_dir.resolve().is_relative_to(root)
+            and _owned(pages_dir, root)
+        ):
             targets.append(target)
     missing = [w for w in wanted if norm(w) not in found]
     if missing:

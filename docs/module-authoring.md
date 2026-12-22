@@ -1066,8 +1066,10 @@ survive a real host build (Vite import resolution, Tailwind scanning, the
 `gen-pages` CSS emission). `verify` answers that by scaffolding a
 throwaway host into `.smpy/verify-host/` (cached, gitignored), installing
 your module into it as an editable path dependency, and running the host's
-real dependency sync, `gen-pages`, `gen-i18n` (so pages that read `keys.<module>` type-check)
-and `npm run build`:
+real dependency sync, `gen-pages`, `gen-i18n` (so pages that read `keys.<module>` type-check),
+`smpy openapi gen-types` for the module (when it has a `pages/api.generated.ts`, which
+it rewrites) and `npm run build`. It removes the links into your module that the
+typecheck leaves in the cached host, so a later `uv build` sees the real package:
 
 ```bash
 uv run smpy module verify          # warm re-runs reuse the cached host
