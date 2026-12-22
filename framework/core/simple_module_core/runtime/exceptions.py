@@ -1,7 +1,5 @@
 """Framework exceptions."""
 
-import itertools
-
 
 class ModuleError(Exception):
     """Base exception for module-related errors."""
@@ -38,13 +36,11 @@ class MissingDependencyError(InvalidModuleError):
 class CircularDependencyError(ModuleError):
     """Raised when a circular dependency is detected between modules."""
 
-    def __init__(self, cycle: list[str], kinds: dict[tuple[str, str], str] | None = None) -> None:
+    def __init__(self, cycle: list[str], edges: list[tuple[str, str, str]] | None = None) -> None:
         self.cycle = cycle
         #: ``(module, dependency, kind)`` per hop; ``kind`` is ``depends_on`` or
         #: ``optional_depends_on``. Empty when the raiser did not know the kinds.
-        self.edges = [
-            (a, b, kinds[(a, b)]) for a, b in itertools.pairwise(cycle) if kinds and (a, b) in kinds
-        ]
+        self.edges = edges or []
         path = " -> ".join(cycle)
         super().__init__(f"Circular dependency detected: {path}")
 

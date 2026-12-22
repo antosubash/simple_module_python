@@ -39,6 +39,14 @@ def database_behind_message(ini: Path) -> str | None:
     if code != 0 or payload.get("up_to_date") is not False:
         return None
     pending = len(payload["pending_heads"])
+    if not pending:
+        # Every head is applied, but the database also lists revisions the scripts
+        # do not have as heads. `make migrate` cannot fix that.
+        return (
+            f"The database's migration state ({payload.get('status', 'diverged')}) does not "
+            "match the migration scripts, and Alembic will not autogenerate until it does. "
+            "Run `uv run smpy migrations status` to see which revisions differ."
+        )
     return (
         f"The database is behind the migrations ({pending} head(s) not applied), and Alembic "
         "will not autogenerate until it is current. Run `make migrate` "

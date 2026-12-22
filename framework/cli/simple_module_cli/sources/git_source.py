@@ -114,8 +114,7 @@ def _parse_git(raw: str) -> GitAddSpec:
         body, ref = head, tail
     if "://" not in body:
         raise SpecError(
-            "not a git URL: write git+https://host/repo.git or git+ssh://git@host/repo.git "
-            "(the git@host:repo form is not supported)"
+            "not a git URL: use git+https:// or git+ssh:// (the git@host:repo form is not supported)"
         )
     return GitAddSpec(url=body, ref=ref, subdirectory=subdirectory)
 
@@ -169,7 +168,7 @@ class RefNotFoundError(Exception):
         super().__init__(ref)
 
 
-_SHA_RE = re.compile(r"[0-9a-fA-F]{4,40}")
+_SHA_RE = re.compile(r"[0-9a-fA-F]{4,64}")  # SHA-1 or SHA-256 object names
 
 
 def classify_ref(url: str, ref: str | None, *, run: GitRunner = _default_git_runner) -> RefInfo:

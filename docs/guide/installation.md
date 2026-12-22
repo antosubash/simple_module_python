@@ -72,10 +72,11 @@ the scaffold's direct dependency list, but package dependencies can still instal
 them transitively. For example, `file_storage`, `background_tasks` and `site_lock`
 still install `settings` through their package dependencies.
 
-Multiple auth providers can be installed,
-but only one is active: the default is `users`. To activate an alternative added
-with `--with`, set `SM_AUTH_PROVIDER=oidc` or `SM_AUTH_PROVIDER=keycloak` before
-starting the app. Discovery removes the other providers, including `Users`;
+`--with oidc` or `--with keycloak` leaves the preset's `users` module out (and
+says so), so the identity provider is the one that signs users in. Multiple auth
+providers can be installed, but only one is active: the default is `users`. To keep
+both (`--with users,oidc`) and activate the alternative, set
+`SM_AUTH_PROVIDER=oidc` or `SM_AUTH_PROVIDER=keycloak` before starting the app. Discovery removes the other providers, including `Users`;
 exclude any third-party module that requires an inactive provider. See
 [auth-provider selection](/framework/discovery#provides-auth).
 

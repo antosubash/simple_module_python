@@ -44,6 +44,16 @@ def test_new_tells_you_to_migrate_when_database_is_behind(real_check, monkeypatc
     assert calls == []
 
 
+def test_new_points_at_status_when_migrating_would_not_help(real_check, monkeypatch):
+    _, calls = real_check
+    _status(monkeypatch, {"up_to_date": False, "status": "diverged", "pending_heads": []})
+    result = CliRunner().invoke(app, ["migrations", "new", "orders", "-m", "init"])
+    assert result.exit_code == 1
+    assert "smpy migrations status" in result.output
+    assert "make migrate" not in result.output
+    assert calls == []
+
+
 def test_new_runs_when_database_is_current(real_check, monkeypatch):
     _, calls = real_check
     _status(monkeypatch, _CURRENT)
