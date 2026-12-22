@@ -180,6 +180,11 @@ class TestTranslator:
         t = Translator(reg, locale="es", default_locale="en")
         assert t.t("hello") == "Hello"
 
+    def test_locale_of_names_the_language_shown(self) -> None:
+        reg = self._registry_with({"en": {"hello": "Hello", "bye": "Bye"}, "es": {"hello": "Hola"}})
+        t = Translator(reg, locale="es", default_locale="en")
+        assert (t.locale_of("hello"), t.locale_of("bye")) == ("es", "en")
+
     def test_unknown_key_returns_key(self) -> None:
         reg = self._registry_with({"en": {}})
         t = Translator(reg, locale="en", default_locale="en")

@@ -34,7 +34,8 @@ async def guard_response(
             content={"detail": message, **(extra or {})},
             headers=dict(headers) if headers else None,
         )
-    return await render_error_page(request, status_code, message, headers)
+    # The page has its own translated text for these statuses; `message` is for API clients.
+    return await render_error_page(request, status_code, "", headers)
 
 
 async def send_guard_response(
