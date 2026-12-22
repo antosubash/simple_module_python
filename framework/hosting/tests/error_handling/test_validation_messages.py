@@ -3,10 +3,13 @@
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import simple_module_hosting
+from fastapi import FastAPI, Request
 from pydantic import BaseModel, Field, ValidationError, model_validator
+from simple_module_core.localization.i18n import I18nRegistry
 from simple_module_hosting.error_handling.validation_messages import _KEYS, validation_message
 from simple_module_hosting.frontend.inertia_utils import validation_errors_to_dict
 
@@ -81,6 +84,23 @@ def test_without_a_request_only_the_prefix_goes():
     with pytest.raises(ValidationError) as caught:
         Deal.model_validate({"name": "won", "contact_id": 1})
     assert validation_errors_to_dict(caught.value) == {"general": "a won deal needs an amount"}
+
+
+def test_errors_use_the_locale_of_the_request():
+    registry = I18nRegistry(default_locale="en", supported_locales=["en", "de"])
+    registry.add_source("ui", LOCALES)
+    registry.load()
+    app = FastAPI()
+    app.state.sm = SimpleNamespace(
+        i18n_registry=registry, settings=SimpleNamespace(i18n_default_locale="en")
+    )
+    request = Request({"type": "http", "app": app, "state": {"locale": "de"}})
+    with pytest.raises(ValidationError) as caught:
+        Deal.model_validate({"name": "", "contact_id": "x"})
+    assert validation_errors_to_dict(caught.value, request) == {
+        "name": DE["required"],
+        "contact_id": DE["integer"],
+    }
 
 
 @pytest.mark.parametrize("locale", ["en", "de", "es"])
