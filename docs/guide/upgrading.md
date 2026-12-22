@@ -73,8 +73,8 @@ has two or more heads, and plain `alembic revision --autogenerate` stops with
 `Multiple heads are present`; this command attaches the revision to the host's
 `initial` branch itself, or takes `--head <revision|label@head>` when your graph
 has no such branch. The revision depends on the other heads, so that an empty
-database creates their tables before this revision changes them. The database must be at head first (it says so and what to run
-if not). If the packages changed no schema, the revision comes out empty (`pass` in
+database creates their tables before this revision changes them. The database must
+be at head first (it says so and what to run if not). If the packages changed no schema, the revision comes out empty (`pass` in
 both functions) and the command tells you so: delete that file, there is nothing to
 migrate.
 
