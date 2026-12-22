@@ -17,7 +17,10 @@ def request_translator(request: Request) -> Translator:
     locale = getattr(request.state, "locale", None)
     if locale is None:
         locale = resolve_locale(
-            request, supported=settings.i18n_supported_locales, default_locale=default
+            request,
+            supported=settings.i18n_supported_locales,
+            default_locale=default,
+            cookie_name=settings.i18n_cookie_name,
         )
     return Translator(request.app.state.sm.i18n_registry, locale=locale, default_locale=default)
 

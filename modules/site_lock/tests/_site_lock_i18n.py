@@ -24,6 +24,9 @@ def host_services(secret_key: str = "") -> SimpleNamespace:
     return SimpleNamespace(
         i18n_registry=registry(),
         settings=SimpleNamespace(
-            secret_key=secret_key, i18n_default_locale="en", i18n_supported_locales=["en", "de"]
+            secret_key=secret_key,
+            i18n_default_locale="en",
+            i18n_supported_locales=["en", "de"],
+            i18n_cookie_name="lang",
         ),
     )

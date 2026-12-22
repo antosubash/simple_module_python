@@ -60,7 +60,9 @@ def _is_brand_image(scope: Scope) -> bool:
     if scope.get("method") != "GET":
         return False
     brand = branding_head(Request(scope))
-    return scope["path"] in {urlsplit(brand[key] or "").path for key in _BRAND_IMAGES}
+    # Only uploaded images have a URL here: an unset one is None or a data: URI.
+    urls = [url for key in _BRAND_IMAGES if (url := brand[key]) and url.startswith("/")]
+    return scope["path"] in {urlsplit(url).path for url in urls}
 
 
 class SiteLockMiddleware:

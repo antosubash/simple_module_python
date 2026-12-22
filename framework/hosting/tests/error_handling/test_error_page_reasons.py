@@ -69,6 +69,15 @@ async def test_a_module_can_answer_a_refused_link_itself(signed, client) -> None
     )
 
 
+async def test_a_page_that_cannot_render_still_names_the_error(signed, client, monkeypatch) -> None:
+    def broken(*_args):
+        raise RuntimeError("no page")
+
+    monkeypatch.setattr(signed.state, "inertia_dependency", broken)
+    response = await client.get(_PATH, headers=_INERTIA)
+    assert (response.status_code, response.json()) == (403, {"detail": "Forbidden"})
+
+
 def test_require_origin_refuses_a_relative_link(app) -> None:
     assert _url(app, expires_in=60).startswith(_PATH)
     with pytest.raises(RuntimeError, match="SM_PUBLIC_BASE_URL"):

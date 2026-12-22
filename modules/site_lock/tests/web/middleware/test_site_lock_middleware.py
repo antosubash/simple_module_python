@@ -258,5 +258,5 @@ async def test_the_gate_speaks_the_visitors_language() -> None:
         wrong = await client.post(c.UNLOCK_PATH, data={"password": "x"}, headers=german)
         assert wrong.status_code == 401
         assert "Falsches Passwort." in wrong.text
-        cookie = await client.get(c.UNLOCK_PATH, headers={**german, "Cookie": "locale=en"})
+        cookie = await client.get(c.UNLOCK_PATH, headers={**german, "Cookie": "lang=en"})
         assert '<html lang="en">' in cookie.text

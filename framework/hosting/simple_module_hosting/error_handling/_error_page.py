@@ -60,11 +60,16 @@ def _specific_detail(status_code: int, message: str) -> str:
     actually wrote survives, including a sentence that merely starts with the
     phrase. Non-standard codes (419) have no phrase to collide with.
     """
-    try:
-        phrase = HTTPStatus(status_code).phrase
-    except ValueError:
-        return message
+    phrase = _phrase(status_code)
     return "" if message.strip().casefold() == phrase.casefold() else message
+
+
+def _phrase(status_code: int) -> str:
+    """The standard phrase for a status, or ``""`` for a non-standard code."""
+    try:
+        return HTTPStatus(status_code).phrase
+    except ValueError:
+        return ""
 
 
 def _login_url(request: Request) -> str | None:
@@ -157,10 +162,10 @@ async def render_error_page(
                 # from one that was never wired.
                 "required_permission": required_permission,
                 "login_url": (_login_url(request) if status_code in _SIGN_IN_STATUSES else None),
-                # Set by MaintenanceMiddleware. A planned outage reads very
-                # differently from the same status code arriving unbidden.
                 "reason": reason,
                 "retry_after": _retry_after(headers) if status_code == 429 else None,
+                # Set by MaintenanceMiddleware. A planned outage reads very
+                # differently from the same status code arriving unbidden.
                 "maintenance": bool(getattr(request.state, "maintenance", False)),
             },
         )
@@ -178,7 +183,8 @@ async def render_error_page(
         logger.exception("Error page rendering failed, falling back to JSON")
         return JSONResponse(
             status_code=status_code,
-            content={"detail": message or "Internal Server Error"},
+            # The message is empty when the page would have worded the error itself.
+            content={"detail": message or _phrase(status_code) or "Internal Server Error"},
             headers=dict(headers) if headers else None,
         )
 

@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from site_lock.core import constants as c
 from site_lock.core.settings import SiteLockSettings
 from site_lock.core.state import SiteLockState
-from site_lock.web.middleware import SiteLockMiddleware
+from site_lock.web.middleware import SiteLockMiddleware, _is_brand_image
 from starlette.middleware.sessions import SessionMiddleware
 
 LOGO = "/api/branding/logo"
@@ -62,3 +62,13 @@ async def test_nothing_else_gets_past_the_gate(method: str, path: str) -> None:
 async def test_a_logo_that_is_not_set_stays_gated() -> None:
     async with _client() as client:
         assert (await client.get(LOGO)).status_code == 403
+
+
+async def test_an_unset_image_does_not_match_an_empty_path() -> None:
+    """Some servers pass ``GET ?x`` on with an empty path."""
+    app = FastAPI()
+    app.state.branding = SimpleNamespace(
+        settings=SimpleNamespace(app_name="Acme", primary_color=""), logo_url=f"{LOGO}?v=1"
+    )
+    for path in ("", "image/svg+xml,"):
+        assert not _is_brand_image({"type": "http", "method": "GET", "path": path, "app": app})
