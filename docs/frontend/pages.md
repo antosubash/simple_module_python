@@ -242,6 +242,30 @@ import { Button } from "../../../../packages/ui/src/components/ui/button";
 
 The package's `exports` map resolves `@simple-module-py/ui/*` in built hosts and tests (the framework repository also maps workspace sources in `host/client_app/tsconfig.json`), while `smpy host typecheck` supplies `#host/*` mappings in generated module tsconfigs.
 
+### Tables on phones
+
+A wide `Table` scrolls sideways and hides its last columns (usually the actions).
+Pass `stacked` and label each cell: below `sm` every row becomes a card of
+"label: value" lines, the header row stays for screen readers, and nothing needs
+a horizontal swipe. From `sm` up nothing changes.
+
+```tsx
+<Table stacked>
+  <TableHeader>…</TableHeader>
+  <TableBody>
+    <TableRow>
+      <TableCell label={t(keys.members.table_email)}>{m.email}</TableCell>
+      <TableCell label={t(keys.members.table_role)}>…</TableCell>
+      <TableCell className="text-right max-sm:justify-end">{/* actions: no label */}</TableCell>
+    </TableRow>
+  </TableBody>
+</Table>
+```
+
+Use it for admin lists whose rows carry actions or controls. Put a width on a
+select through `wrapperClassName`, and give each in-row control an `aria-label`
+naming the row. Tables of two or three short columns need no change.
+
 ### `@simple-module-py/ui` component reference
 
 | Component | Import path | Key props & notes |

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
 
+from simple_module_core.access.tenancy import TenancyMode
 from starlette.requests import Request
 from tenants.contracts.schemas import MyTenantView
 from tenants.core.constants import TenantStatus
@@ -27,8 +28,10 @@ def _view(tenant_id: str, role: str = "member") -> MyTenantView:
 
 
 def _request(**state: Any) -> Request:
-    # The provider only reads ``request.state``; a real ASGI scope isn't needed.
-    return cast("Request", SimpleNamespace(state=SimpleNamespace(**state)))
+    # The provider only reads ``request.state`` and the app's tenancy mode; a real
+    # ASGI scope isn't needed.
+    app = SimpleNamespace(state=SimpleNamespace())
+    return cast("Request", SimpleNamespace(state=SimpleNamespace(**state), app=app))
 
 
 def test_anonymous_request_contributes_nothing():
@@ -99,3 +102,63 @@ def test_user_id_is_stringified_for_the_cache_lookup():
     request = _request(user=SimpleNamespace(id=uid), tenant_id="acme")
 
     assert tenant_shared_props(request)["tenant"]["active"]["id"] == "acme"
+
+
+def _multi_tenant_request(
+    *, multi_tenant: bool = True, host: str = "example.com", **state: Any
+) -> Request:
+    request = _request(user=SimpleNamespace(id="u1"), **state)
+    mode = TenancyMode.MULTI if multi_tenant else TenancyMode.SINGLE
+    request.app.state.sm = SimpleNamespace(tenancy=mode)
+    settings = SimpleNamespace(subdomain_base="example.com")
+    request.app.state.tenants = SimpleNamespace(settings=settings)
+    cast("Any", request).url = SimpleNamespace(hostname=host)
+    return request
+
+
+def test_switcher_data_is_sent_only_while_multi_tenant():
+    resolver._MEMBERSHIPS["u1"] = [_view("acme")]
+    on = tenant_shared_props(_multi_tenant_request(tenant_id="acme"))
+    off = tenant_shared_props(_multi_tenant_request(multi_tenant=False, tenant_id="acme"))
+    assert on["orgSwitcher"] == {
+        "activeId": "acme",
+        "organisations": [{"id": "acme", "name": "Org acme"}],
+    }
+    assert "orgSwitcher" not in off
+
+
+def test_switcher_lists_only_the_users_own_active_organisations():
+    suspended = _view("frozen").model_copy(update={"status": TenantStatus.SUSPENDED})
+    resolver._MEMBERSHIPS["u1"] = [_view("mine"), suspended]
+    resolver._MEMBERSHIPS["u2"] = [_view("theirs"), _view("also-theirs")]
+
+    switcher = tenant_shared_props(_multi_tenant_request(tenant_id="theirs"))["orgSwitcher"]
+
+    assert switcher == {"activeId": None, "organisations": [{"id": "mine", "name": "Org mine"}]}
+
+
+def test_no_switcher_data_while_the_memberships_are_unknown():
+    """A cache miss is not "no organisation": nothing is better than "create or join"."""
+    assert "orgSwitcher" not in tenant_shared_props(_multi_tenant_request(tenant_id="acme"))
+
+
+def test_a_subdomain_offers_only_its_own_organisation():
+    """The host beats the session there, so a switch would have no effect."""
+    resolver._MEMBERSHIPS["u1"] = [_view("acme"), _view("globex")]
+
+    member = _multi_tenant_request(tenant_id="acme", host="acme.example.com")
+    assert tenant_shared_props(member)["orgSwitcher"] == {
+        "activeId": "acme",
+        "organisations": [{"id": "acme", "name": "Org acme"}],
+    }
+    # Refused there, so no tenant resolves; a menu would not get them in either.
+    visitor = _multi_tenant_request(tenant_id=None, host="other.example.com")
+    assert "orgSwitcher" not in tenant_shared_props(visitor)
+
+
+async def test_a_page_with_its_own_tenant_prop_still_gets_the_switcher(tenant_client):
+    async with tenant_client() as me:
+        page = await me.client.get("/tenants/members", headers={"X-Inertia": "true"})
+    props = page.json()["props"]
+    assert "memberships" not in props["tenant"]  # the page's own prop replaced the shared one
+    assert props["orgSwitcher"]["activeId"] == me.tenant_id

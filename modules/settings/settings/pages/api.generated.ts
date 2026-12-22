@@ -368,6 +368,11 @@ export interface components {
              * @default
              */
             label_key: string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
         };
         /** ValidationError */
         ValidationError: {

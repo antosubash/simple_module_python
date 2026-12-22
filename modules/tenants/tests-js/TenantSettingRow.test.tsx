@@ -138,6 +138,17 @@ describe('TenantSettingRow label (#575)', () => {
     expect(screen.queryByText('branding.app_name')).toBeNull();
   });
 
+  test('uses the plain label when there is no label_key', () => {
+    render(
+      <TenantSettingRow
+        setting={{ ...base, key: 'deals.currency', label: 'Currency' }}
+        onChanged={() => {}}
+      />,
+    );
+    expect(screen.getByText('Currency')).toBeInTheDocument();
+    expect(screen.queryByText('deals.currency')).toBeNull();
+  });
+
   test('falls back to the key when the label is missing', () => {
     render(
       <TenantSettingRow

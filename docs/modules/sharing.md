@@ -119,6 +119,9 @@ search, grant and revoke request is checked again on the server. The dialog
 loads only when opened, searches after a 250 ms debounce, and uses the generated
 typed API client (including shared CSRF handling). All built-in text is translated.
 
+Pass `resourceLabel={note.title}` to name the resource in the dialog title and in
+the trigger's accessible name, so several Share buttons on a page can be told apart.
+
 The default roles are `view` and `edit`. For a resource with custom
 `share_roles`, pass `roles={[{ value: 'reviewer', label: t(keys.notes.reviewer) }]}`
 with labels translated by the consumer. Pass only roles declared on that

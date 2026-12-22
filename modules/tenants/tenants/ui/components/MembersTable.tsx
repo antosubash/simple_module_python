@@ -97,7 +97,7 @@ export function MembersTable({
 
   return (
     <>
-      <Table>
+      <Table stacked>
         <TableHeader>
           <TableRow>
             <TableHead>{t(keys.tenants.members.table_email)}</TableHead>
@@ -114,14 +114,18 @@ export function MembersTable({
             const canEditThisRole = canManage && (myRole === 'owner' || member.role !== 'owner');
             return (
               <TableRow key={member.user_id}>
-                <TableCell>
+                <TableCell label={t(keys.tenants.members.table_email)}>
                   {member.email ?? member.user_id}
                   {isSelf && t(keys.tenants.members.you_suffix)}
                 </TableCell>
-                <TableCell>
+                <TableCell label={t(keys.tenants.members.table_role)}>
                   {canEditThisRole ? (
                     <NativeSelect
                       size="sm"
+                      wrapperClassName="min-w-32"
+                      aria-label={t(keys.tenants.members.role_for, {
+                        email: member.email ?? member.user_id,
+                      })}
                       value={member.role}
                       disabled={savingId === member.user_id}
                       onChange={(e) => changeRole(member.user_id, e.target.value as MembershipRole)}
@@ -136,13 +140,13 @@ export function MembersTable({
                     t(ROLE_KEY[member.role])
                   )}
                 </TableCell>
-                <TableCell>
+                <TableCell label={t(keys.tenants.members.table_joined)}>
                   {member.joined_at
                     ? new Date(member.joined_at).toLocaleDateString(activeLocale())
                     : '—'}
                 </TableCell>
                 {canManage && (
-                  <TableCell className="text-right">
+                  <TableCell className="text-right max-sm:justify-end">
                     {isSelf ? (
                       <Button
                         variant="ghost"

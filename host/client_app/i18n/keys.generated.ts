@@ -9,7 +9,9 @@ export const keys = {
     admin: {
       description: 'api_tokens.admin.description',
       new_service_key: 'api_tokens.admin.new_service_key',
+      open_tenants: 'api_tokens.admin.open_tenants',
       tenant_required: 'api_tokens.admin.tenant_required',
+      tenant_required_description: 'api_tokens.admin.tenant_required_description',
       title: 'api_tokens.admin.title',
     },
     audit: {
@@ -1802,7 +1804,9 @@ export const keys = {
   sharing: {
     admin: {
       description: 'sharing.admin.description',
+      open_tenants: 'sharing.admin.open_tenants',
       tenant_required: 'sharing.admin.tenant_required',
+      tenant_required_description: 'sharing.admin.tenant_required_description',
       title: 'sharing.admin.title',
     },
     audit: {
@@ -1810,9 +1814,11 @@ export const keys = {
     },
     dialog: {
       button: 'sharing.dialog.button',
+      button_for: 'sharing.dialog.button_for',
       close: 'sharing.dialog.close',
       current: 'sharing.dialog.current',
       description: 'sharing.dialog.description',
+      description_for: 'sharing.dialog.description_for',
       failed: 'sharing.dialog.failed',
       grant: 'sharing.dialog.grant',
       loading: 'sharing.dialog.loading',
@@ -1828,6 +1834,7 @@ export const keys = {
       search_placeholder: 'sharing.dialog.search_placeholder',
       subject_type: 'sharing.dialog.subject_type',
       title: 'sharing.dialog.title',
+      title_for: 'sharing.dialog.title_for',
     },
     list: {
       actions: 'sharing.list.actions',
@@ -1948,6 +1955,7 @@ export const keys = {
       tenant_isolation: 'tenants.errors.tenant_isolation',
       tenant_manager_required: 'tenants.errors.tenant_manager_required',
       tenant_suspended: 'tenants.errors.tenant_suspended',
+      token_cannot_create_tenant: 'tenants.errors.token_cannot_create_tenant',
       validation_failed: 'tenants.errors.validation_failed',
     },
     index: {
@@ -2003,6 +2011,7 @@ export const keys = {
       remove_confirm_description: 'tenants.members.remove_confirm_description',
       remove_confirm_title: 'tenants.members.remove_confirm_title',
       revoke_button: 'tenants.members.revoke_button',
+      role_for: 'tenants.members.role_for',
       seats_unlimited: 'tenants.members.seats_unlimited',
       seats_unlimited_one: 'tenants.members.seats_unlimited_one',
       seats_unlimited_other: 'tenants.members.seats_unlimited_other',
@@ -2014,6 +2023,7 @@ export const keys = {
       title: 'tenants.members.title',
       toast_copy_failed: 'tenants.members.toast_copy_failed',
       toast_invited: 'tenants.members.toast_invited',
+      toast_invited_not_emailed: 'tenants.members.toast_invited_not_emailed',
       toast_left: 'tenants.members.toast_left',
       toast_link_copied: 'tenants.members.toast_link_copied',
       toast_removed: 'tenants.members.toast_removed',
@@ -2075,6 +2085,16 @@ export const keys = {
     status: {
       active: 'tenants.status.active',
       suspended: 'tenants.status.suspended',
+    },
+    switcher: {
+      choose: 'tenants.switcher.choose',
+      create_or_join: 'tenants.switcher.create_or_join',
+      create_or_join_short: 'tenants.switcher.create_or_join_short',
+      current: 'tenants.switcher.current',
+      heading: 'tenants.switcher.heading',
+      manage: 'tenants.switcher.manage',
+      menu_label: 'tenants.switcher.menu_label',
+      unsaved: 'tenants.switcher.unsaved',
     },
   },
   ui: {

@@ -3,6 +3,7 @@ import { keys, useT } from '@simple-module-py/i18n';
 import { InlineBanner } from '@simple-module-py/ui/components/InlineBanner';
 import { PageShell } from '@simple-module-py/ui/components/PageShell';
 import { Button } from '@simple-module-py/ui/components/ui/button';
+import { usePermissions } from '@simple-module-py/ui/hooks/use-permissions';
 import { apiResult } from '@simple-module-py/ui/lib/api';
 import { Building2, Plus } from 'lucide-react';
 import { useState } from 'react';
@@ -23,6 +24,7 @@ interface Props extends TokenFormProps {
 /** Every token in the active tenant; service keys are created here. */
 function Admin(props: Props) {
   const { t } = useT();
+  const { can } = usePermissions();
   const [creating, setCreating] = useState(false);
   // An audit-log link lands here as ?token=<id>; mark that row.
   const highlightId =
@@ -61,6 +63,14 @@ function Admin(props: Props) {
             icon={Building2}
             tone="warning"
             title={t(keys.api_tokens.admin.tenant_required)}
+            description={t(keys.api_tokens.admin.tenant_required_description)}
+            action={
+              can('tenants.platform.view') && (
+                <Button asChild variant="outline" size="sm">
+                  <a href="/admin/tenants/">{t(keys.api_tokens.admin.open_tenants)}</a>
+                </Button>
+              )
+            }
           />
         ) : (
           <TokenTable
@@ -78,6 +88,7 @@ function Admin(props: Props) {
         onOpenChange={setCreating}
         variant="service"
         scopes={props.scopes}
+        scopeGroups={props.scope_groups}
         roles={props.roles}
         expiryPresets={props.expiry_presets}
         busy={actions.busy}

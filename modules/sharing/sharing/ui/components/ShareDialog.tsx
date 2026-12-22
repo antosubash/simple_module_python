@@ -22,6 +22,12 @@ export interface ShareRole {
 export interface ShareDialogProps {
   resourceType: string;
   resourceId: string;
+  /**
+   * Human name of the resource ("Pilot project"). Used in the dialog title and
+   * description and in the default trigger's accessible name, so several Share
+   * buttons on one page are told apart.
+   */
+  resourceLabel?: string;
   /** Translated labels for the resource's custom share_roles. Defaults to view/edit. */
   roles?: readonly ShareRole[];
   /**
@@ -59,6 +65,7 @@ export function ShareDialog(props: ShareDialogProps) {
 function ResourceShareDialog({
   resourceType,
   resourceId,
+  resourceLabel,
   roles,
   open: controlledOpen,
   onOpenChange,
@@ -103,7 +110,13 @@ function ResourceShareDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       {triggerOmitted ? null : trigger === undefined ? (
         <DialogTrigger asChild>
-          <Button type="button" variant="outline">
+          <Button
+            type="button"
+            variant="outline"
+            aria-label={
+              resourceLabel ? t(keys.sharing.dialog.button_for, { name: resourceLabel }) : undefined
+            }
+          >
             {t(keys.sharing.dialog.button)}
           </Button>
         </DialogTrigger>
@@ -129,8 +142,16 @@ function ResourceShareDialog({
         }
       >
         <DialogHeader>
-          <DialogTitle>{t(keys.sharing.dialog.title)}</DialogTitle>
-          <DialogDescription>{t(keys.sharing.dialog.description)}</DialogDescription>
+          <DialogTitle>
+            {resourceLabel
+              ? t(keys.sharing.dialog.title_for, { name: resourceLabel })
+              : t(keys.sharing.dialog.title)}
+          </DialogTitle>
+          <DialogDescription>
+            {resourceLabel
+              ? t(keys.sharing.dialog.description_for, { name: resourceLabel })
+              : t(keys.sharing.dialog.description)}
+          </DialogDescription>
         </DialogHeader>
         <section className="space-y-2" aria-label={t(keys.sharing.dialog.current)}>
           <h3 className="text-sm font-medium">{t(keys.sharing.dialog.current)}</h3>

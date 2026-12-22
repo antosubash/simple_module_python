@@ -11412,6 +11412,11 @@
             "type": "string",
             "title": "Label Key",
             "default": ""
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
           }
         },
         "type": "object",

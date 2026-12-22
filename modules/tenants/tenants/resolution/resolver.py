@@ -27,6 +27,7 @@ from simple_module_core.eventing.invalidation import Invalidation, InvalidationB
 from simple_module_core.modules.app_state import get_services
 from simple_module_core.runtime.singleflight import MISS, SingleFlight, fill
 from simple_module_db import committed_read_session, is_valid_tenant_id
+from simple_module_hosting.frontend.inertia_deps import SESSION_CLEAR_HISTORY_KEY
 from simple_module_hosting.pipeline.middleware import TenantResolution
 from starlette.requests import Request
 
@@ -259,8 +260,14 @@ def _enter(request: Request, user: Any, active: MyTenantView) -> str:
 
 
 def switch_active(request: Request, tenant_id: str) -> None:
-    """Record the user's choice; ``resolve_tenant`` validates it next request."""
+    """Record the user's choice; ``resolve_tenant`` validates it next request.
+
+    The next page also clears the browser's Inertia history, as after logout:
+    otherwise Back would show the old organisation's data, and a form there
+    would write to the new one.
+    """
     request.session[SESSION_ACTIVE_TENANT] = tenant_id
+    request.session[SESSION_CLEAR_HISTORY_KEY] = True
 
 
 __all__ = [

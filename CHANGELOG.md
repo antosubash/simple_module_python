@@ -23,6 +23,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Tenants: the active organisation is shown in the topbar (and the mobile bar) with a switcher, filled by the `tenants` module through `topbar.actions` while `multi_tenant` is on. One organisation shows its name, several give a menu (a switch opens the app's home page, or `/tenants/` when it has none), none gives a create-or-join link. It asks before discarding unsaved changes. Its data is the new `orgSwitcher` shared prop.
+- UI: `Table` takes `stacked` and `TableCell` takes `label`, so rows become cards below `sm` instead of scrolling sideways; the Members table uses it. See `docs/frontend/pages.md`.
+- UI: `confirmLeave` and `leaveApproved` in `hooks/useLeaveGuard` ask about unsaved changes before a request that makes the page stale, then leave without a second prompt.
+- Sharing: `ShareDialog` takes `resourceLabel` for the title, description and the trigger's accessible name.
+- Settings: `SettingDefinition` takes a plain `label` for the tenant settings row title.
+- API tokens: the scope picker groups scopes by permission group and shows catalogue labels.
+
+### Changed
+
+- Tenants: the "Organisation settings" menu entry shows only while a key is `tenant_overridable`. The invitation toast says "Invitation created" when nothing was emailed. `POST /api/tenants/` with an API token answers `token_cannot_create_tenant`, no longer `self_service_disabled`. Platform admins on `/admin/sharing/` and `/admin/api-tokens/` get an explanation and a link to Tenants.
+
 - Doctor: six new diagnostics for mistakes that used to pass silently (`SM039`–`SM044`):
   - `SM039` (`make doctor`): a model column or table with no revision, found by the same comparison `alembic check` makes, with the `smpy migrations new <module> -m "..."` command to run.
   - `SM040`: a `RequiresPermission` or menu permission key no module registered, with a "did you mean". `SM042`: a mutating `/api` route gated only by a `*.view`/`*.read` permission.
@@ -62,6 +73,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Tenants: switching organisation now clears the browser's Inertia history, as signing out does. Before, Back showed the old organisation's data, and a form sent from there wrote to the new organisation.
 - Mail: **behaviour change** `MailMessage.to` must now be exactly one mailbox, like `reply_to`: address lists, groups, malformed addresses and control characters raise `ValueError` at construction and when a durable payload is restored. Send one message per recipient; an outbox row already queued with an address list is marked `dead` at delivery. `parse_mailbox` also turns the stdlib parser's crashes (for example on `guide@`-style input) into `ValueError` (#1467), and recipient, reply-to and sender domains must be plain host names (IDN and IP address literals still work), at most 254 address characters and 320 in total. Address headers are rebuilt from their parsed parts, so comments are dropped and display names are quoted where needed.
 - Mail: the `console` backend outside development logs "the mail backend is 'console' ... set Settings -> Modules -> Mail -> backend to 'smtp'" instead of blaming a missing transport, and the mail module warns once at boot in production when `console` is selected. Bodies are still never logged there.
 - Scaffold: compose `worker` and `beat` no longer inherit the web `HEALTHCHECK` (worker pings Celery, beat disables it), so they stop reporting `unhealthy`.

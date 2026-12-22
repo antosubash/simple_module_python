@@ -4,6 +4,7 @@ import { cleanup, render } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Harness, installHistory, MESSAGE, saveFlag } from './leaveGuardHistoryTestUtils';
+import { confirmLeave, leaveApproved } from './useLeaveGuard';
 
 const handlers: Array<(event: { detail: { visit: { prefetch: boolean } } }) => boolean> = [];
 const stopListening = vi.fn();
@@ -228,4 +229,34 @@ test('a queued remember write during Cancel does not relabel the rejected entry'
   await Promise.resolve();
   expect(confirm).toHaveBeenCalledTimes(2);
   expect(history.position).toBe(2);
+});
+
+describe('leaving after a request the page confirmed itself', () => {
+  const unloadPrompts = () =>
+    !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+  test('asks only while a guard holds unsaved changes', () => {
+    const { rerender } = render(<Harness dirty={false} saving={saveFlag()} />);
+    expect(confirmLeave('switch?')).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+
+    rerender(<Harness dirty={true} saving={saveFlag()} />);
+    confirm.mockReturnValue(false);
+    expect(confirmLeave('switch?')).toBe(false);
+    expect(confirm).toHaveBeenCalledWith('switch?');
+  });
+
+  test('the approved unload is silent, and a page restored later warns again', () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    render(<Harness dirty={true} saving={saveFlag()} />);
+    expect(unloadPrompts()).toBe(true);
+
+    leaveApproved('/home');
+    expect(assign).toHaveBeenCalledWith('/home');
+    expect(unloadPrompts()).toBe(false);
+
+    window.dispatchEvent(new Event('pagehide'));
+    expect(unloadPrompts()).toBe(true);
+  });
 });

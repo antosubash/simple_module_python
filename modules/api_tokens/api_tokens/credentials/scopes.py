@@ -9,7 +9,8 @@ demotion shrinks the token without anyone touching it.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from typing import Any
 
 from fastapi import Request
 from simple_module_core.access.permissions import WILDCARD
@@ -31,6 +32,46 @@ async def assignable_scopes(request: Request) -> list[str]:
     if WILDCARD in held:
         return sorted(p for p in registered if p != WILDCARD)
     return sorted(p for p in registered if p in held and p != WILDCARD)
+
+
+def scope_groups(
+    request: Request, scopes: Iterable[str], translate: Callable[[str], str]
+) -> list[dict[str, Any]]:
+    """``scopes`` grouped as the permission catalogue groups them, with its labels.
+
+    Each entry is ``{name, label, scopes: [{key, label}]}``; ``label`` of a scope
+    is empty when its catalogue declares none (the page then shows the key).
+    """
+    registry = _registry(request)
+    wanted = set(scopes)
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for group in registry.groups:
+        keys = sorted(wanted.intersection(group.permissions))
+        if not keys:
+            continue
+        seen.update(keys)
+        labels = registry.source_labels(group.name)
+        title = translate(group.label_key) if group.label_key else group.name
+        out.append(
+            {
+                "name": group.name,
+                # Translator.t() echoes an unknown key back; keep the plain name then.
+                "label": group.name if title == group.label_key else title,
+                "scopes": [{"key": k, "label": labels.get(k, "")} for k in keys],
+            }
+        )
+    out.sort(key=lambda g: g["label"].lower())
+    # Scopes no group claims go last: their empty label would sort them first.
+    if leftover := sorted(wanted - seen):
+        out.append(
+            {
+                "name": "other",
+                "label": "",
+                "scopes": [{"key": k, "label": ""} for k in leftover],
+            }
+        )
+    return out
 
 
 def assignable_roles(request: Request) -> list[str]:

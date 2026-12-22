@@ -15,6 +15,7 @@ export function useTenantErrors() {
     slug_taken: t(keys.tenants.errors.slug_taken),
     cannot_suspend_own_tenant: t(keys.tenants.errors.cannot_suspend_own_tenant),
     self_service_disabled: t(keys.tenants.errors.self_service_disabled),
+    token_cannot_create_tenant: t(keys.tenants.errors.token_cannot_create_tenant),
     tenant_suspended: t(keys.tenants.errors.tenant_suspended),
     not_found: t(keys.tenants.errors.not_found),
     last_owner: t(keys.tenants.errors.last_owner),

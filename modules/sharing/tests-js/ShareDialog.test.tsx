@@ -274,3 +274,20 @@ it('restores focus to the external control when closing a triggerless dialog wit
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(external).toHaveFocus();
 });
+
+it('names the resource in the trigger, title and description', async () => {
+  configureI18n({
+    locale: 'en',
+    messages: {
+      'sharing.dialog.button': 'Share',
+      'sharing.dialog.button_for': 'Share {name}',
+      'sharing.dialog.title_for': 'Share “{name}”',
+      'sharing.dialog.description_for': 'Give other people access to “{name}”.',
+    },
+  });
+  render(<ShareDialog resourceType="notes.note" resourceId="note" resourceLabel="Pilot project" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Share Pilot project' }));
+  expect(await screen.findByRole('heading', { name: 'Share “Pilot project”' })).toBeTruthy();
+  expect(screen.getByText('Give other people access to “Pilot project”.')).toBeTruthy();
+  configureI18n({ locale: 'en', messages: {} });
+});

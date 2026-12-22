@@ -56,6 +56,20 @@ async def test_switch_between_own_tenants(user_client):
         assert page.json()["props"]["active_id"] == two["id"]
 
 
+async def test_switching_clears_the_browser_history_once(user_client):
+    """Back must not restore a page holding the old organisation's data."""
+    headers = {"X-Inertia": "true"}
+    async with user_client("a@x.io") as (a, _):
+        one = await _create(a, "One")
+        await _create(a, "Two")
+        await a.get("/tenants/", headers=headers)  # creating an organisation switches too
+        await a.post(f"/api/tenants/{one['id']}/switch")
+        page = (await a.get("/tenants/", headers=headers)).json()
+        assert page.get("clearHistory") is True
+        page = (await a.get("/tenants/", headers=headers)).json()
+        assert not page.get("clearHistory")
+
+
 async def test_member_without_tenant_gets_403_on_tenant_api(user_client):
     async with user_client("lonely@x.io") as (client, _):
         resp = await client.get("/api/tenants/current/members")

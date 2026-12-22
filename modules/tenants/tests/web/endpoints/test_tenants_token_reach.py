@@ -55,7 +55,8 @@ async def test_pat_without_platform_manage_blocked_whatever_self_service_says(ap
         async with bearer_client(app, token) as bc:
             resp = await bc.post(_URL, json={"name": "Nope"})
         assert resp.status_code == 403, (allowed, resp.text)
-        assert resp.json()["detail"] == "self_service_disabled"
+        # A token is refused for what it is, not for the self-service setting.
+        assert resp.json()["detail"] == "token_cannot_create_tenant"
 
 
 async def test_session_only_routes_refuse_tokens(app):
