@@ -138,6 +138,68 @@ async def _enqueue_invoice(self, event: OrderPlaced) -> None:
     create_invoice_task.delay(event.order_id)
 ```
 
+## Handlers that write to the database
+
+An in-process handler gets **no session**, and `await bus.publish(...)` runs it **inside the publisher's transaction**. Two things follow:
+
+- A handler cannot see the publisher's uncommitted rows, and anything it writes in its own session is independent of the publisher's rollback.
+- On SQLite the publisher already holds the single write lock, so a handler that opens `independent_session(app)` waits for a lock its own publisher is holding. After `busy_timeout` (5 s) it fails with `database is locked`; `publish` logs that at ERROR and the request still succeeds, 5 s late, with the write missing. (Checked on a file database: `publish` returned after 5.0 s and wrote nothing; `publish_nowait` returned at once and the write landed after the commit.) Postgres does not deadlock, but the first point still holds.
+
+Patterns that work:
+
+```python
+# 1. Best effort: publish_nowait, and write in the handler's own session.
+#    The handler is scheduled when the publisher next yields. On SQLite its write
+#    waits for the publisher's commit; on Postgres it can run before it, so rely
+#    only on rows that were committed earlier.
+self.bus.publish_nowait(CommentAdded(ticket_id=ticket.id))
+
+
+async def _on_comment_added(self, event: CommentAdded) -> None:
+    async with independent_session(self._app) as db:  # from simple_module_db
+        ticket = await db.get(Ticket, event.ticket_id)  # reload by id
+        ticket.comment_count += 1
+```
+
+```python
+# 2. Must happen: a durable handler is retried until it succeeds, and what it
+#    writes through ctx.db lands exactly once.
+# In register_event_handlers (the worker runs it too, with app=None):
+bus.subscribe_durable(CommentAdded, count_comment, name=COUNT_COMMENT_HANDLER)
+
+
+async def count_comment(event: CommentAdded, ctx: DurableContext) -> None:
+    ticket = await ctx.db.get(Ticket, event.ticket_id)
+    ticket.comment_count += 1
+
+
+# In the service that adds the comment, in its own session and transaction:
+await bus.publish_durable(CommentAdded(ticket_id=ticket.id), db)
+```
+
+Pattern 1 is not retried, and a failure is only logged. Pattern 2 needs the `background_tasks` module and a running worker (see [Durable delivery](#durable-delivery)). If publisher and subscriber are in one module, skip the bus and call the service in the same session.
+
+## Two modules that talk both ways
+
+`Comments` has a foreign key to `Tickets`, so `Comments.depends_on=["Tickets"]`. If `Tickets` then subscribes to a `Comments` event, you declare `Tickets.depends_on=["Comments"]` and discovery stops with `CircularDependencyError: Circular dependency detected: Comments -> Tickets -> Comments` (the cycle may be listed from `Tickets` instead). `optional_depends_on` does not help: it takes part in cycle detection too.
+
+Break the cycle by putting the event in the module that is already depended on. `Tickets` owns `CommentAdded` in `tickets/contracts/events.py`; `Comments` imports and publishes it; `Tickets` subscribes to its own event and never imports `comments`:
+
+```python
+# tickets/contracts/events.py
+@dataclass
+class CommentAdded(Event):
+    ticket_id: int
+
+
+# comments: depends_on=["Tickets"], publishes it
+from tickets.contracts.events import CommentAdded
+
+await bus.publish(CommentAdded(ticket_id=comment.ticket_id))
+```
+
+The dependency edge always points the same way (`Comments` to `Tickets`); the event only flows back.
+
 ## Durable delivery
 
 ```python

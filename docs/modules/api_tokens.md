@@ -15,9 +15,11 @@ rest, shown once, and revocable with effect on the next request.
 | `admin_view_prefix` | `/admin/api-tokens` |
 | `depends_on` | `Auth` (optional: `Users`, `Settings`) |
 
-Installed in this repository's host. It is **not** part of the `smpy new`
-scaffold; add `simple_module_api_tokens` to a host's dependencies to enable it,
-then generate a migration (its first revision carries
+Installed in this repository's host. `smpy new` includes it automatically for
+the generated project CLI (device login and personal tokens); `--no-cli` leaves
+it out, and `--with api_tokens` or `--preset full` adds it explicitly. To add it
+to an existing host, put `simple_module_api_tokens` in the host's dependencies
+and generate a migration (its first revision carries
 `branch_labels = ("api_tokens",)`).
 
 ## Token kinds

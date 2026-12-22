@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 from simple_module_core import ModuleBase
-from simple_module_core.modules.discovery import topological_sort
+from simple_module_core.modules.discovery import missing_dependencies, topological_sort
 from simple_module_db.schema._metadata import prepare_module_models
 from simple_module_hosting.boot._module_routes import wire_fallback_routes
 from simple_module_hosting.boot.app_builder import wire_module_routes
@@ -34,7 +34,20 @@ def build_test_app(
     app.state.modules = instances
     app.state.boot_settings = build_test_settings(isolated=True)
     if register_settings:
-        run_register_settings(app, ordered)
+        try:
+            run_register_settings(app, ordered)
+        except (KeyError, AttributeError) as exc:
+            missing = missing_dependencies(ordered)
+            if not missing:
+                raise
+            described = "; ".join(
+                f"module {name} depends on {dep} which was not passed" for name, dep in missing
+            )
+            raise RuntimeError(
+                f"build_test_app: {described}. Registering settings failed "
+                f"with {type(exc).__name__}: {exc}. Pass the missing module(s) to "
+                "build_test_app after the module under test."
+            ) from exc
     for instance in ordered:
         wire_module_routes(app, instance)
     for instance in ordered:

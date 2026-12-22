@@ -1,8 +1,10 @@
 # --- background_tasks ----------------------------------------------------
 .PHONY: worker beat worker-docker
 
-worker:                     ## Run a Celery worker locally against $(SM_REDIS_URL)
-	uv run celery -A scripts.run_worker:celery worker -l info
+WORKER_CONCURRENCY ?= 2
+
+worker:                     ## Run a Celery worker locally against $(SM_REDIS_URL); WORKER_CONCURRENCY=n sets the process count (default 2)
+	uv run celery -A scripts.run_worker:celery worker -l info --concurrency=$(WORKER_CONCURRENCY)
 
 beat:                       ## Run the Celery beat scheduler locally
 	uv run celery -A scripts.run_worker:celery beat -l info

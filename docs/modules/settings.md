@@ -45,7 +45,7 @@ cfg = hydrate_settings_sync(FileStorageSettings, session, "file_storage")
 ### Read settings at request time (generic K/V)
 
 ```python
-from settings.contracts import SettingsDep
+from settings.web.deps import SettingsDep
 
 
 @router.get("/check")
@@ -195,11 +195,11 @@ from settings.contracts import (
     SettingScope,
     SettingValueType,
     SettingsAccessor,
-    SettingsDep,
     SettingsRegistry,
     SettingDefinition,
-    SettingsReloaded,
 )
+from settings.contracts.events import SettingsReloaded
+from settings.web.deps import SettingsDep  # the FastAPI dependency
 ```
 
 | Class | Purpose |

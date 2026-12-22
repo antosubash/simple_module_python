@@ -126,3 +126,40 @@ def test_sm012_tracks_per_module_policy_registration_for_arbitrary_tags_and_sibl
 
     diagnostics = check_settings_registration(app, modules)
     assert [(d.code, d.module_name) for d in diagnostics] == [("SM012", "Empty")]
+
+
+def test_sm012_not_emitted_for_a_module_that_only_adds_settings_definitions() -> None:
+    """A module that only declares keys in the Settings registry has no state of its own."""
+
+    class _Definition:
+        def __init__(self, key: str) -> None:
+            self.key = key
+
+    class _Registry:
+        def __init__(self) -> None:
+            self.all_definitions: list[_Definition] = []
+
+        def add(self, definition: _Definition) -> None:
+            self.all_definitions.append(definition)
+
+    class DealsModule(ModuleBase):
+        __module__ = "host.deals"
+        meta = ModuleMeta(name="Deals")
+
+        def register_settings(self, app: FastAPI) -> None:
+            app.state.settings.registry.add(_Definition("deals.stage_limit"))
+
+    class EmptyModule(ModuleBase):
+        __module__ = "host.empty"
+        meta = ModuleMeta(name="Empty")
+
+        def register_settings(self, app: FastAPI) -> None:
+            pass
+
+    app = FastAPI()
+    app.state.settings = type("_S", (), {"registry": _Registry()})()
+    modules = [DealsModule(), EmptyModule()]
+    run_register_settings(app, modules)
+
+    diagnostics = check_settings_registration(app, modules)
+    assert [(d.code, d.module_name) for d in diagnostics] == [("SM012", "Empty")]

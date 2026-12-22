@@ -73,6 +73,11 @@ supply its own bespoke share table the same way. Custom share roles (for
 example a `manager` role that may reshare) are declared per type with
 `ResourceType.share_roles`; see [sharing](../modules/sharing.md).
 
+If the type can be shared, also call `forget_resource(db, NOTE_TYPE, note.id.hex)`
+from `sharing.contracts` whenever you delete a row of it, in the same transaction;
+otherwise its share rows stay behind. See
+[sharing: Cleanup](../modules/sharing.md#cleanup).
+
 ## Detail endpoints: `RequiresResource`
 
 ```python

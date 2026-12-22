@@ -13,43 +13,51 @@ Runtime feature toggles. Modules register named flags with a default value; an a
 
 ## Registering a flag
 
-Anywhere a module has access to `app.state.sm.feature_flags` (typically inside `register_feature_flags`):
+Implement `register_feature_flags` on the module class. It receives the registry (`app.state.sm.feature_flags`):
 
 ```python
-from simple_module_core.web.feature_flags import FeatureFlag
+from simple_module_core import FeatureFlagDefinition, FeatureFlagRegistry, ModuleBase
+
+FLAG_BETA_CHECKOUT = FeatureFlagDefinition(
+    name="orders.beta_checkout",
+    description="Enable the new checkout flow",
+    default_enabled=False,
+)
 
 
 class OrdersModule(ModuleBase):
-    def register_feature_flags(self, registry):
-        registry.register(
-            FeatureFlag(
-                name="orders.beta_checkout",
-                description="Enable the new checkout flow",
-                default_enabled=False,
-            )
-        )
+    def register_feature_flags(self, registry: FeatureFlagRegistry) -> None:
+        registry.add(FLAG_BETA_CHECKOUT)
 ```
 
-Once registered, the flag shows up at `/admin/feature-flags` in the admin UI. Unregistered names return 404 from the override endpoints — flags are explicit, not free-form keys.
+Once registered, the flag shows up at `/admin/feature-flags` in the admin UI. Unregistered names return 404 from the override endpoints: flags are explicit, not free-form keys.
 
 ## Reading a flag at request time
 
+Import the helpers from `simple_module_core.web.feature_flags`. They resolve the request's tenant for you and accept the definition constant or the raw name.
+
 ```python
-from feature_flags.web.deps import FeatureFlagRegistryDep
+from typing import Annotated
+
+from fastapi import Depends
+from simple_module_core.web.feature_flags import flag_enabled, require_flag
 
 
+# Branch inside the handler.
 @router.post("/checkout")
 async def checkout(
     body: CheckoutRequest,
-    flags: FeatureFlagRegistryDep,
-    user: CurrentUser,
+    beta: Annotated[bool, Depends(flag_enabled(FLAG_BETA_CHECKOUT))],
 ) -> ...:
-    if flags.is_enabled("orders.beta_checkout", tenant_id=user.tenant_id):
-        return await new_checkout(body, user)
-    return await legacy_checkout(body, user)
+    return await (new_checkout(body) if beta else legacy_checkout(body))
+
+
+# Or hide the whole route (404 while the flag is off).
+@router.post("/bulk", dependencies=[Depends(require_flag(FLAG_BETA_CHECKOUT))])
+async def bulk_import(...) -> ...: ...
 ```
 
-`is_enabled(name, tenant_id=None)` resolves precedence and returns a `bool`. The registry is in-memory and hydrated at boot from the `feature_flags_override` table — no DB round-trip per call.
+Outside a handler that has the `Request`, call `is_flag_enabled(request, FLAG_BETA_CHECKOUT)`. To ask the registry directly, take `FeatureFlagRegistryDep` from `feature_flags.web.deps` and pass the tenant yourself: `flags.is_enabled(name, tenant_id=...)`. Resolution is tenant override, then system override, then the registered default. The registry is in-memory and hydrated at boot from the `feature_flags_override` table, so a call costs no DB round-trip.
 
 ## Routes
 

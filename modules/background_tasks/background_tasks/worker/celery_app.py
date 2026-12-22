@@ -133,6 +133,20 @@ def describe_routes(settings: BackgroundTasksSettings) -> list[dict[str, str]]:
     return merge_routes(configs, settings.task_routes_override)[1]
 
 
+# A housekeeping message nobody consumed for a few intervals is stale: the next
+# beat tick sends a fresh one. Without an expiry, a worker outage queues every
+# missed tick and replays them all on restart. The floor keeps short intervals
+# (the outbox sweep runs every 5 s) from expiring behind an ordinary backlog:
+# if every message waits longer than its expiry, the sweep never runs at all.
+HOUSEKEEPING_EXPIRY_INTERVALS = 3
+HOUSEKEEPING_MIN_EXPIRY_SECONDS = 15 * 60
+
+
+def _housekeeping_options(interval_seconds: float) -> dict[str, float]:
+    expires = interval_seconds * HOUSEKEEPING_EXPIRY_INTERVALS
+    return {"expires": max(expires, HOUSEKEEPING_MIN_EXPIRY_SECONDS)}
+
+
 def build_celery(settings: BackgroundTasksSettings) -> Celery:
     """Construct a Celery app wired to the project's Redis broker."""
     celery = TenantCelery(MODULE_NAME)
@@ -152,16 +166,19 @@ def build_celery(settings: BackgroundTasksSettings) -> Celery:
         BEAT_SWEEP_STUCK: {
             "task": INTERNAL_TASK_SWEEP_STUCK,
             "schedule": schedule(settings.stuck_sweep_interval_seconds),
+            "options": _housekeeping_options(settings.stuck_sweep_interval_seconds),
         },
         BEAT_PURGE_OLD: {
             "task": INTERNAL_TASK_PURGE_OLD,
             "schedule": schedule(settings.purge_interval_seconds),
+            "options": _housekeeping_options(settings.purge_interval_seconds),
         },
         # Delivers durable events whose post-commit dispatch never ran (a crash
         # between commit and publish) and retries failed ones (GH #459).
         BEAT_SWEEP_OUTBOX: {
             "task": INTERNAL_TASK_SWEEP_OUTBOX,
             "schedule": schedule(settings.outbox_sweep_interval_seconds),
+            "options": _housekeeping_options(settings.outbox_sweep_interval_seconds),
         },
     }
     builtin_beat = frozenset(beat_schedule)

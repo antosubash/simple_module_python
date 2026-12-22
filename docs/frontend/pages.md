@@ -35,6 +35,17 @@ The key must resolve against the page map built from `modules.generated.ts`. Mis
 
 Both fire at app boot.
 
+## Shared components and helpers
+
+Not every `.tsx` under `pages/` is a page, but the generator cannot tell a component from one by name. Keep components, hooks and helpers that several pages share in **`<module>/ui/`**, next to `pages/`, and import them with a relative path:
+
+```tsx
+// modules/orders/orders/pages/Browse.tsx
+import { StatusBadge } from "../ui/components/StatusBadge";
+```
+
+This is how `file_storage` and `background_tasks` lay out their pages. A `StatusBadge.tsx` left directly in `pages/` is reported as `SM003` ("no matching `inertia.render()` found"), and the suggested fix, adding a route, is the wrong one for a component. Two things are never reported by `SM003` as pages: files ending `.test.tsx` / `.spec.tsx` (also kept out of the Vite page glob), and anything below a **lowercase** subfolder of `pages/` (`pages/components/`, `pages/hooks/`; the diagnostic skips these, but Vite still globs them into the page map). `ui/` is the convention; the lowercase subfolder is the escape hatch for a helper used by one page.
+
 ## The generation pipeline
 
 `make gen-pages` (invoked automatically by `make dev` before starting Vite) runs `smpy host gen-pages --host-dir=host/client_app` (`simple_module_hosting.frontend.manifest.write_module_pages_manifest`). It:

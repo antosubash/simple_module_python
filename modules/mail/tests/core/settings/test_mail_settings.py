@@ -21,6 +21,8 @@ _LONG_ADDRESS = "a" * 64 + "@" + ".".join(["b" * 63, "c" * 63, "d" * 61])
         "sender@" + "é" * 64 + ".de",
         "@example.com",
         "sender@example..com",
+        "sender@a/b.com",
+        r'"\=?utf-8?q?=2Cx?=" <sender@example.com>',
         "sender@example.com, other@example.com",
         "Senders: sender@example.com;",
         "Sender <sender@example.com",
