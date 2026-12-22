@@ -23,6 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Hosting: `SealedSecrets` (`simple_module_hosting.auth.sealed_secrets`) encrypts the secrets a module stores in the database, with a key per module, rotation through `SM_PREVIOUS_SECRET_KEYS`, and sealing on settings writes. It reads and writes the format the `simple_module_*` add-ons already store, so they can drop their own copies. See `docs/framework/sealed-secrets.md`.
 - Diagnostics: `SM038` (`make doctor` and dev boot) warns when `multi_tenant` is on and one of the app's own modules (a workspace member, editable or local-path install) maps a table with no tenant scope. Child tables of a scoped table in the same module and models with `__tenant_scope__ = "global"` are not flagged.
 - CLI: `smpy create-module --tenancy/--no-tenancy` (default: follow the app's `SM_MULTI_TENANT`) and `make new-module ARGS=--tenancy`. Works in `--flat` apps too.
 
