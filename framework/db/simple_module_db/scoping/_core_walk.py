@@ -132,8 +132,6 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
             continue
         if el is not stmt and _nested_dml_on(el, names):
             return True  # its target is checked even when ORM-annotated
-        if isinstance(el, Select) and _names_in_steps(el, names):
-            return True
         seen[id(el)] = el
         if _is_orm(el):
             selectable = aliased_selectable(el)
@@ -143,6 +141,11 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
                 stack.append(selectable)
             continue
         if id(el) in opaque:
+            continue
+        if el.__visit_name__ == "select":  # neither a FROM nor a column of one
+            if _names_in_steps(el, names):
+                return True
+            stack.extend(_children(el))
             continue
         target = el if isinstance(el, _FROMS) else _table_of(el)
         if isinstance(target, _FROMS):
@@ -162,7 +165,7 @@ def _names_in_steps(stmt: Select, names: set[str]) -> bool:
     froms: list[Any] = []
     for group in (stmt, *stmt._memoized_select_entities):
         full = [target_entity(step[0]) for step in group._setup_joins if step[3].get("full")]
-        froms.extend(entity.selectable for entity in full if entity is not None)
+        froms.extend(entity.__clause_element__() for entity in full if entity is not None)
         if group is not stmt and group._setup_joins:
             froms.extend(el for el in group._raw_columns if isinstance(el, FromClause))
     return any(_base_name(leaf) in names for f in froms for leaf in table_leaves(f))

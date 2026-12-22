@@ -19,7 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
+from sqlalchemy.orm import ORMExecuteState, Session
 
 from simple_module_db.auditing._bulk_pk_update import is_bulk_pk_update, scoped_bulk_pk_update
 from simple_module_db.models import model_registry as registry
@@ -32,6 +32,7 @@ from simple_module_db.scoping._engine_policies import (
 )
 from simple_module_db.scoping._engine_policies import session_policy, set_policy
 from simple_module_db.scoping._entity_selectables import refuse_aliased_core, refuse_core_criteria
+from simple_module_db.scoping._scope_criteria import ScopeCriteria
 from simple_module_db.scoping.core_scope import scope_core
 from simple_module_db.scoping.insert_guard import TENANT_COLUMN as TENANT_COLUMN  # re-exported
 from simple_module_db.scoping.insert_guard import assigned_tenant_ids, guard_insert
@@ -188,7 +189,7 @@ def filter_statements(execute_state: ORMExecuteState) -> Any:
 
 def _with_loaders(statement: Any, scopes: list[ResolvedScope]) -> Any:
     options = [
-        with_loader_criteria(cls, resolved.predicate(cls), include_aliases=True)
+        ScopeCriteria(cls, resolved.predicate(cls))
         for resolved in scopes
         if resolved.active
         for cls in resolved.scope._classes

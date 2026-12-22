@@ -74,7 +74,7 @@ def _base_name(from_obj: Any) -> str | None:
 
 def _is_orm(el: Any) -> bool:
     """An ORM entity or column. ``orm.join(A, B)`` is a join of entities, not one itself."""
-    return "parententity" in getattr(el, "_annotations", {}) and not isinstance(el, _ORMJoin)
+    return "parententity" in getattr(el, "_annotations", {}) and type(el) is not _ORMJoin
 
 
 def _is_entity_subquery(node: Any) -> bool:

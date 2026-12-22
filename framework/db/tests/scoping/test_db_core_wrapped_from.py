@@ -219,6 +219,15 @@ async def test_entity_over_a_wrapped_selectable_is_refused(seeded, make):
         await seeded.execute(select(func.count()).select_from(aliased(Tag, make())))
 
 
+async def test_entity_over_an_alias_of_its_own_join_is_refused(seeded):
+    joined = alias(tag.join(plain, plain.c.id == tag.c.id).self_group(), "j")
+    entity = aliased(Tag, joined)
+    stmt = select(entity.name).join(Link, Link.tag_id == entity.id)
+    for form in (stmt, stmt.with_only_columns(func.count())):
+        with pytest.raises(TenantIsolationError, match="cscope_tag"):
+            await seeded.execute(form)
+
+
 async def test_entity_over_its_own_table_joined_in_a_group_is_scoped(seeded):
     own = aliased(Tag, tag.join(plain, plain.c.id == tag.c.id).self_group())
     assert await _rows(seeded, select(own.name)) == [("used",)]

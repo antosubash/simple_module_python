@@ -52,6 +52,14 @@ async def test_core_subquery_is_refused_without_a_tenant(seeded, option):
 
 
 @_FORMS
+async def test_core_subquery_is_refused_after_the_columns_were_replaced(seeded, option):
+    stmt = select(Plain).options(option(_TAG_IDS)).with_only_columns(Plain.id)
+    for replaced in (stmt, stmt.with_only_columns(Plain.name)):
+        with pytest.raises(TenantIsolationError, match="with_loader_criteria"):
+            await seeded.execute(replaced)
+
+
+@_FORMS
 async def test_entity_subquery_is_scoped(seeded, option):
     assert await _rows(seeded, select(Plain.id).options(option(select(Tag.id)))) == [(1,)]
 

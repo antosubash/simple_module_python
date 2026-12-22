@@ -28,6 +28,7 @@ A ``with_loader_criteria()`` option of the caller is held to the same rule
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import chain
 from typing import Any
 
 from sqlalchemy.orm.util import LoaderCriteriaOption
@@ -134,7 +135,9 @@ def refuse_core_criteria(statement: Any, names: set[str]) -> None:
     SQLAlchemy adds the criteria when it compiles the statement, so a SELECT in
     them is never rewritten. One built from ORM entities is scoped by theirs.
     """
-    for option in getattr(statement, "_with_options", ()):
+    # ``with_only_columns()`` moves the options set before it.
+    groups = (statement, *getattr(statement, "_memoized_select_entities", ()))
+    for option in chain.from_iterable(getattr(g, "_with_options", ()) for g in groups):
         if not isinstance(option, LoaderCriteriaOption):
             continue
         mappers = option._all_mappers() if option.deferred_where_criteria else [None]

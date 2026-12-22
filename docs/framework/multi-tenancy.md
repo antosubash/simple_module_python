@@ -72,6 +72,9 @@ statement names, so all of these are scoped (#332):
 - a DML embedded in another statement as a CTE (`select(update(t).returning(…).cte())`):
   its `UPDATE` / `DELETE` gets `WHERE tenant_id = …` and may not assign
   `tenant_id`;
+- an **alias** of a model, as a join target too:
+  `select(Node).join(child := aliased(Node), child.parent_id == Node.id)`
+  filters `Node` and `child` separately;
 - Core **joins**: an outer join's nullable side gets its predicates in the
   `ON` clause, so `tag.outerjoin(link, …)` keeps tags without links and never
   counts another tenant's links. A `full=True` join puts both sides'

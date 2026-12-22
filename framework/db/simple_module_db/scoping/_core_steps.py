@@ -131,7 +131,7 @@ def _scope_step(stmt: Select, group: Any, index: int, scoper: Scoper, owed: list
     target, target_owed = scoper.scope(target)
     if full and (entity := target_entity(target)) is not None:
         # Its loader criteria sit in ``ON``, which never removes a row a FULL join preserves.
-        owed.extend(scoper.tables(entity.selectable))
+        owed.extend(scoper.tables(entity.__clause_element__()))
     resolved = None
     if full or (outer and onclause is None and target_owed):
         resolved = _resolved_join(stmt, group, index)
