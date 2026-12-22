@@ -20,7 +20,7 @@ async def _admin_safety(request: Request, exc: Exception) -> JSONResponse:
 
 
 async def _unknown_role(request: Request, exc: Exception) -> JSONResponse:
-    return JSONResponse({"detail": str(exc)}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+    return JSONResponse({"detail": str(exc)}, status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
 
 async def _login_locked(request: Request, exc: Exception) -> JSONResponse:
