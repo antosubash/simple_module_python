@@ -36,3 +36,19 @@ class BrandingServices:
         from branding.web.shared_props import asset_url
 
         return asset_url(FAVICON_URL, self.settings.favicon_file_id)
+
+    @property
+    def logo_url(self) -> str | None:
+        """The logo URL, or ``None`` when no logo is set. Read like :attr:`favicon_url`."""
+        from branding.core.constants import LOGO_URL
+        from branding.web.shared_props import asset_url
+
+        return asset_url(LOGO_URL, self.settings.logo_file_id)
+
+    @property
+    def logo_dark_url(self) -> str | None:
+        """The logo for dark surfaces, or ``None`` when only one logo is set."""
+        from branding.core.constants import LOGO_DARK_URL
+        from branding.web.shared_props import asset_url
+
+        return asset_url(LOGO_DARK_URL, self.settings.logo_dark_file_id)

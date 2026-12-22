@@ -2,12 +2,13 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { type ReactNode, useEffect, useState } from 'react';
 
-export function E2ePage({ title, children }: { title: string; children: ReactNode }) {
+export function E2ePage({ title, children }: { title?: string; children: ReactNode }) {
   const [requests, setRequests] = useState(0);
   useEffect(() => router.on('finish', () => setRequests((value) => value + 1)), []);
   return (
     <>
-      <Head title={title} />
+      {/* Without a title the page keeps the one from the server-side Head. */}
+      {title && <Head title={title} />}
       <nav className="mb-4 flex gap-4">
         <Link href="/__e2e/inertia/" data-testid="e2e-home">
           Inertia feature lab
