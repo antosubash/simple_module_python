@@ -41,6 +41,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - Site lock: the password page follows the visitor's language (en, de, es) instead of always being English.
+- i18n: `request_translator()` and `TranslatorDep` read the visitor's language from the request when `LocaleMiddleware` has not run, including a custom `i18n_cookie_name`. New `Translator.locale_of(key)` tells which language a text comes from.
 - Site lock (**behaviour change**): the password page shows the app's name, logo and favicon, which it used to hide. While the site is locked, `GET` requests for those uploaded images are let through.
 - Branding: a tenant with one logo gets it from the dark logo URL too, instead of a 404.
 - Hosting: an expired or broken signed link shows a translated page that says which it is, instead of "Invalid URL signature". `RequiresSignedUrl` raises `SignedUrlDenied` (still a 403), which a module can handle to offer a new link. `build_signed_url(..., require_origin=True)` raises instead of returning a bare path.

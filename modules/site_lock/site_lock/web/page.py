@@ -51,12 +51,10 @@ def render_unlock_page(
         # and a tenant's own upload would not change it.
         return attr((url or "").partition("?")[0])
 
-    # Untranslated text falls back to the default locale: declare that language.
-    translated = translator.has("site_lock.gate.title")
-    lang = translator.locale if translated else translator.default_locale
     dark_logo = brand["logo_dark_url"]
     return _TEMPLATE.safe_substitute(
-        lang=attr(lang),
+        # Untranslated text falls back to the default locale: declare that language.
+        lang=attr(translator.locale_of("site_lock.gate.title")),
         app_name=attr(brand["app_name"]),
         favicon=image(brand["favicon_url"]),
         logo=image(brand["logo_url"]),

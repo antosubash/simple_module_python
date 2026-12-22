@@ -21,7 +21,7 @@ That ordering is the point of the design: an anonymous visitor gets the gate rat
 
 ## Routes
 
-The module registers **no routes**. The gate is served entirely from middleware at `/__unlock`, which keeps it reachable before auth runs and means a locked site serves one document — no menus, no JS bundle. Its text follows the visitor's language (the locale cookie, then `Accept-Language`; en, de and es are included, any other language gets the default locale); your own `message` is shown as written, in every language. The gate keeps working even if the frontend build is broken.
+The module registers **no routes**. The gate is served entirely from middleware at `/__unlock`, which keeps it reachable before auth runs and means a locked site serves one document — no menus, no JS bundle. Its text follows the visitor's language (the locale cookie, then `Accept-Language`; en, de and es are included; a language that is not in [`i18n_supported_locales`](/framework/i18n) gets the default locale); your own `message` is shown as written, in every language. The gate keeps working even if the frontend build is broken.
 
 The page shows the app's name, logo and favicon from [branding](/modules/branding). Without an uploaded logo it shows the generated initial badge, and without the branding module it uses the host's API title. Anyone who can reach the site can therefore see whose it is. The gate runs before the tenant is known, so the name is always the platform's, also on a tenant's subdomain; an uploaded logo is served by branding's own route, which shows that tenant's.
 
