@@ -151,6 +151,7 @@ pythonpath = [
     "modules/keycloak/tests",
     "modules/oidc/tests",
     "modules/sharing/tests",
+    "modules/site_lock/tests",
     "modules/tenants/tests",
     "modules/users/tests",
 ]

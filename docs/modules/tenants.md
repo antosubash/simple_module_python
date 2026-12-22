@@ -25,8 +25,10 @@ scoped to them.
   to the principal as `tenant:<role>` for the active tenant only, so tenant
   roles never reach platform permissions.
 - **Fail-closed handling.** With `multi_tenant` on, a tenant-scoped query
-  with no tenant raises `TenantIsolationError`; this module turns that into a
-  redirect to `/tenants` (pages) or a `403 tenant_required` (API).
+  with no tenant raises `TenantIsolationError`, and a route with the default
+  `require_tenant()` raises `TenantRequired`; for a signed-in user this module
+  turns both into a redirect to `/tenants/` (page `GET`/`HEAD`) or a
+  `403 tenant_required` (API and mutations).
 
 ## Usage
 

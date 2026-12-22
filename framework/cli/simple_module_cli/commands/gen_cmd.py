@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.resources
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -43,7 +44,9 @@ def _sync_deps(
             raise
 
 
-def run_generation(project_root: Path | None = None) -> list[str]:
+def run_generation(
+    project_root: Path | None = None, *, allow_i18n_removals: bool = False
+) -> list[str]:
     from simple_module_core import discover_modules, get_module_package_name, select_auth_provider
     from simple_module_core.settings.dotenv import load_dotenv_into_environ
     from simple_module_hosting.frontend._npm_workspaces import resolve_npm_install_context
@@ -123,7 +126,9 @@ def run_generation(project_root: Path | None = None) -> list[str]:
             for name in ("keys.generated.ts", "generated-resources.ts")
         ]
         + [path for _, path in module_key_outputs(installed)],
-        lambda: emit_frontend_types_for_modules(settings, installed, root, strict=True),
+        lambda: emit_frontend_types_for_modules(
+            settings, installed, root, strict=True, allow_removals=allow_i18n_removals
+        ),
     )
 
     assets = [*compute_module_assets(modules), *framework_assets()]
@@ -249,10 +254,15 @@ def run_generation(project_root: Path | None = None) -> list[str]:
     return changed
 
 
-def gen_command() -> None:
+def gen_command(
+    allow_removals: Annotated[
+        bool,
+        typer.Option("--allow-removals", help="Drop the i18n keys of a module you removed."),
+    ] = False,
+) -> None:
     """Generate pages, i18n keys, module JS dependencies and API types as needed."""
     try:
-        changed = run_generation()
+        changed = run_generation(allow_i18n_removals=allow_removals)
     except (ImportError, OSError, ValueError, RuntimeError) as exc:
         typer.echo(f"error: {exc}", err=True)
         raise typer.Exit(1) from None

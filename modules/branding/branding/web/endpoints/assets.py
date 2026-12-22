@@ -111,6 +111,14 @@ async def _serve(
     if getattr(request.app.state, "branding", None) is None:
         raise HTTPException(status_code=404, detail="No branding image is set.")
     resolved = await resolve(request)
+    if (
+        field == "logo_dark_file_id"
+        and not resolved.settings.logo_dark_file_id
+        and resolved.owner_of("logo_file_id")
+    ):
+        # The lock page links the platform's dark logo before the tenant is known.
+        # A tenant with only one logo uses it on dark surfaces too.
+        field = "logo_file_id"
     file_id = _configured_file_id(resolved, field)
     request_tenant = resolved.tenant_id
     owner = resolved.owner_of(field)

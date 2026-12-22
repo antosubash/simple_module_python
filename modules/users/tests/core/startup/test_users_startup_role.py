@@ -166,3 +166,40 @@ async def test_ensure_builtin_role_flushes_pending_writes_before_suppressing(tmp
 
     assert [(r.entity_type, r.action) for r in recorded] == [("Role", "created")]
     assert any(c.get("field") == "name" and c.get("new") == "auditor" for c in recorded[0].changes)
+
+
+async def test_startup_creates_rows_for_module_mapped_roles(tmp_path):
+    """A role a module names in ``map_role`` can be assigned without manual SQL."""
+    from users.core.mapped_roles import ensure_mapped_roles
+
+    app = create_app(
+        Settings(
+            database_url=f"sqlite+aiosqlite:///{tmp_path}/mapped-roles.db",
+            environment="testing",
+            secret_key="test-secret-key",
+            multi_tenant=False,
+            redis_url=None,
+            modules_enabled=["Auth", "Users"],
+        )
+    )
+    await _setup_app_db(app)
+    registry = app.state.sm.permissions
+    registry.map_role("agent", ["users.self.profile"])
+    registry.map_role("tenant:owner", ["users.self.profile"])
+    # The Role model refuses this name; seeding it would stop the boot.
+    registry.map_role("Tenant:owner", ["users.self.profile"])
+    registry.map_role("revoked", ["users.self.profile"])
+    registry.revoke_role("revoked")
+    registry.map_role("x" * 64, ["users.self.profile"])
+    registry.map_role("y" * 65, ["users.self.profile"])
+    async with app.state.sm.db.session_factory.begin() as db:
+        db.add(Role(name="editor", description="Operator's own"))
+    registry.map_role("editor", ["users.self.profile"])
+
+    async with app.router.lifespan_context(app):
+        cached = {role.name for role in app.state.users.roles_cache}
+        assert cached == {"agent", "editor", "user", "x" * 64}
+        async with app.state.sm.db.session_factory.begin() as db:
+            assert await ensure_mapped_roles(db, registry) == []
+            editor = (await db.execute(select(Role).where(Role.name == "editor"))).scalar_one()
+            assert editor.description == "Operator's own"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from simple_module_hosting.auth.permissions import RequiresPermission
-
+{{TENANCY_IMPORT}}
 from {{PACKAGE_NAME}}.contracts.schemas import (
     {{SINGULAR_CLASS}}Create,
     {{SINGULAR_CLASS}}Out,
@@ -17,7 +17,7 @@ from {{PACKAGE_NAME}}.core.constants import (
 from {{PACKAGE_NAME}}.web.deps import get_{{SINGULAR}}_service
 from {{PACKAGE_NAME}}.web.service import {{SINGULAR_CLASS}}Service
 
-router = APIRouter()
+router = APIRouter({{ROUTER_DEPENDENCIES}})
 
 
 @router.get(

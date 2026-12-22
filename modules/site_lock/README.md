@@ -74,7 +74,9 @@ empty string.
 
 - `/health` — always. Gating it would fail Kubernetes liveness/readiness
   probes and get the pod killed.
-- `/__unlock` — the gate page itself.
+- `/__unlock` — the gate page itself, which shows the app's name and logo.
+- The logo, dark logo and favicon uploaded in the branding module, `GET` only,
+  because the gate page displays them.
 
 Everything else is gated. Requests under `/api/`, and any request carrying an
 `Authorization` header, get `403 {"detail": "Site is locked"}` rather than a

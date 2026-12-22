@@ -133,6 +133,8 @@ class OrdersModule(ModuleBase):
 Catalogue members are strings used by guards and registration alike. Optional
 member labels appear in the role editor; `label_key` translates the group.
 Module-defined `PERM_*` constants, `add_group`, `add` and custom hooks stay supported.
+With the `users` module active, startup creates a row for every role named in
+`map_role`, so it can be assigned; assigning a role without a row returns 422.
 No catalogue declaration grants a role or guards a route. Built-in modules use
 `Permissions` from their `core.constants` (their legacy `PERM_*` aliases were removed
 in 0.0.50); file_storage retains `Permission`.

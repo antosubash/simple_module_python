@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from simple_module_hosting.i18n.i18n_middleware import LocaleMiddleware
+from simple_module_hosting.i18n.i18n_middleware import LocaleMiddleware, _negotiate
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -101,11 +101,10 @@ def test_lower_q_supported_beats_higher_q_unsupported() -> None:
 
 def test_q_zero_language_is_never_chosen() -> None:
     """RFC 9110 §12.4.2: ``q=0`` means "not acceptable" (#792)."""
-    mw = LocaleMiddleware(lambda *a: None, supported_locales=["en", "es"], default_locale="en")
-    assert mw._negotiate("es;q=0") is None
-    assert mw._negotiate("es;q=0.000, en;q=0.1") == "en"
+    assert _negotiate("es;q=0", ["en", "es"]) is None
+    assert _negotiate("es;q=0.000, en;q=0.1", ["en", "es"]) == "en"
     # A refused regional tag does not fall back to its primary language either.
-    assert mw._negotiate("es-MX;q=0") is None
+    assert _negotiate("es-MX;q=0", ["en", "es"]) is None
 
 
 def test_q_zero_header_resolves_to_default() -> None:
@@ -114,21 +113,19 @@ def test_q_zero_header_resolves_to_default() -> None:
 
 
 def test_non_finite_and_out_of_range_q_values() -> None:
-    mw = LocaleMiddleware(lambda *a: None, supported_locales=["en", "es"], default_locale="en")
     # nan is not a weight: the candidate is ignored.
-    assert mw._negotiate("es;q=nan") is None
-    assert mw._negotiate("es;q=nan, en;q=0.5") == "en"
+    assert _negotiate("es;q=nan", ["en", "es"]) is None
+    assert _negotiate("es;q=nan, en;q=0.5", ["en", "es"]) == "en"
     # Weights above 1 (inf included) count as 1, so header order breaks the tie.
-    assert mw._negotiate("es;q=inf, en") == "es"
-    assert mw._negotiate("en, es;q=inf") == "en"
-    assert mw._negotiate("en, es;q=5") == "en"
+    assert _negotiate("es;q=inf, en", ["en", "es"]) == "es"
+    assert _negotiate("en, es;q=inf", ["en", "es"]) == "en"
+    assert _negotiate("en, es;q=5", ["en", "es"]) == "en"
     # A negative weight is below 0 and therefore not acceptable.
-    assert mw._negotiate("es;q=-1") is None
+    assert _negotiate("es;q=-1", ["en", "es"]) is None
 
 
 def test_q_zero_is_found_among_other_parameters_and_spacing() -> None:
-    mw = LocaleMiddleware(lambda *a: None, supported_locales=["en", "es"], default_locale="en")
-    assert mw._negotiate("es;charset=utf-8;q=0") is None
-    assert mw._negotiate("es; q = 0, en;q=0.1") == "en"
-    assert mw._negotiate("es;q=0;") is None
-    assert mw._negotiate("es;Q=0") is None
+    assert _negotiate("es;charset=utf-8;q=0", ["en", "es"]) is None
+    assert _negotiate("es; q = 0, en;q=0.1", ["en", "es"]) == "en"
+    assert _negotiate("es;q=0;", ["en", "es"]) is None
+    assert _negotiate("es;Q=0", ["en", "es"]) is None

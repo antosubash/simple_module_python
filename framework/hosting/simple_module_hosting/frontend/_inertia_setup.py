@@ -7,12 +7,12 @@ import logging
 from pathlib import Path
 
 from fastapi import FastAPI
-from simple_module_core.modules.app_state import get_branding, get_host_services
+from simple_module_core.modules.app_state import get_host_services
 from simple_module_inertia import InertiaConfig, SiteInfo, inertia_dependency_factory
 from starlette.requests import Request
 
 from simple_module_hosting.config.settings import Settings
-from simple_module_hosting.frontend._favicon import default_favicon_data_uri
+from simple_module_hosting.frontend.branding_head import branding_head
 
 logger = logging.getLogger(__name__)
 
@@ -21,54 +21,11 @@ _ROOT_TEMPLATE_FILENAME = "index.html"
 _ENTRYPOINT_FILENAME = "main.tsx"
 _ROOT_DIRECTORY = "."
 
-# Fallback app name when the (optional) branding module isn't installed. Mirrors
-# branding's own default so the unbranded title is identical everywhere.
-_DEFAULT_APP_NAME = "SimpleModule"
-
 # Built assets are served from the "/static" mount under "dist/", so production
 # asset URLs are prefixed with "static/dist". The manifest is read where Vite
 # writes it; the adapter looks the entry up by Vite's own key.
 _ASSETS_PREFIX = "static/dist"
 _VITE_MANIFEST_RELPATH = Path("static") / "dist" / ".vite" / "manifest.json"
-
-
-def branding_head(request: Request) -> dict:
-    """Branding metadata for the root template's ``<head>``.
-
-    Reads the optional branding module's settings off ``app.state`` by name
-    (duck-typed, never imported) so the ``<title>``, ``theme-color`` and
-    favicon are already branded *before* React hydrates — otherwise the browser
-    paints the default favicon and only swaps on hydration, a visible flicker on
-    every full page load. Without branding, uses the resolved host API title,
-    then the framework default.
-
-    The favicon URL is read from the module rather than assembled here: branding
-    owns its route shape, and framework code must not reach into a plugin
-    (SM009). ``BrandingHead`` still applies it client-side too, so a favicon
-    changed at runtime updates without a reload. When nothing has been uploaded
-    — the state every install starts in — it falls back to a generated mark
-    rather than ``None``, because omitting the tag sends the browser to
-    ``/favicon.ico``, which this app does not serve.
-    """
-    # A per-request object (same duck shape) wins: branding resolves a tenant's
-    # own theme into ``request.state.branding`` from its shared-props provider.
-    services = getattr(getattr(request, "state", None), "branding", None) or get_branding(
-        request.app
-    )
-    settings = getattr(services, "settings", None)
-    host = getattr(get_host_services(request.app), "settings", None)
-    app_name = (
-        getattr(settings, "app_name", "") or getattr(host, "api_title", "") or _DEFAULT_APP_NAME
-    )
-    accent = getattr(settings, "primary_color", "") or ""
-    favicon_url = getattr(services, "favicon_url", None) or default_favicon_data_uri(
-        app_name, accent
-    )
-    return {
-        "app_name": app_name,
-        "theme_color": accent or None,
-        "favicon_url": favicon_url,
-    }
 
 
 def site_info(request: Request) -> SiteInfo:

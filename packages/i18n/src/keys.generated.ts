@@ -1883,6 +1883,14 @@ export const keys = {
     },
   },
   site_lock: {
+    gate: {
+      default_message: 'site_lock.gate.default_message',
+      password: 'site_lock.gate.password',
+      submit: 'site_lock.gate.submit',
+      throttled: 'site_lock.gate.throttled',
+      title: 'site_lock.gate.title',
+      wrong_password: 'site_lock.gate.wrong_password',
+    },
     settings_form: {
       description: 'site_lock.settings_form.description',
       fields: {
@@ -2133,6 +2141,10 @@ export const keys = {
       go_home: 'ui.error_page.go_home',
       invalid_request_description: 'ui.error_page.invalid_request_description',
       invalid_request_title: 'ui.error_page.invalid_request_title',
+      link_expired_description: 'ui.error_page.link_expired_description',
+      link_expired_title: 'ui.error_page.link_expired_title',
+      link_invalid_description: 'ui.error_page.link_invalid_description',
+      link_invalid_title: 'ui.error_page.link_invalid_title',
       maintenance_description: 'ui.error_page.maintenance_description',
       maintenance_title: 'ui.error_page.maintenance_title',
       not_found_description: 'ui.error_page.not_found_description',
@@ -2140,6 +2152,8 @@ export const keys = {
       payload_too_large_description: 'ui.error_page.payload_too_large_description',
       payload_too_large_title: 'ui.error_page.payload_too_large_title',
       rate_limited_description: 'ui.error_page.rate_limited_description',
+      rate_limited_minutes: 'ui.error_page.rate_limited_minutes',
+      rate_limited_seconds: 'ui.error_page.rate_limited_seconds',
       rate_limited_title: 'ui.error_page.rate_limited_title',
       retry: 'ui.error_page.retry',
       server_error_description: 'ui.error_page.server_error_description',
