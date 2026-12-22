@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 COLLISION_CODE = "SM041"
+# ModuleMeta copies AdminSurface.prefix into admin_view_prefix and refuses a mismatch.
+_SET_BY = {"admin_view_prefix": "admin prefix (AdminSurface.prefix, or admin_view_prefix)"}
 
 
 def _warning(message: str, suggestion: str) -> Diagnostic:
@@ -57,8 +59,8 @@ def check_prefix_collisions(modules: list[ModuleBase]) -> list[Diagnostic]:
                     _warning(
                         f"Modules {_names(names)} both set {field}={prefix!r}; where "
                         "their paths overlap, one hides the other",
-                        f"Give one of them a different {field} in its ModuleMeta, or merge "
-                        "the two modules",
+                        f"Give one of them a different {_SET_BY.get(field, field)} in its "
+                        "ModuleMeta, or merge the two modules",
                     )
                 )
     return found

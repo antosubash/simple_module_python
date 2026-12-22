@@ -52,6 +52,8 @@ def test_same_admin_view_prefix_is_a_warning():
     )
 
     assert "admin_view_prefix='/admin/tickets'" in found.message
+    # A module with an AdminSurface cannot set admin_view_prefix apart from it.
+    assert "AdminSurface.prefix" in found.suggestion
 
 
 def test_same_permission_key_in_two_modules_is_a_warning():
