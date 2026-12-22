@@ -155,7 +155,7 @@ def _own_rows_only(insp: Any, selectable: Any, names: set[str]) -> bool:
     )
 
 
-def _own_join_only(insp: Any, join: Any, names: set[str]) -> bool:
+def _own_join_only(insp: Any, join: Join | FromGrouping, names: set[str]) -> bool:
     """``aliased(Doc, doc.join(tag))``: the entity's own table(s) joined to unscoped tables.
 
     Every row carries one row of the entity's tables, which its loader
