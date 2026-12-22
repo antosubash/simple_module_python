@@ -61,6 +61,8 @@ def scope_groups(
                 "scopes": [{"key": k, "label": labels.get(k, "")} for k in keys],
             }
         )
+    out.sort(key=lambda g: g["label"].lower())
+    # Scopes no group claims go last: their empty label would sort them first.
     if leftover := sorted(wanted - seen):
         out.append(
             {
@@ -69,7 +71,7 @@ def scope_groups(
                 "scopes": [{"key": k, "label": ""} for k in leftover],
             }
         )
-    return sorted(out, key=lambda g: g["label"].lower())
+    return out
 
 
 def assignable_roles(request: Request) -> list[str]:

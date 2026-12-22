@@ -23,7 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- Tenants: the active organisation is shown in the topbar (and the mobile bar) with a switcher, filled by the `tenants` module through `topbar.actions` while `multi_tenant` is on. One organisation shows its name, several give a menu (a switch opens the app's home page), none gives a create-or-join link. It asks before discarding unsaved changes. Its data is the new `orgSwitcher` shared prop.
+- Tenants: the active organisation is shown in the topbar (and the mobile bar) with a switcher, filled by the `tenants` module through `topbar.actions` while `multi_tenant` is on. One organisation shows its name, several give a menu (a switch opens the app's home page, or `/tenants/` when it has none), none gives a create-or-join link. It asks before discarding unsaved changes. Its data is the new `orgSwitcher` shared prop.
 - UI: `Table` takes `stacked` and `TableCell` takes `label`, so rows become cards below `sm` instead of scrolling sideways; the Members table uses it. See `docs/frontend/pages.md`.
 - UI: `confirmLeave` and `leaveApproved` in `hooks/useLeaveGuard` ask about unsaved changes before a request that makes the page stale, then leave without a second prompt.
 - Sharing: `ShareDialog` takes `resourceLabel` for the title, description and the trigger's accessible name.

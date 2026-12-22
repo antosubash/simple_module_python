@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { configureI18n } from '@simple-module-py/i18n';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -159,6 +159,9 @@ test('unsaved work: asks before the switch, and "Stay" sends nothing', async () 
 
   await pickAcme();
   await waitFor(() => expect(assign).toHaveBeenCalled());
-  window.dispatchEvent(new Event('pagehide'));
+  expect(screen.getByRole('button', { name: /Organisation: Globex/ })).toBeDisabled();
+  // Restored from the back/forward cache: usable again.
+  act(() => void window.dispatchEvent(new Event('pagehide')));
+  expect(screen.getByRole('button', { name: /Organisation: Globex/ })).toBeEnabled();
   vi.unstubAllGlobals();
 });

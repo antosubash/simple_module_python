@@ -1,6 +1,29 @@
 """The token form gets scopes grouped and labelled from the permission catalogue."""
 
+from types import SimpleNamespace
+from typing import cast
+
 from _api_tokens_support import INERTIA_HEADERS
+from api_tokens.credentials.scopes import scope_groups
+from simple_module_core.access.permissions import PermissionRegistry
+from starlette.requests import Request
+
+
+def test_scopes_no_group_claims_come_last_without_a_label():
+    registry = PermissionRegistry()
+    registry.add_group("zebra", ["zebra.view"])
+    registry.add_group("apple", ["apple.view"], label_key="apple.group")
+    app = SimpleNamespace(state=SimpleNamespace(sm=SimpleNamespace(permissions=registry)))
+    request = cast("Request", SimpleNamespace(app=app))
+
+    # The translator echoes an unknown key back; the plain group name shows then.
+    groups = scope_groups(request, ["loose.scope", "zebra.view", "apple.view"], lambda key: key)
+
+    assert [(g["name"], g["label"]) for g in groups] == [
+        ("apple", "apple"),
+        ("zebra", "zebra"),
+        ("other", ""),
+    ]
 
 
 async def test_index_page_groups_scopes_with_labels(actor):

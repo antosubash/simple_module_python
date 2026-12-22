@@ -132,6 +132,24 @@ def test_switcher_lists_only_the_users_own_active_organisations():
     assert switcher == {"activeId": None, "organisations": [{"id": "mine", "name": "Org mine"}]}
 
 
+def test_no_switcher_data_while_the_memberships_are_unknown():
+    """A cache miss is not "no organisation": nothing is better than "create or join"."""
+    assert "orgSwitcher" not in tenant_shared_props(_multi_tenant_request(tenant_id="acme"))
+
+
+def test_a_subdomain_offers_only_its_own_organisation():
+    """The host beats the session there, so a switch would have no effect."""
+    resolver._MEMBERSHIPS["u1"] = [_view("acme"), _view("globex")]
+
+    member = _multi_tenant_request(tenant_id="acme", tenant_source="subdomain")
+    assert tenant_shared_props(member)["orgSwitcher"] == {
+        "activeId": "acme",
+        "organisations": [{"id": "acme", "name": "Org acme"}],
+    }
+    visitor = _multi_tenant_request(tenant_id="other", tenant_source="subdomain")
+    assert "orgSwitcher" not in tenant_shared_props(visitor)
+
+
 async def test_a_page_with_its_own_tenant_prop_still_gets_the_switcher(tenant_client):
     async with tenant_client() as me:
         page = await me.client.get("/tenants/members", headers={"X-Inertia": "true"})

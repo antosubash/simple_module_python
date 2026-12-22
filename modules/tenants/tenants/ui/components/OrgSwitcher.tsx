@@ -87,6 +87,8 @@ export function OrgSwitcher({ surface = 'desktop' }: Props) {
     }
     // Never stay: a detail page of the old organisation is a 404 in the new one. An app
     // without a signed-in home page has `/`, the public landing page, as its home.
+    // Ready again if Back restores this page from the browser's back/forward cache.
+    window.addEventListener('pagehide', () => setSwitching(false), { once: true });
     leaveApproved(homeUrl === '/' ? TENANTS_URL : homeUrl);
   }
 
