@@ -42,6 +42,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Site lock: the password page follows the visitor's language (en, de, es) instead of always being English.
+- i18n: `request_translator()` and `TranslatorDep` read the visitor's language from the request when `LocaleMiddleware` has not run, including a custom `i18n_cookie_name`. New `Translator.locale_of(key)` tells which language a text comes from.
+- Site lock (**behaviour change**): the password page shows the app's name, logo and favicon, which it used to hide. While the site is locked, `GET` requests for those uploaded images are let through.
+- Branding: a tenant with one logo gets it from the dark logo URL too, instead of a 404.
+- Hosting: an expired or broken signed link shows a translated page that says which it is, instead of "Invalid URL signature". `RequiresSignedUrl` raises `SignedUrlDenied` (still a 403), which a module can handle to offer a new link. `build_signed_url(..., require_origin=True)` raises instead of returning a bare path.
+- Hosting: the page for 429 and 413 responses is fully translated, and a 429 says how long to wait. JSON responses are unchanged.
 - UI: pages with a server-side `Head(title=...)` no longer show the app name twice in the browser tab.
 - UI: the public layout's mobile menu now has the language switcher when more than one locale is configured.
 - CLI: after deleting a module, the command printed by `smpy gen` works in scaffolded apps: their `gen-i18n` and `gen` targets now pass `ARGS`. Existing apps need `$(ARGS)` added to `gen-i18n` in their `Makefile`.

@@ -1,0 +1,28 @@
+{
+  "gate": {
+    "title": "Protegido",
+    "default_message": "Este sitio aún no es público. Introduce la contraseña para continuar.",
+    "password": "Contraseña",
+    "submit": "Continuar",
+    "wrong_password": "Contraseña incorrecta.",
+    "throttled": "Demasiados intentos. Inténtalo de nuevo más tarde."
+  },
+  "settings_form": {
+    "title": "Bloqueo del sitio",
+    "description": "Pide a los visitantes una contraseña compartida. Los administradores con sesión iniciada y las comprobaciones de estado siguen pasando.",
+    "fields": {
+      "enabled": {
+        "label": "Bloquear el sitio",
+        "help": "Los visitantes deben introducir la contraseña compartida antes de ver nada; los administradores con sesión iniciada y las comprobaciones de estado pasan. Define primero una contraseña."
+      },
+      "password": {
+        "label": "Contraseña",
+        "help": "La contraseña compartida que introducen los visitantes. Se oculta después de guardarla."
+      },
+      "message": {
+        "label": "Mensaje",
+        "help": "Texto que ven los visitantes en la página de bloqueo. Opcional."
+      }
+    }
+  }
+}

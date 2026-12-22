@@ -9,7 +9,12 @@ use the registry for a path or prefix.
 from __future__ import annotations
 
 from fastapi import HTTPException, Request
-from simple_module_core.web.rate_limit import RateKey, RateSpec, parse_rate
+from simple_module_core.web.rate_limit import (
+    RATE_LIMITED_DETAIL,
+    RateKey,
+    RateSpec,
+    parse_rate,
+)
 
 from simple_module_hosting.auth.token_guard import effective_route
 from simple_module_hosting.rate_limit._rate_limit_keys import (
@@ -19,7 +24,6 @@ from simple_module_hosting.rate_limit._rate_limit_keys import (
 )
 
 _TOO_MANY = 429
-_DETAIL = "Too many requests. Please slow down and try again shortly."
 _RETRY_AFTER = "Retry-After"
 
 __all__ = ["RateLimit"]
@@ -45,6 +49,6 @@ class RateLimit:
         if not result.allowed:
             raise HTTPException(
                 status_code=_TOO_MANY,
-                detail=_DETAIL,
+                detail=RATE_LIMITED_DETAIL,
                 headers={_RETRY_AFTER: str(result.retry_after)},
             )

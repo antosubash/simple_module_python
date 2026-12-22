@@ -11,7 +11,7 @@ from __future__ import annotations
 import httpx
 import pytest
 from branding.core import tenant_branding
-from branding.core.constants import LOGO_URL
+from branding.core.constants import LOGO_DARK_URL, LOGO_URL
 from file_storage.core.scope import PLATFORM_TENANT_ID
 from file_storage.models import StoredFile
 from settings.contracts.schemas import SettingScope, SettingUpsert
@@ -89,6 +89,17 @@ class TestUploadAndServe:
             assert (await a.client.get(LOGO_URL)).content == _PNG
         owners = {r.tenant_id for r in await _files(app)}
         assert owners == {PLATFORM_TENANT_ID, a.tenant_id}
+
+    async def test_a_tenant_with_one_logo_uses_it_for_the_dark_url(
+        self, authenticated_client, tenant_client
+    ):
+        await authenticated_client.post(
+            LOGO_DARK_URL, files={"file": ("p.png", _PNG + b"p", "image/png")}
+        )
+        async with tenant_client() as a:
+            assert (await a.client.get(LOGO_DARK_URL)).content == _PNG + b"p"
+            await _upload(a.client)
+            assert (await a.client.get(LOGO_DARK_URL)).content == _PNG
 
     async def test_replacing_and_clearing_reap_the_tenants_old_file(self, app, tenant_client):
         async with tenant_client() as a:
