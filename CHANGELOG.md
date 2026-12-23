@@ -30,6 +30,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Framework: the import-path shims for `simple_module_{core,db,hosting,inertia,test}` stay until `0.1.0`, and at least until 2027-03-22, instead of being removed in `0.0.55`. Shims now live for at least one minor version and 90 days; see `docs/framework/deprecations.md` (#1496).
 - **Behaviour change:** `smpy new --with oidc|keycloak` leaves out the preset's `users` module (and says so), so the host's auth provider really is the one asked for instead of Users being installed and dropped at boot. Name `users` in `--with` to keep both.
 - **Behaviour change:** the scaffolded landing page links to the active auth provider's login URL and to the shared `homeUrl` instead of `/users/login` and `/dashboard/`, and hides the button when there is nowhere to go.
 - **Behaviour change:** `simple_module_test` redirects `file_storage`'s default `./uploads` root to a per-test temp directory, so tests no longer write into the app's `uploads/`; an explicit `fs_root_path` is respected.

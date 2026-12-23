@@ -43,7 +43,7 @@ assert any(
     for item in caught
 )
 entry = next(d for d in registered_deprecations() if d.name == 'simple_module_core.{old}')
-assert entry.remove_in == '0.0.55'
+assert entry.remove_in == '0.1.0'
 assert entry.use == 'simple_module_core.{new}'
 """,
         ],
