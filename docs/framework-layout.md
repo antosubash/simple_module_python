@@ -2,7 +2,7 @@
 
 Every package under `framework/` (`core`, `db`, `hosting`, `inertia`, `testing`, `cli`, `remote`) follows this area layout alongside [Module layout](module-layout.md).
 
-The goal is the same: find code by asking which subsystem owns it, while keeping top-level package imports (`simple_module_db`, `simple_module_core`, `simple_module_hosting`, `simple_module_inertia`, `simple_module_test`) and external submodule imports stable across a two-release deprecation window.
+The goal is the same: find code by asking which subsystem owns it, while keeping top-level package imports (`simple_module_db`, `simple_module_core`, `simple_module_hosting`, `simple_module_inertia`, `simple_module_test`) and external submodule imports stable across the deprecation window in [Deprecations](framework/deprecations.md#how-long-a-shim-lives).
 
 ## Package directory
 
@@ -49,7 +49,7 @@ Test directories contain no `__init__.py` and no flat `tests/test_*.py` files; p
 
 ## Compatibility shims for moved paths
 
-Any old framework submodule path imported outside its owning package (in `modules/`, `host/`, or downstream `smpy_modules`) keeps a `sys.modules` alias shim at the old root location with `remove_in="0.0.55"` (`docs/framework/deprecations.md`):
+Any old framework submodule path imported outside its owning package (in `modules/`, `host/`, or downstream `smpy_modules`) keeps a `sys.modules` alias shim at the old root location with `remove_in="0.1.0"` (`docs/framework/deprecations.md`):
 
 - Packages that depend on `simple_module_core` (`core`, `db`, `hosting`, `testing`) use `simple_module_core.runtime.deprecation.deprecated_module`.
 - Leaf packages (`inertia`, `cli`) keep zero dependency on `core` by emitting stdlib `DeprecationWarning` before aliasing `sys.modules[__name__]` and registering the expiry target via `deprecate(...)` in `_register_all()` of `host/tests/test_deprecation_expiry.py`.

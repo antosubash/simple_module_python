@@ -11,10 +11,12 @@ from __future__ import annotations
 import importlib
 import json
 import warnings
+from datetime import UTC, date, datetime
 from importlib.metadata import version
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
 from simple_module_core.runtime.deprecation import (
     deprecate,
     expired_deprecations,
@@ -110,7 +112,7 @@ def _register_all() -> None:
             importlib.import_module(name)
     deprecate(
         "simple_module_inertia.response",
-        remove_in="0.0.55",
+        remove_in="0.1.0",
         use="simple_module_inertia.protocol.response",
     )
 
@@ -149,24 +151,54 @@ def test_gen_import_renames_preserves_removed_shims() -> None:
     merge_renames = importlib.import_module("gen_import_renames").merge_renames
 
     existing = {
-        "simple_module_core.cors": {"new": "simple_module_core.web.cors", "remove_in": "0.0.55"},
+        "simple_module_core.cors": {"new": "simple_module_core.web.cors", "remove_in": "0.1.0"},
         "simple_module_core.events": {
             "new": "simple_module_core.eventing.events",
-            "remove_in": "0.0.55",
+            "remove_in": "0.1.0",
         },
     }
     live_after_removal = {
         "simple_module_core.events": {
             "new": "simple_module_core.eventing.events",
-            "remove_in": "0.0.56",
+            "remove_in": "0.2.0",
         },
     }
     merged = merge_renames(existing, live_after_removal)
     assert merged["simple_module_core.cors"] == {
         "new": "simple_module_core.web.cors",
-        "remove_in": "0.0.55",
+        "remove_in": "0.1.0",
     }
-    assert merged["simple_module_core.events"]["remove_in"] == "0.0.56"
+    assert merged["simple_module_core.events"]["remove_in"] == "0.2.0"
+
+
+# Apps upgrade every few months, releases ship every few days: a removal version alone
+# once gave them a week (#1496). Shims marked `_PROMISED_REMOVE_IN` also stay until
+# `_PROMISED_UNTIL`. To release earlier, move their `remove_in` to the next minor and
+# regenerate the JSON; then this guard no longer applies to them.
+_PROMISED_REMOVE_IN = "0.1.0"
+_PROMISED_UNTIL = date(2027, 3, 22)
+
+
+def _removed_early(renames: dict[str, dict[str, str]], live: set[str], today: date) -> list[str]:
+    """Old paths in the JSON, marked for the promised release, with no live shim before the date."""
+    if today >= _PROMISED_UNTIL:
+        return []
+    return sorted(
+        o for o, e in renames.items() if e["remove_in"] == _PROMISED_REMOVE_IN and o not in live
+    )
+
+
+def test_layout_shims_stay_until_the_promised_date() -> None:
+    shipped = json.loads(_RENAMES_JSON.read_text(encoding="utf-8"))["renames"]
+    gone = _removed_early(shipped, set(_layout_shims()), datetime.now(UTC).date())
+    assert not gone, f"keep these shims until {_PROMISED_UNTIL}: {gone}"
+
+
+def test_removed_early_reports_only_before_the_date() -> None:
+    renames = {"pkg.a": {"remove_in": "0.1.0"}, "pkg.old": {"remove_in": "0.0.46"}}
+    assert _removed_early(renames, set(), date(2027, 3, 21)) == ["pkg.a"]
+    assert _removed_early(renames, {"pkg.a"}, date(2027, 3, 21)) == []
+    assert _removed_early(renames, set(), _PROMISED_UNTIL) == []
 
 
 def test_every_known_shim_is_registered() -> None:
@@ -180,6 +212,13 @@ def test_every_layout_shim_registers_its_old_path() -> None:
     assert set(_layout_shims()) <= registered
 
 
+def test_layout_shims_leave_in_a_minor_release() -> None:
+    patch = {
+        o: e["remove_in"] for o, e in layout_renames().items() if Version(e["remove_in"]).micro
+    }
+    assert not patch, f"remove_in must be a minor release such as 0.2.0: {patch}"
+
+
 def test_no_shim_outlives_its_remove_in_release() -> None:
     _register_all()
     expired = expired_deprecations(version("simple_module_core"))
@@ -187,5 +226,9 @@ def test_no_shim_outlives_its_remove_in_release() -> None:
         listing = "\n".join(f"  - {d.name} (remove_in {d.remove_in})" for d in expired)
         pytest.fail(
             "These deprecations reached their removal release; delete them (or move "
-            f"remove_in on purpose):\n{listing}"
+            f"remove_in on purpose). Shims marked {_PROMISED_REMOVE_IN} must stay until "
+            f"{_PROMISED_UNTIL}: do not release {_PROMISED_REMOVE_IN} (or a pre-release) "
+            "earlier, or move their remove_in to the next minor in the shim sources and run "
+            "scripts/gen_import_renames.py (docs/framework/deprecations.md, "
+            f"'How long a shim lives').\n{listing}"
         )

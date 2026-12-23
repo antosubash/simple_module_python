@@ -7,7 +7,7 @@ from simple_module_core.runtime.deprecation import deprecated_module
 
 deprecated_module(
     "simple_module_hosting.shared_props",
-    remove_in="0.0.55",
+    remove_in="0.1.0",
     use="simple_module_hosting.frontend.shared_props",
 )
 sys.modules[__name__] = import_module("simple_module_hosting.frontend.shared_props")
