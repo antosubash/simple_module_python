@@ -1,6 +1,6 @@
 [project]
 name = "simple_module_hosting"
-version = "0.0.54"
+version = "0.0.55"
 description = "FastAPI + Inertia.js host runtime for simple_module — app_builder, middleware stack, CLI (sm / simple-module), scaffolding"
 readme = "README.md"
 license = "MIT"
@@ -34,9 +34,9 @@ dependencies = [
     # i18n_routes uses FastAPI Form(...), which raises at import time without
     # python-multipart; FastAPI/Starlette treat it as an optional extra.
     "python-multipart>=0.0.18,<0.1",
-    "simple_module_core==0.0.54",
-    "simple_module_db==0.0.54",
-    "simple_module_inertia==0.0.54",
+    "simple_module_core==0.0.55",
+    "simple_module_db==0.0.55",
+    "simple_module_inertia==0.0.55",
     "starlette>=0.44,<2",
     "tomlkit>=0.13,<0.16",
     "uvicorn[standard]>=0.34,<0.55",

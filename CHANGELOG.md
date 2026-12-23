@@ -21,6 +21,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.0.55] — 2026-12-23
+
 ### Added
 
 - CLI: `smpy migrations autogenerate -m ...` writes one unscoped revision for every module's schema changes and picks the head itself (the host's `initial` branch, or `--head`, with a dependency on the other heads so an empty database runs them first), so the upgrade flow no longer stops at `Multiple heads are present` in apps that own a module. It says when the revision came out empty and can be deleted.
@@ -2539,7 +2541,8 @@ Initial public release. All 12 Python packages publish to PyPI and all 3 JS pack
 - PyPI Trusted Publishing workflow (`.github/workflows/release.yml`) for zero-secret releases.
 - npm Trusted Publishing for all three JS packages.
 
-[Unreleased]: https://github.com/antosubash/simple_module_python/compare/v0.0.54...HEAD
+[Unreleased]: https://github.com/antosubash/simple_module_python/compare/v0.0.55...HEAD
+[0.0.55]: https://github.com/antosubash/simple_module_python/compare/v0.0.54...v0.0.55
 [0.0.54]: https://github.com/antosubash/simple_module_python/compare/v0.0.53...v0.0.54
 [0.0.53]: https://github.com/antosubash/simple_module_python/compare/v0.0.52...v0.0.53
 [0.0.52]: https://github.com/antosubash/simple_module_python/compare/v0.0.51...v0.0.52
