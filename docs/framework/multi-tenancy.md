@@ -58,11 +58,12 @@ statement names, so all of these are scoped (#332):
   scalar or `exists()` subquery (also inside a join's `ON`), each member of a
   `union` / `intersect` / `except`, a table an `update()`/`delete()` joins in
   through its `WHERE` or its `SET` values (`update(t).values(name=other.c.name)`,
-  an `UPDATE … FROM`), the `select` behind `insert().from_select()`, and a
-  subquery in an insert's `.values()` (single or multi-row), its `RETURNING`
-  or an `on_conflict_do_update()` arm's `set_` / `where`, whatever the insert's
-  target is — an untenanted table included. A DML on an aliased table
-  (`delete(Doc.__table__.alias("v"))`) is scoped through the alias;
+  an `UPDATE … FROM`), a subquery or CTE joined in that way, the `select` behind
+  `insert().from_select()`, and a subquery in an insert's `.values()` (single or
+  multi-row), its `RETURNING` or an `on_conflict_do_update()` arm's `set_` /
+  `where`, whatever the insert's target is — an untenanted table included. A
+  DML on an aliased table (`delete(Doc.__table__.alias("v"))`) is scoped
+  through the alias;
 - ORM **bulk UPDATE by primary key**, `session.execute(update(Doc), [{"id": …}, …])`:
   each row's UPDATE gets `WHERE tenant_id = …`, so a primary key of another
   tenant updates nothing. SQLAlchemy cannot synchronize the session for that
@@ -71,6 +72,9 @@ statement names, so all of these are scoped (#332):
 - a DML embedded in another statement as a CTE (`select(update(t).returning(…).cte())`):
   its `UPDATE` / `DELETE` gets `WHERE tenant_id = …` and may not assign
   `tenant_id`;
+- an **alias** of a model, as a join target too:
+  `select(Node).join(child := aliased(Node), child.parent_id == Node.id)`
+  filters `Node` and `child` separately;
 - Core **joins**: an outer join's nullable side gets its predicates in the
   `ON` clause, so `tag.outerjoin(link, …)` keeps tags without links and never
   counts another tenant's links. A `full=True` join puts both sides'
@@ -81,10 +85,27 @@ statement names, so all of these are scoped (#332):
   plain tables on its left side get `(pred OR <pk> IS NULL)` in that step's
   `ON` and in `WHERE`, so rows padded on the left survive instead of the
   join collapsing into a RIGHT join. Without an explicit `onclause` the one
-  SQLAlchemy infers from the foreign keys is used. Two shapes still
+  SQLAlchemy infers from the foreign keys is used. The left side of
+  `join_from(left, …)` / `outerjoin_from(left, …)` is scoped like any other
+  FROM, and so are the joins of a statement whose columns
+  `with_only_columns()` replaced (`stmt.with_only_columns(func.count())`),
+  entities included. Two shapes still
   over-filter (never leak): an ORM entity on a FULL step's left side, whose
   loader criteria sit in `WHERE`, and a table with no primary key, whose
   padding cannot be told apart from a real row.
+- an entity that only an explicit ORM join names
+  (`select(func.count()).select_from(orm.join(Doc, Link, …))`): it is scoped
+  like the tables of a Core join, padding included. An entity that is also in
+  the columns gets its loader criteria in `WHERE` as well, which drops the
+  padded rows of an outer `orm.join()`; `select(…).outerjoin(Link, …)` keeps
+  them. A `full=True` `.join()` / `.outerjoin()` onto an entity or a
+  relationship gets its predicates in `WHERE` with the padded rows kept;
+- a table behind a wrapper: a sample (`Doc.__table__.tablesample(…)` or
+  `tablesample(Doc, …)`) and a parenthesised join
+  (`tag.outerjoin(link, …).self_group()`) get the same predicates as the plain
+  table or join. An alias over a join of scoped tables is refused. A subquery,
+  CTE or whole row (`link.table_valued()`) that a select of entities names only
+  in its `WHERE` is scoped too.
 
 `aliased(Model, <subquery or CTE>)` is rendered from the selectable it was
 built over, which the filter does not rewrite. Built from ORM entities
@@ -138,6 +159,11 @@ they read or write cannot be checked:
   entity's own table, an alias of it included, counts as another table);
 - `aliased(Model, text(…).columns(…))`, bare or as a subquery or CTE, when
   `Model` is tenant-scoped or soft-deletable: the filter cannot read SQL text;
+- `orm.join(Tag, aliased(Doc, <subquery>))` whose subquery leaves out the
+  column to scope by (`tenant_id`, or `is_deleted`): select the whole model;
+- a `with_loader_criteria()` option of your own whose subquery reads such a
+  table through Core (`Tag.id.in_(select(Doc.__table__.c.tag_id))`): SQLAlchemy
+  adds it after the filter ran. Build the subquery from ORM entities;
 - an `INSERT` into a tenant table embedded in another statement as a CTE —
   run it as a statement of its own;
 - SQLite `insert(…).prefix_with("OR REPLACE")` on a tenant table while a

@@ -9,10 +9,13 @@ is refused outright: no filter can read it. Both run under ``all_tenants()``
 
 import pytest
 from _db_read_scope_models import RsChild, RsProj, child, proj, read_db
+from simple_module_db.scoping._core_joins import _base_name
 from simple_module_db.scoping._entity_selectables import _own_join_only, _own_rows_only
+from simple_module_db.scoping.core_scope import scope_core
 from simple_module_db.scoping.tenancy import TenantIsolationError, all_tenants, tenant_context
-from sqlalchemy import ForeignKey, Integer, String, inspect, select, text
+from sqlalchemy import ForeignKey, Integer, String, func, inspect, literal, select, text
 from sqlalchemy.orm import DeclarativeBase, aliased, mapped_column, with_polymorphic
+from sqlalchemy.orm import join as orm_join
 from sqlalchemy.sql.selectable import Join
 
 __all__ = ["read_db"]
@@ -113,3 +116,32 @@ def test_subquery_over_an_inheriting_entitys_own_tables_is_its_own():
     second = select(animal.c.id, animal.c.kind).where(animal.c.id == other.c.id).subquery()
     insp = inspect(aliased(_Dog, second))
     assert not _own_rows_only(insp, insp.selectable, names)
+
+
+_INHERITING = {
+    "entity": lambda: _Dog,
+    "flat alias": lambda: aliased(_Dog, flat=True),
+    "polymorphic": lambda: with_polymorphic(_Animal, [_Dog], flat=True),
+}
+
+
+@pytest.mark.parametrize("flags", [{}, {"isouter": True}, {"full": True}])
+@pytest.mark.parametrize("make", _INHERITING.values(), ids=_INHERITING)
+def test_inheriting_entity_on_either_side_of_a_join_is_scoped(make, flags):
+    """Its FROM is a join of its tables, in parentheses when it is the right side."""
+
+    def only_dogs(from_obj):
+        named = _base_name(from_obj) == "aliased_join_animal"
+        return [from_obj.c.kind == "scoped"] if named else []
+
+    entity, on = make(), literal(True)
+    for joined in [
+        orm_join(proj, entity, on, **flags),
+        orm_join(entity, proj, on, **flags),
+        proj.join(entity, on, **flags),
+    ]:
+        stmt = select(func.count()).select_from(joined)
+        sql = str(scope_core(stmt, only_dogs, {"aliased_join_animal"}))
+        assert "kind = " in sql, sql
+    if flags == {"isouter": True}:  # the last one: a nullable side is filtered in ON only
+        assert "WHERE" not in sql, sql

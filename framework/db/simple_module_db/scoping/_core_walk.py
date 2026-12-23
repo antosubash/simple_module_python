@@ -18,12 +18,16 @@ cheaply, without changing which elements are reachable (#559):
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy.sql.elements import ClauseElement, ColumnClause, ColumnElement
+from sqlalchemy.sql.functions import FunctionElement
 from sqlalchemy.sql.selectable import (
-    Alias,
+    AliasedReturnsRows,
     CompoundSelect,
+    FromClause,
+    FromGrouping,
     Join,
     Select,
     TableClause,
@@ -31,7 +35,14 @@ from sqlalchemy.sql.selectable import (
 )
 from sqlalchemy.sql.traversals import _get_children
 
-from simple_module_db.scoping._core_joins import _base_name, _is_orm, is_scoped_leaf
+from simple_module_db.scoping._core_joins import (
+    _base_name,
+    _is_orm,
+    _unwrapped,
+    is_scoped_leaf,
+    table_leaves,
+    target_entity,
+)
 from simple_module_db.scoping.insert_guard import raw_values
 
 
@@ -56,7 +67,7 @@ def froms_read(stmt: Any) -> list[Any]:
         target = stmt.table._deannotate()
         return [f for f in (*where_froms(stmt), *set_froms(stmt)) if f is not target]
     froms = [*stmt.columns_clause_froms, *(f for f in stmt._from_obj if not isinstance(f, Join))]
-    return [*froms, *(where_froms(stmt) if orm_less(stmt) else core_where_froms(stmt))]
+    return [*froms, *(where_froms(stmt) if orm_less(stmt) else plain_froms(stmt._where_criteria))]
 
 
 def set_froms(stmt: Any) -> list[Any]:
@@ -69,8 +80,8 @@ def set_froms(stmt: Any) -> list[Any]:
     return [f for value in raw_values(stmt).values() for f in getattr(value, "_from_objects", ())]
 
 
-def core_where_froms(stmt: Select) -> list[Any]:
-    """The FROMs a SELECT's ``WHERE`` pulls in through plain (non-ORM) columns.
+def plain_froms(elements: Iterable[Any]) -> list[Any]:
+    """The FROMs ``elements`` (``WHERE`` criteria, replaced columns) read through plain columns.
 
     ``select(Tag.name).where(link.c.tag_id == Tag.id)`` reads ``link`` only
     through its ``WHERE``. ``where_froms`` cannot be used for an ORM select:
@@ -81,16 +92,23 @@ def core_where_froms(stmt: Select) -> list[Any]:
     references are scoped where that select is visited).
     """
     found: list[Any] = []
-    stack: list[ClauseElement] = list(stmt._where_criteria)
+    stack: list[ClauseElement] = list(elements)
     while stack:
         el = stack.pop()
         if _is_orm(el) or not el._from_objects:
             continue
-        if isinstance(el, ColumnClause):
+        # A column, or a FROM (the whole row, ``row_to_json(t)``). Not a function: its
+        # arguments are walked, so an ORM column in ``lower(Doc.name)`` stays pruned.
+        if isinstance(el, ColumnClause) or (
+            isinstance(el, FromClause) and not isinstance(el, FunctionElement)
+        ):
             found.extend(el._from_objects)
         else:
             stack.extend(el.get_children())
     return found
+
+
+_FROMS = (TableClause, AliasedReturnsRows, Join)
 
 
 def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozenset()) -> bool:
@@ -124,37 +142,63 @@ def references_plain(stmt: Any, names: set[str], opaque: frozenset[int] = frozen
             continue
         if id(el) in opaque:
             continue
-        target = el if isinstance(el, (TableClause, Alias)) else _table_of(el)
-        if isinstance(target, (TableClause, Alias)) and is_scoped_leaf(target, names):
-            return True
+        if el.__visit_name__ == "select":  # neither a FROM nor a column of one
+            if _names_in_steps(el, names):
+                return True
+            stack.extend(_children(el))
+            continue
+        target = el if isinstance(el, _FROMS) else _table_of(el)
+        if isinstance(target, _FROMS):
+            if is_scoped_leaf(target, names) or _wraps_scoped_join(target, names):
+                return True
+            if target is not el:  # a column does not list the subquery it belongs to
+                stack.append(target)
         if el.__visit_name__ != "bindparam":  # a bound value: no clause children
             stack.extend(_children(el))
     return False
 
 
+def _names_in_steps(stmt: Select, names: set[str]) -> bool:
+    """A scoped entity that loader criteria miss: a FULL ``.join()`` target, or one replaced."""
+    if not stmt._setup_joins and not stmt._memoized_select_entities:
+        return False
+    froms: list[Any] = []
+    for group in (stmt, *stmt._memoized_select_entities):
+        full = [target_entity(step[0]) for step in group._setup_joins if step[3].get("full")]
+        froms.extend(entity.__clause_element__() for entity in full if entity is not None)
+        if group is not stmt and group._setup_joins:
+            froms.extend(el for el in group._raw_columns if isinstance(el, FromClause))
+    return any(_base_name(leaf) in names for f in froms for leaf in table_leaves(f))
+
+
+def _wraps_scoped_join(target: Any, names: set[str]) -> bool:
+    """A join or ``alias(<join>)``: its ORM tables count too, no loader criteria reach them."""
+    return (
+        isinstance(target, (AliasedReturnsRows, Join))
+        and not _is_orm(target)
+        and any(_base_name(leaf) in names for leaf in table_leaves(target))
+    )
+
+
 def aliased_selectable(el: Any) -> Any | None:
     """The selectable an ``aliased(Model, selectable)`` entity of ``el`` reads, if any.
 
-    A subquery / CTE of a SELECT (or of SQL text), a bare ``text().columns()``
-    or a ``Join`` of tables: whatever the caller built. ``aliased(Model)`` (an
-    alias of the mapped table) and other entities give ``None``: their tables
-    are covered by the loader criteria.
+    A SELECT or SQL text, bare or as a subquery / CTE (aliased again or not), or
+    a ``Join`` of tables, in parentheses or not: whatever the caller built.
+    ``aliased(Model)`` (an alias of the mapped table) and other entities give
+    ``None``: their tables are covered by the loader criteria.
     """
     insp = el._annotations.get("parententity")
     if insp is None or not insp.is_aliased_class:
         return None
     selectable = insp.selectable
-    if isinstance(selectable, (Join, TextualSelect)):
-        return selectable
-    inner = getattr(selectable, "element", None)
-    return selectable if isinstance(inner, (Select, CompoundSelect, TextualSelect)) else None
+    built = (Select, CompoundSelect, TextualSelect, Join, FromGrouping)
+    return selectable if isinstance(_unwrapped(selectable), built) else None
 
 
 def is_textual(selectable: Any) -> bool:
     """``text(...).columns(...)``, bare or as a subquery / CTE."""
-    return isinstance(selectable, TextualSelect) or isinstance(
-        getattr(selectable, "element", None), TextualSelect
-    )
+    return isinstance(_unwrapped(selectable), TextualSelect)
 
 
 def reads_text_as_scoped(insp: Any, selectable: Any, names: set[str]) -> bool:

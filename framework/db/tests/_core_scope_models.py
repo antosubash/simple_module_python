@@ -86,3 +86,7 @@ def make_strict(session: AsyncSession) -> None:
     """Strict isolation with no tenant bound: every Core reference must refuse."""
     bind_engine_policy(session.bind.sync_engine, EngineTenancy(tenant_strict=True))
     current_tenant_id.set(None)
+
+
+# ``flags`` of a join: inner, left outer, full outer.
+INNER, LEFT, FULL = {}, {"isouter": True}, {"full": True}

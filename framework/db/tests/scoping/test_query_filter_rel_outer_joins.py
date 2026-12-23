@@ -22,7 +22,15 @@ from simple_module_db.models.listeners import current_tenant_id, register_listen
 from simple_module_db.models.mixins import MultiTenantMixin
 from sqlalchemy import Column, ForeignKey, Integer, Table, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased, relationship
+from sqlalchemy.orm import (
+    aliased,
+    contains_eager,
+    joinedload,
+    relationship,
+    selectinload,
+    subqueryload,
+)
+from sqlalchemy.orm import join as orm_join
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Field, Relationship
 
@@ -113,6 +121,32 @@ async def test_relationship_outer_join_entity_count_never_sees_other_tenants(see
     assert rows == {"used": 1, "unused": 0}
 
 
+@pytest.mark.parametrize("target", [_RjParent.kids, _RjParent.kids.of_type(_RjKid)])
+async def test_count_over_a_relationship_outer_join_keeps_the_unused_parent(seeded, target):
+    """The replaced child entity is filtered in ``ON``; a ``WHERE`` would drop the parent."""
+    stmt = select(_RjParent, _RjKid).outerjoin(target).with_only_columns(func.count())
+    assert (await seeded.execute(stmt)).scalar_one() == 2
+
+
+@pytest.mark.parametrize("path", [_RjParent.kids, _RjParent.linked], ids=["direct", "secondary"])
+async def test_explicit_orm_join_over_a_relationship(seeded, path):
+    """``orm.join()`` along a relationship: counted, and loaded with ``contains_eager()``."""
+    joined = orm_join(_RjParent, _RjKid, path)
+    assert (await seeded.execute(select(func.count()).select_from(joined))).scalar_one() == 1
+    stmt = select(_RjParent).select_from(joined).options(contains_eager(path))
+    (parent,) = (await seeded.execute(stmt)).unique().scalars()
+    assert (parent.name, getattr(parent, path.key).tenant_id) == ("used", "A")
+
+
+@pytest.mark.parametrize("load", [selectinload, subqueryload, joinedload])
+async def test_relationship_loads_over_an_explicit_orm_join(seeded, load):
+    joined = orm_join(_RjParent, _RjKid, _RjParent.kids, isouter=True)
+    stmt = select(_RjParent).select_from(joined).options(load(_RjParent.linked))
+    parents = (await seeded.execute(stmt)).unique().scalars().all()
+    loaded = {p.name: p.linked and p.linked.tenant_id for p in parents}
+    assert loaded == {"used": "A", "unused": None}
+
+
 async def test_relationship_outer_join_puts_the_tenant_in_on(seeded):
     """Dropping the child's WHERE is only safe because its predicate sits in ON."""
     for target in (_RjParent.kids, _RjParent.kids.of_type(_RjKid)):
@@ -160,6 +194,6 @@ async def test_aliased_of_type_outer_join_stays_filtered(seeded):
 
 
 async def test_full_relationship_join_never_returns_other_tenants_kids(seeded):
-    """FULL preserves the right side: ON cannot filter it, so WHERE stays."""
+    """FULL preserves the right side: ON cannot filter it, WHERE does, padding kept."""
     rows = (await seeded.execute(_counted(_RjParent.kids, full=True))).all()
-    assert rows == [("used", 1)]
+    assert sorted(rows) == [("unused", 0), ("used", 1)]
