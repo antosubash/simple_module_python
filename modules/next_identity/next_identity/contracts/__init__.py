@@ -1,0 +1,1 @@
+"""Next-Identity module contracts."""

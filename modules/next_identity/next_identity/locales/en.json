@@ -1,0 +1,66 @@
+{
+  "login": {
+    "redirecting": "Taking you to the sign-in page…",
+    "manual": "Not redirected? Continue manually",
+    "failed": "Sign-in didn't finish",
+    "try_again": "Try again"
+  },
+  "errors": {
+    "access_denied": "Access was not granted on the sign-in page.",
+    "expired": "The sign-in took too long, or your browser blocked its cookie.",
+    "state_mismatch": "The reply didn't match a sign-in started in this browser.",
+    "token_failed": "The sign-in server refused the request. Try again, and tell an administrator if it keeps happening.",
+    "invalid_id_token": "The sign-in server's reply could not be verified. Tell an administrator if it keeps happening.",
+    "refresh_failed": "Your session could not be renewed. Sign in again."
+  },
+  "logout": {
+    "title": "Signed out",
+    "message": "You have been signed out successfully.",
+    "sign_in_again": "Sign in again"
+  },
+  "nav": {
+    "logout": "Logout"
+  },
+  "settings_form": {
+    "title": "Sign-in (Next-Identity Server)",
+    "description": "Connection to your Next-Identity Server, administrators and API access.",
+    "fields": {
+      "issuer": {
+        "label": "Server address",
+        "help": "Address of the Next-Identity Server, for example https://auth.example.com. Changing it signs everyone out."
+      },
+      "client_id": {
+        "label": "Client ID",
+        "help": "ID of the client registered for this app on the server. Changing it signs everyone out."
+      },
+      "client_secret": {
+        "label": "Client secret",
+        "help": "Secret of that client. Leave blank for a public client. It is hidden once saved."
+      },
+      "app_url": {
+        "label": "App address",
+        "help": "This app's own address as browsers see it, for example https://app.example.com, without a path."
+      },
+      "allow_http": {
+        "label": "Allow plain http",
+        "help": "Accept http addresses that are not on this machine. For development only; refused in production."
+      },
+      "admin_emails": {
+        "label": "Administrator emails",
+        "help": "People with these addresses become administrators once the server has verified the address. ASCII addresses only."
+      },
+      "default_roles": {
+        "label": "Default roles",
+        "help": "App-wide roles everyone gets on signing in. The admin role can't be one of them."
+      },
+      "api_audience": {
+        "label": "API audience",
+        "help": "This app's API address exactly as the server lists it. Leave blank to turn off bearer tokens."
+      },
+      "api_allowed_client_ids": {
+        "label": "Allowed API clients",
+        "help": "Client IDs besides this app's own that may call the API with a bearer token. Empty: only this app's client."
+      }
+    }
+  }
+}

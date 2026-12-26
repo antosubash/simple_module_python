@@ -68,6 +68,9 @@ CATALOG: dict[str, ModuleEntry] = {
     "oidc": ModuleEntry("oidc", "simple_module_oidc", "OIDC", requires=("auth",)),
     "audit_log": ModuleEntry("audit_log", "simple_module_audit_log", "Audit Log"),
     "keycloak": ModuleEntry("keycloak", "simple_module_keycloak", "Keycloak", requires=("auth",)),
+    "next_identity": ModuleEntry(
+        "next_identity", "simple_module_next_identity", "Next-Identity", requires=("auth",)
+    ),
     "mail": ModuleEntry("mail", "simple_module_mail", "Mail", requires=("settings",)),
     "sharing": ModuleEntry("sharing", "simple_module_sharing", "Sharing"),
     "api_tokens": ModuleEntry(
@@ -90,13 +93,13 @@ PRESETS: dict[str, tuple[str, ...]] = {
 
 
 #: Modules that sign users in through an identity provider instead of Users.
-EXTERNAL_AUTH_PROVIDERS = ("oidc", "keycloak")
+EXTERNAL_AUTH_PROVIDERS = ("oidc", "keycloak", "next_identity")
 
 
 def preset_modules(preset: str, extra: Iterable[str] = ()) -> tuple[list[str], list[str]]:
     """Return ``(modules to expand, dropped)`` for a preset plus ``--with`` extras.
 
-    Choosing ``oidc``/``keycloak`` means the host signs in through that
+    Choosing ``oidc``/``keycloak``/``next_identity`` means the host signs in through that
     provider. A preset's ``users`` would only be installed and then removed at
     boot by auth-provider selection, so it is left out (and reported). Naming
     ``users`` in ``extra`` keeps both installed.

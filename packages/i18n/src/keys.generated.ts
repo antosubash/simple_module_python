@@ -1470,6 +1470,72 @@ export const keys = {
       title: 'mail.settings_form.title',
     },
   },
+  next_identity: {
+    errors: {
+      access_denied: 'next_identity.errors.access_denied',
+      expired: 'next_identity.errors.expired',
+      invalid_id_token: 'next_identity.errors.invalid_id_token',
+      refresh_failed: 'next_identity.errors.refresh_failed',
+      state_mismatch: 'next_identity.errors.state_mismatch',
+      token_failed: 'next_identity.errors.token_failed',
+    },
+    login: {
+      failed: 'next_identity.login.failed',
+      manual: 'next_identity.login.manual',
+      redirecting: 'next_identity.login.redirecting',
+      try_again: 'next_identity.login.try_again',
+    },
+    logout: {
+      message: 'next_identity.logout.message',
+      sign_in_again: 'next_identity.logout.sign_in_again',
+      title: 'next_identity.logout.title',
+    },
+    nav: {
+      logout: 'next_identity.nav.logout',
+    },
+    settings_form: {
+      description: 'next_identity.settings_form.description',
+      fields: {
+        admin_emails: {
+          help: 'next_identity.settings_form.fields.admin_emails.help',
+          label: 'next_identity.settings_form.fields.admin_emails.label',
+        },
+        allow_http: {
+          help: 'next_identity.settings_form.fields.allow_http.help',
+          label: 'next_identity.settings_form.fields.allow_http.label',
+        },
+        api_allowed_client_ids: {
+          help: 'next_identity.settings_form.fields.api_allowed_client_ids.help',
+          label: 'next_identity.settings_form.fields.api_allowed_client_ids.label',
+        },
+        api_audience: {
+          help: 'next_identity.settings_form.fields.api_audience.help',
+          label: 'next_identity.settings_form.fields.api_audience.label',
+        },
+        app_url: {
+          help: 'next_identity.settings_form.fields.app_url.help',
+          label: 'next_identity.settings_form.fields.app_url.label',
+        },
+        client_id: {
+          help: 'next_identity.settings_form.fields.client_id.help',
+          label: 'next_identity.settings_form.fields.client_id.label',
+        },
+        client_secret: {
+          help: 'next_identity.settings_form.fields.client_secret.help',
+          label: 'next_identity.settings_form.fields.client_secret.label',
+        },
+        default_roles: {
+          help: 'next_identity.settings_form.fields.default_roles.help',
+          label: 'next_identity.settings_form.fields.default_roles.label',
+        },
+        issuer: {
+          help: 'next_identity.settings_form.fields.issuer.help',
+          label: 'next_identity.settings_form.fields.issuer.label',
+        },
+      },
+      title: 'next_identity.settings_form.title',
+    },
+  },
   oidc: {
     login: {
       manual: 'oidc.login.manual',

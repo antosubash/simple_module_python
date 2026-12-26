@@ -47,6 +47,7 @@ The [quickstart](docs/guide/quickstart.md) walks through the first module. See [
 | `users` | Local accounts: password login, invites, signup, roles, OAuth, admin UI. The default auth provider |
 | `keycloak` | Keycloak OIDC auth provider |
 | `oidc` | Generic OIDC auth provider (Microsoft Entra, Auth0, Okta, Keycloak, …) |
+| `next_identity` | Next-Identity Server auth provider (the `nextidp` SDK) |
 | `permissions` | Role-based permissions and their admin UI |
 | `api_tokens` | Personal access tokens and service API keys |
 | `tenants` | Organisations, memberships and tenant resolution for multi-tenant installs |
@@ -170,7 +171,7 @@ framework/
   inertia/     # Inertia.js v3 server adapter
   testing/     # pytest plugin with shared fixtures and helpers
   cli/         # smpy: new, add, update, create-module, skills, openapi, ...
-modules/       # the 17 bundled plugin modules
+modules/       # the 18 bundled plugin modules
 host/          # the dev host app: main.py, client_app/ (Vite + React), all Alembic migrations
 packages/
   ui/          # shared shadcn/ui components, layouts, design tokens
@@ -258,13 +259,14 @@ The 300-line file cap (enforced by CI) usually pushes you to factor row-level co
 
 ### Auth providers: exactly one is active
 
-This repo ships three authentication providers, and **exactly one can be active at a time**:
+This repo ships four authentication providers, and **exactly one can be active at a time**:
 
 | Module | What it does |
 |---|---|
 | `users` (default) | Local accounts: password login, invites, signup, roles, an admin UI |
 | `keycloak` | Delegates authentication to a Keycloak realm over OIDC |
 | `oidc` | Delegates authentication to any OIDC provider (Entra preset; Keycloak via the generic preset); see [docs/modules/oidc.md](docs/modules/oidc.md) |
+| `next_identity` | Delegates authentication to a [Next-Identity Server](https://sajanv88.github.io/next-identity-server/); see [docs/modules/next_identity.md](docs/modules/next_identity.md) |
 
 They all claim the same slot, so running two together is a misconfiguration, not a
 supported combination. More than one active provider is reported as `SM020`
@@ -272,7 +274,7 @@ supported combination. More than one active provider is reported as `SM020`
 
 `uv sync --all-packages` installs *every* workspace member, so a dev clone has every
 provider on disk. The host therefore activates one and skips the others, and **`users`
-is the default**: `keycloak` and `oidc` are installed but inert until you select one.
+is the default**: `keycloak`, `oidc` and `next_identity` are installed but inert until you select one.
 To switch, set the auth provider host setting in `/admin/settings/`, or in `.env`:
 
 ```bash

@@ -153,11 +153,11 @@ Both refuse `admin`. See [Users provisioning](/modules/users#provisioning-accoun
 The Users setting `oauth_microsoft_discovery_url` is honored only when
 `SM_ENVIRONMENT` is explicitly `development` or `testing`.
 
-## Keycloak and OIDC modules
+## Keycloak, OIDC and Next-Identity modules
 
 These variables seed defaults when each module's settings class is imported.
 Stored settings take precedence. See [Keycloak](/modules/keycloak) and
-[OIDC](/modules/oidc).
+[OIDC](/modules/oidc) and [Next-Identity](/modules/next_identity).
 
 | Variable | Default | Notes |
 |---|---|---|
@@ -172,6 +172,12 @@ Stored settings take precedence. See [Keycloak](/modules/keycloak) and
 | `SM_OIDC_CLIENT_ID` | `""` | OIDC client ID. |
 | `SM_OIDC_CLIENT_SECRET` | `""` | OIDC client secret. |
 | `SM_OIDC_ROLES_CLAIM_PATH` | provider preset | Claim path used to extract roles. |
+| `SM_NEXT_IDENTITY_ISSUER` | `""` | Next-Identity Server address. |
+| `SM_NEXT_IDENTITY_CLIENT_ID` | `""` | Client ID registered for this app. |
+| `SM_NEXT_IDENTITY_CLIENT_SECRET` | `""` | Client secret; blank for a public client. |
+| `SM_NEXT_IDENTITY_APP_URL` | `""` | This app's origin as browsers see it. |
+| `SM_NEXT_IDENTITY_ALLOW_HTTP` | `false` | Accept plain-http addresses off this machine; refused in production. |
+| `SM_NEXT_IDENTITY_ADMIN_EMAILS` | `""` | Comma-separated addresses that become administrators once verified. |
 
 ## Background tasks (Celery)
 
