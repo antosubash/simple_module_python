@@ -200,6 +200,7 @@ export default defineConfig({
             { text: "users", link: "/modules/users" },
             { text: "keycloak", link: "/modules/keycloak" },
             { text: "oidc", link: "/modules/oidc" },
+            { text: "next_identity", link: "/modules/next_identity" },
             { text: "api_tokens", link: "/modules/api_tokens" },
             { text: "permissions", link: "/modules/permissions" },
             { text: "settings", link: "/modules/settings" },

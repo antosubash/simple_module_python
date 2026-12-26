@@ -59,6 +59,7 @@ The framework's first-party modules live on PyPI as `simple_module_<name>` and a
 | `oidc` | Generic OpenID Connect authentication |
 | `audit_log` | Audit trail and recent activity |
 | `keycloak` | Keycloak authentication |
+| `next_identity` | Next-Identity Server authentication |
 | `mail` | DB-configured outgoing mail |
 | `sharing` | Resource-scoped sharing |
 | `api_tokens` | Personal access tokens and service API keys |

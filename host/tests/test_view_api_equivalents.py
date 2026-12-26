@@ -9,8 +9,8 @@ by method and exact path template, that admits tokens
 (``simple_module_hosting.auth.api_equivalent``).
 
 Each app is built the way ``host/main.py`` builds production (the same host
-routers), once per auth provider: Keycloak and OIDC replace ``Users``. Routes
-mount at construction, so no lifespan is needed.
+routers), once per auth provider: Keycloak, OIDC and Next-Identity
+replace ``Users``. Routes mount at construction, so no lifespan is needed.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ def _build(provider: str):
     )
 
 
-@pytest.mark.parametrize("provider", ["users", "keycloak", "oidc"])
+@pytest.mark.parametrize("provider", ["users", "keycloak", "oidc", "NextIdentity"])
 def test_every_mutating_view_route_is_declared(provider: str):
     offenders = view_route_offenders(_build(provider))
     assert not offenders, "\n".join(offenders)

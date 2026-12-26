@@ -18,6 +18,7 @@ DOMAIN_AREAS: dict[str, frozenset[str]] = {
     "file_storage": frozenset({"backends", "files", "multipart"}),
     "keycloak": frozenset({"identity"}),
     "mail": frozenset({"delivery"}),
+    "next_identity": frozenset({"identity"}),
     "oidc": frozenset({"identity"}),
     "permissions": frozenset({"grants"}),
     "settings": frozenset({"module_settings"}),

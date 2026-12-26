@@ -13,6 +13,7 @@ from typer.testing import CliRunner
         ("oidc", {"auth"}),
         ("audit_log", set()),
         ("keycloak", {"auth"}),
+        ("next_identity", {"auth"}),
         ("mail", {"settings"}),
         ("sharing", set()),
         ("api_tokens", {"auth"}),

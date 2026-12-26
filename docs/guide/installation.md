@@ -60,23 +60,24 @@ smpy new myapp --preset standard --with background_tasks,file_storage
 
 By default `smpy new` also scaffolds a `cli/` package and auto-includes `api_tokens` (pass `--no-cli` to omit `cli/` and suppress automatic `api_tokens` inclusion; explicit `--with api_tokens` or `--preset full` still includes it).
 
-`--with` accepts any of the 17 first-party catalog keys: `auth`, `users`, `permissions`, `tenants`,
+`--with` accepts any of the 18 first-party catalog keys: `auth`, `users`, `permissions`, `tenants`,
 `dashboard`, `settings`, `feature_flags`, `file_storage`, `background_tasks`,
-`site_lock`, `oidc`, `audit_log`, `keycloak`, `mail`, `sharing`, `api_tokens`, `branding`.
+`site_lock`, `oidc`, `audit_log`, `keycloak`, `next_identity`, `mail`, `sharing`, `api_tokens`,
+`branding`.
 (Install third-party or local modules afterward with `uv run smpy add <spec>`.)
 
-Required dependencies are resolved automatically: `users`, `oidc`, `keycloak`
-and `api_tokens` pull in `auth`; `mail` pulls in `settings`; `branding` pulls in
+Required dependencies are resolved automatically: `users`, `oidc`, `keycloak`,
+`next_identity` and `api_tokens` pull in `auth`; `mail` pulls in `settings`; `branding` pulls in
 `settings` and `file_storage`. Optional ordering dependencies are not added to
 the scaffold's direct dependency list, but package dependencies can still install
 them transitively. For example, `file_storage`, `background_tasks` and `site_lock`
 still install `settings` through their package dependencies.
 
-`--with oidc` or `--with keycloak` leaves the preset's `users` module out (and
+`--with oidc`, `--with keycloak` or `--with next_identity` leaves the preset's `users` module out (and
 says so), so the identity provider is the one that signs users in. Multiple auth
 providers can be installed, but only one is active: the default is `users`. To keep
 both (`--with users,oidc`) and activate the alternative, set
-`SM_AUTH_PROVIDER=oidc` or `SM_AUTH_PROVIDER=keycloak` before starting the app.
+`SM_AUTH_PROVIDER=oidc`, `SM_AUTH_PROVIDER=keycloak` or `SM_AUTH_PROVIDER=NextIdentity` before starting the app.
 Discovery removes the other providers, including `Users`; exclude any third-party
 module that requires an inactive provider. See
 [auth-provider selection](/framework/discovery#provides-auth).

@@ -257,6 +257,7 @@ when a later module PR moves files.
 | file_storage | 4 | 0 | follows this layout |
 | keycloak | 3 | 0 | follows this layout |
 | mail | 2 | 0 | follows this layout |
+| next_identity | 3 | 0 | follows this layout |
 | oidc | 3 | 0 | follows this layout |
 | permissions | 3 | 0 | follows this layout |
 | settings | 4 | 0 | follows this layout |

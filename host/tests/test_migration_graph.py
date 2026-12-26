@@ -58,6 +58,7 @@ _OWNER: dict[str, str] = {
     "168a2882f443": "keycloak",
     "f6a3b9d2e8c4": "keycloak",
     "c9d2e4f6a810": "oidc",
+    "c7e4a9d1f852": "next_identity",
     "e36ab09c4a92": "tenants",
     "f1a9c3d7b2e4": "tenants",
     "70786227af4c": "audit_log",
@@ -76,6 +77,7 @@ _ROOTS = {
     "f733c7938fd1",
     "d263ea727663",
     "c9d2e4f6a810",
+    "c7e4a9d1f852",
     "a738c2e4f601",
 }
 
@@ -86,6 +88,7 @@ _HEADS = {
     "f1a9c3d7b2e4": "tenants",
     "f6a3b9d2e8c4": "keycloak",
     "c9d2e4f6a810": "oidc",
+    "c7e4a9d1f852": "next_identity",
     "f733c7938fd1": "sharing",
     "a738c2e4f601": "auth",
     "d263ea727663": "leases",
@@ -104,6 +107,7 @@ _DECLARED_LABELS = {
     "a625f0b7c912": "users",
     "f5b1c3e8a207": "file_storage",
     "c9d2e4f6a810": "oidc",
+    "c7e4a9d1f852": "next_identity",
 }
 
 # Known mislabels: revisions that inherit a label from an ancestor owned by a

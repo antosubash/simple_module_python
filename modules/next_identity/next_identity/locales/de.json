@@ -1,0 +1,66 @@
+{
+  "login": {
+    "redirecting": "Sie werden zur Anmeldeseite weitergeleitet…",
+    "manual": "Keine Weiterleitung? Manuell fortfahren",
+    "failed": "Die Anmeldung wurde nicht abgeschlossen",
+    "try_again": "Erneut versuchen"
+  },
+  "errors": {
+    "access_denied": "Der Zugriff wurde auf der Anmeldeseite nicht gewährt.",
+    "expired": "Die Anmeldung hat zu lange gedauert, oder Ihr Browser hat das Cookie blockiert.",
+    "state_mismatch": "Die Antwort passt zu keiner in diesem Browser begonnenen Anmeldung.",
+    "token_failed": "Der Anmeldeserver hat die Anfrage abgelehnt. Versuchen Sie es erneut und informieren Sie die Administration, wenn es wieder auftritt.",
+    "invalid_id_token": "Die Antwort des Anmeldeservers konnte nicht geprüft werden. Informieren Sie die Administration, wenn es wieder auftritt.",
+    "refresh_failed": "Ihre Sitzung konnte nicht verlängert werden. Melden Sie sich erneut an."
+  },
+  "logout": {
+    "title": "Abgemeldet",
+    "message": "Sie wurden erfolgreich abgemeldet.",
+    "sign_in_again": "Erneut anmelden"
+  },
+  "nav": {
+    "logout": "Abmelden"
+  },
+  "settings_form": {
+    "title": "Anmeldung (Next-Identity Server)",
+    "description": "Verbindung zu Ihrem Next-Identity Server, Administratoren und API-Zugriff.",
+    "fields": {
+      "issuer": {
+        "label": "Serveradresse",
+        "help": "Adresse des Next-Identity Servers, zum Beispiel https://auth.example.com. Eine Änderung meldet alle ab."
+      },
+      "client_id": {
+        "label": "Client-ID",
+        "help": "ID des Clients, der für diese App auf dem Server registriert ist. Eine Änderung meldet alle ab."
+      },
+      "client_secret": {
+        "label": "Client-Secret",
+        "help": "Secret dieses Clients. Bei einem öffentlichen Client leer lassen. Nach dem Speichern wird es ausgeblendet."
+      },
+      "app_url": {
+        "label": "Adresse der App",
+        "help": "Eigene Adresse dieser App, wie Browser sie sehen, zum Beispiel https://app.example.com, ohne Pfad."
+      },
+      "allow_http": {
+        "label": "Unverschlüsseltes http erlauben",
+        "help": "http-Adressen akzeptieren, die nicht auf diesem Rechner liegen. Nur für die Entwicklung; in Produktion nicht zulässig."
+      },
+      "admin_emails": {
+        "label": "E-Mail-Adressen der Administratoren",
+        "help": "Personen mit diesen Adressen werden Administratoren, sobald der Server die Adresse bestätigt hat. Nur ASCII-Adressen."
+      },
+      "default_roles": {
+        "label": "Standardrollen",
+        "help": "App-weite Rollen, die alle bei der Anmeldung erhalten. Die Rolle admin ist hier nicht zulässig."
+      },
+      "api_audience": {
+        "label": "API-Audience",
+        "help": "API-Adresse dieser App genau so, wie der Server sie führt. Leer lassen, um Bearer-Token abzuschalten."
+      },
+      "api_allowed_client_ids": {
+        "label": "Zugelassene API-Clients",
+        "help": "Client-IDs, die neben der eigenen dieser App die API mit einem Bearer-Token aufrufen dürfen. Leer: nur der Client dieser App."
+      }
+    }
+  }
+}

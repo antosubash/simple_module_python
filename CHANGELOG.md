@@ -21,6 +21,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- New auth provider module `simple_module_next_identity`: sign-in through a [Next-Identity Server](https://sajanv88.github.io/next-identity-server/) with its `nextidp` SDK. Sessions are stored server-side in the app's database, renewals are coordinated across workers with a lease, the server can end sessions with back-channel logout, and its JWT access tokens are accepted as bearer tokens when `api_audience` is set. Admins are named by verified email (`admin_emails`). Select it with `SM_AUTH_PROVIDER=NextIdentity`; migration `c7e4a9d1f852` creates its tables on the new `next_identity` branch. `smpy new --with next_identity` scaffolds it.
+
+### Changed
+
+- **Dependency:** `uv.lock` moves `anyio` from 4.15.1 to 4.16.0, which `nextidp` requires.
+
 ## [0.0.55] — 2026-12-23
 
 ### Added

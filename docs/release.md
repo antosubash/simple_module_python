@@ -119,7 +119,7 @@ What happens:
 - `checks` calls `pr.yml` (`workflow_call`) on the dispatched commit, so the `pr-checks` aggregate must be green. `build` needs it: nothing is built or published from a red commit.
 - `preflight` checks every PyPI matrix project via `https://pypi.org/pypi/<name>/json`. Both publish jobs require it. A 404 blocks publishing unless that exact package name is listed in **pending_publishers**. Unconfirmed absent projects are listed with a pointer to this guide; other registry errors always block publishing. The public API cannot verify Trusted Publisher configuration or see pending publishers, so this input is your confirmation that each listed project has a correctly configured pending publisher. Its first upload through this workflow creates the project.
 - `build` rewrites every version, runs `uv build --all-packages` (a wheel + sdist for every buildable workspace package) plus the 4 npm tarballs, and uploads them as artifacts.
-- `publish-pypi` fans out 22 parallel jobs (the matrix package list), each filtering the artifact set down to one package and publishing its wheel+sdist pair via OIDC Trusted Publishing. Existing distributions are skipped using the publish action’s `skip-existing` option, so a retry can fill in a missing wheel or sdist.
+- `publish-pypi` fans out 23 parallel jobs (the matrix package list), each filtering the artifact set down to one package and publishing its wheel+sdist pair via OIDC Trusted Publishing. Existing distributions are skipped using the publish action’s `skip-existing` option, so a retry can fill in a missing wheel or sdist.
 - `publish-npm` fans out 3 parallel jobs publishing `@simple-module-py/*` tarballs via OIDC Trusted Publishing. Each job verifies the tarball's `package.json` is actually scoped to `@simple-module-py/*` before invoking `npm publish`. It queries the exact version from the tarball: HTTP 200 skips it, 404 publishes it, and any other HTTP or network error fails the job.
 - `finalize` re-applies the bump (the shared `.github/actions/bump-version` action, also used by `build`), cuts the CHANGELOG, commits `release: vX.Y.Z` and tags that commit (so the tag is exactly the published source), merges the latest `origin/main` into it, then pushes main and the tag atomically. Unrelated merges are preserved and the tag stays an ancestor of main; a merge conflict or rejected push stops finalization without partially updating the remote refs. Packages have already been published at this point; resolve the failure and re-run failed jobs.
 
@@ -280,6 +280,7 @@ Trusted Publishing is tied to the GitHub repo, not any personal account — so b
 | PyPI | `simple_module_keycloak` | [modules/keycloak/](../modules/keycloak/) |
 | PyPI | `simple_module_mail` | [modules/mail/](../modules/mail/) |
 | PyPI | `simple_module_oidc` | [modules/oidc/](../modules/oidc/) |
+| PyPI | `simple_module_next_identity` | [modules/next_identity/](../modules/next_identity/) |
 | PyPI | `simple_module_permissions` | [modules/permissions/](../modules/permissions/) |
 | PyPI | `simple_module_settings` | [modules/settings/](../modules/settings/) |
 | PyPI | `simple_module_sharing` | [modules/sharing/](../modules/sharing/) |

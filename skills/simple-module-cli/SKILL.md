@@ -67,12 +67,12 @@ smpy new my_app --preset minimal --with oidc --yes
 |---|---|
 | `minimal` | `users` (and `auth` as a dep; plus `api_tokens` unless `--no-cli`) |
 | `standard` (default) | `users`, `dashboard`, `permissions` (+ deps; plus `api_tokens` unless `--no-cli`) |
-| `full` | every module **in the scaffolder catalog** (all 17 bundled modules below) |
+| `full` | every module **in the scaffolder catalog** (all 18 bundled modules below) |
 | `custom` | interactive — pick each catalog module yes/no |
 
 `--preset` only accepts `minimal`, `standard`, or `full`. **`custom` is wizard-only** — there's no `--preset custom`; to hand-pick modules non-interactively, start from any preset and add the rest with `--with`.
 
-`--with` accepts a comma-separated list of catalog keys (`auth, users, permissions, tenants, dashboard, settings, feature_flags, file_storage, background_tasks, site_lock, oidc, audit_log, keycloak, mail, sharing, api_tokens, branding`). Transitive `requires` are auto-added; the wizard prints `Added X (required by Y)` so you can see what got pulled in. An unknown key fails fast with the available list (so `--with=does_not_exist` is self-correcting). Third-party or non-catalog modules can be added to an existing host with `uv run smpy add <spec>`.
+`--with` accepts a comma-separated list of catalog keys (`auth, users, permissions, tenants, dashboard, settings, feature_flags, file_storage, background_tasks, site_lock, oidc, audit_log, keycloak, next_identity, mail, sharing, api_tokens, branding`). Transitive `requires` are auto-added; the wizard prints `Added X (required by Y)` so you can see what got pulled in. An unknown key fails fast with the available list (so `--with=does_not_exist` is self-correcting). Third-party or non-catalog modules can be added to an existing host with `uv run smpy add <spec>`.
 
 Selecting `background_tasks` also runs its post-scaffold **recipe**: it drops `docker-compose.yml`, `scripts/run_worker.py`, a shared app/worker Dockerfile, an `SM_REDIS_URL` entry in `.env.example`, and Celery `make` targets. App, worker and beat share that one Redis URL; `uv run smpy docker add-worker` copies it. Keep `SM_BG_TASKS_BROKER_URL` / `SM_BG_TASKS_RESULT_BACKEND` for per-field overrides such as non-Redis transports. The closing "Next steps" then reminds you to run `docker compose up -d redis worker beat` for the worker/beat processes.
 
@@ -274,7 +274,7 @@ Only operations a personal access token may call (`x-sm-token`) exist as command
 
 ## Pitfalls
 
-- **Wrong `--with` values.** `smpy new --with auth,file_storage` validates against the 17 catalog keys and resolves transitive dependencies. `smpy create-host --with auth,file_storage` lowercases each value verbatim into `simple_module_<name>` (without inserting underscores — `FileStorage` becomes the nonexistent `simple_module_filestorage`) and pins it to the CLI's lockstep framework version. Use `uv run smpy add <spec>` for third-party or local packages.
+- **Wrong `--with` values.** `smpy new --with auth,file_storage` validates against the 18 catalog keys and resolves transitive dependencies. `smpy create-host --with auth,file_storage` lowercases each value verbatim into `simple_module_<name>` (without inserting underscores — `FileStorage` becomes the nonexistent `simple_module_filestorage`) and pins it to the CLI's lockstep framework version. Use `uv run smpy add <spec>` for third-party or local packages.
 - **Ran `smpy new` inside an existing project.** The default `--dest ./<name>` creates a child directory of the current working directory. If that target already contains files outside the safe preserved set (`.git`, `README.md`, `LICENSE`, etc.), the command errors out — pass `--dest` explicitly to disambiguate.
 - **Ran `uv run smpy host gen-pages` from outside the host directory.** Defaults to `./client_app`; pass `--host-dir` from elsewhere.
 - **Forgot `uv run smpy host sync-js-deps` after `pip install`-ing a module with pages.** Vite resolves module imports against `client_app/node_modules`; the new module's JS deps won't land until you sync.
@@ -283,7 +283,7 @@ Only operations a personal access token may call (`x-sm-token`) exist as command
 - **Editing `locales/*.json` doesn't reload `make dev`** in an app made before 0.0.47: add `--reload-include '*locales/*.json'` to the `uvicorn` line of `dev-api`.
 - **A module added while `make dev` runs logs "installed but … cannot be imported in this process".** The reload keeps the import path the server started with; restart `make dev`.
 - **Calling `uv run smpy users create-admin` before migrations have run.** The users tables don't exist yet; the command will error. Run `make migrate` first (which works in both workspace and `--flat` layouts; for a fresh `--no-install` scaffold without an initial revision, run `make install`, `uv run smpy migrations new initial -m "initial schema"`, then `make migrate` — `smpy new` runs this for you when `--no-install` isn't set).
-- **Passing a third-party or non-catalog module name to `smpy new --with`.** `smpy new --with` validates against the 17 first-party catalog keys and errors on unknown names. To add a third-party or local module, scaffold first and run `uv run smpy add <spec>` inside the app.
+- **Passing a third-party or non-catalog module name to `smpy new --with`.** `smpy new --with` validates against the 18 first-party catalog keys and errors on unknown names. To add a third-party or local module, scaffold first and run `uv run smpy add <spec>` inside the app.
 - **Port 5050 already taken when starting a scaffolded app.** Use `uv run smpy dev`: it selects a free Vite port automatically. Pin with `--vite-port 5310` only when needed; change the API with `--port 8010`.
 - **`uv run smpy update` "did nothing" for a workspace dep.** Deps sourced from a `[tool.uv.sources]` workspace/path/URL entry are intentionally skipped (their version isn't on PyPI) — they show up in the output as `skipped`, not updated. Git refs update separately; the command also installs and generates.
 
